@@ -1,12 +1,18 @@
 //! Resize Area and Rotate Area, as Aurora does them (captured:
-//! `aurora_terrain.rs`, `resize_and_rotate_match_aurora`).
+//! `aurora_terrain.rs`, `resize_and_rotate_match_aurora` and
+//! `resize_keeps_and_takes_the_edges_objects_as_aurora`).
 //!
 //! - Resizing keeps the south-west corner: rows and columns come and go at
 //!   the north and east. New tiles continue the terrain at the old edge
 //!   (each new corner is the nearest old one, each new edge the nearest old
-//!   edge across), chosen at random among the tiles that fit. Objects
-//!   outside the new area go, and so do groups the new edge cuts: their
-//!   remaining tiles become terrain tiles, and the doors on their hooks go.
+//!   edge across), chosen at random among the tiles that fit. Objects go
+//!   with the tiles they stand on (on the line between two, the one north
+//!   or east of it), and so do groups the new edge cuts: their remaining
+//!   tiles become terrain tiles, and the doors on their hooks go.
+//! - Resizing at other edges ([`resize_at`]) turns the tiles to resize
+//!   them at the north and east and turns them back; the objects are not
+//!   turned, but move by the rows and columns that come or go at the south
+//!   and west.
 //! - Rotating turns every tile and object about the area, a quarter turn
 //!   counter-clockwise at a time: tile (x, y) of an area `h` tiles high
 //!   goes to (h − 1 − y, x), turned once more; points turn about the
@@ -23,12 +29,14 @@ use mg_tiles::{Lattice, TileIndex};
 
 use crate::{ObjectKind, TILE_SIZE};
 
-/// What resizing or rotating does: the edits, and how many objects it
-/// deleted.
+/// What resizing does: the edits, how many objects it deleted, and how
+/// far what stays moved east and north (by the rows and columns that came
+/// or went at the south and west).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reshaped {
     pub edits: Vec<Edit>,
     pub deleted: usize,
+    pub moved: [f32; 2],
 }
 
 /// The placed groups in a grid: the group and the cells of its tiles, by
@@ -46,9 +54,10 @@ fn position(kind: ObjectKind, s: &Struct) -> (f32, f32) {
 }
 
 /// Resizing the area (its ARE `are`, GIT `git`) to `width` by `height`
-/// tiles; `lights` gives each new tile's lights. `None` when the size is
-/// outside Aurora's 2 to 32, the area's tiles are not the tileset's, or it
-/// has none (a width or height of 0).
+/// tiles at its north and east edges, as Aurora does; `lights` gives each
+/// new tile's lights. `None` when the size is outside Aurora's 2 to 32,
+/// the area's tiles are not the tileset's, or it has none (a width or
+/// height of 0).
 #[allow(clippy::too_many_arguments)]
 pub fn resize(
     are_key: ResKey,
@@ -62,6 +71,101 @@ pub fn resize(
     rng: &mut fastrand::Rng,
     lights: &mut dyn FnMut() -> [u8; 3],
 ) -> Option<Reshaped> {
+    resize_at(are_key, git_key, are, git, set, index, width, height, 0, rng, lights)
+}
+
+/// How far past the area's edge an object may stand and still be in it.
+const ON_EDGE: f32 = 1e-3;
+
+/// [`resize`] at other edges than the north and east ones too: `turns`
+/// says which two the rows and columns come and go at (0 north and east,
+/// 1 east and south, 2 south and west, 3 west and north). The tiles are
+/// turned that many quarters, resized and turned back, so what stays
+/// keeps its place against the two edges that stay.
+///
+/// The objects are not turned: each moves as it is, by the rows and
+/// columns that come or go at the south and west. (Turned, those on the
+/// west or south edge stood on the east or north one, where "outside"
+/// began, and went: a door in the west wall of an interior grown at the
+/// south, a builder's report.) An object goes with the tile it stands
+/// on, as in Aurora: on the line between two tiles, the one north or east
+/// of it; on the area's own edge, the tile inside. So growing keeps
+/// everything, and shrinking takes what stood on the tiles cut away, those
+/// on the new edge too (captured: `aurora_terrain.rs`,
+/// `resize_keeps_and_takes_the_edges_objects_as_aurora`). Objects outside
+/// the area go too.
+#[allow(clippy::too_many_arguments)]
+pub fn resize_at(
+    are_key: ResKey,
+    git_key: ResKey,
+    are: &Struct,
+    git: &Struct,
+    set: &Tileset,
+    index: &TileIndex,
+    width: u32,
+    height: u32,
+    turns: u8,
+    rng: &mut fastrand::Rng,
+    lights: &mut dyn FnMut() -> [u8; 3],
+) -> Option<Reshaped> {
+    let turns = turns % 4;
+    let (mut a, mut g) = (are.clone(), git.clone());
+    for _ in 0..turns {
+        rotate_once(&mut a, &mut g);
+    }
+    let (w, h) = if turns % 2 == 1 { (height, width) } else { (width, height) };
+    let (are_edits, on_cut) = resize_tiles(are_key, &a, &g, set, index, w, h, rng, lights)?;
+    for e in are_edits {
+        if let Edit::SetField { label, value: Some(v), .. } = e {
+            a.set(&label, v);
+        }
+    }
+    if turns > 0 {
+        for _ in 0..4 - turns {
+            rotate_once(&mut a, &mut Struct::new(0));
+        }
+    }
+    let mut edits = Vec::new();
+    for label in ["Width", "Height", "Tile_List"] {
+        if let Some(v) = a.get(label) {
+            edits.push(set_field(are_key, label, v.clone()));
+        }
+    }
+    let [dx, dy] = moved_by(are, width, height, turns);
+    let mut deleted = 0;
+    for (kind, on_cut) in ObjectKind::ALL.into_iter().zip(&on_cut) {
+        let Some(objects) = git.list(kind.list()) else { continue };
+        let mut kept = Vec::with_capacity(objects.len());
+        for (s, &on_cut) in objects.iter().zip(on_cut) {
+            if !on_cut && point_after(are, width, height, turns, position(kind, s)).is_some() {
+                kept.push(moved(kind, s, dx, dy));
+            }
+        }
+        let gone = objects.len() - kept.len();
+        if gone > 0 || dx != 0.0 || dy != 0.0 {
+            deleted += gone;
+            edits.push(set_field(git_key, kind.list(), Value::List(kept)));
+        }
+    }
+    Some(Reshaped { edits, deleted, moved: [dx, dy] })
+}
+
+/// The tiles of [`resize`] (at the north and east): the ARE's edits, and
+/// for each kind of object (in [`ObjectKind::ALL`]'s order) which of the
+/// GIT's list go with a group the new edge cuts: the doors on the typed
+/// hooks of its tiles that are left, which become terrain tiles.
+#[allow(clippy::too_many_arguments)]
+fn resize_tiles(
+    are_key: ResKey,
+    are: &Struct,
+    git: &Struct,
+    set: &Tileset,
+    index: &TileIndex,
+    width: u32,
+    height: u32,
+    rng: &mut fastrand::Rng,
+    lights: &mut dyn FnMut() -> [u8; 3],
+) -> Option<(Vec<Edit>, Vec<Vec<bool>>)> {
     if !(2..=32).contains(&width) || !(2..=32).contains(&height) {
         return None;
     }
@@ -135,90 +239,87 @@ pub fn resize(
             list.push(crate::terrain::tile_struct(set, p, [main1, main2, source, source]));
         }
     }
-    let mut edits = vec![
+    let edits = vec![
         set_field(are_key, "Width", Value::Int(width as i32)),
         set_field(are_key, "Height", Value::Int(height as i32)),
         set_field(are_key, "Tile_List", Value::List(list)),
     ];
-    // Objects outside go, and doors on the hooks of the cut groups' tiles.
     let hooks: Vec<(f32, f32)> = cut
         .iter()
         .flat_map(|&(x, y)| crate::terrain::typed_hooks(set, (x, y), old.tile(x, y), 0.0))
         .map(|(_, at, _)| (at.x, at.y))
         .collect();
-    let (wm, hm) = (width as f32 * TILE_SIZE, height as f32 * TILE_SIZE);
-    let mut deleted = 0;
-    for kind in ObjectKind::ALL {
-        let Some(objects) = git.list(kind.list()) else { continue };
-        let kept: Vec<Struct> = objects
-            .iter()
-            .filter(|s| {
-                let (x, y) = position(kind, s);
-                let outside = x < 0.0 || y < 0.0 || x >= wm || y >= hm;
-                let on_cut = kind == ObjectKind::Door
-                    && hooks.iter().any(|&(hx, hy)| (hx - x).abs() < 0.05 && (hy - y).abs() < 0.05);
-                !(outside || on_cut)
-            })
-            .cloned()
-            .collect();
-        if kept.len() != objects.len() {
-            deleted += objects.len() - kept.len();
-            edits.push(set_field(git_key, kind.list(), Value::List(kept)));
-        }
-    }
-    Some(Reshaped { edits, deleted })
+    let on_cut = ObjectKind::ALL.map(|kind| {
+        let objects = git.list(kind.list()).unwrap_or(&[]);
+        let on_cut = |s: &Struct| {
+            let (x, y) = position(kind, s);
+            kind == ObjectKind::Door
+                && hooks.iter().any(|&(hx, hy)| (hx - x).abs() < 0.05 && (hy - y).abs() < 0.05)
+        };
+        objects.iter().map(on_cut).collect()
+    });
+    Some((edits, on_cut.into()))
 }
 
-/// [`resize`] at other edges than the north and east ones: `turns` says
-/// which two the rows and columns come and go at (0 north and east, 1
-/// east and south, 2 south and west, 3 west and north). The area is
-/// turned that many quarters, resized and turned back, so what stays
-/// keeps its place against the two edges that stay.
-#[allow(clippy::too_many_arguments)]
-pub fn resize_at(
-    are_key: ResKey,
-    git_key: ResKey,
+/// How far what stays moves east and north when [`resize_at`] resizes
+/// the area of `are` to `width` by `height` at the edges `turns` names:
+/// by the rows and columns that come (or go) at the south and west.
+fn moved_by(are: &Struct, width: u32, height: u32, turns: u8) -> [f32; 2] {
+    let west =
+        if turns % 4 >= 2 { i64::from(width) - are.integer("Width").unwrap_or(0) } else { 0 };
+    let south = if matches!(turns % 4, 1 | 2) {
+        i64::from(height) - are.integer("Height").unwrap_or(0)
+    } else {
+        0
+    };
+    [west as f32 * TILE_SIZE, south as f32 * TILE_SIZE]
+}
+
+/// Where point `(x, y)` of the area of `are` is once [`resize_at`] has
+/// resized it to `width` by `height` at the edges `turns` names; `None`
+/// where it goes: the tile it stands on is cut away (on the line between
+/// two tiles, the one north or east of it; on the area's edge, the tile
+/// inside), or it is outside the area.
+pub fn point_after(
     are: &Struct,
-    git: &Struct,
-    set: &Tileset,
-    index: &TileIndex,
     width: u32,
     height: u32,
     turns: u8,
-    rng: &mut fastrand::Rng,
-    lights: &mut dyn FnMut() -> [u8; 3],
-) -> Option<Reshaped> {
-    let turns = turns % 4;
-    if turns == 0 {
-        return resize(are_key, git_key, are, git, set, index, width, height, rng, lights);
-    }
-    let (mut a, mut g) = (are.clone(), git.clone());
-    for _ in 0..turns {
-        rotate_once(&mut a, &mut g);
-    }
-    let (w, h) = if turns % 2 == 1 { (height, width) } else { (width, height) };
-    let r = resize(are_key, git_key, &a, &g, set, index, w, h, rng, lights)?;
-    for e in r.edits {
-        if let Edit::SetField { key, label, value: Some(v), .. } = e {
-            let of = if key == are_key { &mut a } else { &mut g };
-            of.set(&label, v);
+    (x, y): (f32, f32),
+) -> Option<(f32, f32)> {
+    let (ow, oh) = (are.integer("Width").unwrap_or(0), are.integer("Height").unwrap_or(0));
+    let (nw, nh) = (i64::from(width), i64::from(height));
+    let [dx, dy] = moved_by(are, width, height, turns);
+    let (west, south) = ((dx / TILE_SIZE) as i64, (dy / TILE_SIZE) as i64);
+    // The column or row it stands in, of `n`.
+    let cell = |v: f32, n: i64| ((v / TILE_SIZE).floor() as i64).clamp(0, (n - 1).max(0));
+    let (cx, cy) = (cell(x, ow) + west, cell(y, oh) + south);
+    let (nx, ny) = (x + dx, y + dy);
+    let (wm, hm) = (nw as f32 * TILE_SIZE + ON_EDGE, nh as f32 * TILE_SIZE + ON_EDGE);
+    let cut_away = cx < 0 || cy < 0 || cx >= nw || cy >= nh;
+    let outside = nx < -ON_EDGE || ny < -ON_EDGE || nx > wm || ny > hm;
+    (!(cut_away || outside)).then_some((nx, ny))
+}
+
+/// Object `s` of `kind` moved `dx` east and `dy` north: its position and
+/// an encounter's spawn points (a trigger's and an encounter's outline is
+/// its own, about its position). An axis it does not move along is left
+/// as it was.
+fn moved(kind: ObjectKind, s: &Struct, dx: f32, dy: f32) -> Struct {
+    let mut s = s.clone();
+    let shift = |s: &mut Struct, l: &str, d: f32| {
+        if d != 0.0 {
+            s.set(l, Value::Float(s.float(l).unwrap_or(0.0) + d));
         }
+    };
+    let [xl, yl, _] = mg_module::placement::position_fields(kind);
+    shift(&mut s, xl, dx);
+    shift(&mut s, yl, dy);
+    for p in s.list_mut("SpawnPointList").into_iter().flatten() {
+        shift(p, "X", dx);
+        shift(p, "Y", dy);
     }
-    for _ in 0..4 - turns {
-        rotate_once(&mut a, &mut g);
-    }
-    let mut edits = Vec::new();
-    for label in ["Width", "Height", "Tile_List"] {
-        if let Some(v) = a.get(label) {
-            edits.push(set_field(are_key, label, v.clone()));
-        }
-    }
-    for kind in ObjectKind::ALL {
-        if let Some(v) = g.get(kind.list()) {
-            edits.push(set_field(git_key, kind.list(), v.clone()));
-        }
-    }
-    Some(Reshaped { edits, deleted: r.deleted })
+    s
 }
 
 fn set_field(key: ResKey, label: &str, value: Value) -> Edit {
@@ -524,5 +625,217 @@ Border=A\nDefault=A\nFloor=A\n[TERRAIN TYPES]\nCount=1\n[TERRAIN0]\nName=A\n\
                 assert!((now.float(l).unwrap() - was.float(l).unwrap()).abs() < 1e-4);
             }
         }
+    }
+
+    /// Shrunk, the area takes what stood on the tiles cut away, the
+    /// objects on the new edge too (on the line between two tiles, an
+    /// object stands on the one north or east of it), and keeps those on
+    /// the edges that stay, as Aurora does (the points of its capture,
+    /// `resize_keeps_and_takes_the_edges_objects_as_aurora`). At the south
+    /// and west, the same, mirrored: an object on the new edge was on a
+    /// tile that stays.
+    #[test]
+    fn shrinking_takes_what_stood_on_the_tiles_cut_away() {
+        let set = Tileset::parse(SET.as_bytes(), mg_core::Codepage::WINDOWS_1252).unwrap();
+        let index = TileIndex::new(&set);
+        let key = |t| ResKey::parse("a", t).unwrap();
+        let (are_key, git_key) = (key(mg_core::ResType::ARE), key(mg_core::ResType::GIT));
+        let are = area(4, 4, |_, _| 0);
+        let shrunk = |at: &[(f32, f32)], turns: u8| {
+            let git = every_kind_at(at);
+            let mut rng = fastrand::Rng::with_seed(1);
+            let r = resize_at(
+                are_key,
+                git_key,
+                &are,
+                &git,
+                &set,
+                &index,
+                3,
+                3,
+                turns,
+                &mut rng,
+                &mut || [0; 3],
+            )
+            .unwrap();
+            let (_, g) = applied(&are, &git, &r.edits);
+            let left: Vec<_> = ObjectKind::ALL
+                .into_iter()
+                .map(|kind| {
+                    let left: Vec<_> =
+                        g.list(kind.list()).unwrap().iter().map(|s| position(kind, s)).collect();
+                    (kind, left)
+                })
+                .collect();
+            (left, r.deleted)
+        };
+        let kept = [(0.0, 0.0), (0.0, 15.0), (15.0, 0.0), (29.9, 25.0)];
+        let gone = [(30.0, 25.0), (25.0, 30.0), (30.1, 25.0), (40.0, 15.0), (40.0, 40.0)];
+        let (left, deleted) = shrunk(&[&kept[..], &gone[..]].concat(), 0);
+        for (kind, left) in left {
+            assert_eq!(left, kept, "{kind:?} at the north and east");
+        }
+        assert_eq!(deleted, 5 * 9);
+        // At the south and west, column 0 and row 0 go: what stood on the
+        // line at x = 10 or y = 10 was on column 1 or row 1, and stays, on
+        // the new edge.
+        let kept = [(10.0, 25.0), (25.0, 10.0), (40.0, 40.0), (10.1, 10.0)];
+        let gone = [(9.9, 25.0), (0.0, 15.0), (15.0, 0.0), (25.0, 9.99)];
+        let (left, deleted) = shrunk(&[&kept[..], &gone[..]].concat(), 2);
+        let moved: Vec<_> = kept.iter().map(|&(x, y)| (x - 10.0, y - 10.0)).collect();
+        for (kind, left) in left {
+            assert_eq!(left, moved, "{kind:?} at the south and west");
+        }
+        assert_eq!(deleted, 4 * 9);
+    }
+
+    /// The ARE and GIT `edits` make of `are` and `git`.
+    fn applied(are: &Struct, git: &Struct, edits: &[Edit]) -> (Struct, Struct) {
+        let (mut a, mut g) = (are.clone(), git.clone());
+        for e in edits {
+            let Edit::SetField { key, label, value: Some(v), .. } = e else { panic!("{e:?}") };
+            let of = if key.restype == mg_core::ResType::ARE { &mut a } else { &mut g };
+            of.set(label, v.clone());
+        }
+        (a, g)
+    }
+
+    /// One object of every kind at each point of `at`: facings, outlines
+    /// and spawn points with odd values, which a resize must keep as they
+    /// are.
+    fn every_kind_at(at: &[(f32, f32)]) -> Struct {
+        let mut git = Struct::new(0);
+        for kind in ObjectKind::ALL {
+            let [xl, yl, zl] = mg_module::placement::position_fields(kind);
+            let objects = at.iter().map(|&(x, y)| {
+                let mut s = Struct::new(kind.struct_id());
+                s.set(xl, Value::Float(x));
+                s.set(yl, Value::Float(y));
+                s.set(zl, Value::Float(0.25));
+                if kind.has_bearing() {
+                    s.set("Bearing", Value::Float(3.1));
+                } else if mg_module::placement::faces(kind) {
+                    s.set("XOrientation", Value::Float(0.6));
+                    s.set("YOrientation", Value::Float(-0.8));
+                }
+                if let Some([px, py, _]) = mg_module::placement::point_fields(kind) {
+                    let point = |u: f32, v: f32| {
+                        let mut p = Struct::new(0);
+                        p.set(px, Value::Float(u));
+                        p.set(py, Value::Float(v));
+                        p
+                    };
+                    let outline = vec![point(0.0, 0.0), point(1.7, 0.3), point(0.9, -2.3)];
+                    s.set("Geometry", Value::List(outline));
+                }
+                if kind == ObjectKind::Encounter {
+                    let mut p = Struct::new(0);
+                    p.set("X", Value::Float(x + 0.5));
+                    p.set("Y", Value::Float(y - 0.5));
+                    p.set("Orientation", Value::Float(1.3));
+                    s.set("SpawnPointList", Value::List(vec![p]));
+                }
+                s
+            });
+            git.set(kind.list(), Value::List(objects.collect()));
+        }
+        git
+    }
+
+    /// A builder's report: growing an area at any two edges keeps every object
+    /// of every kind, those on the area's edges and corners too, where it
+    /// stood against its tiles: it moves only by the rows and columns that
+    /// came at the south and west, and its facing and outline stay as
+    /// they were. (A door on the west wall of an interior went when the
+    /// area grew at the south: the area was turned to grow at the north
+    /// and east, which put the door on the east edge, where "outside"
+    /// began.) Every tile stays where it was against them too.
+    #[test]
+    fn growing_at_any_edges_keeps_every_object_and_tile_in_place() {
+        let set = Tileset::parse(SET.as_bytes(), mg_core::Codepage::WINDOWS_1252).unwrap();
+        let index = TileIndex::new(&set);
+        let key = |t| ResKey::parse("a", t).unwrap();
+        let (are_key, git_key) = (key(mg_core::ResType::ARE), key(mg_core::ResType::GIT));
+        let mut are = area(3, 3, |_, _| 0);
+        for (i, t) in are.list_mut("Tile_List").unwrap().iter_mut().enumerate() {
+            t.set("Tile_Orientation", Value::Int((i % 4) as i32));
+            t.set("Tile_MainLight1", Value::Int(i as i32));
+        }
+        let at = [
+            (0.0, 12.25),
+            (30.0, 17.75),
+            (13.5, 0.0),
+            (16.5, 30.0),
+            (0.0, 0.0),
+            (30.0, 0.0),
+            (0.0, 30.0),
+            (30.0, 30.0),
+            (23.456_789, 7.123_457),
+        ];
+        let git = every_kind_at(&at);
+        let mut failures = Vec::new();
+        for turns in 0..4u8 {
+            for (dc, dr) in [(1, 0), (0, 1), (2, 3)] {
+                let what = format!("edges {turns}, {dc} columns and {dr} rows more");
+                let mut rng = fastrand::Rng::with_seed(1);
+                let r = resize_at(
+                    are_key,
+                    git_key,
+                    &are,
+                    &git,
+                    &set,
+                    &index,
+                    3 + dc,
+                    3 + dr,
+                    turns,
+                    &mut rng,
+                    &mut || [0; 3],
+                )
+                .unwrap();
+                if r.deleted != 0 {
+                    failures.push(format!("{what}: {} deleted", r.deleted));
+                }
+                let (a, g) = applied(&are, &git, &r.edits);
+                // Columns come at the west for edges 2 and 3, rows at the
+                // south for edges 1 and 2.
+                let west = if matches!(turns, 2 | 3) { dc } else { 0 };
+                let south = if matches!(turns, 1 | 2) { dr } else { 0 };
+                let (dx, dy) = (west as f32 * TILE_SIZE, south as f32 * TILE_SIZE);
+                if r.moved != [dx, dy] {
+                    failures.push(format!("{what}: moved {:?}", r.moved));
+                }
+                let tiles = a.list("Tile_List").unwrap();
+                for (i, was) in are.list("Tile_List").unwrap().iter().enumerate() {
+                    let (x, y) = (i as u32 % 3 + west, i as u32 / 3 + south);
+                    if tiles.get((y * (3 + dc) + x) as usize) != Some(was) {
+                        failures.push(format!("{what}: tile {i} is not at ({x}, {y})"));
+                    }
+                }
+                for kind in ObjectKind::ALL {
+                    let [xl, yl, _] = mg_module::placement::position_fields(kind);
+                    let now = g.list(kind.list()).unwrap();
+                    let was = git.list(kind.list()).unwrap();
+                    if now.len() != was.len() {
+                        failures.push(format!("{what}: {kind:?} {} of {}", now.len(), was.len()));
+                        continue;
+                    }
+                    for (n, w) in now.iter().zip(was) {
+                        let mut moved = w.clone();
+                        moved.set(xl, Value::Float(w.float(xl).unwrap() + dx));
+                        moved.set(yl, Value::Float(w.float(yl).unwrap() + dy));
+                        if let Some(spawns) = moved.list_mut("SpawnPointList") {
+                            for p in spawns {
+                                p.set("X", Value::Float(p.float("X").unwrap() + dx));
+                                p.set("Y", Value::Float(p.float("Y").unwrap() + dy));
+                            }
+                        }
+                        if *n != moved {
+                            failures.push(format!("{what}: {kind:?} {n:?}, not {moved:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }

@@ -429,6 +429,21 @@ Nothing open.
   (what a command does, not its row in the menu). Size: S. (The context
   menu rework of 2026-12-08.)
 
+- **Rotate Area leaves the module's start location where it was:** the
+  tiles and objects turn, but a start location in the area keeps its
+  point and facing, now on another tile or outside. Resize Area moves
+  it with its tile (and says so where its tile is cut away). Deferred
+  as going beyond what was asked (the builder's report was of Resize
+  Area); what Aurora's Rotate Area does with it is uncaptured. Size: S.
+  (Resize Area at the south, 2026-12-12.)
+- **Undo of Resize Area at the south or west leaves the camera where it
+  went:** Resize Area moves the view's camera with the tiles, so what
+  was on the screen stays there; Undo and Redo move the tiles back but
+  not the camera, so they seem to jump by the rows and columns that
+  came. Deferred as going beyond what was asked: the view would need to
+  learn which steps of the history move the area. Size: S. (Resize Area
+  at the south, 2026-12-12.)
+
 ## Rendering: creatures, particles, water and shaders
 
 - **A door's, placeable's or item's turn cut to a tenth, on Windows

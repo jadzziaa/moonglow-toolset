@@ -169,11 +169,32 @@ fn resize(app: &mut Moonglow, d: &ResizeDraft) {
         &mut rng,
         &mut lights,
     );
-    let Some(r) = reshaped else {
+    let Some(mut r) = reshaped else {
         app.log.error("Resize Area: the area's tiles are not its tileset's");
         return;
     };
+    // The module's start location, in this area, moves with its tile. On
+    // a tile cut away it is left where it was, and said (Aurora then
+    // refuses to save the module).
+    if let Some((at, _)) = crate::area_view::start_location(app, d.area) {
+        let (w, h, edges) = (d.columns, d.rows, d.edges);
+        match mg_area::reshape::point_after(&are, w, h, edges, (at.x, at.y)) {
+            Some((x, y)) if r.moved != [0.0; 2] => {
+                r.edits.extend(crate::area_view::start_at(glam::Vec3::new(x, y, at.z)));
+            }
+            Some(_) => {}
+            None => app.log.warn(
+                "Resize Area: the module's start location stood on a tile that was cut away. \
+                 Place it again in the area.",
+            ),
+        }
+    }
     app.actions.push(Action::Apply(Command::new("Resize Area", r.edits)));
+    // The camera stays over the same tiles: rows and columns that come at
+    // the south and west move them north and east in the area.
+    if let Some(o) = app.area_views.get_mut(&d.area).and_then(|v| v.orbit.as_mut()) {
+        o.target += glam::Vec3::new(r.moved[0], r.moved[1], 0.0);
+    }
     if r.deleted > 0 {
         app.log.warn(format!(
             "Some objects were deleted as a result of this operation ({}). \

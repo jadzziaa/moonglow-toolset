@@ -3427,8 +3427,22 @@ read a model that is only beside the `.set`.
 **Edit › Resize Area…** grows or shrinks the area at its north and east
 edges, as Aurora does. It can also do this at the two edges that you
 choose there: east and south, south and west, or west and north. What
-is in the area keeps its place against the two edges that stay. **Edit ›
-Rotate Area…** turns the area by 90° steps, with its objects.
+is in the area keeps its place against the two edges that stay. The
+objects stay on the tiles they stood on, those on the area's edges too
+(a door in an outer wall). The area's coordinates start at its
+south-west corner, so rows that come at the south move everything
+north in them, 10 m a row, and columns at the west move it east. The
+view moves with them, so the tiles you were looking at stay where they
+were on the screen. When the area shrinks, the objects on the tiles
+that go are deleted with them, as in Aurora, doors on their door hooks
+too. An object on the line between two tiles counts as on the tile
+north or east of it. So an object on a new north or east edge is
+deleted, and one on a new south or west edge stays. The log says how
+many objects were deleted, and **Undo** brings them back. The module's
+start location, if it is in the area, moves with its tile too. If its
+tile goes, it stays where it was, and the log asks you to place it
+again. **Edit › Rotate
+Area…** turns the area by 90° steps, with its objects.
 
 **Edit › Change Tileset…** lays the area anew in another tileset. It
 keeps all the rest of the area: its objects, sounds, lighting,

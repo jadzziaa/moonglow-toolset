@@ -335,6 +335,81 @@ fn resize_and_rotate_match_aurora() {
     assert!(close(&doors(&ours_git), &doors(&aurora_git)), "doors {:?}", doors(&ours_git));
 }
 
+/// What a resize keeps of the objects on and near the area's edges,
+/// against Aurora (captured by hand, `resize-edges/`: a 4 by 4 Castle
+/// Interior area with a waypoint and a placeable at each of ten points,
+/// on its outer edges, on the lines x = 30 and y = 30 and a hair either
+/// side; grown a row at the north, then shrunk to 3 by 3; and the same
+/// area with a castle room at (1, 1), doors on its east, west and north
+/// hooks and waypoints at two of them, shrunk to 2 by 2). Growing keeps
+/// those on the east edge; shrinking takes those on the new edges, which
+/// stood on the tiles cut away, the doors on the room's hooks there too
+/// though the room stays. (Moonglow had taken those on the east and
+/// north edges whenever it resized: a builder's report, by way of the
+/// turned resize, of a door gone from a west wall.)
+#[test]
+fn resize_keeps_and_takes_the_edges_objects_as_aurora() {
+    use mg_area::reshape::resize;
+    use mg_edit::{Command, Workspace};
+    let root = corpus!();
+    let mut paths = Vec::new();
+    for n in ["before", "grow-north", "shrink-3x3", "doors-before", "doors-shrink-2x2"] {
+        let Some(p) = mg_testkit::aurora_capture(&format!("resize-edges/{n}.mod")) else {
+            assert!(!mg_testkit::corpus_required(), "Aurora capture resize-edges/{n} not found");
+            eprintln!("skipped: no Aurora capture resize-edges/{n}");
+            return;
+        };
+        paths.push(p);
+    }
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
+    let area = ResRef::from_str("area001").unwrap();
+    let (are_key, git_key) = (ResKey::new(area, ResType::ARE), ResKey::new(area, ResType::GIT));
+    let set = mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).unwrap();
+    let index = TileIndex::new(&set);
+    // Each list's objects: tag and where it stands.
+    let objects = |git: &mg_gff::Struct| -> Vec<(String, f32, f32)> {
+        let lists = [
+            ("WaypointList", "XPosition", "YPosition"),
+            ("Placeable List", "X", "Y"),
+            ("Door List", "X", "Y"),
+        ];
+        let each = lists.into_iter().flat_map(|(list, x, y)| {
+            git.list(list).unwrap_or(&[]).iter().map(move |s| {
+                let tag = String::from_utf8_lossy(s.string("Tag").unwrap_or_default());
+                (format!("{list} {tag}"), s.float(x).unwrap(), s.float(y).unwrap())
+            })
+        });
+        let mut all: Vec<_> = each.collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    for (from, to, size) in [(0, 1, (4, 5)), (1, 2, (3, 3)), (3, 4, (2, 2))] {
+        let m = Module::open(&paths[from]).unwrap();
+        let (are, git) =
+            (m.gff(&are_key).unwrap().unwrap().root, m.gff(&git_key).unwrap().unwrap().root);
+        let aurora = Module::open(&paths[to]).unwrap().gff(&git_key).unwrap().unwrap().root;
+        let mut rng = fastrand::Rng::with_seed(1);
+        let r = resize(
+            are_key,
+            git_key,
+            &are,
+            &git,
+            &set,
+            &index,
+            size.0,
+            size.1,
+            &mut rng,
+            &mut || [0; 3],
+        )
+        .unwrap();
+        let mut ws = Workspace::new(Module::open(&paths[from]).unwrap());
+        ws.apply(Command::new("Resize", r.edits)).unwrap();
+        let ours = ws.doc(&git_key).unwrap().root.clone();
+        assert_eq!(objects(&ours), objects(&aurora), "{size:?}");
+        assert_eq!(r.deleted, objects(&git).len() - objects(&aurora).len(), "{size:?}");
+    }
+}
+
 /// The doors a placed group brings, against Aurora's (the first barn of
 /// the groups scenario: two doors on its typed hooks), field for field.
 #[test]
