@@ -381,3 +381,50 @@ fn the_module_tree_s_menus_open_by_the_keys() {
         assert_ne!(h.state().tree_cursor, at, "the tree's keys again: Up moved its cursor");
     }
 }
+
+/// The palette with the keys: the context menu's key opens the cursor's
+/// row's menu as a right click does (a blueprint's, then its category
+/// header's, Up from it); Escape leaves the keys the palette's.
+#[test]
+fn the_palette_s_menus_open_by_the_keys() {
+    use mg_module::palette::BlueprintKind;
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-palette-keys");
+    let path = sample_module(&dir);
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let game = app.game.as_deref().unwrap();
+    let mut g = Gff::read(&game.resman.get_named("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
+    let key = ResKey::parse("mg_gate_a", ResType::UTW).unwrap();
+    g.root.set("TemplateResRef", mg_gff::Value::resref(key.resref));
+    let name = LocString::from_text(Language::ENGLISH, Gender::Male, "Gate A");
+    g.root.set("LocalizedName", mg_gff::Value::LocString(name));
+    g.root.set("PaletteID", mg_gff::Value::Byte(0));
+    let made = mg_edit::Edit::SetResource { key, data: Some(g.to_bytes().unwrap()) };
+    app.ws.as_mut().unwrap().apply(mg_edit::Command::new("setup", vec![made])).unwrap();
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Waypoint;
+    (app.palette.tiles, app.palette.custom) = (false, true);
+    app.palette.filter = "Gate A".into();
+    let mut h = harness(app, 900.0, 700.0);
+    settle(&mut h);
+    let row = palette_row(&h, "Gate A").rect();
+    right_click_at(&mut h, row.center());
+    let clicked = rows(&h, "Delete");
+    close_menu(&mut h);
+    for menu in [false, true] {
+        // A click on the row: the palette has the keys, its cursor there.
+        palette_row(&h, "Gate A").click();
+        settle(&mut h);
+        press_menu_key(&mut h, menu);
+        assert_eq!(rows(&h, "Delete"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Edit Copy…").next().is_none(), "closed");
+        // (The keys still the palette's: the key opens it again.)
+        press_menu_key(&mut h, menu);
+        assert_eq!(rows(&h, "Delete"), clicked, "again, menu key {menu}");
+        close_menu(&mut h);
+    }
+}

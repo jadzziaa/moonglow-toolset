@@ -3264,6 +3264,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let kinds = std::slice::from_ref(k);
         menu_commands.iter().any(|c| c.fits(kinds))
     });
+    // (The context menu's key: the cursor's row brought into view, its
+    // menu opened as it is drawn.)
+    if ask_menu(ui.ctx(), Keys::Palette) {
+        view.reveal = true;
+    }
     let mut tree = Tree {
         game,
         kind,
@@ -4140,9 +4145,10 @@ impl Tree<'_> {
         let plugins = self.has_plugin_menu;
         let kinds = self.plugin_kind.as_slice();
         use crate::menu::{self, MenuGroup, rulings};
+        let keyed = self.cursor_in(&branch) == Some(None) && menu_asked(ui.ctx(), Keys::Palette);
         if !custom {
             if plugins {
-                mg_uikit::context_menu(&shown.header_response, |ui| {
+                mg_uikit::context_menu_keyed(&shown.header_response, keyed, |ui| {
                     menu::menu_groups(ui, |ui, group| {
                         if group == MenuGroup::Plugins
                             && let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds)
@@ -4175,7 +4181,7 @@ impl Tree<'_> {
             add && node.id.is_some_and(|id| self.module.is_some_and(|m| theirs(m).contains(&id)));
         let mut keys = Vec::new();
         all_under(node, kind, &mut keys);
-        mg_uikit::context_menu(&shown.header_response, |ui| {
+        mg_uikit::context_menu_keyed(&shown.header_response, keyed, |ui| {
             menu::menu_groups(ui, |ui, group| {
                 if group == rulings::NEW_IN_A_CONTAINER {
                     if let Some(label) = new
@@ -4396,7 +4402,8 @@ impl Tree<'_> {
         }
         let (sel, picks, new) = (&self.sel, &mut self.picks, self.new);
         let (commands, viewer_found) = (self.commands, self.viewer_found);
-        mg_uikit::context_menu(&r, |ui| {
+        let keyed = cursor == Some(key) && menu_asked(ui.ctx(), Keys::Palette);
+        mg_uikit::context_menu_keyed(&r, keyed, |ui| {
             use crate::menu::{self, MenuGroup, labels, rulings};
             // Those chosen with it (it alone, where it is not among them).
             let keys = sel.bulk(key);
