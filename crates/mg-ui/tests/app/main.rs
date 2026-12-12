@@ -40,6 +40,7 @@ mod conversation_outliner;
 mod conversation_panels;
 mod conversations;
 mod creature_challenge;
+mod creature_combat;
 mod destination;
 mod dialog_lists;
 mod dialog_looks;

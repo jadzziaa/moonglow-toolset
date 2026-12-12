@@ -5,15 +5,18 @@
 //! Every change also stores the creature's recomputed `MaxHitPoints` and
 //! `ChallengeRating` (in the same undoable command), as Aurora does on OK.
 
+use std::sync::Arc;
+
 use egui::Ui;
 use mg_core::{ResRef, ResType};
 use mg_edit::{Command, Edit, GffPath, lists};
 use mg_gff::{FieldType, Struct, Value};
 use mg_module::palette::BlueprintKind;
 use mg_resman::ResKey;
+use mg_rules::combat::HandKind;
 use mg_rules::creatures::{ABILITIES, modifier};
 use mg_rules::items::part_number;
-use mg_rules::{Challenge, Choice, CreatureSheet, GameData};
+use mg_rules::{Challenge, Choice, Combat, CreatureSheet, GameData};
 use mg_uikit::Controls as _;
 use mg_uikit::scrolling::NestedScroll as _;
 
@@ -189,6 +192,112 @@ fn form_challenge(f: &Form<'_>, ui: &Ui) -> Option<Challenge> {
     }
     ui.data_mut(|d| d.insert_temp(id, kept));
     Some(c)
+}
+
+/// A creature's combat numbers, its gear read as it is now
+/// ([`item_blueprint`]).
+fn combat(game: &GameData, ws: &mg_edit::Workspace, creature: &Struct) -> Combat {
+    let item = |r: ResRef| item_blueprint(Some(ws), game, r);
+    game.combat(creature, &item)
+}
+
+/// The combat numbers of a form's creature as it is now, worked out once
+/// for each state of the module and the game's data (as
+/// [`form_challenge`]): they read and parse every item it wears, which
+/// the Statistics page would otherwise do on every frame it is drawn.
+fn form_combat(f: &Form<'_>, ui: &Ui) -> Option<Arc<Combat>> {
+    type Kept = Vec<((ResKey, GffPath), (u64, u64, (u64, u64)), Arc<Combat>)>;
+    let (game, ws) = (f.app.game.as_deref()?, f.app.ws.as_ref()?);
+    let at = (f.key, f.path.clone());
+    let state = (ws.identity(), ws.revision(), game.generation());
+    let id = egui::Id::unique("creature-combat-of-form");
+    let mut kept: Kept = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    if let Some((.., c)) = kept.iter().find(|(a, s, _)| *a == at && *s == state) {
+        return Some(c.clone());
+    }
+    let c = Arc::new(combat(game, ws, &f.root));
+    kept.retain(|(a, ..)| *a != at);
+    kept.push((at, state, c.clone()));
+    if kept.len() > 4 {
+        kept.remove(0);
+    }
+    ui.data_mut(|d| d.insert_temp(id, kept));
+    Some(c)
+}
+
+/// The Statistics page's Combat section: what the game works out of the
+/// creature's abilities, classes, feats, skills and the items it wears,
+/// each number with its terms under the pointer.
+fn combat_section(f: &Form<'_>, ui: &mut Ui) {
+    let Some(c) = form_combat(f, ui) else { return };
+    crate::widgets::section_heading(ui, "Combat");
+    let row = |ui: &mut Ui, label: &str, value: String, tip: String| {
+        // (The terms under the pointer on the label as on the number.)
+        let l = crate::widgets::field_label(ui, label);
+        let r = ui.label(value);
+        if !tip.is_empty() {
+            l.on_hover_text(&tip);
+            r.on_hover_text(tip);
+        }
+        ui.end_row();
+    };
+    super::form_grid(ui, ("utc-combat", f.key)).labels().spacing([16.0, 4.0]).show(ui, |ui| {
+        row(ui, "Armor class", c.armor_class.value.to_string(), c.armor_class.breakdown());
+        row(ui, "Base attack bonus", signed(c.base_attack), String::new());
+        for h in &c.hands {
+            let kind = match h.kind {
+                HandKind::MainHand => "Main hand",
+                HandKind::OffHand => "Off hand",
+                HandKind::Ranged => "Ranged",
+                HandKind::Unarmed => "Unarmed",
+                HandKind::CreatureWeapon => "Creature weapon",
+            };
+            let label = if h.kind == HandKind::Unarmed {
+                kind.to_string()
+            } else {
+                format!("{kind}: {}", h.weapon)
+            };
+            // (A creature weapon's row has its bonus: the round's attacks
+            // are shared among them, a row of their own below.)
+            let attacks: Vec<String> = if h.kind == HandKind::CreatureWeapon {
+                vec![signed(h.attack.value)]
+            } else {
+                h.attacks.iter().map(|a| signed(*a)).collect()
+            };
+            row(ui, &label, attacks.join("/"), h.attack.breakdown());
+            let d = &h.damage;
+            let tip = [d.bonus.breakdown(), format!("Critical hit {}", d.critical_text())];
+            let tip = tip.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+            row(ui, "Damage", format!("{}, {}", d.text(), d.critical_text()), tip);
+        }
+        if let Some(h) = c.hands.iter().find(|h| h.kind == HandKind::CreatureWeapon) {
+            let tip = "Each attack is made with one of the creature weapons.".to_string();
+            row(ui, "Attacks in a round", h.attacks.len().to_string(), tip);
+        }
+        let names = ["Fortitude", "Reflex", "Will"];
+        let saves: Vec<String> =
+            c.saves.iter().zip(names).map(|(t, n)| format!("{n} {}", signed(t.value))).collect();
+        let tips: Vec<String> = c
+            .saves
+            .iter()
+            .zip(names)
+            .map(|(t, n)| format!("{n}: {}", t.breakdown().replace('\n', ", ")))
+            .collect();
+        row(ui, "Saves", saves.join(", "), tips.join("\n"));
+        if c.spell_resistance.value > 0 {
+            let sr = &c.spell_resistance;
+            row(ui, "Spell resistance", sr.value.to_string(), sr.breakdown());
+        }
+        row(ui, "Hit points", c.hit_points.value.to_string(), c.hit_points.breakdown());
+    });
+    if !c.taken_off.is_empty() {
+        ui.label(format!("Taken off in the game: {}", c.taken_off.join(", ")))
+            .on_hover_text("The creature may not wear them, so the numbers leave them out.");
+    }
+    ui.weak(
+        "Calculated from the creature and its items. A server's scripts, hooks and NWNX may \
+         change these numbers in the game.",
+    );
 }
 
 /// The stored rating as Aurora shows it (fractions below 1); under the
@@ -369,13 +478,15 @@ fn statistics(f: &mut Form<'_>, ui: &mut Ui) {
     // (Ability Scores and Saves, then Armor Class and Hit Points, where
     // the page has two columns, as the Creature board; in one, Ability
     // Scores, Armor Class, Hit Points, Saves, as WideCreature.)
+    // (Combat, what the game works out of them all, last.)
     let columns = mg_uikit::form::form_columns(ui.available_width());
-    let order: [usize; 4] = if columns > 1 { [0, 3, 1, 2] } else { [0, 1, 2, 3] };
+    let order: [usize; 5] = if columns > 1 { [0, 3, 1, 2, 4] } else { [0, 1, 2, 3, 4] };
     mg_uikit::form::FormColumns::new(f.id("utc-statistics")).columns(columns).keys(order).show(
         ui,
-        4,
+        5,
         |ui, s| {
             match order[s] {
+                4 => combat_section(f, ui),
                 0 => {
                     let names = [
                         "Strength",

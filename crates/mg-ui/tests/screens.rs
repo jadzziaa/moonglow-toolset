@@ -3003,10 +3003,32 @@ fn creature_statistics() {
         app.open_module(&path);
         let key = ResKey::parse(name, ResType::UTC).unwrap();
         app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
-        let mut h =
-            Harness::builder().with_size(size).build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        let mut h = Harness::builder()
+            .with_size(size)
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
         h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Statistics");
         shoot(&mut h, &dir, &format!("{name}-statistics-combat"));
+        // Down to the Combat section, under Saves.
+        h.hover_at(egui::pos2(size.x * 0.5, size.y * 0.5));
+        h.run_steps(2);
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -420.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(10);
+        // (The pointer off the page, onto the Log, so no tooltip covers it.)
+        h.hover_at(egui::pos2(size.x * 0.5, size.y - 150.0));
+        h.run_steps(10);
+        shoot(&mut h, &dir, &format!("{name}-statistics-combat-end"));
+        // An armor class's terms, under the pointer.
+        let at = h.query_all_by_label("Armor class").last().map(|n| n.rect().center());
+        let at = at.expect("the Combat section's armor class");
+        h.hover_at(egui::pos2(at.x as f32, at.y as f32));
+        h.run_steps(30);
+        shoot(&mut h, &dir, &format!("{name}-statistics-combat-armor-class"));
     }
 }
 
