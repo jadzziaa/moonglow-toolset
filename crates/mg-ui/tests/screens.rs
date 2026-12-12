@@ -2975,6 +2975,41 @@ fn short_keyed_lists() {
     }
 }
 
+/// The Statistics page of creatures with gear: a gnoll in armor with an
+/// axe and a shield and a bandit with a longsword, in a wide window, and a
+/// wolf with its bite in a narrow one (the Properties panel's width): the
+/// whole page, its Combat section at its end.
+#[test]
+#[ignore]
+fn creature_statistics() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    for (name, size) in [
+        ("nw_gnoll001", egui::vec2(1000.0, 1100.0)),
+        ("nw_bandit001", egui::vec2(1000.0, 1100.0)),
+        ("nw_wolf", egui::vec2(440.0, 1700.0)),
+    ] {
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        let game = app.game.as_deref().unwrap();
+        let data = game.resman.get_named(name, ResType::UTC).unwrap().into_owned();
+        let mut m = mg_module::Module::new();
+        m.set(ResKey::parse(name, ResType::UTC).unwrap(), data);
+        let path = dir.join(format!("{name}-statistics.mod"));
+        m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+        app.open_module(&path);
+        let key = ResKey::parse(name, ResType::UTC).unwrap();
+        app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+        let mut h =
+            Harness::builder().with_size(size).build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Statistics");
+        shoot(&mut h, &dir, &format!("{name}-statistics-combat"));
+    }
+}
+
 /// A placeable's Illuminated box (a brazier's, and a chest's, which has no
 /// light), and a creature's faction: of the PC faction, kept and named so,
 /// and the list opened without it.
