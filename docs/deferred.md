@@ -807,13 +807,14 @@ Nothing open.
   beside Moonglow's, need the game client. (S)
 
 - **An image several MTRs name as their `texture0` is read and uploaded
-  once for each MTR:** `Renderer`'s texture cache keys an entry by the
-  name a mesh asks for, the MTR's, so the ten `*_pel` MTRs of a
-  builder's hak that all name one `texture0` read and upload that image
-  ten times. Deferred as beyond the ask (item 8 was `own_image_mean`'s
+  once for each MTR:** `Renderer`'s texture cache (`Cache::textures`,
+  `renderer.rs`) keys an entry by the name a mesh asks for, the MTR's,
+  and `texture_kept` follows that MTR to its `texture0` (`assets.rs`'s
+  `image_of`), so ten MTRs of a builder's hak that all name one
+  `texture0` read and upload that image ten times (read in the code). Deferred as beyond the ask (item 8 was `own_image_mean`'s
   decode) and because sharing one GPU texture between names changes how
-  `kept.rs` counts texture memory and evicts. Found while measuring item 8,
-  not measured itself. (December 2026)
+  `kept.rs` counts texture memory and evicts. Found by item 8's delegate,
+  not measured. (December 2026)
 
 ## The main window and its panes
 
@@ -1529,12 +1530,13 @@ is not taken for a new gap.
   decoded beside it, as it is** (the orchestrator's ruling, 2026-12-12,
   "item 8: close as measured"): `own_image_mean` in `mg-render`'s
   `renderer.rs` decodes that image whole for one mean. Measured on this
-  machine under the quiet lock, seven runs each: a scene's cold texture
+  machine under the quiet lock, seven runs each (the delegate's figures,
+  not rerun: it deleted its benchmark): a scene's cold texture
   load took median 73.8 ms before and 75.5 ms after a header-only reading
   (4 models), 144.6 and 149.6 ms (33 models, 6 haks), 170.8 and 168.8 ms
   (33 models, 216 haks), the spread of each set 4 to 16 ms; the function
   alone went from 0.4 to 2.6 ms to 0.03 to 0.9 ms a scene. No MTR of the
-  base game takes the path; a builder's 216 haks have 54. The header
+  game's has an own image there to decode; a builder's 216 haks have 54. The header
   readers it took (about 1,000 lines beside `mg-image`'s) also gave a
   file truncated past its header the header's mean where the decode
   failed and gave 1. Not taken; the patch is kept out of the repository.
