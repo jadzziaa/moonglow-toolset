@@ -891,6 +891,34 @@ pub struct GameProgram {
 /// What [`GamePipelines`] are kept by ([`Renderer::game_pipelines`]).
 type GamePipelinesKey = (usize, crate::game::Traits, bool, bool, bool, crate::game::GamePass);
 
+/// The tile run's hypotheses of how the client gives a tile's meshes of one
+/// texture their alpha at night (item 6, paper A; first written for the tile
+/// run on branch tile-order-run). Hidden, for the client-render tests only:
+/// [`TileBucket::Today`], the default, draws as every other render does.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum TileBucket {
+    /// Each model's meshes of the same textures with its first one's alpha,
+    /// animated or not (`model::buckets`): Moonglow's reading (A1, B1).
+    #[default]
+    Today,
+    /// No bucket on the tiles of these models (lower case): each mesh its
+    /// own alpha (A0: the stock tiles, not the run's own control tile,
+    /// whose cards the client was read to bucket).
+    Own { models: Vec<String> },
+    /// A mesh whose alpha an animation keys now, or whose bucket's first
+    /// mesh's is, takes its own alpha, animated (B0); still meshes keep
+    /// their bucket.
+    OwnAnimated,
+    /// A bucket of more than one mesh with its first mesh's alpha as the
+    /// model has it, its animation's alpha left out (B2; B3 draws the same
+    /// on the run's tiles, told apart by the run's control C4).
+    File,
+    /// Every tile's mesh naming `texture` with `alpha`, whatever its model:
+    /// one bucket for the area, its first mesh's alpha (Aa, Ab).
+    Area { texture: String, alpha: f32 },
+}
+
 #[derive(Debug)]
 pub struct Renderer {
     /// Where `Some`, each frame lists there the program pairs the game's
@@ -903,6 +931,11 @@ pub struct Renderer {
     /// program doesn't compile (`docs/shaders-proposal.md`, M1). Off by
     /// default.
     pub game_shaders: bool,
+    /// How tiles' meshes of one texture take their alpha: as the client
+    /// does by Moonglow's reading ([`TileBucket::Today`], the default), or
+    /// by one of the tile run's hypotheses (item 6, paper A's tests only).
+    #[doc(hidden)]
+    pub tile_bucket: TileBucket,
     /// Shiny water is drawn by the game's `vswater`/`fswater` too, where
     /// the game's shaders are on ([`GAME_WATER`] by default: on; off,
     /// Moonglow's own water, for comparing).
@@ -2591,6 +2624,7 @@ impl Renderer {
         Renderer {
             game_programs: None,
             game_shaders: false,
+            tile_bucket: TileBucket::Today,
             game_water: GAME_WATER,
             game_background: false,
             soft_particles: true,
@@ -4121,14 +4155,57 @@ impl Renderer {
                     // meshes of the same textures with the first one's alpha,
                     // and so its blending and `NO_DISCARD`, as the client
                     // draws them in one bucket.)
-                    let lead = if inst.tile || inst.receives_shadows { mesh.bucket } else { j };
-                    let alpha = if lead == j {
+                    // (The tile run's hypotheses, paper A's tests only:
+                    // [`TileBucket`].)
+                    let keyed = |k: usize| {
+                        inst.state
+                            .as_ref()
+                            .and_then(|s| s.meshes.get(k))
+                            .is_some_and(|r| r.alpha.is_some())
+                    };
+                    let lead = match &self.tile_bucket {
+                        TileBucket::Own { models }
+                            if inst.tile
+                                && models.contains(&inst.model.model.name.to_ascii_lowercase()) =>
+                        {
+                            j
+                        }
+                        TileBucket::OwnAnimated
+                            if inst.tile && (keyed(j) || keyed(mesh.bucket)) =>
+                        {
+                            j
+                        }
+                        _ if inst.tile || inst.receives_shadows => mesh.bucket,
+                        _ => j,
+                    };
+                    let today = if lead == j {
                         replaced.and_then(|r| r.alpha).unwrap_or(mesh.material.alpha)
                     } else {
                         let first = inst.state.as_ref().and_then(|s| s.meshes.get(lead));
                         let material =
                             inst.model.meshes.get(lead).map_or(1.0, |m| m.material.alpha);
                         first.and_then(|r| r.alpha).unwrap_or(material)
+                    };
+                    let shared = || {
+                        lead != j
+                            || inst
+                                .model
+                                .meshes
+                                .iter()
+                                .enumerate()
+                                .any(|(k, m)| k != j && m.bucket == j)
+                    };
+                    let alpha = match &self.tile_bucket {
+                        TileBucket::Area { texture, alpha }
+                            if inst.tile
+                                && mesh.material.texture.as_deref() == Some(texture.as_str()) =>
+                        {
+                            *alpha
+                        }
+                        TileBucket::File if inst.tile && shared() => {
+                            inst.model.meshes.get(lead).map_or(1.0, |m| m.material.alpha)
+                        }
+                        _ => today,
                     } * inst.opacity;
                     // (Wholly see-through, or left out (Fade Geometry's): nothing
                     // to draw.)
