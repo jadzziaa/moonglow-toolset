@@ -223,7 +223,7 @@ fn param_line(program: &str, v: f32) -> String {
     let u = uniform(program);
     match (is_vec4(program), v == 0.0) {
         (true, true) => format!("parameter float {u} 0 0 0 0\n"),
-        (true, false) => format!("parameter float {u} {v} {v} {v} 1\n"),
+        (true, false) => format!("parameter float {u} {v} {v} {v} 1.0\n"),
         (false, true) => format!("parameter float {u} 0\n"),
         (false, false) => format!("parameter float {u} {v}\n"),
     }
@@ -793,7 +793,8 @@ fn build(l: &Layout, tag: &str) -> Built {
                 "nw_commale",
                 "Creature List",
                 [at.x, at.y, 0.0],
-                270.0,
+                // (A placement's rotation is the facing less 90 degrees: facing 270.)
+                180.0,
                 &[
                     ("Appearance_Type", Value::Word(*appearance)),
                     ("Phenotype", Value::Int(0)),
@@ -1677,6 +1678,13 @@ fn item6q_module() {
         assert_eq!(c.integer("Appearance_Type"), Some(BODIES[k].0 as i64));
         assert_eq!(c.get("Tag"), Some(&Value::String(BODY_TAGS[k].as_bytes().to_vec())));
         assert_eq!(c.list("Equip_ItemList").map_or(0, <[_]>::len), 0);
+        // (Facing south, towards the camera.)
+        let f = |l: &str| match c.get(l) {
+            Some(&Value::Float(v)) => v,
+            _ => f32::NAN,
+        };
+        let (x, y) = (f("XOrientation"), f("YOrientation"));
+        assert!(x.abs() < 1e-3 && (y + 1.0).abs() < 1e-3, "{k}: orientation ({x}, {y})");
     }
     // Our appearance.2da, not the builder's file.
     let table = String::from_utf8(file("appearance.2da")).unwrap();
@@ -1729,7 +1737,12 @@ fn item6q_moonglow() {
     let l = layout();
     let built = build(&l, "moonglow");
     let to = built.r.dir.clone();
-    let Some(m) = moonglow(&l, &built, "moonglow", &to) else {
+    let before = built.builder.as_deref().map(builder_hashes);
+    let m = moonglow(&l, &built, "moonglow", &to);
+    // (The zeroed override writes copies of the builder's MTRs: never
+    // through a link.)
+    assert_eq!(before, built.builder.as_deref().map(builder_hashes), "the builder's files changed");
+    let Some(m) = m else {
         eprintln!("skipped: no GPU");
         return;
     };
