@@ -420,7 +420,7 @@ fn the_module_tree_s_menus_open_by_the_keys() {
     // cursor comes to.
     h.get_by_label("Creatures (1)").click();
     settle(&mut h);
-    let header_at = h.state().tree_cursor.clone();
+    let header_at = h.state().tree_cursor;
     assert!(header_at.is_some(), "the header's cursor");
     h.state_mut().tree_cursor = None;
     settle(&mut h);

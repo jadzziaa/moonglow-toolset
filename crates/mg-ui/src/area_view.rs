@@ -7295,10 +7295,9 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         let on_ground = view.selection.is_empty() || view.pick(at).is_none();
         view.menu_pos = Some(at);
         view.menu_at = view.area_point(at);
-        view.menu_tile = Some(at)
-            .filter(|_| on_ground)
-            .and_then(|p| crate::tile_select::tile_at(view, p))
-            .filter(|_| view.terrain.is_some());
+        view.menu_tile = (on_ground && view.terrain.is_some())
+            .then(|| crate::tile_select::tile_at(view, at))
+            .flatten();
         at
     });
     mg_uikit::context_menu_keyed_at(response, keyed, |ui| context_menu(app, view, ui));
