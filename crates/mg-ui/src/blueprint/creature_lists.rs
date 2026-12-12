@@ -675,8 +675,10 @@ fn spell_choose_column(
     let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
     let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
     let space = keys.space();
+    let mut drawn = 0..0;
     let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
         keys.scroll(ui, &range);
+        drawn = range.clone();
         for pos in range {
             let &(row, ref name, l) = &spells[shown[pos]];
             let (rect, _) =
@@ -714,6 +716,14 @@ fn spell_choose_column(
             });
         }
     });
+    // Space on the cursor's row scrolled out of view (by the wheel): the
+    // row's cell run unseen, so that it acts as it does where it is drawn.
+    if let Some(pos) = space.filter(|p| !drawn.contains(p) && *p < shown.len()) {
+        let &(row, ref name, l) = &spells[shown[pos]];
+        let cast = if prepares { l + raised } else { l };
+        let mut unseen = ui.new_child(egui::UiBuilder::new().invisible());
+        cell(&mut unseen, &SpellRow { pos, row, l, cast, space }, name);
+    }
     keys.end(ui, out.inner_rect);
 }
 
@@ -1637,7 +1647,27 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
             let texts: Vec<&str> = shown.iter().map(|&i| names[i].text.as_str()).collect();
             let keys_id = egui::Id::unique(("utc-special-keys", key));
             let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Abilities", &texts);
-            let space = keys.space();
+            // A use more of the spell `row` on each, at its own level.
+            let add_use = |row: usize| {
+                let mut out = lists::Outcome::default();
+                for t in targets.iter() {
+                    let mut s = Struct::new(SPECIAL_ID);
+                    s.set("Spell", Value::Word(row as u16));
+                    let level = creature_level(&t.at).min(255) as u8;
+                    s.set("SpellCasterLevel", Value::Byte(level));
+                    s.set("SpellFlags", Value::Byte(1));
+                    let at = t.list("SpecAbilityList").len();
+                    let list = "SpecAbilityList";
+                    out.edits.push(insert(t.key, t.path.clone(), list, at, s));
+                    out.changed += 1;
+                }
+                ("Add special ability", out, "Added to")
+            };
+            // (Space acts on the cursor's row whether or not it is drawn:
+            // the wheel may have scrolled it out of view.)
+            if let Some(c) = keys.space().and_then(|p| shown.get(p)).map(|&i| &names[i]) {
+                change = Some(add_use(c.row));
+            }
             let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
                 keys.scroll(ui, &range);
                 for (pos, &idx) in range.clone().zip(&shown[range]) {
@@ -1646,23 +1676,8 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                     let r = r.on_hover_text("Add a use of it");
                     keys.row(ui, pos, &r);
                     let game = described_by.as_deref();
-                    if described(r, game, "spells", "SpellDesc", c.row).clicked()
-                        || space == Some(pos)
-                    {
-                        // A use more on each, at its own level.
-                        let mut out = lists::Outcome::default();
-                        for t in targets.iter() {
-                            let mut s = Struct::new(SPECIAL_ID);
-                            s.set("Spell", Value::Word(c.row as u16));
-                            let level = creature_level(&t.at).min(255) as u8;
-                            s.set("SpellCasterLevel", Value::Byte(level));
-                            s.set("SpellFlags", Value::Byte(1));
-                            let at = t.list("SpecAbilityList").len();
-                            let list = "SpecAbilityList";
-                            out.edits.push(insert(t.key, t.path.clone(), list, at, s));
-                            out.changed += 1;
-                        }
-                        change = Some(("Add special ability", out, "Added to"));
+                    if described(r, game, "spells", "SpellDesc", c.row).clicked() {
+                        change = Some(add_use(c.row));
                     }
                 }
             });
@@ -1989,7 +2004,7 @@ struct OptionsOut {
     open: Option<(&'static str, usize)>,
 }
 
-/// Aurora's Options for the items selected: Selected Item, Dropable and
+/// Aurora's Options for the items selected: the item selected, Dropable and
 /// Pickpocketable (always there; grayed while nothing is selected, as in
 /// Aurora; mixed where the items differ), and for one item Equip or To
 /// Backpack, and Properties.
@@ -2005,10 +2020,10 @@ fn item_options(
         ui.set_width(ui.available_width());
         crate::widgets::section_heading(ui, "Options");
         let what = match picked {
-            [] => "Selected Item: none (click an item; Ctrl+click adds one, Shift+click a range)"
+            [] => "Selected item: none. Click an item. Ctrl+click adds one, Shift+click a range."
                 .to_string(),
-            [(_, _, e)] => format!("Selected Item: {}", f.entry_name(e, names)),
-            many => format!("Selected Items: {}", many.len()),
+            [(_, _, e)] => format!("Selected item: {}", f.entry_name(e, names)),
+            many => format!("Selected items: {}", many.len()),
         };
         ui.add(egui::Label::new(what).wrap());
         ui.horizontal_wrapped(|ui| {

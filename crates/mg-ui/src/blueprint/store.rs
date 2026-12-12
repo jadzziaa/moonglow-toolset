@@ -267,8 +267,17 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     if let Some(page) = add_items(f, incoming) {
         shown = page;
     }
+    // (One step for each action: edits of one frame under one name, as
+    // Space's Infinite on several rows, undo together.)
+    let mut steps: Vec<(&str, Vec<Edit>)> = Vec::new();
     for (what, edit) in edits {
-        f.app.actions.push(Action::Apply(Command::new(what, vec![edit])));
+        match steps.last_mut() {
+            Some((last, step)) if *last == what => step.push(edit),
+            _ => steps.push((what, vec![edit])),
+        }
+    }
+    for (what, step) in steps {
+        f.app.actions.push(Action::Apply(Command::new(what, step)));
     }
     ui.data_mut(|d| d.insert_temp(shown_id, shown));
 }

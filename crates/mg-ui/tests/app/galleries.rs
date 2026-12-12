@@ -1171,3 +1171,56 @@ fn a_picture_with_nothing_drawn_says_no_picture() {
     });
     assert!(said, "\"No picture\" in Null Human's cell {cell:?}");
 }
+
+/// A whole item's icon grid keeps its Tab stop where the icon chosen is
+/// none of its base item's numbers: the first icon, drawn though the grid
+/// is scrolled down past it (a medium miscellaneous item, icon 255).
+#[test]
+fn a_whole_item_s_icon_grid_keeps_its_tab_stop_scrolled_away() {
+    let Some((mut h, key)) = blueprint_harness("nw_it_mring001", "icons_stop", ResType::UTI) else {
+        return;
+    };
+    page(&mut h, "Appearance");
+    let set = |label: &str, value: mg_gff::Value| mg_edit::Edit::SetField {
+        key,
+        path: mg_edit::GffPath::root(),
+        label: label.into(),
+        value: Some(value),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
+        "Base item, icon",
+        vec![set("BaseItem", mg_gff::Value::Int(29)), set("ModelPart1", mg_gff::Value::Byte(255))],
+    )));
+    settle(&mut h);
+    let icons = |h: &Harness<'_, Moonglow>| -> Vec<(u16, egui::Rect)> {
+        let mut v: Vec<(u16, egui::Rect)> = h
+            .query_all_by_label_contains("Appearance ")
+            .filter_map(|n| {
+                let number =
+                    n.accesskit_node().label()?.strip_prefix("Appearance ")?.parse().ok()?;
+                Some((number, n.rect()))
+            })
+            .collect();
+        v.sort_by_key(|(n, _)| *n);
+        v
+    };
+    let before = icons(&h);
+    assert!(before.iter().all(|(n, _)| *n != 255), "255 is none of the numbers");
+    let (first, rect) = before[0];
+    h.hover_at(rect.center());
+    for _ in 0..30 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -40.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(2);
+    }
+    settle(&mut h);
+    let after = icons(&h);
+    let second = before[1].0;
+    assert!(after.iter().all(|(n, _)| *n != second), "scrolled past the first line: {after:?}");
+    assert!(after.iter().any(|(n, _)| *n == first), "the first icon, the Tab stop, still drawn");
+}

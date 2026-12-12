@@ -214,7 +214,8 @@ fn a_capital_letter_chooses_one_row_not_a_range() {
 
 /// A store's Inventory: Tab from Find goes to the tree and on to the
 /// contents, never to a row, its Remove or its Infinite; Space turns
-/// Infinite on and off for the row chosen, as its check box does.
+/// Infinite on and off for the row chosen, as its check box does, and for
+/// several rows chosen in one step of Undo.
 #[test]
 fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
     let Some((mut h, key)) = blueprint_harness("nw_storebar01", "c_store_keys", ResType::UTM)
@@ -269,6 +270,21 @@ fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
         type_then_space(&mut h, "l", split);
         assert_eq!(infinite(&mut h), after, "a space in a name typed (split {split})");
     }
+    // Space on two rows chosen (Shift+Down from the first) sets both, one
+    // step: one Ctrl+Z undoes both.
+    h.key_press(egui::Key::Home);
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::Space);
+    h.event(egui::Event::Text(" ".into()));
+    settle(&mut h);
+    let both = infinite(&mut h);
+    let on = 1 - after[0].min(1);
+    assert_eq!(both[..2], [on, on], "Space set both rows chosen: {both:?}");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    settle(&mut h);
+    assert_eq!(infinite(&mut h), after, "one Ctrl+Z undid both");
     // Shift+F10 opens the row's menu, as a right click does.
     assert!(!has_menu_row(&h, "Cut"), "no menu yet");
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
@@ -326,6 +342,99 @@ fn feats_and_spells_are_one_stop_and_space_ticks() {
     h.key_press(egui::Key::Space);
     settle(&mut h);
     assert_eq!(known(&mut h), before, "Space takes it away again");
+}
+
+/// The rows of a list drawn in the page `name`: its check boxes (a
+/// spell's) or its selectable rows (an ability's to add), top to bottom.
+fn list_rows(h: &Harness<'_, Moonglow>, name: &str, role: egui::accesskit::Role) -> Vec<String> {
+    let mut rows: Vec<(f32, String)> = (in_page(h, name)
+        .query_all(egui_kittest::kittest::by().role(role)))
+    .filter(|n| n.accesskit_node().toggled().is_some())
+    .filter_map(|n| Some((n.rect().top(), n.accesskit_node().label()?.to_string())))
+    .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, l)| l).collect()
+}
+
+/// Space on the cursor's row of a creature's Spells and of its Special
+/// Abilities to add, after the wheel has scrolled the row out of view (so
+/// the list does not draw it), acts on it as it does in view.
+#[test]
+fn space_acts_on_the_cursor_s_row_scrolled_out_of_view() {
+    use egui::accesskit::Role;
+    let Some((mut h, key)) = blueprint_harness("db_tanarukk_do", "c_space_unseen", ResType::UTC)
+    else {
+        return;
+    };
+    h.run();
+    // Space at the first row in view, then with it scrolled away.
+    let space_in_and_out = |h: &mut Harness<'_, Moonglow>, name: &str, role: Role| {
+        let first = list_rows(h, name, role);
+        let row = in_page(h, name)
+            .query_all(egui_kittest::kittest::by().role(role).label(first[0].as_str()))
+            .next()
+            .unwrap()
+            .rect();
+        // (The click gives the list the keys and acts on the row once.)
+        in_page(h, name)
+            .query_all(egui_kittest::kittest::by().role(role).label(first[0].as_str()))
+            .next()
+            .unwrap()
+            .click();
+        settle(h);
+        h.key_press(egui::Key::Home);
+        settle(h);
+        let in_view = list_rows(h, name, role);
+        let home = in_view[0].clone();
+        h.hover_at(row.center());
+        for _ in 0..40 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -1.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+        }
+        // (The pointer away: the keys are the list's by its focus.)
+        h.hover_at(egui::pos2(5.0, 5.0));
+        settle(h);
+        assert!(!list_rows(h, name, role).contains(&home), "{name}: {home} scrolled out of view");
+        assert_eq!(
+            focused(h).0,
+            name.split(' ').next_back().unwrap(),
+            "{name}: the list keeps the keys"
+        );
+        home
+    };
+    // Spells: the sorcerer's known spells, every level.
+    page(&mut h, "Spells");
+    h.run();
+    let known = |h: &mut Harness<'_, Moonglow>| {
+        let classes = field(h, &key).list("ClassList").unwrap().to_vec();
+        let sorcerer = classes.iter().find(|c| c.integer("Class") == Some(9)).unwrap();
+        (0..10)
+            .map(|l| sorcerer.list(&format!("KnownList{l}")).map_or(0, <[_]>::len))
+            .sum::<usize>()
+    };
+    let home = space_in_and_out(&mut h, "Spells", Role::CheckBox);
+    let before = known(&mut h);
+    h.key_press(egui::Key::Space);
+    settle(&mut h);
+    let after = known(&mut h);
+    assert_eq!(after.abs_diff(before), 1, "Space ticked {home} out of view: {before} to {after}");
+    // Special Abilities: a use more of the ability at the cursor.
+    page(&mut h, "Special Abilities");
+    h.run();
+    let uses =
+        |h: &mut Harness<'_, Moonglow>| field(h, &key).list("SpecAbilityList").unwrap().to_vec();
+    space_in_and_out(&mut h, "Special Abilities", Role::Button);
+    let before = uses(&mut h);
+    h.key_press(egui::Key::Space);
+    settle(&mut h);
+    let after = uses(&mut h);
+    assert_eq!(after.len(), before.len() + 1, "Space added a use out of view");
 }
 
 /// Module Properties' haks in use are one stop of Tab: with the keyboard

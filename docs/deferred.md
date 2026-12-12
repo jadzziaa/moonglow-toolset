@@ -910,28 +910,6 @@ Nothing open.
   their own inside) keep egui's sizing, which can grow by the scroll
   bar's width once. (S) (Troubletcat's report, October 2026)
 
-- **The forms' Interface nits left after 5.13.0** (Interface's review of
-  the forms work, 2026-12-02; deferred for time: the owner's release that
-  night, by the orchestrator's word; `keep_wheel` and a disabled or
-  wheel-off scroll, the store's column cut in a short view, and the
-  nested-scroll sweep's reach were done 2026-12-12, see the log):
-  - Before the forms work: the creature's equipment label "Selected
-    Item: none (click an item; Ctrl+click…)" (`creature_lists.rs`) has a
-    semicolon and a title-case "Item" in a label, against the style
-    guide.
-  - Space on a list's cursor row scrolled out of view does nothing: the
-    creature's lists act on it only inside the range `show_rows` draws
-    (`creature_lists.rs`, the classes, skills, special abilities and
-    spells lists; Feats is fine).
-  - Space on several of a store's rows makes one Undo step a row
-    (`store.rs`, the Infinite toggle); Delete is rightly one.
-  - The Tab wrap (`widgets.rs`, the dialog on top) is untested in two
-    cases: with nothing focused in the main window and a tool window
-    open, Tab goes into the tool window; and a focusable widget made
-    after the top dialog in the same frame can take the forward wrap.
-    The item's icon grid (`item.rs`) has no Tab stop where the icon
-    chosen is not among the base item's numbers and cell 0 is out of
-    view.
 - **Aurora raises a creature's hit points to one a level as its
   Creature Properties open** (a wizard 30 with 20 base hit points shows
   30 on Statistics, and its challenge rating counts 30). Moonglow keeps

@@ -660,10 +660,13 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
         let first = ((clip.top() - grid.top()) / step.y).floor().max(0.0) as usize;
         let last = (((clip.bottom() - grid.top()) / step.y).ceil().max(0.0) as usize).min(lines);
         // (The icon chosen and the one the arrows went to are drawn out of
-        // sight too: the grid's Tab stop, and the one to scroll to.)
+        // sight too: the grid's Tab stop, and the one to scroll to; where
+        // the icon chosen is none of these numbers, the first, the Tab
+        // stop then.)
         let chosen_at = numbers.iter().position(|&n| i64::from(n) == current);
         let shown = first * per..(last * per).min(numbers.len());
-        let extra = [chosen_at, refocus].into_iter().flatten();
+        let stop = chosen_at.or(Some(0));
+        let extra = [stop, refocus].into_iter().flatten();
         let extra: Vec<usize> =
             extra.filter(|i| *i < numbers.len() && !shown.contains(i)).collect();
         for i in shown.chain(extra) {

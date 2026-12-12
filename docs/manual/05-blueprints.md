@@ -1988,7 +1988,8 @@ If a domain or school is left **Not set**, the game chooses it.
   - the arrows choose a row;
   - **Delete** removes the rows selected, in one step. On the equipment,
     it unequips the slot at the cursor;
-  - **Space** turns a store item's Infinite on or off;
+  - **Space** turns a store item's Infinite on or off. On several rows
+    selected, it sets them all in one step;
   - **Shift+F10** opens the row's menu (Cut, Copy, Properties, and so on)
     under it.
 - **Several items at once:** Ctrl+click adds an item to the selection
@@ -2015,7 +2016,7 @@ If a domain or school is left **Not set**, the game chooses it.
   - If none goes in that slot, nothing changes, and the Log says so.
   - (Aurora selects one item at a time.)
 - **Dropable and Pickpocketable:** under the palette, as in Aurora's
-  inventory, **Options** shows the item selected (**Selected Item**) and
+  inventory, **Options** shows the item selected (**Selected item**) and
   its **Dropable** and **Pickpocketable** boxes.
   - The boxes are grayed until you click an item, equipped or in the
     backpack.
