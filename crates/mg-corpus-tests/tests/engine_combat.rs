@@ -478,15 +478,32 @@ fn attack_probes(game: &GameData) -> Vec<Probe> {
         monk("monk20_unarmed", 20, 14),
         Probe { classes: vec![(5, 25)], ..monk("monk25_unarmed", 25, 14) },
         with(
-            Probe { classes: vec![(4, 16)], ..f("claws16") },
+            Probe { classes: vec![(4, 16)], feats: vec![289], ..f("claws16") },
             vec![(0x4000, item(69, vec![property(77, 0, 19, 3)]))],
         ),
         with(
-            Probe { classes: vec![(4, 24)], ..f("claws24") },
+            Probe { classes: vec![(4, 16)], feats: vec![289], ..f("claws16_enh2") },
+            vec![(0x4000, item(69, vec![property(77, 0, 19, 3), enh(2)]))],
+        ),
+        with(
+            Probe { classes: vec![(4, 16)], feats: vec![289], ..f("claws16_atk2") },
+            vec![(0x4000, item(69, vec![property(77, 0, 19, 3), atk(2)]))],
+        ),
+        with(
+            Probe { classes: vec![(4, 16)], feats: vec![289, 291], ..f("claws16_focus") },
             vec![(0x4000, item(69, vec![property(77, 0, 19, 3)]))],
         ),
         with(
-            f("claws_bite"),
+            Probe { classes: vec![(4, 24)], feats: vec![289], ..f("claws24") },
+            vec![(0x4000, item(69, vec![property(77, 0, 19, 3)]))],
+        ),
+        // (Without Creature Weapon Proficiency.)
+        with(
+            Probe { classes: vec![(4, 16)], ..f("claws16_unskilled") },
+            vec![(0x4000, item(69, vec![property(77, 0, 19, 3)]))],
+        ),
+        with(
+            feats("claws_bite", vec![289]),
             vec![
                 (0x4000, item(69, vec![property(77, 0, 19, 3)])),
                 (0x8000, item(69, vec![property(77, 0, 19, 3)])),
@@ -618,7 +635,8 @@ const READ_NWNX: [&str; 5] =
 /// Dexterity (but with Uncanny Dodge) and dodge bonuses (NWNX's `GetArmorClassVersus` on a
 /// creature just made); NWNX's attack bonus leaves out a creature
 /// weapon's own (it reads the creature as unarmed), and its attacks in a
-/// round Haste's (`HASTED_BONUS_ATTACKS`, added as the round is fought).
+/// round those the round adds as it is fought (Haste's):
+/// `attacks_in_a_fight_match_nwnx` counts them in a fight.
 fn ours(c: &Combat, uncanny: bool) -> Vec<i32> {
     let main = c.hands.first();
     let off = c.hands.iter().find(|h| h.kind == HandKind::OffHand);
@@ -631,7 +649,6 @@ fn ours(c: &Combat, uncanny: bool) -> Vec<i32> {
         }
         v
     };
-    let hasted = |h: &Hand| h.attack.notes.iter().any(|n| n.starts_with("Haste")) as usize;
     let ac = &c.armor_class;
     let dex = ac.part("Dexterity") + ac.part("Dexterity (held by the armor)");
     let dodge: i32 =
@@ -646,8 +663,8 @@ fn ours(c: &Combat, uncanny: bool) -> Vec<i32> {
         c.hit_points.value,
         main.map_or(0, attack),
         off.map_or(0, attack),
-        main.map_or(0, |h| (h.attacks.len() - hasted(h)) as i32),
-        main.map_or(0, |h| (h.attacks.len() - hasted(h)) as i32),
+        main.map_or(0, |h| (h.attacks.len() - h.extra) as i32),
+        main.map_or(0, |h| (h.attacks.len() - h.extra) as i32),
         ac.value - if uncanny { 0 } else { dex.max(0) } - dodge,
     ]
 }
@@ -761,8 +778,11 @@ fn run_with_nwnx(root: &Path, user: &Path, module: &str, home: &Path, timeout: D
         home.display().to_string().replace('\\', "/")
     );
     std::fs::write(project.join("moonglow.toml"), team).unwrap();
-    std::fs::write(project.join("nwnx.env"), "NWNX_CORE_SKIP_ALL=y\nNWNX_CREATURE_SKIP=n\n")
-        .unwrap();
+    std::fs::write(
+        project.join("nwnx.env"),
+        "NWNX_CORE_SKIP_ALL=y\nNWNX_CREATURE_SKIP=n\nNWNX_DAMAGE_SKIP=n\n",
+    )
+    .unwrap();
     let p = mg_module::project_file::ProjectFile::read(&project);
     let resolved = mg_module::nwnx::resolve(&p, &Default::default());
     assert!(!resolved.failed(), "{:?}", resolved.notes);
@@ -929,5 +949,193 @@ fn attack_bonuses_match_nwnx() {
     let columns = READ.len() + READ_NWNX.len();
     let (compared, wrong) = compare(&game, &creatures, &items, &engine, columns);
     eprintln!("{compared} creatures compared with NWNX, {} numbers differ", wrong.len());
+    assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// With NWNX: the attacks each creature makes in a fight, read as they are
+/// made (`NWNX_Damage`'s attack event: the attack's kind and its to-hit
+/// modifier), against a plain fighter that cannot die: the size, a
+/// creature weapon's own bonuses and Haste's attack, which the readers
+/// above leave out, are counted here as they are in a fight.
+#[cfg(target_os = "linux")]
+#[test]
+fn attacks_in_a_fight_match_nwnx() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let Some(home) = crate::common::nwnx_home() else { return };
+    let compiler = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("engine_combat_fight");
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
+    let fighting = [
+        "versus",
+        "longsword",
+        "longsword_enh2",
+        "halfling_dagger",
+        "longsword_haste",
+        "claws_bite",
+        "claws16",
+        "claws16_enh2",
+        "claws16_atk2",
+        "claws16_focus",
+        "claws16_unskilled",
+        "two_light_twf_ambi_itwf",
+        "doubleaxe_twf",
+        "fighter20",
+        "monk10_unarmed",
+        "halfling",
+        "plot_longsword_penalty2",
+    ];
+    let probes: Vec<Probe> =
+        attack_probes(&game).into_iter().filter(|p| fighting.contains(&p.name.as_str())).collect();
+    let (creatures, items) = build(&game, &probes, "mgf_");
+    let user = dir.join("server");
+    std::fs::create_dir_all(&user).unwrap();
+    std::fs::write(
+        user.join("nwnx_damage.nss"),
+        std::fs::read(home.join("NWScript/nwnx_damage.nss")).unwrap(),
+    )
+    .unwrap();
+    // The attack event's script: the attacker's name, the attack's
+    // number in the round, its kind and its to-hit modifier.
+    let event = "#include \"nwnx_damage\"\nvoid main()\n{\n    \
+                 struct NWNX_Damage_AttackEventData d = NWNX_Damage_GetAttackEventData();\n    \
+                 WriteTimestampedLogEntry(\"MG_A \" + GetLocalString(OBJECT_SELF, \"MG_N\") + \"=\" + \
+                 IntToString(d.iAttackNumber) + \",\" + IntToString(d.iWeaponAttackType) + \",\" + \
+                 IntToString(d.iToHitModifier) + \",\" + IntToString(d.iAttackType) + \",\" + \
+                 IntToString(d.iAttackResult) + \",\" + IntToString(d.iToHitRoll) + \",\" + \
+                 IntToString(d.iBase) + \",\" + IntToString(d.iSlash) + \",\" + IntToString(d.iPierce) + \",\" + \
+                 IntToString(d.iBludgeoning) + \",\" + IntToString(d.iMagical));\n}\n";
+    std::fs::write(user.join("mg_atk.nss"), event).unwrap();
+    let out = std::process::Command::new(&compiler)
+        .current_dir(&user)
+        .args(["-o", "mg_atk.ncs", "mg_atk.nss"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut extra = vec![(
+        ResKey::new(r("mg_atk"), ResType::NCS),
+        std::fs::read(user.join("mg_atk.ncs")).unwrap(),
+    )];
+    let mut names = Vec::new();
+    for (i, (name, utc)) in creatures.iter().enumerate() {
+        let resref = r(&format!("mgf_c{i}"));
+        let mut utc = without_scripts(utc.clone());
+        utc.set("TemplateResRef", Value::resref(resref));
+        let mut g = Gff::new(*b"UTC ");
+        g.root = utc;
+        extra.push((ResKey::new(resref, ResType::UTC), g.to_bytes().unwrap()));
+        names.push((name.clone(), resref));
+    }
+    for (resref, uti) in &items {
+        let mut g = Gff::new(*b"UTI ");
+        g.root = uti.clone();
+        extra.push((ResKey::new(*resref, ResType::UTI), g.to_bytes().unwrap()));
+    }
+    // Each creature fights its own target, a few meters from the others.
+    let versus = names[0].1;
+    let mut script = format!(
+        "#include \"nwnx_damage\"\n\
+         void F(string r, string n, int i)\n{{\n    \
+         location s = GetStartingLocation();\n    \
+         vector v = GetPositionFromLocation(s) + Vector(IntToFloat(i % 4) * 5.0, IntToFloat(i / 4) * 5.0, 0.0);\n    \
+         object a = GetAreaFromLocation(s);\n    \
+         object t = CreateObject(OBJECT_TYPE_CREATURE, \"{versus}\", Location(a, v, 0.0));\n    \
+         SetImmortal(t, TRUE);\n    \
+         ChangeToStandardFaction(t, STANDARD_FACTION_COMMONER);\n    \
+         object o = CreateObject(OBJECT_TYPE_CREATURE, r, Location(a, v + Vector(1.5, 0.0, 0.0), 180.0));\n    \
+         SetLocalString(o, \"MG_N\", n);\n    \
+         ChangeToStandardFaction(o, STANDARD_FACTION_HOSTILE);\n    \
+         AssignCommand(o, ActionAttack(t));\n}}\n\
+         void main()\n{{\n    NWNX_Damage_SetAttackEventScript(\"mg_atk\");\n"
+    );
+    for (i, (name, resref)) in names.iter().enumerate().skip(1) {
+        script += &format!("    F(\"{resref}\", \"{name}\", {i});\n");
+    }
+    script += "    DelayCommand(25.0, WriteTimestampedLogEntry(\"MG_DONE\"));\n}\n";
+    let module = "mg_fight";
+    probe_module(&root, &user, module, &script, &[], &extra);
+    let log = run_with_nwnx(&root, &user, module, &home, Duration::from_secs(300));
+
+    // What each made: its attacks' modifiers by kind, from its second
+    // round (its first, as it steps up to its target, 4 lower). An
+    // attack of opportunity takes one of the round's places (its bonus
+    // aside), and the "unarmed extra" (type 8) is what an unarmed
+    // creature makes in its stead: seen only in rounds with one.
+    let mut seen: HashMap<String, std::collections::BTreeSet<(&str, i32)>> = HashMap::new();
+    let mut rounds: HashMap<String, usize> = HashMap::new();
+    let mut raw: HashMap<String, Vec<Vec<i32>>> = HashMap::new();
+    let mut most: HashMap<String, usize> = HashMap::new();
+    for l in log.lines() {
+        let Some(at) = l.find("MG_A ") else { continue };
+        let Some((name, v)) = l[at + 5..].trim().split_once('=') else { continue };
+        // (Number in the round, kind, to-hit modifier, attack type.)
+        let v: Vec<i32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        raw.entry(name.to_string()).or_default().push(v.clone());
+        let [number, kind, modifier, special, ..] = v[..] else { continue };
+        let round = rounds.entry(name.to_string()).or_default();
+        *round += usize::from(number == 1);
+        if kind == 8 || *round < 2 {
+            continue;
+        }
+        // An attack of opportunity takes one of the round's places.
+        let m = most.entry(name.to_string()).or_default();
+        *m = (*m).max(number as usize);
+        if special != 0 {
+            continue;
+        }
+        let kind = match kind {
+            1 => "main hand",
+            2 => "off hand",
+            3..=5 => "creature weapon",
+            7 => "unarmed",
+            6 => "extra",
+            _ => "other",
+        };
+        seen.entry(name.to_string()).or_default().insert((kind, modifier));
+    }
+    let read = |resref: ResRef| -> Option<Struct> {
+        if let Some((_, s)) = items.iter().find(|(r, _)| *r == resref) {
+            return Some(s.clone());
+        }
+        Some(Gff::read(&game.resman.get(&ResKey::new(resref, ResType::UTI)).ok()?).ok()?.root)
+    };
+    let mut wrong = Vec::new();
+    for (name, utc) in creatures.iter().skip(1) {
+        let c = game.combat(utc, &read);
+        let mut ours = std::collections::BTreeSet::new();
+        for h in &c.hands {
+            let kind = match h.kind {
+                HandKind::MainHand | HandKind::Ranged => "main hand",
+                HandKind::OffHand => "off hand",
+                HandKind::CreatureWeapon => "creature weapon",
+                HandKind::Unarmed => "unarmed",
+            };
+            for (i, &a) in h.attacks.iter().enumerate() {
+                ours.insert((if i < h.extra { "extra" } else { kind }, a));
+            }
+        }
+        let theirs = seen.remove(name).unwrap_or_default();
+        // (An attack of opportunity takes the place of one of the round's,
+        // so each of ours need not be seen; the round's attacks are
+        // counted instead.)
+        let count: usize = c
+            .hands
+            .iter()
+            .filter(|h| h.kind != HandKind::CreatureWeapon)
+            .chain(c.hands.iter().find(|h| h.kind == HandKind::CreatureWeapon))
+            .map(|h| h.attacks.len())
+            .sum();
+        let most = most.get(name).copied().unwrap_or(0);
+        if !theirs.is_subset(&ours) || most != count {
+            let made = raw.get(name).map(|v| format!("{v:?}")).unwrap_or_default();
+            wrong.push(format!(
+                "{name}: the engine's {theirs:?} ({most} a round), ours {ours:?} ({count}); made {made}"
+            ));
+        }
+    }
+    eprintln!("{} creatures fought, {} differ", creatures.len() - 1, wrong.len());
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
 }

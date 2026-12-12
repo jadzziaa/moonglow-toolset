@@ -1776,7 +1776,13 @@ A creature's editor has these pages:
     not count.
   - A creature with **Plot** set takes no decrease from its items:
     their lower armor class, abilities, saves, and attack penalties do
-    not count.
+    not count. The tooltip says so where an item's decrease is left out.
+  - A creature weapon needs the Creature Weapon Proficiency feat. Without
+    it, the game takes the creature weapons off and the creature fights
+    unarmed.
+  - Haste adds one attack at the first attack's bonus. A creature's first
+    round in a fight, as it closes in, is 4 lower; the section does not
+    show it.
   - An immobile creature (movement rate Immobile) that wears any item
     has a Dexterity of 3.
   - An ability is not lower than 3, also after the race's adjustment.

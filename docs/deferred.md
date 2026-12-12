@@ -153,8 +153,9 @@ Size: S (an hour or two), M (a day or so), L (several days).
   when every hand was asked of every creature; asked only of the hand
   there is (melee or ranged by the weapon, the off hand only with a
   weapon in it) it does not; `GetAC` leaves out the size and the Dodge feat;
-  NWNX's attack bonus reads a creature with creature weapons as
-  unarmed, its attacks in a round leave out Haste's, and
+  NWNX's attack bonus leaves out a creature weapon's own enhancement,
+  attack bonus and Weapon Focus (which count in a fight: measured with
+  NWNX_Damage's attack events), its attacks in a round leave out Haste's, and
   `GetArmorClassVersus` on a creature just made is the flat-footed
   armor class; a run takes about 20 seconds for the server to start and a
   few seconds a creature; the numbers are those after the creature's

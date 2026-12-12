@@ -4,14 +4,15 @@ title: "NWN:EE engine combat formulas measured (BR101)"
 description: "What the NWN:EE engine was measured to compute for a creature's armor class, attacks, saves, SR and hit points, where it departs from the rules text, and how its script/NWNX readers differ."
 tags: [rules]
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-12T21:48:56Z }
+generated: { by: agdb/0.2.0, at: 2026-12-12T22:47:58Z }
 touches: [crates/mg-rules/src/combat.rs, crates/mg-corpus-tests/tests/engine_combat.rs]
 asks:
   - How does the game compute Tumble or monk armor class?
   - "Why does GetAC differ from the Combat section's armor class?"
   - "Why does an item's +20 saving throw bonus not count?"
   - How are attacks per round counted past level 20 or with creature weapons?
-fingerprint: v2-16e68d987d38a1d7
+  - Why does an unarmed creature make an extra attack in a fight?
+fingerprint: v2-ca03a1de85a02a6e
 created: 2026-12-12
 author: August
 ---
@@ -24,6 +25,7 @@ Measured with nwserver probes in engine_combat.rs (Dec 2026), not from the rules
 - An item saves property over +12 counts NOTHING (+12 counts, +13..+20 dropped); two items add up to the +20 limit.
 - Plot creatures ignore their items' decreases (AC, ability, saves, attack penalty).
 - Immobile creature (WalkRate 1) wearing any item: Dex counts as 3. Abilities floor at 3 after racial adjustment.
-- BAB past 20: +1 per 2 levels; attacks per round use the first-20-levels BAB only. Creature weapons: BAB count of attacks. Crossbows: full attacks without Rapid Reload. Double weapon's other end is a light offhand.
-- Readers: GetAC excludes size and the Dodge feat; NWNX_Creature_GetAttackBonus excludes size and reads creature-weapon creatures as unarmed; NWNX GetAttacksPerRound excludes Haste's extra attack; GetArmorClassVersus on a fresh creature = flat-footed (Uncanny Dodge keeps Dex), with size.
+- BAB past 20: +1 per 2 levels; attacks per round use the first-20-levels BAB only. Creature weapons: BAB count of attacks; they need Creature Weapon Proficiency (feat 289, baseitems ReqFeat0), else the game unequips them and the creature fights unarmed; their own enhancement/AB/Weapon Focus count in a fight. Crossbows: full attacks without Rapid Reload. Double weapon's other end is a light offhand.
+- Readers: GetAC excludes size and the Dodge feat; NWNX_Creature_GetAttackBonus excludes size and a creature weapon's own enhancement/AB/focus (they count in a fight); NWNX GetAttacksPerRound excludes Haste's extra attack; GetArmorClassVersus on a fresh creature = flat-footed (Uncanny Dodge keeps Dex), with size.
 - NWNX GetAttackBonus crashed nwserver when every hand was asked; ask melee/ranged by the right weapon, offhand only with a non-shield weapon.
+- Fights (NWNX_Damage attack event, NWNX_DAMAGE_SKIP=n; attacks_in_a_fight_match_nwnx): first round is 4 lower (closing in); an attack of opportunity (iAttackType 65002) takes a slot of the round, and an unarmed creature then makes an "unarmed extra" (iWeaponAttackType 8) in its stead - not an extra attack per round. Haste's attack is type 6 at the first attack's bonus. Count a round's slots as the max iAttackNumber over non-type-8 events.

@@ -206,6 +206,10 @@ pub struct Hand {
     pub attack: Total,
     /// The attack bonus of each attack of a round.
     pub attacks: Vec<i32>,
+    /// How many of `attacks`, first, the round adds as it is fought
+    /// (Haste's): not in the creature's count of attacks (NWNX's
+    /// `GetAttacksPerRound`).
+    pub extra: usize,
     pub damage: Damage,
 }
 
@@ -366,8 +370,9 @@ impl GameData {
                 entry.resref("EquippedRes").and_then(item)
             };
             let Some(it) = it else { continue };
-            // (Creature weapons and hides are the creature's own.)
-            if entry.id < slot::CREATURE_WEAPONS[0] && self.wear_problem(creature, &it).is_some() {
+            // (A creature weapon too: without Creature Weapon Proficiency
+            // the creature fights unarmed, measured.)
+            if self.wear_problem(creature, &it).is_some() {
                 off.push(self.item_name(&it));
                 continue;
             }
@@ -392,7 +397,7 @@ impl GameData {
         let in_slot = |s: u32| worn.iter().find(|w| w.slot == s);
 
         // A plot creature's items lower nothing (measured: armor class,
-        // abilities and saves; their attack penalties taken as those).
+        // abilities, saves and attack bonus).
         let plot = creature.integer("Plot").is_some_and(|p| p != 0);
         // Abilities, with the items' bonuses (they add up, to the limit).
         let limit = 12;
@@ -452,7 +457,7 @@ impl GameData {
         // measured.)
         let level = sheet.classes.iter().fold(0u32, |all, &(_, l)| all.saturating_add(l));
         let epic = i32::try_from(level.saturating_sub(19) / 2).unwrap_or(i32::MAX);
-        let hands = self.hands(&HandInputs {
+        let mut hands = self.hands(&HandInputs {
             sheet: &sheet,
             worn: &worn,
             mods,
@@ -510,7 +515,7 @@ impl GameData {
         } else {
             0
         };
-        let saves: [Total; 3] = std::array::from_fn(|i| {
+        let mut saves: [Total; 3] = std::array::from_fn(|i| {
             let mut t = Total::default();
             t.add("Base", stats.saves_base[i]);
             t.add("Sacred Defense", sacred);
@@ -565,6 +570,24 @@ impl GameData {
         hit_points.add("Deathless Vigor", if has(feat::DEATHLESS_VIGOR) { vigor } else { 0 });
         if hit_points.value < 1 {
             hit_points.value = 1;
+        }
+
+        // Where a plot creature's items would have lowered a number, it
+        // says so.
+        let lowers = |props: &[u16]| {
+            plot && worn
+                .iter()
+                .any(|w| w.value.properties.iter().any(|p| props.contains(&p.property)))
+        };
+        let plot_note = || "Plot: its items' penalties count nothing".to_string();
+        if lowers(&[prop::DECREASE_AC, prop::DECREASE_ABILITY]) {
+            armor_class.notes.push(plot_note());
+        }
+        if lowers(&[prop::REDUCED_SAVES, prop::REDUCED_SAVES_SPECIFIC, prop::DECREASE_ABILITY]) {
+            saves.iter_mut().for_each(|t| t.notes.push(plot_note()));
+        }
+        if lowers(&[prop::ATTACK_PENALTY, prop::TO_HIT_PENALTY, prop::DECREASE_ABILITY]) {
+            hands.iter_mut().for_each(|h| h.attack.notes.push(plot_note()));
         }
 
         Combat {
@@ -831,12 +854,14 @@ impl GameData {
         let mut attacks: Vec<i32> = (0..count.max(1)).map(|i| attack.value - i * step).collect();
         // Haste: more at the first attack's bonus, in the hand that
         // leads.
+        let mut extra = 0;
         if h.hasted && kind != HandKind::OffHand {
             let more = self.ruleset_int("HASTED_BONUS_ATTACKS", 1).max(0);
-            for _ in 0..more {
-                attacks.insert(0, attack.value);
-            }
-            attack.notes.push(format!("Haste: {} more attack at the first one's bonus", more));
+            extra += more as usize;
+            attack.notes.push(format!("Haste: {more} more attack at the first one's bonus"));
+        }
+        for _ in 0..extra {
+            attacks.insert(0, attack.value);
         }
 
         // Damage.
@@ -918,7 +943,7 @@ impl GameData {
         damage.multiplier = crate::row(int("CritHitMult").unwrap_or(2).into()).max(1);
 
         let weapon = w.map_or_else(|| "Unarmed".to_string(), |w| self.item_name(&w.item));
-        Hand { kind, weapon, attack, attacks, damage }
+        Hand { kind, weapon, attack, attacks, extra, damage }
     }
 
     /// Whether the off hand's weapon is a light one: smaller than the
@@ -1049,8 +1074,9 @@ mod tests {
 
     /// A fighter's and a monk's tables, a medium and a small appearance,
     /// armor of class 0, 4 and 8, a longsword, a shortsword, a greatsword,
-    /// a large shield, boots and rings, and the cost tables their
-    /// properties name.
+    /// a large shield, boots, rings, gloves (row 7), a double axe (8) and
+    /// a claw (9, which needs Creature Weapon Proficiency), and the cost
+    /// tables their properties name.
     const TABLES: [(&str, &str); 13] = [
         (
             "classes",
@@ -1072,15 +1098,18 @@ mod tests {
             "baseitems",
             "label Name WeaponWield WeaponType WeaponSize RangedWeapon NumDice DieToRoll CritThreat \
              CritHitMult AC_Enchant BaseAC ModelType WeaponFocusFeat WeaponSpecializationFeat \
-             WeaponImprovedCriticalFeat WeaponFinesseMinimumCreatureSize IsMonkWeapon AmmunitionType\n\
-             0 shortsword **** **** 1 2 **** 1 6 2 2 4 0 2 90 **** **** 2 **** ****\n\
-             1 longsword **** **** 3 3 **** 1 8 2 2 4 0 2 91 92 93 **** **** ****\n\
-             2 greatsword **** **** 3 4 **** 2 6 2 2 4 0 2 **** **** **** **** **** ****\n\
-             3 largeshield **** 7 0 **** **** **** **** **** **** 3 2 0 **** **** **** **** **** ****\n\
-             4 armor **** **** 0 **** **** **** **** **** **** 2 0 3 **** **** **** **** **** ****\n\
-             5 boots **** **** 0 **** **** **** **** **** **** 0 0 0 **** **** **** **** **** ****\n\
-             6 ring **** **** 0 **** **** **** **** **** **** 4 0 0 **** **** **** **** **** ****\n\
-             36 gloves **** **** 2 **** **** **** **** **** **** 4 0 0 **** **** **** 1 **** ****\n",
+             WeaponImprovedCriticalFeat WeaponFinesseMinimumCreatureSize IsMonkWeapon AmmunitionType \
+             ReqFeat0\n\
+             0 shortsword **** **** 1 2 **** 1 6 2 2 4 0 2 90 **** **** 2 **** **** ****\n\
+             1 longsword **** **** 3 3 **** 1 8 2 2 4 0 2 91 92 93 **** **** **** ****\n\
+             2 greatsword **** **** 3 4 **** 2 6 2 2 4 0 2 **** **** **** **** **** **** ****\n\
+             3 largeshield **** 7 0 **** **** **** **** **** **** 3 2 0 **** **** **** **** **** **** ****\n\
+             4 armor **** **** 0 **** **** **** **** **** **** 2 0 3 **** **** **** **** **** **** ****\n\
+             5 boots **** **** 0 **** **** **** **** **** **** 0 0 0 **** **** **** **** **** **** ****\n\
+             6 ring **** **** 0 **** **** **** **** **** **** 4 0 0 **** **** **** **** **** **** ****\n\
+             36 gloves **** **** 2 **** **** **** **** **** **** 4 0 0 **** **** **** 1 **** **** ****\n\
+             8 doubleaxe **** 8 2 4 **** 1 8 1 3 4 0 3 **** **** **** **** **** **** ****\n\
+             9 claw **** **** 2 1 **** 1 6 1 2 4 0 0 **** **** **** **** **** **** 289\n",
         ),
         (
             "itempropdef",
@@ -1152,6 +1181,29 @@ mod tests {
 
     fn none(_: ResRef) -> Option<Struct> {
         None
+    }
+
+    /// The tables with the properties' values: every itempropdef.2da row
+    /// to Saves (41) of the melee cost table (to +13) but Haste's (35),
+    /// which has none, and the abilities' bonus table.
+    fn valued_game() -> GameData {
+        let props: String = (0..42)
+            .map(|r| match r {
+                0 => "0 Ability 1\n".to_string(),
+                1 | 6 | 10 | 27 | 28 | 41 => format!("{r} x 2\n"),
+                _ => format!("{r} x ****\n"),
+            })
+            .collect();
+        let props = format!("Label CostTableResRef\n{props}");
+        let melee: String = (0..14).map(|r| format!("{r} {r}\n")).collect();
+        let melee = format!("Value\n{melee}");
+        let mut tables: Vec<(&str, &str)> = TABLES
+            .iter()
+            .filter(|(n, _)| !matches!(*n, "itempropdef" | "iprp_meleecost"))
+            .copied()
+            .collect();
+        tables.extend([("itempropdef", props.as_str()), ("iprp_meleecost", melee.as_str())]);
+        crate::test_game(&tables)
     }
 
     /// Armor holds Dexterity to its armor.2da row's most; items' armor
@@ -1242,25 +1294,7 @@ mod tests {
     /// round counted by the first 20 levels' base attack bonus alone.
     #[test]
     fn measured_haste_saves_and_epic_attacks() {
-        // (Every itempropdef.2da row to Saves (41), Haste's (35) without a
-        // cost table, the melee cost table to +13.)
-        let props: String = (0..42)
-            .map(|r| match r {
-                0 => "0 Ability 1\n".to_string(),
-                1 | 6 | 41 => format!("{r} x 2\n"),
-                _ => format!("{r} x ****\n"),
-            })
-            .collect();
-        let props = format!("Label CostTableResRef\n{props}");
-        let melee: String = (0..14).map(|r| format!("{r} {r}\n")).collect();
-        let melee = format!("Value\n{melee}");
-        let mut tables: Vec<(&str, &str)> = TABLES
-            .iter()
-            .filter(|(n, _)| !matches!(*n, "itempropdef" | "iprp_meleecost"))
-            .copied()
-            .collect();
-        tables.extend([("itempropdef", props.as_str()), ("iprp_meleecost", melee.as_str())]);
-        let g = crate::test_game(&tables);
+        let g = valued_game();
 
         let sword = || worn(slot::RIGHT_HAND, 1, 0, vec![]);
         let fort = |v| property(prop::SAVES_SPECIFIC, 1, v);
@@ -1281,6 +1315,101 @@ mod tests {
         let c = g.combat(&creature(&[(1, 25)], &[], vec![sword()]), &none);
         assert_eq!(c.base_attack, 18);
         assert_eq!(c.hands[0].attacks.len(), 3);
+    }
+
+    /// A plot creature's items lower nothing, and its numbers say so
+    /// (measured: armor class, abilities, saves, attack bonus).
+    #[test]
+    fn a_plot_creature_s_items_lower_nothing() {
+        let g = valued_game();
+        let sword = |props| worn(slot::RIGHT_HAND, 1, 0, props);
+        let clean = g.combat(&creature(&[(0, 10)], &[], vec![sword(vec![])]), &none);
+        let items = vec![
+            sword(vec![property(prop::ATTACK_PENALTY, 0, 2)]),
+            worn(0x80, 6, 0, vec![property(prop::DECREASE_AC, AC_DEFLECTION as u16, 2)]),
+            worn(0x100, 6, 0, vec![property(prop::DECREASE_ABILITY, 1, 4)]),
+        ];
+        let mut c = creature(&[(0, 10)], &[], items);
+        let lowered = g.combat(&c, &none);
+        assert!(lowered.armor_class.value < clean.armor_class.value);
+        assert!(lowered.hands[0].attack.value < clean.hands[0].attack.value);
+        assert!(lowered.armor_class.notes.is_empty());
+        c.set("Plot", Value::Byte(1));
+        let plot = g.combat(&c, &none);
+        assert_eq!(plot.abilities, clean.abilities);
+        assert_eq!(plot.armor_class.value, clean.armor_class.value);
+        assert_eq!(plot.hands[0].attack.value, clean.hands[0].attack.value);
+        let note = "Plot: its items' penalties count nothing";
+        assert_eq!(plot.armor_class.notes, [note]);
+        assert_eq!(plot.hands[0].attack.notes, [note]);
+        assert_eq!(plot.saves[1].notes, [note]);
+    }
+
+    /// Abilities count no lower than 3, and an immobile creature (walk
+    /// rate 1) wearing anything has the Dexterity of 3 (measured).
+    #[test]
+    fn ability_floor_and_an_immobile_creature_s_dexterity() {
+        let g = game();
+        let mut c = creature(&[(0, 1)], &[], vec![]);
+        c.set("Con", Value::Byte(1));
+        c.set("WalkRate", Value::Int(1));
+        let bare = g.combat(&c, &none);
+        assert_eq!(bare.abilities[2], 3);
+        assert_eq!(bare.abilities[1], 18);
+        assert!(bare.armor_class.notes.is_empty());
+        c.set("Equip_ItemList", Value::List(vec![worn(0x80, 6, 0, vec![])]));
+        let stuck = g.combat(&c, &none);
+        assert_eq!(stuck.abilities[1], 3);
+        assert_eq!(stuck.armor_class.part("Dexterity"), -4);
+        assert!(stuck.armor_class.notes[0].starts_with("Immobile"));
+        assert!(stuck.saves[1].notes[0].starts_with("Immobile"));
+    }
+
+    /// Deathless Vigor: 30, and past a Pale Master's tenth level 3 a level
+    /// and 5 more every fifth (measured).
+    #[test]
+    fn deathless_vigor_grows_past_a_pale_master_s_tenth_level() {
+        let g = game();
+        let vigor = |levels| {
+            let c = creature(&[(PALE_MASTER as i32, levels)], &[feat::DEATHLESS_VIGOR], vec![]);
+            g.combat(&c, &none).hit_points.part("Deathless Vigor")
+        };
+        assert_eq!(vigor(10), 30);
+        assert_eq!(vigor(14), 30 + 12);
+        assert_eq!(vigor(15), 30 + 15 + 5);
+        assert_eq!(vigor(20), 30 + 30 + 10);
+    }
+
+    /// A double weapon fights with both ends, its other end light
+    /// (measured: -4 and -8 without feats).
+    #[test]
+    fn a_double_weapon_s_other_end_is_light() {
+        let g = game();
+        let c =
+            g.combat(&creature(&[(0, 10)], &[], vec![worn(slot::RIGHT_HAND, 8, 0, vec![])]), &none);
+        let kinds: Vec<HandKind> = c.hands.iter().map(|h| h.kind).collect();
+        assert_eq!(kinds, [HandKind::MainHand, HandKind::OffHand]);
+        assert_eq!(c.hands[0].attack.value, 10 + 3 - 4);
+        assert_eq!(c.hands[1].attack.value, 10 + 3 - 8);
+    }
+
+    /// Creature weapons fight with Creature Weapon Proficiency; without it
+    /// the game takes them off and the creature fights unarmed, its
+    /// attacks those of its base attack bonus, no more (measured).
+    #[test]
+    fn creature_weapons_need_their_proficiency() {
+        let g = game();
+        let claws = || vec![worn(0x4000, 9, 0, vec![]), worn(0x8000, 9, 0, vec![])];
+        let armed = g.combat(&creature(&[(0, 10)], &[289], claws()), &none);
+        let kinds: Vec<HandKind> = armed.hands.iter().map(|h| h.kind).collect();
+        assert_eq!(kinds, [HandKind::CreatureWeapon, HandKind::CreatureWeapon]);
+        assert!(armed.taken_off.is_empty());
+        let unskilled = g.combat(&creature(&[(0, 10)], &[], claws()), &none);
+        assert_eq!(unskilled.taken_off.len(), 2);
+        assert_eq!(unskilled.hands.len(), 1);
+        assert_eq!(unskilled.hands[0].kind, HandKind::Unarmed);
+        assert_eq!(unskilled.hands[0].attacks.len(), 2);
+        assert_eq!(unskilled.hands[0].extra, 0);
     }
 
     /// The base attack bonus: the tables for the first 20 levels, in the

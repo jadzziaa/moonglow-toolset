@@ -230,6 +230,8 @@ fn form_combat(f: &Form<'_>, ui: &Ui) -> Option<Arc<Combat>> {
 /// each number with its terms under the pointer.
 fn combat_section(f: &Form<'_>, ui: &mut Ui) {
     let Some(c) = form_combat(f, ui) else { return };
+    // (Apart from the board's sections as they are from each other.)
+    ui.add_space(mg_uikit::form::SECTIONS_GAP);
     crate::widgets::section_heading(ui, "Combat");
     let row = |ui: &mut Ui, label: &str, value: String, tip: String| {
         // (The terms under the pointer on the label as on the number.)

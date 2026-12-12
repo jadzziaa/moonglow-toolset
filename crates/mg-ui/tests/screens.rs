@@ -2985,10 +2985,12 @@ fn creature_statistics() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    for (name, size) in [
-        ("nw_gnoll001", egui::vec2(1000.0, 1100.0)),
-        ("nw_bandit001", egui::vec2(1000.0, 1100.0)),
-        ("nw_wolf", egui::vec2(440.0, 1700.0)),
+    // (The bandit's again wide: the board in two columns, Combat across.)
+    for (name, size, wide) in [
+        ("nw_gnoll001", egui::vec2(1000.0, 1100.0), ""),
+        ("nw_bandit001", egui::vec2(1000.0, 1100.0), ""),
+        ("nw_bandit001", egui::vec2(1900.0, 1000.0), "-wide"),
+        ("nw_wolf", egui::vec2(440.0, 1700.0), ""),
     ] {
         let mut app = Moonglow::new(
             Some(GameInstall::new(&root, None, "en")),
@@ -2998,7 +3000,7 @@ fn creature_statistics() {
         let data = game.resman.get_named(name, ResType::UTC).unwrap().into_owned();
         let mut m = mg_module::Module::new();
         m.set(ResKey::parse(name, ResType::UTC).unwrap(), data);
-        let path = dir.join(format!("{name}-statistics.mod"));
+        let path = dir.join(format!("{name}{wide}-statistics.mod"));
         m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
         app.open_module(&path);
         let key = ResKey::parse(name, ResType::UTC).unwrap();
@@ -3007,7 +3009,11 @@ fn creature_statistics() {
             .with_size(size)
             .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
         h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Statistics");
-        shoot(&mut h, &dir, &format!("{name}-statistics-combat"));
+        if !wide.is_empty() {
+            h.run_steps(2);
+            h.state_mut().actions.push(mg_ui::Action::ToggleMaximize(mg_ui::Tab::Blueprint(key)));
+        }
+        shoot(&mut h, &dir, &format!("{name}{wide}-statistics-combat"));
         // Down to the Combat section, under Saves.
         h.hover_at(egui::pos2(size.x * 0.5, size.y * 0.5));
         h.run_steps(2);
@@ -3022,13 +3028,13 @@ fn creature_statistics() {
         // (The pointer off the page, onto the Log, so no tooltip covers it.)
         h.hover_at(egui::pos2(size.x * 0.5, size.y - 150.0));
         h.run_steps(10);
-        shoot(&mut h, &dir, &format!("{name}-statistics-combat-end"));
+        shoot(&mut h, &dir, &format!("{name}{wide}-statistics-combat-end"));
         // An armor class's terms, under the pointer.
         let at = h.query_all_by_label("Armor class").last().map(|n| n.rect().center());
         let at = at.expect("the Combat section's armor class");
         h.hover_at(egui::pos2(at.x as f32, at.y as f32));
         h.run_steps(30);
-        shoot(&mut h, &dir, &format!("{name}-statistics-combat-armor-class"));
+        shoot(&mut h, &dir, &format!("{name}{wide}-statistics-combat-armor-class"));
     }
 }
 
