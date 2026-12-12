@@ -18,7 +18,7 @@ fn rows(h: &Harness<'_, Moonglow>, last: &str) -> Vec<String> {
 
 /// A right click on `at` (the pointer brought to it first, as a
 /// builder's is), and the frames that open its menu.
-fn right_click_at(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
+pub(crate) fn right_click_at(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
     h.hover_at(at);
     h.run_steps(1);
     for pressed in [true, false] {

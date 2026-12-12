@@ -113,6 +113,9 @@ pub struct DialogView {
     /// Find: the pointer over it or its tree with the keys, nothing typed
     /// in), and its tree's own (`*`: the tree with the keys).
     pub(crate) keys_took: (bool, bool),
+    /// The context menu's key pressed with the tree's keys: the selected
+    /// line's menu opens as that line is drawn, in this frame.
+    menu_key: bool,
     /// Its rows' words as laid out cut to the tree's width ([`cut_words`]),
     /// by what they were cut from and to: those of this frame, and those
     /// of the frame before, which a row takes again where nothing changed.
@@ -1533,6 +1536,9 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             crate::palette_view::give_arrows(ui.ctx(), false);
+        } else if view.selected.is_some() && ui.input_mut(mg_uikit::take_menu_key) {
+            // (Brought into sight, its menu under it.)
+            (view.menu_key, view.reveal) = (true, true);
         } else {
             let names = !app.settings.dialog_hide_names;
             tree_keys(ui, app.game.as_deref(), &g, &mut view, &app.keymap, names);
@@ -1985,6 +1991,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
     if view.collapsed.len() > folds {
         view.selected = in_sight(&g, &view.collapsed, view.selected);
     }
+    // (A line not drawn after all: no menu later, out of the blue.)
+    view.menu_key = false;
     if keys_here {
         crate::palette_view::keys_outline(ui, shown.inner_rect, crate::palette_view::Keys::Dialog);
     }
@@ -3340,7 +3348,9 @@ fn draw_flat_row(
                 ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
             }
         }
-        mg_uikit::context_menu(&r, |ui| {
+        let keyed = view.menu_key && view.selected == Some(row);
+        view.menu_key &= !keyed;
+        mg_uikit::context_menu_keyed(&r, keyed, |ui| {
             view.selected = Some(row);
             if menu::rulings::CONVERSATION_IN_AURORA_ORDER {
                 if linked

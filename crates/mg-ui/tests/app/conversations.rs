@@ -2990,3 +2990,51 @@ fn the_tree_without_a_screen_reader_reveals_and_chooses_its_rows() {
     reveal(&mut h, 20);
     h.ctx.enable_accesskit();
 }
+
+/// The conversation tree with the keys: the context menu's key opens the
+/// selected line's menu, the rows a right click gives, its first row with
+/// the keyboard; Escape closes it and the arrows are the tree's again.
+#[test]
+fn the_context_menu_s_key_opens_the_selected_line_s_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    use mg_module::dialog::{Kind, Parent, add_node, new_dialog};
+    let dir = mg_testkit::scratch_dir("ui-dialog-menu-key");
+    let path = sample_module(&dir);
+    let key = ResKey::parse("talk", ResType::DLG).unwrap();
+    let mut g = new_dialog();
+    let hello = add_node(&mut g, Parent::Root, "Hello there.");
+    add_node(&mut g, Parent::Node(Kind::Entry, hello), "Who are you?");
+    add_node(&mut g, Parent::Root, "Go away.");
+    let mut m = Module::open(&path).unwrap();
+    m.set_gff(key, &g).unwrap();
+    m.save().unwrap();
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Dialog(key)));
+    let mut h = harness(app, 1200.0, 800.0);
+    settle(&mut h);
+    let at = h.get_by_label("[OWNER] - Hello there.").rect().center();
+    crate::menu_groups::right_click_at(&mut h, at);
+    let clicked = menu_items(&h, "Delete Delete");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    let selected = |h: &Harness<'_, Moonglow>| h.state().dialog_views[&key].selected;
+    let first = mg_ui::dialog_view::Row { parent: Parent::Root, pos: 0 };
+    for menu in [false, true] {
+        h.get_by_label("[OWNER] - Hello there.").click();
+        settle(&mut h);
+        assert_eq!(selected(&h), Some(first));
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, "Delete Delete"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(selected(&h), Some(first), "Down in the menu is the menu's");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Delete Delete").next().is_none(), "closed");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_ne!(selected(&h), Some(first), "the tree's keys again");
+    }
+}
