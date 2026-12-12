@@ -855,7 +855,8 @@ fn render_draws_a_window_into_a_png_at_its_scale() {
 }
 
 /// A window that only the project's hak target packs: `validate` and Verify
-/// say whose it is, and give no include line.
+/// say whose it is, and give no include line (Verify only with a game
+/// install).
 #[test]
 fn a_window_only_a_hak_packs_is_said_to_be_the_hak_s() {
     let root = mg_testkit::scratch_dir("mg-nui-nasher-hak");
@@ -876,7 +877,16 @@ fn a_window_only_a_hak_packs_is_said_to_be_the_hak_s() {
     let error = checked["error"].as_str().unwrap();
     assert!(!ok && error.contains(whose) && !error.contains("include ="), "{error}");
 
-    let out = output(None, &["--json", "verify", p]);
+    // Verify needs the game: skipped without an install, as on CI.
+    let Some(game) = mg_testkit::nwn_root() else {
+        assert!(
+            !mg_testkit::corpus_required(),
+            "MOONGLOW_REQUIRE_CORPUS is set but no game install was found"
+        );
+        eprintln!("verify part skipped: no game install");
+        return;
+    };
+    let out = output(Some(&game), &["--json", "verify", p]);
     let report = String::from_utf8_lossy(&out.stdout);
     assert!(report.contains("nui-sources") && report.contains(whose), "{report}");
     assert!(!report.contains("include = "), "{report}");
