@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T16:38:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T17:23:26Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2735,6 +2735,33 @@ draws a picture of the image's own (a pale swirl of it, not the gray).
   `lost`; test `moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`),
   its pictures the same as before pixel for pixel.
 - **Wiki:** missing.
+
+### A material's Specularity and Roughness on the game's programs
+
+The client takes none of an MTR's `Specularity` or `Roughness` lines
+when the material draws with the game's own programs: written `0` or
+`0.0`, `0.9` or `1`, or `Roughness 0.1` alone, a card with them and a
+card without (both with a black specular map, no render hint) are the
+same to the pixel. The control beside them, two render-hinted cards,
+one with a white specular map, differs (5013 pixels of 6613), so a map
+is drawn where the lines are not. Cards of a pair were mirror images
+about the camera's middle line under one point light, read against each
+other in one picture. Not read: the lines on a render-hinted card, and
+`Metallicness` or `CustomSpecularColor` at all.
+
+Under a custom shader pair, a uniform the MTR does not set reads 0: a
+`uniform vec4 MgTint = vec4(1.0, ...)` multiplied into the program's
+output drew the card black where no `parameter float MgTint` line set
+it. The client does not keep the GLSL initializer.
+
+Checked: `client_render`'s `item6d` (paper D), one start, 12 December
+2026, markers worst 0.07 pixel; every pair the same with equal MTRs.
+Moonglow: `Renderer::slots` drops `Specularity` and `Roughness` for a
+material drawn by the game's programs, hinted or not (the owner's
+ruling), and keeps them for a custom pair, so its picture of the paper
+reads as the client's. A custom pair's unset uniform still takes
+its initializer: [deferred](deferred.md#models-and-textures), waiting on
+a count of the programs it changes.
 
 ### Blank lines among a text skin's weights
 
