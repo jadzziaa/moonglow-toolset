@@ -134,12 +134,22 @@ fn blueprint_wizard_categories_take_the_room_of_a_taller_window() {
     type_into_hint(&mut h, "Name", "Wizard Sword");
     h.get_by_label("Next >").click();
     settle(&mut h);
-    for branch in ["Weapons", "Armor"] {
-        if let Some(n) = h.query_by_label(branch) {
-            n.click();
-            settle(&mut h);
-        }
+    // (Every branch open, by the keys: Right opens one, Down goes on. The
+    // rows then run past the taller window too; the list's outline is its
+    // rows', no more the room's.)
+    h.query_all_by_role(Role::List)
+        .find(|n| n.accesskit_node().label().as_deref() == Some("Categories"))
+        .unwrap()
+        .focus();
+    h.run_steps(2);
+    for _ in 0..60 {
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(2);
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
     }
+    h.key_press(egui::Key::Home);
+    settle(&mut h);
     let list = |h: &Harness<'_, Moonglow>| keyed_list_bottom(h, "Categories");
     lists_take_the_room(&mut h, "Item Wizard", "Finish", &list, "ui-wizard-categories");
 }

@@ -353,7 +353,7 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
                 }
             }
         });
-        keys.end(ui, out.inner_rect);
+        keys.end(ui, if in_panel_scroll { crate::list_keys::taken(&out) } else { out.inner_rect });
     };
     let assigned_part = |ui: &mut Ui| {
         ui.strong("Assigned");
@@ -723,7 +723,7 @@ fn spell_choose_column(
         let mut unseen = ui.new_child(egui::UiBuilder::new().invisible());
         cell(&mut unseen, &SpellRow { pos, row, l, cast, space }, name);
     }
-    keys.end(ui, out.inner_rect);
+    keys.end(ui, if in_panel_scroll { crate::list_keys::taken(&out) } else { out.inner_rect });
 }
 
 /// The column of what the class has: its heading, and `add` in a scroll
@@ -1680,7 +1680,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                     }
                 }
             });
-            keys.end(ui, out.inner_rect);
+            keys.end(ui, crate::list_keys::taken(&out));
         } else {
             // As the game has them: so many uses of a spell at a caster
             // level (the file keeps an entry for each use).

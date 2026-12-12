@@ -112,3 +112,29 @@ fn a_searched_palette_branch_folds() {
     frames(&mut h);
     assert!(longswords(&h) > 0, "a change of the search opens {branch} again");
 }
+
+/// A keyed list with fewer rows than its height takes the rows' room, and
+/// so does its outline: a magic sword's Assigned Properties (one row) ends
+/// above its Add, and the Available Properties searched down to a few rows
+/// above the Identified box. (Its outline was the whole 200 and 380
+/// points, over the buttons and the box under it.)
+#[test]
+fn a_short_keyed_list_s_outline_is_its_rows() {
+    let Some((mut h, _key)) = blueprint_harness("nw_wswmls010", "sword_outline", ResType::UTI)
+    else {
+        return;
+    };
+    h.run();
+    page(&mut h, "Properties");
+    settle(&mut h);
+    let list = |h: &Harness<'_, Moonglow>, name: &str| h.get_by_label(name).rect();
+    let assigned = list(&h, "Assigned properties");
+    let add = in_page(&h, "Properties").get_by_label("Add").rect();
+    assert!(assigned.height() > 0.0);
+    assert!(assigned.bottom() <= add.top(), "{assigned:?} over Add {add:?}");
+    type_into_hint(&mut h, "Search properties", "cast fireball");
+    frames(&mut h);
+    let available = list(&h, "Available properties");
+    let identified = h.get_by_label("Identified").rect();
+    assert!(available.bottom() <= identified.top(), "{available:?} over {identified:?}");
+}

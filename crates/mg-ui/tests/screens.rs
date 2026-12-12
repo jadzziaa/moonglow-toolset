@@ -2922,6 +2922,59 @@ fn searched_property_folded() {
     shoot(&mut h, &dir, "searched-property-folded");
 }
 
+/// Keyed lists with fewer rows than their height, each with the keys: the
+/// outline around the rows they take, not their whole height (it ran over
+/// what is under a short list). A magic sword's Assigned Properties, a
+/// store's item palette found down to the longswords, a creature's Special
+/// Abilities found down to a few.
+#[test]
+#[ignore]
+fn short_keyed_lists() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    for (name, t, page, find, list) in [
+        ("nw_wswmls010", ResType::UTI, "Properties", None, "Assigned properties"),
+        ("nw_storebar01", ResType::UTM, "Inventory", Some("longsword"), "Palette"),
+        ("db_tanarukk_do", ResType::UTC, "Special Abilities", Some("fire"), "Abilities"),
+    ] {
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        let game = app.game.as_deref().unwrap();
+        let data = game.resman.get_named(name, t).unwrap().into_owned();
+        let mut m = mg_module::Module::new();
+        let key = ResKey::parse(name, t).unwrap();
+        m.set(key, data);
+        let path = dir.join(format!("{name}-short.mod"));
+        m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+        app.open_module(&path);
+        app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1000.0, 760.0))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.state_mut().blueprint_pages.insert((key, GffPath::root()), page);
+        h.run_steps(5);
+        if let Some(text) = find {
+            let hint =
+                |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Find");
+            // (The page's first Find: the list's own.)
+            h.query_all(egui_kittest::kittest::by().predicate(hint)).next().unwrap().click();
+            h.run_steps(3);
+            h.query_all(egui_kittest::kittest::by().predicate(hint))
+                .next()
+                .unwrap()
+                .type_text(text);
+            h.run_steps(30);
+        }
+        h.get_by_label(list).focus();
+        h.run_steps(5);
+        let page_name = page.to_lowercase().replace(' ', "-");
+        shoot(&mut h, &dir, &format!("short-list-{name}-{page_name}"));
+    }
+}
+
 /// A placeable's Illuminated box (a brazier's, and a chest's, which has no
 /// light), and a creature's faction: of the PC faction, kept and named so,
 /// and the list opened without it.

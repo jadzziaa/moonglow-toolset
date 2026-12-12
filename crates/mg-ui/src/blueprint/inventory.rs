@@ -1211,7 +1211,7 @@ pub(super) fn item_list(
     if modified {
         ui.data_mut(|d| d.insert_temp(heights_id, stored));
     }
-    keys.end(ui, list.inner_rect);
+    keys.end(ui, crate::list_keys::taken(&list));
     ui.data_mut(|d| match cursor {
         Some(c) => {
             d.insert_temp(cursor_id, c);

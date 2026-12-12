@@ -368,6 +368,16 @@ impl ListKeys {
     }
 }
 
+/// What a vertical scroll area that shrinks to its rows (egui's default
+/// `auto_shrink`) takes on the page, for [`ListKeys::end`]: egui's
+/// `inner_rect` is the room it was given, its whole `max_height`, and the
+/// list's outline drawn there ran past a short list's rows, over what is
+/// under it. An area that does not shrink takes `inner_rect` itself.
+pub(crate) fn taken<R>(out: &egui::scroll_area::ScrollAreaOutput<R>) -> Rect {
+    let r = out.inner_rect;
+    Rect::from_min_size(r.min, egui::vec2(r.width(), r.height().min(out.content_size.y)))
+}
+
 /// A row of a list laid out in a grid (a cell, not the room's width):
 /// the look of egui's `selectable_label`, clicked but no Tab stop.
 pub(crate) fn grid_row(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>) -> Response {
@@ -459,7 +469,8 @@ pub(crate) struct Picked {
 }
 
 /// A list of `names` to choose one of (`at` the one chosen), named
-/// `name`: [`mg_uikit::list_row`]s in `area` (none: in place), one Tab
+/// `name`: [`mg_uikit::list_row`]s in `area` (none: in place; with
+/// whether it shrinks to its rows, as its `auto_shrink` says), one Tab
 /// stop with the arrows, the page keys, Home, End and the letters typed
 /// inside ([`ListKeys`]). `from` is a text field beside it whose Down
 /// hands it the keyboard.
@@ -470,7 +481,7 @@ pub(crate) fn choice_list(
     names: &[&str],
     at: Option<usize>,
     from: Option<&Response>,
-    area: Option<egui::ScrollArea>,
+    area: Option<(egui::ScrollArea, bool)>,
 ) -> Picked {
     let mut keys = ListKeys::begin(ui, id, name, names, at, from);
     let mut picked = Picked { to: keys.to(), double: None };
@@ -489,9 +500,10 @@ pub(crate) fn choice_list(
         }
     };
     let shown = match area {
-        Some(area) => {
+        Some((area, shrinks)) => {
             use mg_uikit::scrolling::NestedScroll as _;
-            area.show_nested(ui, |ui| rows(ui)).inner_rect
+            let out = area.show_nested(ui, |ui| rows(ui));
+            if shrinks { taken(&out) } else { out.inner_rect }
         }
         None => ui.vertical(|ui| rows(ui)).response.rect,
     };

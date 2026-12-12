@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T19:31:30Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T20:01:54Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -907,18 +907,6 @@ Nothing open.
   builder did not touch. Doing it waits on the owner's word.
   ([the note](research/notes_creature_cr.md#what-creature-properties-shows),
   the epic undead report, 2026-12-04)
-- **A keyed list's outline runs past its rows:** a list with the keys
-  (`ListKeys::end`) is outlined around its scroll area's `inner_rect`,
-  which egui keeps at the area's whole height (`max_height`) when the
-  rows take less: an item's Available Properties searched down to a few
-  rows is outlined 380 points tall, over the Variables page under it
-  (`--test screens searched_property_folded`, before the fix of the
-  report below and after it alike). Every keyed list shorter than its
-  height has it. Deferred as beyond what was asked (the report was the
-  folds of a searched list, and the outline is every list's); the fix
-  is the outline's rect cut to the rows shown (`content_size`), checked
-  against `--test app focus_frames`. (Found fixing a builder's report
-  that a search held Available Properties' kinds open, 2026-12-12.)
 
 ## Remappable keys
 

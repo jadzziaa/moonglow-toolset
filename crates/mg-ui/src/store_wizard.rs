@@ -359,7 +359,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                         }
                     }
                 });
-                keys.end(ui, out.inner_rect);
+                keys.end(ui, crate::list_keys::taken(&out));
                 w.scrolled = true;
             }
             Page::Finish => {

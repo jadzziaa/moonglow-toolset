@@ -325,12 +325,13 @@ mod tests {
         None
     }
 
-    /// The call whose `(` is at `open`, or, for a `Some(`, the call it is
-    /// handed to in turn (`None` where there is none: a pattern).
+    /// The call whose `(` is at `open`, or, for a `Some(` or a tuple's
+    /// `(`, the call it is handed to in turn (`None` where there is none:
+    /// a pattern).
     fn call_of(text: &str, open: usize) -> Option<usize> {
         let name = text[..open].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next();
         match name {
-            Some("Some") => unmatched_open(&text[..open]).and_then(|o| call_of(text, o)),
+            Some("Some" | "") => unmatched_open(&text[..open]).and_then(|o| call_of(text, o)),
             _ => Some(open),
         }
     }

@@ -377,7 +377,7 @@ pub(crate) fn category_tree(
         let mut at = Categories { game, chosen, cursor: &mut cursor, owns, keys: &mut keys };
         at.draw(ui, nodes, &[], &fold_id);
     });
-    keys.end(ui, out.inner_rect);
+    keys.end(ui, crate::list_keys::taken(&out));
     ui.data_mut(|d| d.insert_temp(cursor_id, cursor));
 }
 
@@ -626,7 +626,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         }
                     }
                 });
-                keys.end(ui, out.inner_rect);
+                keys.end(ui, crate::list_keys::taken(&out));
             }
             Step::WaypointTag => {
                 egui::Grid::new("wizard-waypoint").num_columns(2).show(ui, |ui| {

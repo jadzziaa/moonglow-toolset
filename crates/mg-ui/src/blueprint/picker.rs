@@ -283,7 +283,7 @@ pub(crate) fn palette_picker(
             }
         }
     });
-    keys.end(ui, out.inner_rect);
+    keys.end(ui, crate::list_keys::taken(&out));
     ui.data_mut(|d| d.insert_temp(cursor_id, cursor));
     if ui.add_enabled(chosen.is_some(), egui::Button::new(add)).clicked() {
         taken = chosen;

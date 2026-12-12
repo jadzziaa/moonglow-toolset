@@ -350,7 +350,7 @@ fn base_items_picker(
             &names,
             at,
             Some(&find.response),
-            Some(area),
+            Some((area, spec.in_panel_scroll)),
         );
         if let Some(c) = picked.to.and_then(|i| shown.get(i)) {
             *left = Some(c.row as i64);
@@ -456,7 +456,7 @@ fn restrictions(f: &mut Form<'_>, ui: &mut Ui) {
                 &names,
                 at,
                 None,
-                Some(area),
+                Some((area, in_panel_scroll)),
             );
             if let Some(r) = picked.to.and_then(|i| current.get(i)) {
                 right = Some(*r);
@@ -642,7 +642,10 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
                         });
                     }
                 });
-            keys.end(ui, out.inner_rect);
+            keys.end(
+                ui,
+                if in_panel_scroll { crate::list_keys::taken(&out) } else { out.inner_rect },
+            );
         });
     });
     if let Some(row) = add.or(give) {

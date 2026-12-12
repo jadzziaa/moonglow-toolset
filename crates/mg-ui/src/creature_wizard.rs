@@ -884,7 +884,7 @@ fn page(
                         }
                     }
                 });
-            keys.end(ui, out.inner_rect);
+            keys.end(ui, crate::list_keys::taken(&out));
         }
         2 => {
             ui.label("Please choose 1 to 8 classes for this creature and select the level for each class.");

@@ -1408,7 +1408,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                         ui.weak("No property has that.");
                     }
                 });
-            keys.end(ui, out.inner_rect);
+            keys.end(ui, crate::list_keys::taken(&out));
             ui.data_mut(|d| d.insert_temp(cursor_id, cursor));
         } else {
             crate::widgets::section_heading(ui, "Assigned Properties");
@@ -1444,7 +1444,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                         });
                     }
                 });
-            keys.end(ui, out.inner_rect);
+            keys.end(ui, crate::list_keys::taken(&out));
             super::row(ui, |ui| {
                 let can_add = chosen.is_some();
                 if ui.add_enabled(can_add, egui::Button::new("Add")).clicked()
