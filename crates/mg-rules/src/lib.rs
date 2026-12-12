@@ -22,6 +22,7 @@ use thiserror::Error;
 pub mod appearance;
 pub mod bodies;
 pub mod challenge;
+pub mod combat;
 pub mod creatures;
 pub mod grass;
 pub mod item_wizard;
@@ -52,6 +53,7 @@ pub fn drawn_texture_layer(rm: &mg_resman::ResMan, resref: ResRef) -> Option<(Re
     }
 }
 pub use challenge::Challenge;
+pub use combat::Combat;
 pub use creatures::{ClassSpells, CreatureSheet, CreatureStats};
 pub use items::{ItemProperty, ItemValue};
 pub use objects::ObjectKind;

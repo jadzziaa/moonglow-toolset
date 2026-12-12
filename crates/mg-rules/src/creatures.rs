@@ -77,6 +77,8 @@ pub struct CreatureSheet {
     /// `TemplateList`: the crtemplates.2da rows of the templates applied
     /// to it (Aurora's Apply Template).
     pub templates: Vec<u16>,
+    /// `SkillList`: each skill's ranks, by skills.2da row.
+    pub skills: Vec<i32>,
 }
 
 /// The editor's Statistics page.
@@ -187,6 +189,12 @@ impl CreatureSheet {
                 .unwrap_or(&[])
                 .iter()
                 .filter_map(|t| u16::try_from(t.integer("TemplateID")?).ok())
+                .collect(),
+            skills: s
+                .list("SkillList")
+                .unwrap_or(&[])
+                .iter()
+                .map(|k| crate::held(k.integer("Rank").unwrap_or(0), 0, 255))
                 .collect(),
         }
     }

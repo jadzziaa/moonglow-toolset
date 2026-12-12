@@ -11,6 +11,22 @@ use mg_erf::{Erf, ErfWriter};
 use mg_gff::{Gff, Struct, Value};
 use mg_resman::ResKey;
 
+/// The local NWNX build (`MOONGLOW_NWNX_HOME`, else
+/// `~/.local/opt/nwnx/current`), or none: the test skips, or fails where
+/// the corpus is required (`MOONGLOW_REQUIRE_CORPUS`).
+#[allow(dead_code)]
+pub(crate) fn nwnx_home() -> Option<PathBuf> {
+    let home = std::env::var_os("MOONGLOW_NWNX_HOME").map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/opt/nwnx/current"))
+    });
+    let home = home.filter(|h| h.join("Binaries/NWNX_Core.so").is_file());
+    if home.is_none() {
+        assert!(!mg_testkit::corpus_required(), "MOONGLOW_REQUIRE_CORPUS: no NWNX build");
+        eprintln!("skipped: no NWNX build (MOONGLOW_NWNX_HOME)");
+    }
+    home
+}
+
 /// Builds `<dir>/modules/<name>.mod` from a shipped module with `script`
 /// (NWScript source) as OnModuleLoad, the given haks attached and `extra`
 /// resources added.

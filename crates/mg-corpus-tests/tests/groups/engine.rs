@@ -27,6 +27,8 @@ mod engine_armor_torso;
 mod engine_big_hak;
 #[path = "../engine_blueprints.rs"]
 mod engine_blueprints;
+#[path = "../engine_combat.rs"]
+mod engine_combat;
 #[path = "../engine_custom_light.rs"]
 mod engine_custom_light;
 #[path = "../engine_dialog.rs"]

@@ -6,7 +6,7 @@
 //! alone.
 #![cfg(target_os = "linux")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
@@ -15,21 +15,7 @@ use mg_module::project_file::ProjectFile;
 use mg_testkit::engine::server_binary;
 use mg_testkit::{corpus, scratch_dir};
 
-use crate::common::probe_module;
-
-/// The local NWNX build, or none (the test skips; it fails where the
-/// corpus is required).
-fn nwnx_home() -> Option<PathBuf> {
-    let home = std::env::var_os("MOONGLOW_NWNX_HOME").map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/opt/nwnx/current"))
-    });
-    let home = home.filter(|h| h.join("Binaries/NWNX_Core.so").is_file());
-    if home.is_none() {
-        assert!(!mg_testkit::corpus_required(), "MOONGLOW_REQUIRE_CORPUS: no NWNX build");
-        eprintln!("skipped: no NWNX build (MOONGLOW_NWNX_HOME)");
-    }
-    home
-}
+use crate::common::{nwnx_home, probe_module};
 
 /// A project folder whose `[nwnx]` uses `home` with these settings.
 fn project(dir: &Path, home: &Path, env: &str) -> ProjectFile {
