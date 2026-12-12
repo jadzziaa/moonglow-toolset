@@ -4111,8 +4111,7 @@ pub(crate) fn text_menu<R>(
 ) -> (Option<TextAction>, Option<R>) {
     let mut m = text_menus(ctx);
     let has_keys = ctx.memory(|mm| mm.has_focus(field));
-    let keyed =
-        has_keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
+    let keyed = has_keys && ctx.input_mut(mg_uikit::take_menu_key);
     let clicked = secondary_clicked_on(ctx, field);
     if clicked || keyed {
         let selected = egui::text_edit::TextEditState::load(ctx, field)
@@ -4269,8 +4268,7 @@ pub(crate) fn text_menu<R>(
 pub(crate) fn text_menu_wanted(ctx: &egui::Context, field: egui::Id) -> bool {
     let open = text_menus(ctx).open.is_some_and(|o| o.field == field);
     let clicked = secondary_clicked_on(ctx, field);
-    let keyed = ctx.memory(|mm| mm.has_focus(field))
-        && ctx.input(|i| i.key_pressed(egui::Key::F10) && i.modifiers.shift_only());
+    let keyed = ctx.memory(|mm| mm.has_focus(field)) && ctx.input(mg_uikit::menu_key_pressed);
     open || clicked || keyed
 }
 
@@ -4308,13 +4306,7 @@ pub(crate) fn text_menus_end(ctx: &egui::Context) {
         || ctx.input(|i| {
             i.pointer.button_pressed(egui::PointerButton::Secondary)
                 || i.pointer.button_clicked(egui::PointerButton::Secondary)
-                || i.events.iter().any(|e| {
-                    matches!(
-                        e,
-                        egui::Event::Key { key: egui::Key::F10, pressed: true, modifiers, .. }
-                            if modifiers.shift_only()
-                    )
-                })
+                || mg_uikit::menu_key_pressed(i)
         });
     if !asked {
         return;

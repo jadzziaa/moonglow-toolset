@@ -620,9 +620,16 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     });
     let menu_commands = app.plugin_menu_commands_cached();
     let in_hand = last.map(|(kind, index)| (kind, index, app.outliner.reveal));
+    // (The context menu's key: the cursor's row brought into view, its
+    // menu opened as it is drawn.)
+    let outliner_keys = crate::palette_view::Keys::Outliner;
+    if crate::palette_view::ask_menu(ui.ctx(), outliner_keys) {
+        app.outliner.cursor_moved = true;
+    }
     let mut keys = tree::ContentKeys {
         cursor: app.outliner.cursor,
         moved: std::mem::take(&mut app.outliner.cursor_moved),
+        menu: Some(outliner_keys),
         fold: app.outliner.fold.take(),
         links: tree::menu_links(app, ui),
         ..Default::default()

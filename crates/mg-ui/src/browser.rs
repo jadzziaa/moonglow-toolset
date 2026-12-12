@@ -2012,12 +2012,12 @@ fn find_keys(
     if free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
         find.all = true;
     }
-    // (Shift+F10: the menu, at the text's top left, its first row on lit.
-    // In the bar's field, the field's own.)
+    // (Shift+F10 or the Menu key: the menu, at the text's top left, its
+    // first row on lit. In the bar's field, the field's own.)
     if free
         && find.menu.is_none()
         && let Some(view) = find.view_rect
-        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10))
+        && ctx.input_mut(mg_uikit::take_menu_key)
     {
         open_menu(ctx, id, find, view.left_top() + egui::vec2(8.0, 8.0), Some(()));
     }

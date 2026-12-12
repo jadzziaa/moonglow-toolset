@@ -922,6 +922,7 @@ pub(crate) fn contents_ui(
                 header = header.open(Some(true));
             }
             let links = keys.links.as_deref();
+            let (menu, cursor) = (keys.menu, keys.cursor);
             let (clicked, hovered) = (&mut keys.clicked, &mut keys.hovered);
             let (picked, together) = (&mut keys.picked, &mut keys.together);
             let (shown_header, eye) = header.show_eyed(ui, |ui| {
@@ -1020,7 +1021,8 @@ pub(crate) fn contents_ui(
                     if r.hovered() {
                         *hovered = Some(TreeAt::Object(area, *kind, index));
                     }
-                    mg_uikit::context_menu(&r, |ui| {
+                    let keyed = keys_menu(ui, menu, cursor, TreeAt::Object(area, *kind, index));
+                    mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                         use crate::menu::{self, MenuGroup, labels};
                         // (The kinds of those chosen, for the plugins'
                         // commands: its own, or of all chosen.)
@@ -1216,7 +1218,8 @@ fn start_row(
     if keys.cursor == Some(at) && keys.moved {
         bring_into_view(ui, r.rect);
     }
-    mg_uikit::context_menu(&r, |ui| {
+    let keyed = keys_menu(ui, keys.menu, keys.cursor, at);
+    mg_uikit::context_menu_keyed(&r, keyed, |ui| {
         use crate::menu::{self, MenuGroup};
         menu::menu_groups(ui, |ui, group| match group {
             MenuGroup::Open => {
@@ -1293,6 +1296,9 @@ pub(crate) fn object_label(name: &str, tag: &str) -> String {
 pub(crate) struct ContentKeys {
     pub(crate) cursor: Option<TreeAt>,
     pub(crate) moved: bool,
+    /// The list whose keys these are: its cursor row opens its menu by
+    /// the context menu's key (`palette_view::menu_asked`).
+    pub(crate) menu: Option<crate::palette_view::Keys>,
     pub(crate) fold: Option<(TreeAt, bool)>,
     pub(crate) clicked: Option<TreeAt>,
     pub(crate) hovered: Option<TreeAt>,
@@ -1337,6 +1343,17 @@ fn spacing_gap(ui: &Ui) -> f32 {
 /// window F2 opens, Delete's question): what is typed there is the
 /// dialog's alone, its Escape and Enter too, and the tree is as it was
 /// once it closes (its cursor at the same row, the keys still its own).
+/// Whether the row `at` is to open its menu by the context menu's key:
+/// the cursor's row of `list` ([`crate::palette_view::menu_asked`]).
+fn keys_menu(
+    ui: &Ui,
+    list: Option<crate::palette_view::Keys>,
+    cursor: Option<TreeAt>,
+    at: TreeAt,
+) -> bool {
+    cursor == Some(at) && list.is_some_and(|l| crate::palette_view::menu_asked(ui.ctx(), l))
+}
+
 pub(crate) fn keys_free(ui: &Ui) -> bool {
     !ui.ctx().egui_wants_keyboard_input() && !crate::widgets::dialog_open(ui.ctx())
 }
@@ -2544,6 +2561,11 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // once the groups' lists are in hand).
     let mut outs = Outs::new();
     let folded = app.tree_fold.take();
+    // (The context menu's key: the cursor's row brought into view, its
+    // menu opened as it is drawn.)
+    if crate::palette_view::ask_menu(ui.ctx(), crate::palette_view::Keys::Tree) {
+        app.tree_cursor_moved = true;
+    }
     let cursor = app.tree_cursor;
     let cursor_moved = std::mem::take(&mut app.tree_cursor_moved);
     let mut clicked = None;
@@ -3140,6 +3162,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                                             let mut keys = ContentKeys {
                                                 cursor,
                                                 moved: cursor_moved,
+                                                menu: Some(crate::palette_view::Keys::Tree),
                                                 fold: folded,
                                                 clicked: None,
                                                 hovered: None,
@@ -3217,7 +3240,14 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                                 {
                                     app.actions.push(delete_asked(&app.tree_selected, k));
                                 }
-                                mg_uikit::context_menu(&r, |ui| {
+                                let at = TreeAt::Resource(k);
+                                let keyed = keys_menu(
+                                    ui,
+                                    Some(crate::palette_view::Keys::Tree),
+                                    cursor,
+                                    at,
+                                );
+                                mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                                     use crate::menu::{self, MenuGroup, labels, rulings};
                                     if chosen {
                                         let keys: Vec<ResKey> =
@@ -3464,7 +3494,13 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
             if new.is_some() || group_has {
                 use crate::menu::{self, MenuGroup, rulings};
                 let areas = types.contains(&ResType::ARE);
-                mg_uikit::context_menu(&header.header_response, |ui| {
+                let keyed = keys_menu(
+                    ui,
+                    Some(crate::palette_view::Keys::Tree),
+                    cursor,
+                    TreeAt::Group(name),
+                );
+                mg_uikit::context_menu_keyed(&header.header_response, keyed, |ui| {
                     menu::menu_groups(ui, |ui, group| {
                         if group == rulings::NEW_IN_A_CONTAINER
                             && let (Some(id), Some(label)) = (new, &new_label)

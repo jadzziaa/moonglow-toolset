@@ -30,10 +30,10 @@ pub enum Asked {
     All,
 }
 
-/// Shift+F10 pressed (egui has no menu key): taken, so that the menu bar's
-/// F10 does not take it too.
+/// Shift+F10 or the Menu key pressed: taken, so that the menu bar's F10
+/// does not take it too (`mg_uikit::take_menu_key`).
 pub(crate) fn menu_key(ui: &Ui) -> bool {
-    ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10))
+    ui.input_mut(mg_uikit::take_menu_key)
 }
 
 /// Ctrl+C in this frame, and no other modifier with it: the backend's Copy

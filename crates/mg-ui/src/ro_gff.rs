@@ -509,8 +509,7 @@ pub(crate) fn ui(
                     Node::Item { .. } => None,
                 };
                 let focused = r.has_focus();
-                let keyed = focused
-                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
+                let keyed = focused && crate::row_copy::menu_key(ui);
                 let copy = focused
                     && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
                 if copy && let Some((_, raw)) = field.and_then(value_copy) {

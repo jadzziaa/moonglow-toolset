@@ -56,16 +56,161 @@ pub const MENU_FORM_MARGIN: Margin = Margin { left: 10, right: 10, top: 4, botto
 /// The gap between a menu form's parts (`.pop-body`: `gap: 6px`).
 pub const MENU_FORM_GAP: f32 = 6.0;
 
+/// Whether `e` presses the key that opens the context menu of what has
+/// the keyboard: Shift+F10, or the Menu key (the Apps key, by the right
+/// Ctrl), alone or with Shift.
+pub fn is_menu_key(e: &egui::Event) -> bool {
+    match e {
+        egui::Event::Key { key: egui::Key::F10, pressed: true, modifiers, .. } => {
+            modifiers.shift_only()
+        }
+        egui::Event::Key { key: egui::Key::Menu, pressed: true, modifiers, .. } => {
+            modifiers.is_none() || modifiers.shift_only()
+        }
+        _ => false,
+    }
+}
+
+/// Whether the context menu's key ([`is_menu_key`]) was pressed this
+/// frame, left for others.
+pub fn menu_key_pressed(i: &egui::InputState) -> bool {
+    i.events.iter().any(is_menu_key)
+}
+
+/// The context menu's key ([`is_menu_key`]) pressed this frame: taken,
+/// so that nothing else opens a menu for it too (the menu bar's F10 among
+/// them).
+pub fn take_menu_key(i: &mut egui::InputState) -> bool {
+    let Some(at) = i.events.iter().position(is_menu_key) else { return false };
+    i.events.remove(at);
+    true
+}
+
 /// A context menu (`response.context_menu(add)`) in the menu's style
 /// ([`crate::menu_style`]) where the theme was applied: egui's own gives
 /// its popover egui's menu style, which [`crate::menu_rows`] inside it
 /// cannot change the padding of (the frame is made before the rows).
 /// Its submenus take the same.
+///
+/// The context menu's key ([`is_menu_key`]: Shift+F10, the Menu key)
+/// opens it too while `response` has the keyboard
+/// ([`context_menu_keyed`]).
 pub fn context_menu<R>(
     response: &Response,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
-    egui::Popup::context_menu(response).style(crate::menu_style).show_menu(add)
+    let keyed = response.has_focus() && response.ctx.input_mut(take_menu_key);
+    context_menu_keyed(response, keyed, add)
+}
+
+/// Where a context menu opened by the keys ([`context_menu_keyed`]) is
+/// put, what had the keyboard before it, and whether its first row is
+/// yet to take the keyboard.
+#[derive(Clone, Copy)]
+struct Keyed {
+    at: egui::Pos2,
+    back: Option<egui::Id>,
+    first: bool,
+    /// The menu's layer, once shown.
+    layer: Option<egui::LayerId>,
+    /// Closed: the keyboard to go back next frame (egui takes it from
+    /// what has it at an Escape, after this frame's request).
+    give_back: bool,
+}
+
+/// [`context_menu`], opened also where `keyed` (the context menu's key
+/// pressed for `response`'s row: a list that keeps the keyboard itself
+/// says which row is its own): under the row's start, not at the
+/// pointer, with its first row given the keyboard (the arrows then go
+/// through its rows, Right and Left in and out of a submenu). Escape, or
+/// a row chosen, gives the keyboard back to what had it.
+pub fn context_menu_keyed<R>(
+    response: &Response,
+    keyed: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let ctx = response.ctx.clone();
+    let state_id = response.id.with("mg-uikit-menu-keyed");
+    let mut state = ctx.data(|d| d.get_temp::<Keyed>(state_id));
+    // (Closed by Escape the frame before: egui takes the keyboard from
+    // what has it at an Escape, after that frame's request.)
+    if let Some(s) = state.filter(|s| s.give_back) {
+        if let Some(back) = s.back {
+            ctx.memory_mut(|m| m.request_focus(back));
+        }
+        state = None;
+    }
+    let mut popup = egui::Popup::context_menu(response);
+    if keyed {
+        let back = ctx.memory(|m| m.focused());
+        let at = response.rect.left_bottom();
+        state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
+        popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
+    } else if response.secondary_clicked() {
+        state = None;
+    }
+    let was_open = popup.is_open();
+    if !was_open && !keyed {
+        // (Closed by a row chosen, the frame before: the keyboard back
+        // where it was, unless the row gave it to something else.)
+        if let Some(s) = state.filter(|s| s.layer.is_some()) {
+            let focused = ctx.memory(|m| m.focused());
+            let layer_of = |id| ctx.viewport(|v| v.prev_pass.widgets.order(id).map(|(l, _)| l));
+            if let Some(back) = s.back
+                // (Left in the menu or its submenus: popups, of the
+                // foreground.)
+                && focused.is_none_or(|id| {
+                    layer_of(id).is_none_or(|l| Some(l) == s.layer || l.order == egui::Order::Foreground)
+                })
+            {
+                ctx.memory_mut(|m| m.request_focus(back));
+            }
+        }
+        state = None;
+    }
+    if let Some(s) = state {
+        popup = popup.at_position(s.at);
+    }
+    let escape = was_open && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    let shown = popup.style(crate::menu_style).show_menu(|ui| {
+        let inner = add(ui);
+        // (Its first row, once laid out: a popup's first frame is its
+        // sizing pass.)
+        if let Some(s) = state.as_mut().filter(|_| !ui.is_sizing_pass()) {
+            let layer = ui.layer_id();
+            s.layer = Some(layer);
+            if std::mem::take(&mut s.first) {
+                let first = ui.ctx().viewport(|v| {
+                    (v.this_pass.widgets.get_layer(layer))
+                        .find(|w| w.enabled && w.sense.is_focusable())
+                        .map(|w| w.id)
+                });
+                if let Some(first) = first {
+                    ui.memory_mut(|m| m.request_focus(first));
+                }
+            }
+        }
+        inner
+    });
+    if let Some(s) = state.as_mut()
+        && escape
+    {
+        s.give_back = true;
+        // (The menu's Escape: not the list's too, which would let go of
+        // its keys; egui has already taken the keyboard's focus from the
+        // menu's row at it.)
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        ctx.request_repaint();
+    }
+    match state {
+        Some(s) => ctx.data_mut(|d| {
+            d.insert_temp(state_id, s);
+        }),
+        None => ctx.data_mut(|d| {
+            d.remove::<Keyed>(state_id);
+        }),
+    }
+    shown
 }
 
 /// A menu's rows, `add`, scrolled where they are taller than the window
@@ -583,5 +728,110 @@ pub fn menu_groups(ui: &mut Ui, mut add: impl FnMut(&mut Ui, MenuGroup)) {
     if now != before {
         ui.data_mut(|d| d.insert_temp(id, now));
         ui.ctx().request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod keyed_tests {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+    /// A row with a context menu (One, a submenu More with Two, Three),
+    /// what was chosen kept.
+    fn harness(
+        chosen: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+    ) -> egui_kittest::Harness<'static> {
+        egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 300.0)).build_ui(move |ui| {
+            let row = ui.button("Row");
+            super::context_menu(&row, |ui| {
+                for name in ["One", "Two"] {
+                    if ui.button(name).clicked() {
+                        chosen.borrow_mut().push(name);
+                        ui.close();
+                    }
+                }
+                ui.menu_button("More", |ui| {
+                    super::menu_scroll(ui, |ui| {
+                        if ui.button("Three").clicked() {
+                            chosen.borrow_mut().push("Three");
+                            ui.close();
+                        }
+                    });
+                });
+            });
+            let _ = ui.button("After");
+        })
+    }
+
+    fn press(h: &mut egui_kittest::Harness<'_>, key: egui::Key, modifiers: egui::Modifiers) {
+        h.key_press_modifiers(modifiers, key);
+        h.run();
+    }
+
+    fn focused_label(h: &egui_kittest::Harness<'_>) -> Option<String> {
+        let found =
+            h.query_all(egui_kittest::kittest::by()).find(|n| n.accesskit_node().is_focused());
+        found.and_then(|n| n.accesskit_node().label())
+    }
+
+    /// Shift+F10 and the Menu key open the menu of the row with the
+    /// keyboard, its first row given the keys; Down, Enter choose; Escape
+    /// gives the keyboard back to the row; a submenu by Right.
+    #[test]
+    fn the_menu_key_opens_a_focused_row_s_menu() {
+        for key in
+            [(egui::Key::F10, egui::Modifiers::SHIFT), (egui::Key::Menu, egui::Modifiers::NONE)]
+        {
+            let chosen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let mut h = harness(chosen.clone());
+            h.run();
+            h.get_by_label("Row").focus();
+            h.run();
+            press(&mut h, key.0, key.1);
+            assert!(h.query_by_label("One").is_some(), "{key:?}: open");
+            assert_eq!(focused_label(&h).as_deref(), Some("One"), "{key:?}: its first row");
+            // (Under the row, not at the pointer.)
+            let row = h.get_by_label("Row").rect();
+            let one = h.get_by_label("One").rect();
+            assert!(
+                one.top() >= row.bottom() - 1.0 && (one.left() - row.left()).abs() < 20.0,
+                "{row:?} {one:?}"
+            );
+            press(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.query_by_label("One").is_none(), "{key:?}: closed");
+            assert_eq!(focused_label(&h).as_deref(), Some("Row"), "{key:?}: the keys back");
+            // Again: Down, Enter.
+            press(&mut h, key.0, key.1);
+            press(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            assert_eq!(focused_label(&h).as_deref(), Some("Two"), "{key:?}");
+            press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(*chosen.borrow(), ["Two"], "{key:?}");
+            assert!(h.query_by_label("One").is_none(), "{key:?}: closed");
+            assert_eq!(focused_label(&h).as_deref(), Some("Row"), "{key:?}: the keys back");
+            // A submenu: Right into it, Enter there.
+            press(&mut h, key.0, key.1);
+            press(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            press(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+            assert_eq!(focused_label(&h).as_deref(), Some("More"), "{key:?}");
+            press(&mut h, egui::Key::ArrowRight, egui::Modifiers::NONE);
+            assert_eq!(focused_label(&h).as_deref(), Some("Three"), "{key:?}");
+            press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(*chosen.borrow(), ["Two", "Three"], "{key:?}");
+            assert_eq!(focused_label(&h).as_deref(), Some("Row"), "{key:?}: the keys back");
+        }
+    }
+
+    /// The key with nothing focused, or another widget focused, opens no
+    /// menu.
+    #[test]
+    fn the_menu_key_opens_nothing_without_the_row_s_focus() {
+        let chosen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut h = harness(chosen);
+        h.run();
+        press(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
+        assert!(h.query_by_label("One").is_none());
+        h.get_by_label("After").focus();
+        h.run();
+        press(&mut h, egui::Key::Menu, egui::Modifiers::NONE);
+        assert!(h.query_by_label("One").is_none());
     }
 }

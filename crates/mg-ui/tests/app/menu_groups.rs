@@ -318,3 +318,66 @@ fn the_palette_s_menus_are_in_the_groups_order() {
         ]
     );
 }
+
+/// The context menu's key (Shift+F10, or the Menu key with `menu`), a
+/// press and its release, and the frames that open the menu.
+pub(crate) fn press_menu_key(h: &mut Harness<'_, Moonglow>, menu: bool) {
+    let (key, modifiers) = if menu {
+        (egui::Key::Menu, egui::Modifiers::NONE)
+    } else {
+        (egui::Key::F10, egui::Modifiers::SHIFT)
+    };
+    h.key_press_modifiers(modifiers, key);
+    h.run_steps(4);
+}
+
+/// The label of what has the keyboard.
+pub(crate) fn focused_label(h: &Harness<'_, Moonglow>) -> Option<String> {
+    let found = h.query_all(egui_kittest::kittest::by()).find(|n| n.accesskit_node().is_focused());
+    found.and_then(|n| n.accesskit_node().label())
+}
+
+/// The module tree with the keys: Shift+F10 and the Menu key open the
+/// cursor's row's menu, the rows a right click on it gives, its first
+/// row with the keyboard; Escape closes it and the keys are the tree's
+/// again (Down goes on to the next row). A group's header, an area's
+/// row and a placed object's open theirs too.
+#[test]
+fn the_module_tree_s_menus_open_by_the_keys() {
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-tree-keys");
+    let path = tree_module(&dir);
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, 1400.0, 900.0);
+    unfold_left_dock(&mut h);
+    settle(&mut h);
+    // The rows by a right click, to compare.
+    h.get_by_label("Creatures (1)").click();
+    settle(&mut h);
+    let at = tree_row(&h, "guard.utc").rect().center();
+    right_click_at(&mut h, at);
+    let clicked = rows(&h, "Delete…");
+    close_menu(&mut h);
+    for menu in [false, true] {
+        // A click on the header: the tree has the keys, its cursor there;
+        // Down to the creature.
+        h.get_by_label("Creatures (1)").click();
+        settle(&mut h);
+        h.get_by_label("Creatures (1)").click();
+        settle(&mut h);
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        press_menu_key(&mut h, menu);
+        assert_eq!(rows(&h, "Delete…"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Delete…").next().is_none(), "closed");
+        let at = h.state().tree_cursor;
+        assert!(at.is_some(), "the tree's cursor kept");
+        h.key_press(egui::Key::ArrowUp);
+        settle(&mut h);
+        assert_ne!(h.state().tree_cursor, at, "the tree's keys again: Up moved its cursor");
+    }
+}

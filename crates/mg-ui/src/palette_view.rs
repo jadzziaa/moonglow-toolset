@@ -1129,6 +1129,38 @@ pub(crate) fn keys_are(ctx: &egui::Context, list: Keys) -> bool {
         && ctx.data(|d| d.get_temp::<Keys>(egui::Id::unique("arrow-keys-of"))) == Some(list)
 }
 
+/// Where the context menu's key, pressed for a list that has the keys
+/// (Shift+F10, the Menu key: `mg_uikit::is_menu_key`), waits for the
+/// list's cursor row ([`menu_asked`]).
+fn menu_ask_id() -> egui::Id {
+    egui::Id::unique("list-menu-asked")
+}
+
+/// Before `list` draws its rows: the context menu's key pressed while it
+/// has the keys (and no field or open menu has the keyboard) is taken
+/// and kept for its cursor row, which opens its menu as a right click
+/// on it does ([`menu_asked`]). Whether it was pressed now: a list
+/// whose cursor row is out of sight brings it into view.
+pub(crate) fn ask_menu(ctx: &egui::Context, list: Keys) -> bool {
+    let free = !ctx.egui_wants_keyboard_input() && !crate::widgets::dialog_open(ctx);
+    if !(keys_are(ctx, list) && free && ctx.input_mut(mg_uikit::take_menu_key)) {
+        return false;
+    }
+    ctx.data_mut(|d| d.insert_temp(menu_ask_id(), list));
+    true
+}
+
+/// Whether `list`'s cursor row is to open its menu now (the key kept by
+/// [`ask_menu`]): taken, so it opens once. Asked only by the cursor row,
+/// as it is drawn.
+pub(crate) fn menu_asked(ctx: &egui::Context, list: Keys) -> bool {
+    let asked = ctx.data(|d| d.get_temp::<Keys>(menu_ask_id())) == Some(list);
+    if asked {
+        ctx.data_mut(|d| d.remove::<Keys>(menu_ask_id()));
+    }
+    asked && keys_are(ctx, list)
+}
+
 /// Says that the letters and digits typed this frame are a list's (the
 /// module tree's, while it has the keys, which goes to a row by them):
 /// [`letters_taken`].
