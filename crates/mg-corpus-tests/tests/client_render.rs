@@ -72,6 +72,8 @@ mod batch7;
 mod batch8d;
 #[path = "client_render/batch9.rs"]
 mod batch9;
+#[path = "client_render/camera_refs.rs"]
+mod camera_refs;
 #[path = "client_render/chrome_reflection.rs"]
 mod chrome_reflection;
 #[path = "client_render/copies.rs"]
