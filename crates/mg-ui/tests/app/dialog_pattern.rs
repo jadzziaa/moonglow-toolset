@@ -187,6 +187,7 @@ pub(crate) const SHARED_MAKERS: &[(&str, &str, &[&str])] = &[
         "NameWindow {",
         &[
             "dialog_view.rs:windows#1",
+            "dialog_view.rs:windows#2",
             "nui_view.rs:windows#1",
             "script_view.rs:windows#1",
             "script_view.rs:windows#2",
