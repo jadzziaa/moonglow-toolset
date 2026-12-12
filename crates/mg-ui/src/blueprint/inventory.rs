@@ -1,7 +1,6 @@
 //! Item lists as inventories (a store's pages, a placeable's contents):
 //! where a new item goes, and the list with its Remove buttons.
 
-use mg_uikit::PopupMenu as _;
 use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 
@@ -1124,24 +1123,9 @@ pub(super) fn item_list(
                             more,
                         });
                     }
-                    let open = (menu_keyed && cursor == Some(i))
-                        .then_some(egui::SetOpenCommand::Bool(true));
-                    // (Opened by Shift+F10 as by a right click: egui's own
-                    // opening kept where the key was not pressed. Under
-                    // the row while it stays open, with no pointer to
-                    // hang from.)
-                    let mut menu = egui::Popup::context_menu(&r);
-                    let at_id = r.id.with("keyed-menu-at");
-                    if open.is_some() {
-                        ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
-                        menu = menu.open_memory(open);
-                    } else if r.secondary_clicked() {
-                        ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
-                    }
-                    if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
-                        menu = menu.at_position(at);
-                    }
-                    menu.style(mg_uikit::menu_style).show_menu(|ui| {
+                    // (Opened by Shift+F10 or the Menu key as by a right
+                    // click: the kit's rule, its first row given the keys.)
+                    mg_uikit::context_menu_keyed(&r, menu_keyed && cursor == Some(i), |ui| {
                         // (The keys this list reads: Cut, Copy, and Paste
                         // are the platform's, over the list; Delete with
                         // the keyboard on it.)

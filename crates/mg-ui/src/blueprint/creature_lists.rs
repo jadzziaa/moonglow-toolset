@@ -3,7 +3,6 @@
 //! Inventory… dialog: equipment slots and the backpack).
 
 use mg_uikit::Controls as _;
-use mg_uikit::PopupMenu as _;
 use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
@@ -2435,76 +2434,66 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                                     more,
                                 });
                             }
-                            let keyed_open = (menu_keyed && cursor == Some(n))
-                                .then_some(egui::SetOpenCommand::Bool(true));
-                            // (egui's own opening, by a right click, kept
-                            // where Shift+F10 was not pressed.)
-                            // (Under the row while it stays open, with no
-                            // pointer to hang from.)
-                            let mut menu = egui::Popup::context_menu(&r);
-                            let at_id = r.id.with("keyed-menu-at");
-                            if keyed_open.is_some() {
-                                ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
-                                menu = menu.open_memory(keyed_open);
-                            } else if r.secondary_clicked() {
-                                ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
-                            }
-                            if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
-                                menu = menu.at_position(at);
-                            }
-                            menu.style(mg_uikit::menu_style).show_menu(|ui| {
-                                menu::menu_groups(ui, |ui, group| match group {
-                                    MenuGroup::Open => {
-                                        let found = names.contains_key(&resref);
-                                        if inventory::find_in_palette_button(ui, found) {
-                                            find = Some(resref);
+                            // (Opened by Shift+F10 or the Menu key as by a
+                            // right click: the kit's rule, its first row given
+                            // the keys.)
+                            mg_uikit::context_menu_keyed(
+                                &r,
+                                menu_keyed && cursor == Some(n),
+                                |ui| {
+                                    menu::menu_groups(ui, |ui, group| match group {
+                                        MenuGroup::Open => {
+                                            let found = names.contains_key(&resref);
+                                            if inventory::find_in_palette_button(ui, found) {
+                                                find = Some(resref);
+                                                ui.close();
+                                            }
+                                        }
+                                        MenuGroup::Edit => {
+                                            if ui.button("To Backpack").clicked() {
+                                                stow = Some((i, resref));
+                                                ui.close();
+                                            }
+                                        }
+                                        MenuGroup::Clipboard => {
+                                            if ui.button(menu::labels::CUT).clicked() {
+                                                cut = Some(i);
+                                                ui.close();
+                                            }
+                                            if ui.button(menu::labels::COPY).clicked() {
+                                                copy = Some(i);
+                                                ui.close();
+                                            }
+                                        }
+                                        MenuGroup::Delete => {
+                                            // (The slots read Delete alone: no
+                                            // Cut or Copy by key.)
+                                            let delete = crate::keys::shown(
+                                                &egui::KeyboardShortcut::new(
+                                                    egui::Modifiers::NONE,
+                                                    egui::Key::Delete,
+                                                ),
+                                                ui.ctx().os() == egui::os::OperatingSystem::Mac,
+                                            );
+                                            if menu::keyed(ui, "Remove", &delete).clicked() {
+                                                unequip = Some(i);
+                                                ui.close();
+                                            }
+                                        }
+                                        // (Last, as in Aurora's menus.)
+                                        MenuGroup::Properties
+                                            if ui
+                                                .button(menu::labels::PROPERTIES)
+                                                .on_hover_text(inventory::PROPERTIES_TIP)
+                                                .clicked() =>
+                                        {
+                                            open = Some(("Equip_ItemList", i));
                                             ui.close();
                                         }
-                                    }
-                                    MenuGroup::Edit => {
-                                        if ui.button("To Backpack").clicked() {
-                                            stow = Some((i, resref));
-                                            ui.close();
-                                        }
-                                    }
-                                    MenuGroup::Clipboard => {
-                                        if ui.button(menu::labels::CUT).clicked() {
-                                            cut = Some(i);
-                                            ui.close();
-                                        }
-                                        if ui.button(menu::labels::COPY).clicked() {
-                                            copy = Some(i);
-                                            ui.close();
-                                        }
-                                    }
-                                    MenuGroup::Delete => {
-                                        // (The slots read Delete alone: no
-                                        // Cut or Copy by key.)
-                                        let delete = crate::keys::shown(
-                                            &egui::KeyboardShortcut::new(
-                                                egui::Modifiers::NONE,
-                                                egui::Key::Delete,
-                                            ),
-                                            ui.ctx().os() == egui::os::OperatingSystem::Mac,
-                                        );
-                                        if menu::keyed(ui, "Remove", &delete).clicked() {
-                                            unequip = Some(i);
-                                            ui.close();
-                                        }
-                                    }
-                                    // (Last, as in Aurora's menus.)
-                                    MenuGroup::Properties
-                                        if ui
-                                            .button(menu::labels::PROPERTIES)
-                                            .on_hover_text(inventory::PROPERTIES_TIP)
-                                            .clicked() =>
-                                    {
-                                        open = Some(("Equip_ItemList", i));
-                                        ui.close();
-                                    }
-                                    _ => {}
-                                });
-                            });
+                                        _ => {}
+                                    });
+                                },
+                            );
                         }
                         if equip_here {
                             equip = Some(bit);

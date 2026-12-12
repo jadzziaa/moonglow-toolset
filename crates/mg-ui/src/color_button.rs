@@ -128,22 +128,20 @@ fn edit_srgba_with(
     let mut pasted = if open || button.hovered() { take_paste(ui) } else { None };
     // (Its own id: egui's for a context menu is the picker's, which kept
     // the menu from opening.)
-    Popup::context_menu(&button).id(popup_id.with("menu")).style(mg_uikit::menu_style).show_menu(
-        |ui| {
-            if ui.button("Copy Color").on_hover_text("Its values, as 158, 151, 211").clicked() {
-                ui.copy_text(text_of(*srgba, alpha));
-                ui.close();
-            }
-            if ui
-                .button("Paste Color")
-                .on_hover_text("From the clipboard: 158, 151, 211, #9e97d3 or rgb(158, 151, 211)")
-                .clicked()
-            {
-                crate::widgets::ask_paste(ui.ctx(), popup_id.with("asked"));
-                ui.close();
-            }
-        },
-    );
+    mg_uikit::context_menu_id(&button, popup_id.with("menu"), |ui| {
+        if ui.button("Copy Color").on_hover_text("Its values, as 158, 151, 211").clicked() {
+            ui.copy_text(text_of(*srgba, alpha));
+            ui.close();
+        }
+        if ui
+            .button("Paste Color")
+            .on_hover_text("From the clipboard: 158, 151, 211, #9e97d3 or rgb(158, 151, 211)")
+            .clicked()
+        {
+            crate::widgets::ask_paste(ui.ctx(), popup_id.with("asked"));
+            ui.close();
+        }
+    });
     // (Paste asked for from the menu: the clipboard comes as the next
     // frame's paste event, wherever the pointer is then; text that isn't
     // a color changes nothing.)

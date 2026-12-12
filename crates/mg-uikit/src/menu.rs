@@ -140,6 +140,27 @@ pub fn context_menu_keyed_at<R>(
     keyed: Option<egui::Pos2>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
+    keyed_menu(response, None, keyed, add)
+}
+
+/// [`context_menu`] under a popup id of its own, `id`: where egui's for
+/// a context menu is another popup's of the same widget (a color
+/// button's picker).
+pub fn context_menu_id<R>(
+    response: &Response,
+    id: egui::Id,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
+    let keyed = response.has_focus() && response.ctx.input_mut(take_menu_key);
+    keyed_menu(response, Some(id), keyed.then(|| response.rect.left_bottom()), add)
+}
+
+fn keyed_menu<R>(
+    response: &Response,
+    id: Option<egui::Id>,
+    keyed: Option<egui::Pos2>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
     let ctx = response.ctx.clone();
     let state_id = response.id.with("mg-uikit-menu-keyed");
     let mut state = ctx.data(|d| d.get_temp::<Keyed>(state_id));
@@ -152,6 +173,9 @@ pub fn context_menu_keyed_at<R>(
         state = None;
     }
     let mut popup = egui::Popup::context_menu(response);
+    if let Some(id) = id {
+        popup = popup.id(id);
+    }
     if let Some(at) = keyed {
         let back = ctx.memory(|m| m.focused());
         state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
