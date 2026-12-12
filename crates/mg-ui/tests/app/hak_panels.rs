@@ -1885,3 +1885,36 @@ fn a_hak_linked_into_the_module_s_own_project_leaves_the_module_alone() {
     });
     assert!(logged, "{:?}", h.state().log.entries);
 }
+
+/// The table with the keys: the context menu's key opens the menu of the
+/// row chosen last, the rows a right click gives, its first row with the
+/// keyboard; Escape closes it and the arrows are the table's again.
+#[test]
+fn the_context_menu_s_key_opens_the_chosen_row_s_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key, right_click_at};
+    let (mut h, _, id) = hak_window(Mode::Tabs, "ui-hak-menu-key", 1600.0, None, false);
+    let at = row(&h, "zz_box.mdl").center();
+    right_click_at(&mut h, at);
+    let clicked = menu_items(&h, hv::REMOVE);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    let chosen =
+        |h: &Harness<'_, Moonglow>| doc(h, id).selected.iter().copied().collect::<Vec<_>>();
+    for menu in [false, true] {
+        click_pos(&h, row(&h, "zz_box.mdl").center());
+        settle(&mut h);
+        assert_eq!(chosen(&h), [key("zz_box.mdl")]);
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, hv::REMOVE), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(chosen(&h), [key("zz_box.mdl")], "Down in the menu is the menu's");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label(hv::REMOVE).all(|n| !in_menu(&n)), "closed");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(chosen(&h), [key("zz_notes.txt")], "the table's keys again");
+    }
+}

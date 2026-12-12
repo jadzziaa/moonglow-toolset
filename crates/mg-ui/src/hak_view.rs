@@ -1620,8 +1620,14 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
     mg_uikit::name_group(ui, HAK_TABLE);
     let mut asked = RowAsked::default();
     let viewer_found = app.viewer_found();
+    let mut menu_key = false;
     if has && !ctx.egui_wants_keyboard_input() && !rows.is_empty() && d.rename.is_none() {
         use egui::Key;
+        // (The context menu's key: the menu of the row clicked last, in
+        // sight.)
+        if d.anchor.is_some() && ui.input_mut(mg_uikit::take_menu_key) {
+            (menu_key, d.scrolled_to) = (true, None);
+        }
         let seen = ui.available_height() - look::HEADER_HIGH;
         let page = crate::list_keys::page_rows(seen, mg_uikit::row_metrics(ui).1);
         if let Some(by) = crate::list_keys::take_move(ui) {
@@ -1837,7 +1843,8 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
             } else {
                 resp
             };
-            mg_uikit::context_menu(&resp, |ui| {
+            let keyed = menu_key && d.anchor == Some(key);
+            mg_uikit::context_menu_keyed(&resp, keyed, |ui| {
                 menu::menu_groups(ui, |ui, group| match group {
                     MenuGroup::Open => {
                         if ui.button(menu::labels::VIEW).clicked() {
