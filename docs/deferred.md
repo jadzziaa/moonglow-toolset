@@ -817,15 +817,15 @@ Nothing open.
 
 ## Models and textures
 
-- **A custom shader's uniform no MTR sets keeps its GLSL initializer
-  in Moonglow:** the client reads it 0 (a white-declared tint drew
-  black: [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs)),
-  and Moonglow draws with the initializer (`mg_shader::uniform_defaults`,
-  which the game's `fsfb*` post-process programs rely on). Deferred for
-  its consequences: it would change every program that declares an
-  initializer its materials don't set. Waiting on the owner's ruling
-  after a count of those programs in the game's files and a builder's
-  haks. (S) (December 2026)
+- **A custom shader's uniform an MTR leaves unset, where another MTR
+  sets it on that program, keeps its GLSL initializer in Moonglow:** the
+  client reads it 0 there, and keeps the initializer only where no MTR
+  sets it ([findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs),
+  `item6q`). Moonglow keeps the initializer always
+  (`mg_shader::uniform_defaults`, `Key::ParamOr`). Counted: no program
+  of the game's files or of TDoD's haks; a builder's FFXIV bodies have
+  such uniforms, and Moonglow's pictures of them are the same either
+  way. Waiting on the owner's ruling on the rule. (S) (December 2026)
 
 - **An image several MTRs name as their `texture0` is read and uploaded
   once for each MTR:** `Renderer`'s texture cache (`Cache::textures`,

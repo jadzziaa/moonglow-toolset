@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **Read**: **A custom shader's unset uniform keeps its initializer only while no MTR sets it on that program** (item 6's paper D Q2, `client_render`'s `item6q`; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs)). The first start was void: the builder's player row moved the camera. In the second, unset float and vec4 uniforms on lone programs read the initializer (1.013, 1.004), and on programs a sibling MTR sets they read 0. Moonglow is unchanged and waits on the owner's ruling ([deferred](deferred.md)).
+
 * **Stopped**: **Item 6's paper A (a stock tile's buckets at night) stopped at its Moonglow gate** (mg-corpus-tests `client_render`'s `item6a`; [deferred](deferred.md) "A stock tile's buckets at night"). No client start was made. The gate failed at W: B0's doctored picture was 11.20 % and 5.04 % unlike itself, against 5 %. `item6a_moonglow` is ignored with its reason. `mg_render::TileBucket`, the hypotheses as a hidden renderer switch, stays (`Today` by default).
 
 * **Fix**: **The game's programs no longer take an MTR's Specularity and Roughness, as the client doesn't** (mg-render; item 6's paper D; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs); closes the entry of [deferred](deferred.md) "A material's parameters without a render hint").

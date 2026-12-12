@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T17:23:26Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T19:15:32Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1550,7 +1550,10 @@ followed for 17 models (and a creature's files for 9), so the animations
 past them were not offered. The game's shaders also take a uniform
 declared with a value (`uniform float rowHair = 0.172363;`,
 `uniform vec4 illumColor = vec4(1.0, …)`) to hold it until it is set, as
-OpenGL keeps it; Moonglow set such a uniform to zero where the MTR gave
+OpenGL keeps it (while no MTR sets it on that program: [a later
+reading](#a-materials-specularity-and-roughness-on-the-games-programs);
+on these bodies Moonglow's pictures with and without the initializers
+are the same); Moonglow set such a uniform to zero where the MTR gave
 none, and now gives it the declared value (`mg_shader::uniform_defaults`).
 Where the game's shaders are off, Moonglow's own shader cannot run the
 tinting, and draws the bodies untinted (`texture0`, `xiv_white`, is not
@@ -2749,13 +2752,25 @@ about the camera's middle line under one point light, read against each
 other in one picture. Not read: the lines on a render-hinted card, and
 `Metallicness` or `CustomSpecularColor` at all.
 
-Under a custom shader pair, a uniform the MTR does not set reads 0: a
+Under a custom shader pair, a uniform the MTR does not set keeps its
+GLSL initializer only while no MTR sets it on that program: a
 `uniform vec4 MgTint = vec4(1.0, ...)` multiplied into the program's
-output drew the card black where no `parameter float MgTint` line set
-it. The client does not keep the GLSL initializer.
+output drew a card black where its MTR had no `parameter float MgTint`
+line and another card's MTR, on the same program, had one. Read again
+in a start of its own (`item6q`, 12 December 2026), each card
+against a reference card set to the initializer (0.4): a float and a
+vec4 uniform left unset on a program no MTR sets read the initializer
+(1.013, 1.004); on a program a sibling MTR sets to 0.8, they read 0
+(0.000), not the sibling's value; the siblings themselves 2.008 and
+2.027. Whether the order things are drawn in matters was not read.
 
 Checked: `client_render`'s `item6d` (paper D), one start, 12 December
 2026, markers worst 0.07 pixel; every pair the same with equal MTRs.
+`client_render`'s `item6q`, start 2 (start 1 void: the builder's
+appearance row for the player moved the camera), markers worst 0.16
+pixel, both controls read; with it a builder's FFXIV bodies, alike in
+the client and Moonglow (Moonglow's pictures with the initializers kept
+and zeroed 0 pixels apart, so they decide nothing).
 Moonglow: `Renderer::slots` drops `Specularity` and `Roughness` for a
 material drawn by the game's programs, hinted or not (the owner's
 ruling), and keeps them for a custom pair, so its picture of the paper

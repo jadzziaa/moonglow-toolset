@@ -732,7 +732,7 @@ fn link(from: &Path, to: &Path) {
 /// builder's row gives it race V's model, which the files lack, and a
 /// HEIGHT of 2 against the game's 1.75, which moves the client's camera;
 /// the first start was void by it).
-fn appearance_table(files: &Path) -> Vec<u8> {
+pub(super) fn appearance_table(files: &Path) -> Vec<u8> {
     let root = mg_testkit::nwn_root().unwrap();
     let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
     let stock = game.resman.get_named("appearance", ResType::TWODA).unwrap();
