@@ -4871,9 +4871,9 @@ fn user_manual() {
     // A link to a heading of another chapter: the chapter, at the heading.
     h.get_all_by_label("The main window").rfind(|n| listed(n)).unwrap().click();
     h.run();
-    h.get_by_label("whose each area is").scroll_to_me();
+    h.get_by_label("who holds each area").scroll_to_me();
     h.run();
-    h.get_by_label("whose each area is").click();
+    h.get_by_label("who holds each area").click();
     // (Until it has scrolled there.)
     h.run();
     shoot(&mut h, &dir, "manual-link-to-a-heading");
@@ -7515,6 +7515,8 @@ fn areas_edited_together() {
     app.set_render_state(rs.clone());
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     app.settings.area_names = true;
+    // (The Right Dock's section: BR89 B opens it in a tab at first.)
+    app.settings.areas_together_in_dock = true;
     let mut h = Harness::builder()
         .with_size(egui::vec2(1400.0, 900.0))
         .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
@@ -14601,6 +14603,9 @@ fn shell_tree_rows() {
     let dir = mg_testkit::output_dir("screens").join("shell");
     std::fs::create_dir_all(&dir).unwrap();
     let mut h = shell_with_area(&root, egui::vec2(1280.0, 800.0));
+    // (Fitted, the groups under the areas in sight: opened out, the
+    // default since 5.11, hides them.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The Left Dock unfolded by hand, as a builder looking at it in a
     // window under 1500 has it: M3 T14.)
     unfold_left_dock(&mut h);
@@ -14650,6 +14655,9 @@ fn shell_tree_narrowed() {
     let dir = mg_testkit::output_dir("screens").join("shell");
     std::fs::create_dir_all(&dir).unwrap();
     let mut h = shell_with_area(&root, egui::vec2(1280.0, 800.0));
+    // (Fitted, the groups under the areas in sight: opened out, the
+    // default since 5.11, hides them.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The Left Dock unfolded by hand, as a builder looking at it in a
     // window under 1500 has it: M3 T14.)
     unfold_left_dock(&mut h);
@@ -15397,6 +15405,8 @@ fn board_main_areas_together() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let mut h = board_window(&root, egui::vec2(1600.0, 900.0));
+    // (The Right Dock's section: BR89 B opens it in a tab at first.)
+    h.state_mut().settings.areas_together_in_dock = true;
     top_menu(&h, "Edit").click();
     h.run_steps(3);
     h.get_by_label("Edit Areas Together…").click();
@@ -20718,6 +20728,9 @@ fn areas_alone_by_double_click() {
     std::fs::create_dir_all(picture_dir(&dir)).unwrap();
     let size = egui::vec2(1600.0, 1000.0);
     let mut h = shell_with_area(&root, size);
+    // (Fitted, the groups in sight: opened out, the default since 5.11,
+    // hides them already.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     unfold_left_dock(&mut h);
     h.run_steps(10);
     let dock_shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
@@ -20749,10 +20762,10 @@ fn areas_alone_by_double_click() {
     };
     dock_shot(&mut h, "01-shown");
     double_click(&mut h);
-    assert!(h.state().settings.areas_alone, "hidden");
+    assert!(h.state().settings.areas_hidden(), "hidden");
     dock_shot(&mut h, "02-hidden");
     double_click(&mut h);
-    assert!(!h.state().settings.areas_alone, "shown");
+    assert!(!h.state().settings.areas_hidden(), "shown");
     dock_shot(&mut h, "03-shown-again");
 }
 
