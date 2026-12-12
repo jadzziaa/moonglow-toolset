@@ -10443,6 +10443,169 @@ fn context_menus() {
     shoot(&mut h, &dir, "menu-tree-area");
 }
 
+/// Context menus opened by the keys (Shift+F10, the Menu key): the area
+/// view's selection's and the ground's, the module tree's row, the area
+/// header's Grid, the palette's row and the Outliner's row.
+#[test]
+#[ignore]
+fn keyed_context_menus() {
+    use mg_module::ModuleLocation;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens/keyed-menus");
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
+    let spec = AreaSpec {
+        name: "Field".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 4,
+        height: 4,
+    };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let bp = game.resman.get(&ResKey::parse("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
+    let bp = mg_gff::Gff::read(&bp).unwrap();
+    let wp_name = game.locstring(bp.root.locstring("LocalizedName").unwrap()).unwrap();
+    let git_key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let none = |_: mg_core::ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let at = Placement { position: [14.0, 14.0, 0.0], rotation: 0.3 };
+    let waypoint = instance(&placing, ResType::UTW, &bp.root, at, &[]).unwrap();
+    git.root.set("WaypointList", mg_gff::Value::List(vec![waypoint]));
+    m.set_gff(git_key, &git).unwrap();
+    let path = dir.join("keyed-menus.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 900.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    settle(&mut h);
+    let key = |h: &mut Harness<'_, Moonglow>, menu: bool| {
+        let (key, modifiers) = if menu {
+            (egui::Key::Menu, egui::Modifiers::NONE)
+        } else {
+            (egui::Key::F10, egui::Modifiers::SHIFT)
+        };
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        h.event(egui::Event::ModifiersChanged(modifiers));
+        h.event(event(true));
+        h.run_steps(4);
+        h.event(event(false));
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        h.run_steps(3);
+    };
+    let click = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2| {
+        h.hover_at(at);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(2);
+    };
+    let close = |h: &mut Harness<'_, Moonglow>| {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    };
+    // The area view: the selection's menu at it, then the ground's at the
+    // view's middle.
+    let view = h.state().area_views[&area].rect;
+    h.state_mut().area_views.get_mut(&area).unwrap().selection =
+        vec![(mg_area::ObjectKind::Waypoint, 0)];
+    h.hover_at(view.center());
+    settle(&mut h);
+    // (The pointer then off the menus, in the log, lighting no row.)
+    let aside = egui::pos2(700.0, 840.0);
+    h.hover_at(aside);
+    h.run_steps(2);
+    key(&mut h, false);
+    shoot(&mut h, &dir, "area-selection");
+    close(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+    settle(&mut h);
+    key(&mut h, true);
+    shoot(&mut h, &dir, "area-ground");
+    close(&mut h);
+    // The area tools' Paint.
+    h.get_by_label("Area tools").get_by_label("Paint").focus();
+    h.run_steps(2);
+    key(&mut h, false);
+    shoot(&mut h, &dir, "tools-paint");
+    close(&mut h);
+    // The module tree: the Areas group's header clicked twice (the keys,
+    // its cursor), Down to the area.
+    let areas = h.get_all_by_label_contains("Areas (").next().unwrap().rect().center();
+    for _ in 0..2 {
+        click(&mut h, areas);
+        settle(&mut h);
+    }
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.hover_at(aside);
+    h.run_steps(2);
+    key(&mut h, false);
+    shoot(&mut h, &dir, "tree-area");
+    close(&mut h);
+    // The palette's row of the waypoint.
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Palette));
+    h.run_steps(3);
+    {
+        let p = &mut h.state_mut().palette;
+        p.kind = mg_module::palette::BlueprintKind::Waypoint;
+        (p.tiles, p.custom) = (false, false);
+        p.filter = "nw_waypoint001".into();
+    }
+    h.state_mut().settings.palette_gallery = false;
+    settle(&mut h);
+    let row = h
+        .get_all_by_label(&wp_name)
+        .map(|n| n.rect().center())
+        .max_by(|a, b| a.x.total_cmp(&b.x))
+        .expect("the palette's row");
+    click(&mut h, row);
+    settle(&mut h);
+    h.hover_at(aside);
+    h.run_steps(2);
+    key(&mut h, true);
+    shoot(&mut h, &dir, "palette-row");
+    close(&mut h);
+    // The Outliner's row of the waypoint.
+    let outliner = h
+        .get_all_by_label_contains("NW_WAYPOINT001")
+        .map(|n| n.rect().center())
+        .find(|c| c.y > 560.0 && c.x < 270.0)
+        .expect("an Outliner row");
+    click(&mut h, outliner);
+    settle(&mut h);
+    h.hover_at(aside);
+    h.run_steps(2);
+    key(&mut h, false);
+    shoot(&mut h, &dir, "outliner-row");
+    close(&mut h);
+}
+
 /// Setup Store's pages as Aurora has them and as a project's
 /// moonglow.toml makes them (its script, its store tag), and the
 /// Duplicate Tags window a paste opens.
