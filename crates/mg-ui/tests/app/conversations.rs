@@ -1306,7 +1306,7 @@ fn name_it(h: &mut Harness<'_, Moonglow>, typed: &str) {
 }
 
 /// [`name_it`], then the window's button `press`.
-fn save_as(h: &mut Harness<'_, Moonglow>, typed: &str, press: &str) {
+pub(crate) fn save_as(h: &mut Harness<'_, Moonglow>, typed: &str, press: &str) {
     name_it(h, typed);
     save_as_window(h).get_by_label(press).click();
     settle(h);

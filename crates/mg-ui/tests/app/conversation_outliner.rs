@@ -768,7 +768,7 @@ const TIP_HEADER: [(&str, u8); 20] = [
 /// screen's new one, the pane is drawn, 260 wide, and no strip. Save As…
 /// added to the header (BR100) takes one more item's room: Move Down goes
 /// into More in the new window at 1280 by 720 and in the kept one (the
-/// pipeline's ruling).
+/// orchestrator's ruling).
 #[test]
 fn a_floating_conversation_s_header_yields_no_sooner_than_before() {
     let cases = [

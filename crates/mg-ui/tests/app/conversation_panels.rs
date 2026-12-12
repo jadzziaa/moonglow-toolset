@@ -1099,3 +1099,63 @@ fn data_is_never_taller_where_wider_and_comes_to_rest() {
         }
     }
 }
+
+/// Save As… clicked with text still being typed, in the line's Text or in
+/// its Comments on the Data tab: the copy holds it, and the original does
+/// not. With the click's press and release in frames of their own, and in
+/// one.
+#[test]
+fn save_conversation_as_holds_what_is_still_being_typed() {
+    for mode in MODES {
+        for (field, one_frame) in
+            [("Line text", false), ("Line text", true), ("Comments", false), ("Comments", true)]
+        {
+            let case = format!("{mode:?} {field} {one_frame}");
+            let (mut h, keys) = dialogs_window(mode, "ui-dialog-save-as-typing", &["talk"], 1600.0);
+            let key = keys[0];
+            // The lines' texts and their comments.
+            let line = |h: &mut Harness<'_, Moonglow>, key| {
+                let g = h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().clone();
+                let comments: Vec<String> = (g.root.list("EntryList").unwrap().iter())
+                    .map(|e| String::from_utf8_lossy(e.string("Comment").unwrap()).into_owned())
+                    .collect();
+                format!("{:?} {comments:?}", mg_module::dialog::outline(&g))
+            };
+            h.get_by_label("[OWNER] - Go away.").click();
+            settle(&mut h);
+            tab(&mut h, "Data");
+            let by_name = |n: &egui_kittest::Node<'_>| {
+                n.accesskit_node().label().as_deref() == Some(field)
+                    && n.accesskit_node().role() == egui::accesskit::Role::MultilineTextInput
+            };
+            // (The Data tab scrolls: Comments is at its foot.)
+            h.get_all_by_label(field)
+                .find(by_name)
+                .unwrap_or_else(|| panic!("{case}: no field"))
+                .scroll_to_me();
+            settle(&mut h);
+            let rect = h.get_all_by_label(field).find(by_name).unwrap().rect();
+            click_point(&mut h, rect.center());
+            h.key_press(egui::Key::End);
+            h.event(egui::Event::Text(" TYPED".into()));
+            h.run();
+            let typed = h
+                .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+                .any(|n| n.accesskit_node().value().is_some_and(|v| v.contains("TYPED")));
+            assert!(typed && !line(&mut h, key).contains("TYPED"), "{case}: typed, not set yet");
+            let at = dialog_tool(&mut h, "Save As…").rect().center();
+            h.hover_at(at);
+            h.step();
+            press(&mut h, at, true, egui::Modifiers::NONE);
+            if !one_frame {
+                h.step();
+            }
+            press(&mut h, at, false, egui::Modifiers::NONE);
+            settle(&mut h);
+            crate::conversations::save_as(&mut h, "copy", "Save");
+            let copy = ResKey::parse("copy", ResType::DLG).unwrap();
+            assert!(line(&mut h, copy).contains("TYPED"), "{case}: the copy's");
+            assert!(!line(&mut h, key).contains("TYPED"), "{case}: not the original's");
+        }
+    }
+}
