@@ -14820,6 +14820,45 @@ fn shell_right_dock_narrow() {
     shoot(&mut h, &dir, "shell_right_narrow_tiles_420");
 }
 
+/// The Right Dock in a 1280 window (a 1920 screen at 150%), the creature
+/// palette searched for "beetle" with the ResRefs in the names, every
+/// category open, its edge then dragged 200 points wider: before BR101
+/// the dock stayed at its narrow 280 and the names were cut
+/// (`shell_right_narrow_drag_0.png`, `shell_right_narrow_drag_200.png`).
+#[test]
+#[ignore]
+fn shell_right_dock_narrow_dragged() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("shell");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = shell_with_area(&root, egui::vec2(1280.0, 800.0));
+    h.state_mut().settings.name_resrefs = true;
+    {
+        let p = &mut h.state_mut().palette;
+        (p.tiles, p.kind, p.custom) = (false, mg_module::palette::BlueprintKind::Creature, false);
+        p.filter = "beetle".into();
+    }
+    h.run_steps(5);
+    let dock = h.state().right_dock_rect().expect("the Right Dock");
+    let expand = h.get_all_by_label("Expand All").find(|n| dock.contains(n.rect().center()));
+    expand.expect("the palette's Expand All").click();
+    h.run_steps(5);
+    shoot(&mut h, &dir, "shell_right_narrow_drag_0");
+    let from = egui::pos2(dock.left() + 1.0, dock.top() + 150.0);
+    h.hover_at(from);
+    h.run_steps(2);
+    h.drag_at(from);
+    h.run_steps(1);
+    for step in 1..=8 {
+        h.hover_at(from - egui::vec2(200.0 * step as f32 / 8.0, 0.0));
+        h.run_steps(1);
+    }
+    h.drop_at(from - egui::vec2(200.0, 0.0));
+    h.run_steps(5);
+    shoot(&mut h, &dir, "shell_right_narrow_drag_200");
+}
+
 /// The Right Dock with no game data read: Tools › Palettes shows it, its
 /// Palette panel saying so, beside a module opened without the game.
 #[test]

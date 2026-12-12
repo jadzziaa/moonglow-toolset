@@ -164,11 +164,12 @@ pub struct Yields {
     pub left_dock_folded: bool,
     /// The Left Dock's default width: 260, or 320 in the wide layout.
     pub left_dock_width: f32,
-    /// The Right Dock's width: its default 320 (741 in the wide layout),
-    /// or 280 under W 1400 whatever width was chosen.
+    /// The Right Dock's width until its edge is dragged: 320 (741 in the
+    /// wide layout), or 280 under W 1400.
     pub right_dock_width: f32,
-    /// The Right Dock is held at [`RIGHT_DOCK_NARROW`] (W < 1400): drawn
-    /// at that width, the width chosen kept for a wider window.
+    /// The Right Dock is narrow (W < 1400): [`RIGHT_DOCK_NARROW`] wide
+    /// until its edge is dragged (it is dragged there too, BR101), its
+    /// panels the tabs of one bar.
     pub right_dock_narrow: bool,
     /// The Right Dock folds to its strip (W < [`RIGHT_DOCK_STRIP_UNDER`]),
     /// without the user's setting changing: they may unfold it.

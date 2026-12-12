@@ -1411,9 +1411,10 @@ fn tab_passes_the_right_dock_s_seams() {
 }
 
 /// Where the Right Dock's edge cannot be dragged there is no seam (M5's
-/// W8): in the least window's (under 1400 the dock is held at 280) and
-/// folded to its strip, no seam made, no resize cursor about its edge,
-/// and a drag from beside it leaves the dock as it was.
+/// W8): folded to its strip, no seam made, no resize cursor about its
+/// edge, and a drag from beside it leaves the dock as it was. In a window
+/// under 1400 the seam is there, as at 1600 (BR101: from M3 T14 until
+/// then the dock was held at 280 there, its edge fixed).
 #[test]
 fn no_seam_where_the_right_dock_s_edge_is_held() {
     let Some((mut h, _area)) = wide_harness("preview-seam-held", &[("w8_table", 732)]) else {
@@ -1427,42 +1428,19 @@ fn no_seam_where_the_right_dock_s_edge_is_held() {
     settle(&mut h);
     show(&mut h, Panel::Preview);
     assert!(h.ctx.read_response(right_edge_seam()).is_some(), "the seam at 1600");
-    for held in ["the least window", "folded"] {
-        match held {
-            "folded" => {
-                h.set_size(egui::vec2(1600.0, 1000.0));
-                h.state_mut().settings.hide_palettes = true;
-                settle(&mut h);
-            }
-            _ => {
-                h.set_size(egui::vec2(1300.0, 900.0));
-                settle(&mut h);
-                show(&mut h, Panel::Preview);
-            }
-        }
-        h.run_steps(2);
-        assert!(h.ctx.read_response(right_edge_seam()).is_none(), "{held}: a seam made");
-        assert!(edge_seams(&h).is_empty(), "{held}: {:?}", edge_seams(&h));
-        // (Folded, a strip, not the dock: the seam's absence is all.)
-        let Some(dock) = h.state().right_dock_rect() else {
-            assert_eq!(held, "folded", "the Right Dock drawn in the least window");
-            continue;
-        };
-        let y = dock.center().y;
-        for dx in [-2.5, -1.0] {
-            let cursor = cursor_at(&mut h, egui::pos2(dock.left() + dx, y));
-            assert_ne!(cursor, egui::CursorIcon::ResizeHorizontal, "{held}: at {dx} from its edge");
-        }
-        let from = egui::pos2(dock.left() - 2.0, y);
-        drag(&mut h, from, from - egui::vec2(100.0, 0.0));
-        settle(&mut h);
-        let after = right_dock_rect(&h);
-        assert!(
-            (after.width() - dock.width()).abs() < 0.5,
-            "{held}: {dock:?} dragged to {after:?}"
-        );
-        h.state_mut().settings.hide_palettes = false;
-    }
+    h.set_size(egui::vec2(1300.0, 900.0));
+    settle(&mut h);
+    show(&mut h, Panel::Preview);
+    h.run_steps(2);
+    assert!(h.ctx.read_response(right_edge_seam()).is_some(), "the seam at 1300");
+    // Folded, a strip, not the dock: the seam's absence is all.
+    h.set_size(egui::vec2(1600.0, 1000.0));
+    h.state_mut().settings.hide_palettes = true;
+    settle(&mut h);
+    h.run_steps(2);
+    assert!(h.ctx.read_response(right_edge_seam()).is_none(), "folded: a seam made");
+    assert!(edge_seams(&h).is_empty(), "folded: {:?}", edge_seams(&h));
+    assert!(h.state().right_dock_rect().is_none(), "folded: the Right Dock drawn");
 }
 
 /// A floating script's pane held to half its window (narrower than twice

@@ -5139,24 +5139,22 @@ pub(crate) fn right_dock(app: &mut Moonglow, ui: &mut Ui) {
         false => least,
     };
     let range = drag_least..=most.min(room.max(least));
-    // (Drawn at the width chosen, else the layout's (320, 741 in a wide
-    // window), held to what the window allows, as the Left Dock; in a
-    // window under 1400 at its narrow 280, whatever was chosen, which is
-    // kept for a wider window: its edge is not dragged there.)
+    // (Drawn at the width chosen, else the layout's (320, 280 in a window
+    // under 1400, 741 in a wide window), held to what the window allows,
+    // as the Left Dock. Its edge is dragged in every window: from M3 T14
+    // until BR101 a window under 1400 held it at 280, its edge fixed, and
+    // a long blueprint name in the palette could not be read whole.)
     let narrow = app.yields.right_dock_narrow;
     let wide = chosen_size(kept_right_width(app), right_layout_width(app));
-    let drawn = if narrow { least } else { wide.clamp(*range.start(), *range.end()) };
+    let drawn = wide.clamp(*range.start(), *range.end());
     draw_at(ui, RIGHT_DOCK_ID, 0, drawn);
-    let resizable = !narrow;
     let edge_range = (*range.start(), *range.end());
-    let dragged = resizable && edge_dragged(ui, RIGHT_DOCK_ID);
-    let mut panel = egui::Panel::right(RIGHT_DOCK_ID)
-        .resizable(resizable)
-        .frame(egui::Frame::new().fill(t.panel));
-    panel = match narrow {
-        true => panel.exact_size(drawn),
-        false => panel.default_size(drawn).size_range(range),
-    };
+    let dragged = edge_dragged(ui, RIGHT_DOCK_ID);
+    let panel = egui::Panel::right(RIGHT_DOCK_ID)
+        .resizable(true)
+        .frame(egui::Frame::new().fill(t.panel))
+        .default_size(drawn)
+        .size_range(range);
     let yields = app.yields;
     // (The editor its panels draw for: the active docked one.)
     let editor = app.active_editor().cloned();
@@ -5421,10 +5419,8 @@ pub(crate) fn right_dock(app: &mut Moonglow, ui: &mut Ui) {
     if dragged {
         keep_right_width(app, dock.width().round() as u32);
     }
-    if resizable {
-        let edge = RightEdge { dock, least: edge_range.0, most: edge_range.1 };
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(RIGHT_EDGE), edge));
-    }
+    let edge = RightEdge { dock, least: edge_range.0, most: edge_range.1 };
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(RIGHT_EDGE), edge));
     app.right_rect = Some(dock);
     let (chosen, pressed, folded) = shown.inner;
     if folded {
@@ -6470,18 +6466,15 @@ pub(crate) fn panel_body(
 /// The width the Right Dock takes at the window's side in a window
 /// `window` wide, its line included, as [`right_dock`] draws it (for the
 /// Left Dock, drawn before it, to leave the editor area its least): none
-/// where it holds no panel, its strip where folded, else its width (280 in
-/// a narrow window; the width chosen or the layout's, at least 280 and at
-/// most two fifths of the window).
+/// where it holds no panel, its strip where folded, else its width (the
+/// width chosen or the layout's, 280 at first in a narrow window, at least
+/// 280 and at most two fifths of the window).
 fn right_reserved(app: &Moonglow, window: f32) -> f32 {
     if right_shown(app).is_none() {
         return 0.0;
     }
     if right_folded(app) {
         return kit::STRIP + 1.0;
-    }
-    if app.yields.right_dock_narrow {
-        return RIGHT_DOCK_LEAST + 1.0;
     }
     let wide = chosen_size(kept_right_width(app), right_layout_width(app));
     wide.clamp(RIGHT_DOCK_LEAST, (window * 0.4).max(RIGHT_DOCK_LEAST)) + 1.0

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-12T16:13:26Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T18:24:47Z }
 ---
 
 # The main window
@@ -381,7 +381,8 @@ them.
 
 The palette comes with each module, in the Right Dock. At first it is
 320 points wide. In a window under 1400 points, it is 280 points wide,
-and in a window 2560 points wide or wider, it is 741 points wide: see
+and in a window 2560 points wide or wider, it is 741 points wide. In
+every window, drag its left edge to make it wider: see
 [Narrow and wide windows](#narrow-and-wide-windows).
 
 The docks follow the tab you work in. The Right Dock holds the panels of
@@ -544,13 +545,12 @@ the size of a dock, Moonglow draws the dock smaller:
 - A side dock is at most two fifths of the window. It leaves the middle
   490 points, where the window has them.
 - The log is at most half the height of the window.
-- The Right Dock is 280 points in a window under 1400 points.
 - In the narrowest windows, a dock is narrower than that, so that it
   stays inside the window.
 
 When the window is large again, the dock is as large again. Only a drag
-of the dock's edge changes the size that the dock keeps. In a window
-under 1400 points, you cannot drag the edge of the Right Dock.
+of the dock's edge changes the size that the dock keeps. You can drag
+the edge of each dock in a window of any width.
 
 **View › Reset Layout** puts the window back as Moonglow first opens it.
 The Left and Right Docks are unfolded, at their first widths, and the log
@@ -575,8 +575,10 @@ them when the window is wide again. A narrow window writes none of them.
   stays so while the window is under 1500 points. From 1500 points, the
   dock is as you left it yourself: unfolded, or folded if you folded it.
   So if the window becomes narrow again, the dock folds again.
-- Under **1400** points, the Right Dock is 280 points wide, whatever
-  width you gave it. The width that you gave comes back in a wider window.
+- Under **1400** points, the Right Dock is 280 points wide until you
+  drag its edge. If you made it wider, it keeps that width, up to two
+  fifths of the window. A name too long for the palette shows in full
+  when you put the pointer on its row.
   The Status Bar also gives way, as [The Status Bar](#the-status-bar)
   says.
 - Under **1300** points, Compile, Verify, and Test Module lose their

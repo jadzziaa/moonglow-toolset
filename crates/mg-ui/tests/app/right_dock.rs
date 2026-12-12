@@ -764,7 +764,7 @@ fn a_maximized_window_s_bar_puts_it_back_over_the_docks() {
 #[test]
 fn a_press_on_the_palette_s_scroll_bar_scrolls_it() {
     let Some((mut h, _)) = area_ui_harness("right-dock-scroll-bar") else { return };
-    // (1400 wide: under it the dock is held at its narrow 280, M3 T14,
+    // (1400 wide: under it the dock is at first its narrow 280, M3 T14,
     // and the palette's toolbar wraps below where the list is read.)
     h.set_size(egui::vec2(1400.0, 800.0));
     {
@@ -800,7 +800,7 @@ fn palette_bottom(h: &Harness<'_, Moonglow>) -> f32 {
 #[test]
 fn the_palette_s_lists_keep_their_own_scroll_places() {
     let Some((mut h, _)) = area_ui_harness("right-dock-scroll-places") else { return };
-    // (1400 wide: under it the dock is held at its narrow 280, M3 T14,
+    // (1400 wide: under it the dock is at first its narrow 280, M3 T14,
     // and the palette's toolbar wraps below where the list is read.)
     h.set_size(egui::vec2(1400.0, 800.0));
     let set = |h: &mut Harness<'_, Moonglow>, tiles: bool| {
@@ -931,17 +931,74 @@ fn right_width(h: &Harness<'_, Moonglow>) -> f32 {
     right_dock_rect(h).width()
 }
 
+/// In a window under 1400 (1280: a 1920 screen at 150%), the Right Dock
+/// opens at its narrow 280 and its edge is dragged there as in any
+/// window: wider, so that a long blueprint name in the palette reads
+/// whole, then narrower; the width dragged to is kept, and drawn again in
+/// a wider window. A name still cut short shows whole under the pointer.
+/// (BR101, reported by a builder: from M3 T14 until then the dock was
+/// held at 280 under 1400, its edge fixed.)
+#[test]
+fn a_narrow_window_s_right_dock_is_dragged() {
+    let Some(mut h) = dock_harness("ui-right-dock-narrow-dragged", 1280.0) else { return };
+    unfold_right_dock(&mut h);
+    let first = right_width(&h);
+    assert!((first - mg_ui::RIGHT_DOCK_LEAST).abs() < 1.0, "280 at first: {first}");
+    drag_edge(&mut h, 200.0);
+    let wider = right_width(&h);
+    assert!((wider - first - 200.0).abs() < 2.0, "dragged wider: {first} -> {wider}");
+    assert_eq!(h.state().settings.right_dock_width, Some(wider.round() as u32));
+    // (From just outside it as well, where the seam over the editor area
+    // takes the drag.)
+    let dock = right_dock_rect(&h);
+    let from = egui::pos2(dock.left() - 2.0, dock.top() + 150.0);
+    drag(&mut h, from, from + egui::vec2(80.0, 0.0));
+    settle(&mut h);
+    let narrower = right_width(&h);
+    assert!((narrower - (wider - 80.0)).abs() < 2.0, "dragged narrower: {wider} -> {narrower}");
+    // (Never past two fifths of the window.)
+    drag_edge(&mut h, 600.0);
+    assert!((right_width(&h) - 1280.0 * 0.4).abs() < 1.0, "at most 512: {}", right_width(&h));
+    drag_edge(&mut h, -(1280.0 * 0.4 - narrower));
+    assert!((right_width(&h) - narrower).abs() < 2.0, "back: {}", right_width(&h));
+    let kept = right_width(&h);
+    h.set_size(egui::vec2(1600.0, 800.0));
+    settle(&mut h);
+    assert!((right_width(&h) - kept).abs() < 1.0, "{kept} at 1600 too: {}", right_width(&h));
+    h.set_size(egui::vec2(1280.0, 800.0));
+    settle(&mut h);
+    unfold_right_dock(&mut h);
+    assert!((right_width(&h) - kept).abs() < 1.0, "{kept} at 1280 again: {}", right_width(&h));
+    // A row's name whole under the pointer, with its ResRef.
+    {
+        let p = &mut h.state_mut().palette;
+        (p.tiles, p.kind, p.custom) = (false, BlueprintKind::Waypoint, false);
+        p.filter = "nw_wp_tavern".into();
+    }
+    settle(&mut h);
+    let tavern = h.state().game.as_deref().unwrap().string(mg_core::StrRef(69068)).unwrap();
+    let row = palette_row(&h, &tavern).rect();
+    h.hover_at(row.center());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.query_by_label("ResRef nw_wp_tavern").is_none() && std::time::Instant::now() < deadline
+    {
+        h.run();
+    }
+    let line = h.query_by_label("ResRef nw_wp_tavern").expect("the row's tip").rect();
+    let named = h.query_all_by_label(&tavern).any(|n| !row.contains(n.rect().center()));
+    assert!(named, "the tip names {tavern} whole, beside its ResRef at {line:?}");
+}
+
 /// The width the Right Dock is given is kept apart from the width it is
 /// drawn at: dragged to 470, it is narrower in a window under 1400 (900,
-/// then 700: held at its narrow 280, its edge not dragged there) and 470
-/// again when the window is wide again (it stayed as narrow as the
-/// narrowest window, for good: egui kept the width drawn as the panel's);
-/// dragged again, the width dragged to is kept through the narrow window;
-/// the width chosen is saved and read back by the next run, which opens
-/// in a narrow window without losing it. (Until M3 T14 a narrow window
-/// held it to two fifths of the window, 360 at 900 and 280 at 700, and
-/// the dock was dragged at 900: no window from 1400 holds 470 narrower,
-/// and under 1400 the edge stays.)
+/// then 700: held to two fifths of the window and the editor area's
+/// least, 360 at 900 and its least 280 at 700) and 470 again when the
+/// window is wide again (it stayed as narrow as the narrowest window, for
+/// good: egui kept the width drawn as the panel's); dragged again, the
+/// width dragged to is kept through the narrow window; the width chosen
+/// is saved and read back by the next run, which opens in a narrow window
+/// without losing it. (From M3 T14 until BR101 a window under 1400 held
+/// it at 280, its edge fixed: `a_narrow_window_s_right_dock_is_dragged`.)
 #[test]
 fn the_right_dock_keeps_its_width_through_a_narrow_window() {
     let Some(mut h) = dock_harness("ui-right-dock-width-kept", 1400.0) else { return };
@@ -959,19 +1016,10 @@ fn the_right_dock_keeps_its_width_through_a_narrow_window() {
     assert_eq!(h.state().settings.right_dock_width, Some(wide.round() as u32));
     size(&mut h, 900.0);
     let at_900 = right_width(&h);
-    assert!((at_900 - mg_ui::RIGHT_DOCK_LEAST).abs() < 1.0, "the narrow 280 at 900: {at_900}");
+    assert!((at_900 - 360.0).abs() < 1.0, "two fifths of 900: {at_900}");
     size(&mut h, 700.0);
     let at_700 = right_width(&h);
-    assert!((at_700 - mg_ui::RIGHT_DOCK_LEAST).abs() < 1.0, "the narrow 280 at 700: {at_700}");
-    // (Its edge not dragged in a window under 1400: held at 280, the
-    // width chosen kept.)
-    // (From just outside it, where the edge is taken where it may be
-    // dragged; not inside, where a drag is the palette's.)
-    let dock = right_dock_rect(&h);
-    let from = egui::pos2(dock.left() - 2.0, dock.top() + 150.0);
-    drag(&mut h, from, from - egui::vec2(60.0, 0.0));
-    settle(&mut h);
-    assert!((right_width(&h) - at_700).abs() < 1.0, "not dragged at 700: {}", right_width(&h));
+    assert!((at_700 - mg_ui::RIGHT_DOCK_LEAST).abs() < 1.0, "the least 280 at 700: {at_700}");
     assert_eq!(h.state().settings.right_dock_width, Some(wide.round() as u32), "kept");
     size(&mut h, 1400.0);
     assert!((right_width(&h) - wide).abs() < 1.0, "{wide} again, not {}", right_width(&h));
@@ -1212,7 +1260,7 @@ fn editor_right(h: &Harness<'_, Moonglow>) -> f32 {
 #[test]
 fn the_right_dock_follows_the_active_editor() {
     let Some((mut h, area)) = follow_harness("right-dock-follows") else { return };
-    // (1400 wide: under it the dock is held at its narrow 280, M3 T14.)
+    // (1400 wide: under it the dock is at first its narrow 280, M3 T14.)
     h.set_size(egui::vec2(1400.0, 800.0));
     h.state_mut().settings.hide_log = false;
     right_dock_width(&mut h, 400.0);
