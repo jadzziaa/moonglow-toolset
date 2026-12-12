@@ -16,7 +16,7 @@ mod project;
 mod tlk;
 
 pub use cfg::{Covers, Package, Section, Settings, Target, sections};
-pub(crate) use project::scan;
+pub(crate) use project::{LeftOut, scan};
 pub use project::{Outside, Project, Resources, SaveReport};
 pub use tlk::{
     TalkTable, format_of, in_language, kept_as, pack_talk_table, read_talk_table, talk_tables,

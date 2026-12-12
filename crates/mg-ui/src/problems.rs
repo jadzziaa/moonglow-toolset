@@ -52,6 +52,9 @@ pub enum Source {
     /// Build › Verify Module's findings (U28, Q5), each with the fix it
     /// offers; the log keeps its lines.
     Verify,
+    /// The files of a nasher project's sources that the edited target
+    /// leaves out, listed as the project finds them ([`follow`]).
+    Nasher,
 }
 
 impl Source {
@@ -61,9 +64,13 @@ impl Source {
             Source::Tileset(path) => file_name(path),
             Source::Build => "Build Module".into(),
             Source::Verify => "Verify Module".into(),
+            Source::Nasher => NASHER.into(),
         }
     }
 }
+
+/// The name of [`Source::Nasher`].
+pub const NASHER: &str = "nasher Sources";
 
 fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into())
@@ -233,6 +240,9 @@ pub struct Problems {
     sets: Vec<Set>,
     /// Counted up at every change: the rows are made again only then.
     revision: u64,
+    /// The project's left-out lists as [`Source::Nasher`] last listed them
+    /// ([`mg_module::nasher::Project::left_out_rev`]).
+    nasher: Option<u64>,
     /// The errors and warnings of every current source, as last counted.
     counted: (usize, usize),
     /// How many times the rows were made (for the tests: a frame that
@@ -534,6 +544,37 @@ pub(crate) fn follow(app: &mut Moonglow) {
         let why = (set.checked != now).then_some(Stale::Changed);
         app.problems.set_stale(&source, why);
     }
+    follow_nasher(app);
+}
+
+/// [`Source::Nasher`] made again when the project's left-out files change,
+/// taken away when there are none. Nothing is brought forward.
+fn follow_nasher(app: &mut Moonglow) {
+    let project = app.ws.as_ref().and_then(|ws| ws.module.project.as_ref());
+    let now = project.map(|p| p.left_out_rev());
+    if now == app.problems.nasher {
+        return;
+    }
+    let problems: Vec<Problem> = project.map_or_else(Vec::new, |p| {
+        let row = |path: &Path, message: String| {
+            let at = path.strip_prefix(p.root()).unwrap_or(path);
+            let at = at.display().to_string().replace('\\', "/");
+            Problem::new(mg_module::doctor::Severity::Warning, at, message, None)
+        };
+        let elsewhere = p
+            .left_out_elsewhere
+            .iter()
+            .map(|(path, target)| row(path, format!("Packed by target {target}, not by this one")));
+        let unpacked = p.left_out.iter();
+        let unpacked = unpacked.map(|path| row(path, "Left out of nasher.cfg's include".into()));
+        elsewhere.chain(unpacked).collect()
+    });
+    app.problems.nasher = now;
+    if problems.is_empty() {
+        app.problems.remove(&Source::Nasher);
+    } else {
+        app.problems.replace(Source::Nasher, problems, None);
+    }
 }
 
 /// A finding as one line of text (its menu's Copy, Ctrl+C, and a line of
@@ -597,7 +638,7 @@ pub(crate) fn detail(app: &Moonglow) -> Option<String> {
 /// What Problems says with nothing in it: its heading and what fills it.
 pub const NOTHING: &str = "No problems found";
 pub const FILLED_BY: &str =
-    "A tileset's Check, Build Module and Verify Module list what they find here.";
+    "A tileset's Check, Build Module, Verify Module and a nasher project list what they find here.";
 
 /// Problems' body (`shell::panel_body`, the Bottom Dock's): each source's
 /// heading (its name, its counts, and whether its findings may be stale),
@@ -648,6 +689,9 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
     let fix_all = fix_all(app);
     let place = crate::build_view::used_place(app);
     let build_unused = app.problems.build_unused;
+    let can_take_in = (app.ws.as_ref())
+        .and_then(|ws| ws.module.project.as_ref())
+        .is_some_and(|p| !p.left_out.is_empty());
     let has = crate::report_table::has_keys(ui.ctx(), keys);
     let line = mg_uikit::metrics::CONTROL_HEIGHT + 6.0;
     let mut went = keyed(app, ui, rows, has, line);
@@ -688,6 +732,7 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
                             let look = HeadingLook {
                                 placed: place.is_some(),
                                 running: running.as_ref() == Some(&s.source),
+                                take_in: s.source == Source::Nasher && can_take_in,
                                 counted: s.source == Source::Build && build_unused,
                                 all_hidden: listed.of_set[set] == 0,
                                 filtered,
@@ -778,6 +823,9 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
     }
     if let Some(source) = remove {
         app.problems.remove(&source);
+    }
+    if asked.take_in {
+        app.actions.push(crate::Action::TakeInLeftOut);
     }
     if let Some(line) = asked.fix {
         app.actions.push(crate::Action::ApplyFix(line));
@@ -910,6 +958,8 @@ struct Asked {
     copy: Option<String>,
     /// Every finding copied (a finding's Copy All).
     copy_all: bool,
+    /// The nasher Sources heading's Add Left-Out Files button.
+    take_in: bool,
     /// A source's findings copied (its heading's Copy These Findings).
     copy_these: Option<Source>,
     /// A source's findings saved into a file (its heading's Save These
@@ -1048,8 +1098,12 @@ fn again(source: &Source) -> &'static str {
         Source::Verify => {
             "What it says is of the module as it was verified: Verify again to see it now"
         }
+        Source::Nasher => "What it says is of the sources as they were last looked at",
     }
 }
+
+/// The words of the nasher Sources heading's button.
+pub const ADD_LEFT_OUT: &str = "Add Left-Out Files";
 
 /// The words of Build's heading's button, which shows what the project
 /// file counts as used.
@@ -1059,6 +1113,9 @@ pub const COUNTED_AS_USED: &str = "Counted as Used";
 /// the project file (Counted as Used's tip), whether its job runs now, and
 /// whether it shows Counted as Used (Build's, asked for Unused).
 struct HeadingLook {
+    /// Whether it shows Add Left-Out Files (nasher Sources', with files no
+    /// target packs).
+    take_in: bool,
     placed: bool,
     running: bool,
     counted: bool,
@@ -1110,6 +1167,12 @@ fn heading(
         if let Some(why) = set.stale {
             let said = format!("{}: not counted", why.words());
             ui.label(egui::RichText::new(said).color(t.warn)).on_hover_text(again(&set.source));
+        }
+        if look.take_in {
+            let b = ui.add(egui::Button::new(ADD_LEFT_OUT).small());
+            asked.take_in |= b
+                .on_hover_text("Add include lines to nasher.cfg for the files no target packs")
+                .clicked();
         }
         if look.counted {
             let b = ui.add(egui::Button::new(COUNTED_AS_USED).small());
@@ -1244,6 +1307,7 @@ fn heading_menu(
                 Source::Tileset(_) => "Check again brings them back",
                 Source::Build => "Build again brings them back",
                 Source::Verify => "Verify again brings them back",
+                Source::Nasher => "Opening the project again brings them back",
             };
             if ui
                 .button(REMOVE)

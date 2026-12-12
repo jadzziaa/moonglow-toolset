@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-12T12:18:34Z }
 ---
 
 # Modules
@@ -593,21 +593,50 @@ into it directly. You do not unpack or pack between the toolset and git.
   that file, and the project would not read it back when you open the
   project again. Add the file's extension to the include (for example, a
   NUI window's `jui` and `txt`).
-- **Moonglow names the files that the include leaves out.** When you open
-  a project, and when a file is moved to a folder that the include does
-  not look in, the log lists these files. They are the files in the
-  source folders that Moonglow would read and that the include leaves
-  out. An example is a NUI window's `.txt` only beside its `.jui`.
-  Moonglow does not touch what an `exclude` leaves out.
-  - **Build › Add Left-Out Files to
-    nasher.cfg** adds a line for their kinds beside the include that they
-    lie under (`include = "src/**/*.{jui,txt}"`). Then Moonglow reads the
+- **Moonglow tells you about the files that the include leaves out.**
+  These are the files in the source folders that Moonglow would read,
+  that the edited target's include leaves out, and that no other target
+  of `nasher.cfg` packs. An example is a NUI window's `.txt` only beside
+  its `.jui`. When you open a project, and when a file is moved to a
+  folder that the include does not look in, the log counts these files by
+  type. **Problems** lists each of them under **nasher Sources**.
+- **Files that another target packs** are not listed. You can keep a
+  hak's files beside the module's scripts. The module's own kinds are the
+  exception, so that a NUI window moved out of the module's sources does
+  not go unnoticed. These kinds are `jui`, its `txt`, `nss`, `ncs`, the
+  files that nasher keeps as JSON, and `2da` if the module target packs
+  2DAs. If only another target packs such a file, the log and **Problems**
+  say which target.
+  - **Add Left-Out Files** (the button beside **nasher Sources** in
+    Problems, or **Build › Add Left-Out Files to nasher.cfg**) adds an
+    `include` line for the files' kinds beside the include that they lie
+    under (`include = "src/**/*.{jui,txt}"`). Then Moonglow reads the
     files, and nasher packs them from then on too.
+  - It never takes in a file that another target packs. Where one line
+    would, it adds a line for each folder, or for each file.
   - The line goes into the sources of the target that you edit. If that
     target has no includes of its own, it goes into the package's
     sources.
-  - If the line would not take the files in, Moonglow writes nothing, and
-    the log says so.
+  - If no line would take the files in, Moonglow writes nothing, and the
+    log says so.
+- **To quiet files that you leave out on purpose**, add an `exclude` to
+  the sources of the module target:
+
+  ```toml
+  [target]
+  name = "default"
+  file = "mymodule.mod"
+
+    [target.sources]
+    include = "src/**/*.{nss,json}"
+    exclude = "src/art/**"
+  ```
+
+  - Put it in the target's own `[target.sources]`, not in
+    `[package.sources]`. A hak target that has no `exclude` of its own
+    takes the package's, and would then leave those files out of the hak.
+  - A target's own `exclude` replaces the ones that it took from the
+    package or its parent. Write those lines in the target too.
 - **A file that Moonglow cannot read** (for example, JSON broken by a
   merge's conflict markers) stays out of the module, and the log says so.
   The rest of the project opens. Repair or delete the file. A save never

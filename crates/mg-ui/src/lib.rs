@@ -7377,7 +7377,12 @@ impl Moonglow {
             }
         }
         let Some(project) = ws.module.project.as_mut() else { return };
-        for w in std::mem::take(&mut project.warnings) {
+        // (The left-out files are counted there, and listed in Problems.)
+        let left_out = project.left_out_lines();
+        for mut w in std::mem::take(&mut project.warnings) {
+            if left_out.contains(&w) {
+                w = format!("{w} Problems ({}) lists them.", problems::NASHER);
+            }
             self.log.warn(w);
         }
     }

@@ -1074,7 +1074,7 @@ impl Id {
             Id::InstallPlugin => "Moonglow has no plugin folder",
             Id::BuilderCode => "Open a module in a folder or a nasher project first",
             Id::ClaimsTable => "The project keeps no claims table",
-            Id::TakeInLeftOut => "nasher.cfg leaves no files out",
+            Id::TakeInLeftOut => "nasher.cfg's targets leave no files out",
             Id::StopTestServer => "No local test server is running",
             Id::ExportChanged if open && !app.unsaved_module_editors().is_empty() => {
                 "Nothing changed in the module yet: save the editors with unsaved changes first"

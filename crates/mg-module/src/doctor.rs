@@ -1987,7 +1987,7 @@ fn nui_sources(d: &mut Doctor, module: &Module) {
             || (k.restype == ResType::TXT && module.contains(&ResKey::new(k.resref, ResType::JUI)))
     };
     let held: Vec<ResKey> = module.keys().filter(|k| window(k)).copied().collect();
-    let mut files: Vec<std::path::PathBuf> = (p.left_out.iter())
+    let mut files: Vec<std::path::PathBuf> = (p.all_left_out())
         .filter(|f| {
             let name = f.file_name().unwrap_or_default().to_string_lossy();
             ResKey::from_filename(&name).is_some_and(|k| {

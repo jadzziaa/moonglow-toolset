@@ -48,6 +48,7 @@ pub(crate) enum Kind {
     Project {
         root: PathBuf,
         target: Box<Target>,
+        targets: Vec<Target>,
         conversion: Conversion,
     },
     Folder {
@@ -82,7 +83,7 @@ pub struct OutsideFound {
     /// A project's files that its include leaves out, looked at because a
     /// file is gone, and whether a gone one is among them (it was moved
     /// there).
-    pub(crate) left_out: Option<(Vec<PathBuf>, bool)>,
+    pub(crate) left_out: Option<(crate::nasher::LeftOut, bool)>,
     pub(crate) project: bool,
     /// An archive's look, that read it: its time and size then.
     pub(crate) archive: Option<Stamp>,
@@ -125,8 +126,9 @@ impl OutsideScan {
     /// found.
     pub fn run(self) -> OutsideFound {
         match &self.kind {
-            Kind::Project { root, target, conversion } => {
-                crate::nasher::scan(&self.files, root, target, *conversion, self.only.as_ref())
+            Kind::Project { root, target, targets, conversion } => {
+                let only = self.only.as_ref();
+                crate::nasher::scan(&self.files, root, target, targets, *conversion, only)
             }
             Kind::Folder { dir } => crate::folder::scan(&self.files, dir, self.only.as_ref()),
             Kind::Archive { path, stamp } => crate::archive_file::scan(&self.files, path, *stamp),

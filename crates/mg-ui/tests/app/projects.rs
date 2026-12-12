@@ -1,11 +1,14 @@
 //! Projects (nasher folders): files kept in place, changes from outside,
 //! claims, builder codes, described variables and project commands.
 
+use mg_ui::problems::Source;
+
 use crate::common::*;
 
 /// A NUI window moved in a nasher project to a folder its include leaves
-/// out (a builder's report: not listed, after a restart too): said on
-/// opening, and Build › Add Left-Out Files to nasher.cfg takes it in.
+/// out (a builder's report: not listed, after a restart too): counted in the
+/// Log on opening, listed in Problems, and Add Left-Out Files there takes it
+/// in. A hak target's files are not listed, but a window only it packs is.
 #[test]
 fn a_nui_window_the_include_leaves_out_is_said_and_taken_in() {
     let dir = mg_testkit::scratch_dir("ui-nasher-left-out");
@@ -16,9 +19,15 @@ fn a_nui_window_the_include_leaves_out_is_said_and_taken_in() {
     std::fs::write(
         project.join("nasher.cfg"),
         "[package]\n  [package.sources]\n  include = \"src/**/*.{nss,json}\"\n  \
-         [package.rules]\n  \"*\" = \"src\"\n[target]\nname = \"m\"\nfile = \"m.mod\"\n",
+         [package.rules]\n  \"*\" = \"src\"\n[target]\nname = \"m\"\nfile = \"m.mod\"\n\
+         [target]\nname = \"hak\"\nfile = \"h.hak\"\n  [target.sources]\n  \
+         include = \"src/hak/**/*\"\n",
     )
     .unwrap();
+    std::fs::create_dir_all(project.join("src/hak")).unwrap();
+    for f in ["rock.mdl", "rock.tga", "other.jui"] {
+        std::fs::write(project.join("src/hak").join(f), b"{}").unwrap();
+    }
     let mut m = mg_module::Module::open(&path).unwrap();
     let location = mg_module::ModuleLocation::Project { root: project.clone(), target: "m".into() };
     m.save_as(&location).unwrap();
@@ -29,17 +38,40 @@ fn a_nui_window_the_include_leaves_out_is_said_and_taken_in() {
     h.state_mut().open_module(&project);
     h.run();
     let log = format!("{:?}", h.state().log.entries);
-    assert!(log.contains("src/scripts/chat-commands/test.jui"), "{log}");
+    let said = "2 files in src are left out of nasher.cfg's include: jui 1, txt 1.";
+    assert!(log.contains(said) && log.contains("Problems (nasher Sources) lists them."), "{log}");
+    assert!(
+        log.contains("1 file in src is packed by target hak, not by this one: jui 1."),
+        "{log}"
+    );
+    assert!(!log.contains("test.jui") && !log.contains("rock"), "{log}");
+    let listed = |h: &Harness<'_, Moonglow>| -> Vec<String> {
+        let set = h.state().problems.of(&Source::Nasher);
+        set.map_or_else(Vec::new, |s| {
+            s.problems.iter().map(|p| format!("{}: {}", p.at, p.message)).collect()
+        })
+    };
+    assert_eq!(
+        listed(&h),
+        [
+            "src/hak/other.jui: Packed by target hak, not by this one",
+            "src/scripts/chat-commands/test.jui: Left out of nasher.cfg's include",
+            "src/scripts/chat-commands/test.txt: Left out of nasher.cfg's include",
+        ]
+    );
     assert!(h.query_by_label("NUI Windows (0)").is_some());
-    h.get_by_label("Build").click();
+    h.get_by_label("Status Bar").get_by_label("Problems").click();
     h.run();
-    h.get_by_label("Add Left-Out Files to nasher.cfg").click();
+    h.get_by_label(mg_ui::problems::ADD_LEFT_OUT).click();
     h.run_steps(3);
     let jui = ResKey::parse("test", ResType::JUI).unwrap();
     assert!(h.state().ws.as_ref().unwrap().module.contains(&jui), "{:?}", h.state().log.entries);
     assert!(h.query_by_label("NUI Windows (1)").is_some());
     let cfg = std::fs::read_to_string(project.join("nasher.cfg")).unwrap();
-    assert!(cfg.contains("include = \"src/**/*.{jui,txt}\""), "{cfg}");
+    // (The hak's window is still the hak's: listed, not taken in.)
+    assert!(cfg.contains("include = \"src/scripts/chat-commands/*.{jui,txt}\""), "{cfg}");
+    assert_eq!(listed(&h), ["src/hak/other.jui: Packed by target hak, not by this one"]);
+    assert!(h.query_by_label(mg_ui::problems::ADD_LEFT_OUT).is_none());
 }
 
 /// A script of a nasher project edited in the editor and saved is the

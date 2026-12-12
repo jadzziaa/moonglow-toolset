@@ -24099,3 +24099,60 @@ fn tools_script_editor() {
     h.run();
     shoot(&mut h, &dir, "tools-script-editor");
 }
+
+/// A nasher project that keeps a hak's files beside the module's scripts:
+/// the Log's counted line and Problems' nasher Sources rows, with Add
+/// Left-Out Files.
+#[test]
+#[ignore]
+fn nasher_left_out() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("nasher-left-out");
+    let _ = std::fs::remove_dir_all(&dir);
+    let project = dir.join("project");
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    info.root.set("Mod_Name", mg_gff::Value::String(b"Ferry".to_vec()));
+    m.set_info(&info).unwrap();
+    let location =
+        mg_module::ModuleLocation::Project { root: project.clone(), target: "default".into() };
+    m.save_as(&location).unwrap();
+    std::fs::write(
+        project.join("nasher.cfg"),
+        "[package]\nname = \"ferry\"\n\n[target]\nname = \"default\"\nfile = \"ferry.mod\"\n  \
+         [target.sources]\n  include = \"src/**/*.{nss,json}\"\n\n[target]\nname = \"hak\"\nfile = \
+         \"ferry.hak\"\n  [target.sources]\n  include = \"src/hak/**/*\"\n",
+    )
+    .unwrap();
+    for folder in ["src/hak", "src/nui", "src/art"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+    }
+    for f in [
+        "hak/rock.mdl",
+        "hak/rock.2da",
+        "hak/crier.jui",
+        "nui/shop.jui",
+        "nui/shop.txt",
+        "art/wall.tga",
+        "art/floor.tga",
+        "art/door.mdl",
+    ] {
+        std::fs::write(project.join("src").join(f), b"{}").unwrap();
+    }
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.settings.no_last_area = true;
+    app.open_module(&project);
+    app.settings.hide_log = false;
+    app.settings.bottom_dock_height = Some(300);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1100.0, 640.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run_steps(4);
+    shoot(&mut h, &dir, "log");
+    h.get_by_label("Status Bar").get_by_label("Problems").click();
+    h.run_steps(3);
+    shoot(&mut h, &dir, "problems");
+}

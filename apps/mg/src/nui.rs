@@ -402,7 +402,7 @@ impl LeftOut {
 fn left_out(m: &Module, keys: &[ResKey]) -> Option<LeftOut> {
     let p = m.project.as_deref()?;
     let names: Vec<String> = keys.iter().map(|k| k.to_string().to_ascii_lowercase()).collect();
-    let mut files: Vec<PathBuf> = (p.left_out.iter())
+    let mut files: Vec<PathBuf> = (p.all_left_out())
         .filter(|f| {
             let name = f.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
             names.contains(&name)

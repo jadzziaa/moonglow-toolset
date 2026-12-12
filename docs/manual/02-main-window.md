@@ -2280,9 +2280,12 @@ is empty, and the switches of the Status Bar choose the panel.
 **Problems** lists what each source of findings found last, each under
 its name, with errors first. The findings of a source replace what the
 source found before. The sources are the **Check** of a tileset (see
-[Making tilesets](04-areas.md#making-tilesets)), **Build Module**, and
-**Verify Module** (see [Build and test](09-build-and-test.md)). A click
-on the place of a finding goes there.
+[Making tilesets](04-areas.md#making-tilesets)), **Build Module**,
+**Verify Module** (see [Build and test](09-build-and-test.md)), and
+**nasher Sources**, the files that a
+[nasher project](03-modules.md#nasher-projects-version-control) leaves
+out. A click on the place of a finding goes there. A file under **nasher
+Sources** has no place to go to.
 
 - A click chooses a row. The arrow keys, Page Up, Page Down, Home, and
   End move the choice. Enter or a double click goes to the row.

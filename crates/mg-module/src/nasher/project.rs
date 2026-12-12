@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use indexmap::IndexMap;
 use mg_core::{ResRef, ResType};
@@ -11,7 +12,7 @@ use mg_gff::Gff;
 use mg_resman::ResKey;
 use mg_schema::{ExoString, StructExt, ifo};
 
-use super::{Conversion, Form, Package, Settings, Target, is_json_type};
+use super::{Conversion, Covers, Form, Package, Settings, Target, is_json_type};
 use crate::ModuleError;
 
 /// A resource's source file, as last read or written.
@@ -41,8 +42,14 @@ pub struct Project {
     /// Things worth telling the user about the tree, taken by the caller.
     pub warnings: Vec<String>,
     /// Files in the source folders that the target's include leaves out
-    /// and Moonglow would read ([`Project::left_out`]), as last looked.
+    /// and Moonglow would read ([`Project::left_out`]), as last looked:
+    /// those no target of `nasher.cfg` packs.
     pub left_out: Vec<PathBuf>,
+    /// And, of a module target, the module's kinds of file that only
+    /// another target packs, each with that target's name.
+    pub left_out_elsewhere: Vec<(PathBuf, String)>,
+    /// Changed whenever the two lists above do (no two projects' alike).
+    left_out_rev: u64,
     /// Resources found in one folder under two spellings: the lower-case
     /// file, which the next save makes the resource's own (the other
     /// spelling's, read, written there), as nasher's pack does.
@@ -294,6 +301,8 @@ impl Project {
             sources: HashMap::new(),
             warnings: Vec::new(),
             left_out: Vec::new(),
+            left_out_elsewhere: Vec::new(),
+            left_out_rev: 0,
             spellings: HashMap::new(),
         };
         let conv = project.conversion();
@@ -384,11 +393,9 @@ impl Project {
             ));
         }
         project.settle_area_list(&mut resources);
-        project.left_out = project.left_out();
-        if !project.left_out.is_empty() {
-            let warning = project.left_out_warning();
-            project.warnings.push(warning);
-        }
+        project.look_left_out();
+        let lines = project.left_out_lines();
+        project.warnings.extend(lines);
         Ok((project, resources))
     }
 
@@ -400,27 +407,83 @@ impl Project {
     /// builder's NUI window, moved into a folder the include didn't take
     /// in, was not found.
     pub fn left_out(&self) -> Vec<PathBuf> {
-        left_out_of(self.root(), self.target())
+        left_out_of(self.root(), &self.package.targets, self.target()).unpacked
     }
 
-    /// What [`Project::left_out`] found, said.
-    fn left_out_warning(&self) -> String {
-        let root = self.root();
-        let shown: Vec<String> = (self.left_out.iter())
-            .map(|p| p.strip_prefix(root).unwrap_or(p).display().to_string().replace('\\', "/"))
+    /// Every file the target's sources leave out: those no target packs,
+    /// then the module's own that only another target does.
+    pub fn all_left_out(&self) -> impl Iterator<Item = &PathBuf> {
+        self.left_out.iter().chain(self.left_out_elsewhere.iter().map(|(p, _)| p))
+    }
+
+    /// A number that changes when [`Project::left_out`] or
+    /// [`Project::left_out_elsewhere`] does, so that a window can list
+    /// them again only then.
+    pub fn left_out_rev(&self) -> u64 {
+        self.left_out_rev
+    }
+
+    fn look_left_out(&mut self) {
+        let found = left_out_of(self.root(), &self.package.targets, self.target());
+        self.set_left_out(found);
+    }
+
+    fn set_left_out(&mut self, found: LeftOut) {
+        static REV: AtomicU64 = AtomicU64::new(1);
+        if self.left_out_rev != 0
+            && found.unpacked == self.left_out
+            && found.elsewhere == self.left_out_elsewhere
+        {
+            return;
+        }
+        self.left_out = found.unpacked;
+        self.left_out_elsewhere = found.elsewhere;
+        self.left_out_rev = REV.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// What was last found left out, said in a line each (none for none):
+    /// counted by kind, the files not named.
+    pub fn left_out_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if !self.left_out.is_empty() {
+            let (files, are) = count_of(self.left_out.len());
+            lines.push(format!(
+                "{files} in {} {are} left out of nasher.cfg's include: {}. They are not packed \
+                 by nasher or read by Moonglow. An exclude in the target's sources \
+                 quiets files left out on purpose.",
+                self.folders_of(self.left_out.iter()),
+                kind_counts(self.left_out.iter())
+            ));
+        }
+        if !self.left_out_elsewhere.is_empty() {
+            let (files, are) = count_of(self.left_out_elsewhere.len());
+            let mut names: Vec<&str> =
+                self.left_out_elsewhere.iter().map(|(_, t)| t.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            let paths = || self.left_out_elsewhere.iter().map(|(p, _)| p);
+            lines.push(format!(
+                "{files} in {} {are} packed by {} {}, not by this one: {}.",
+                self.folders_of(paths()),
+                if names.len() == 1 { "target" } else { "targets" },
+                names.join(", "),
+                kind_counts(paths())
+            ));
+        }
+        lines
+    }
+
+    /// The folders the target's includes look in that hold any of `files`.
+    fn folders_of<'a>(&self, files: impl Iterator<Item = &'a PathBuf>) -> String {
+        let bases: Vec<String> =
+            self.target().includes.iter().filter_map(|p| source_base(p)).collect();
+        let mut held: Vec<&str> = files
+            .filter_map(|f| bases.iter().find(|b| f.starts_with(self.root().join(b))))
+            .map(String::as_str)
             .collect();
-        format!(
-            "{}: in the sources, but nasher.cfg's include ({}) leaves {} out: nasher won't pack \
-             {}, and Moonglow doesn't read {}. Build › Add Left-Out Files to nasher.cfg takes \
-             in {} (the line {}).",
-            shown.join(", "),
-            self.target().includes.join(", "),
-            if shown.len() == 1 { "it" } else { "them" },
-            if shown.len() == 1 { "it" } else { "them" },
-            if shown.len() == 1 { "it" } else { "them" },
-            left_out_kinds(&self.left_out).join(", "),
-            self.include_for(&self.left_out).unwrap_or_default()
-        )
+        held.sort_unstable();
+        held.dedup();
+        if held.is_empty() { "the sources".to_string() } else { held.join(", ") }
     }
 
     /// The source file a resource the project doesn't have yet is written
@@ -478,10 +541,7 @@ impl Project {
                 let text = folder.display().to_string().replace('\\', "/");
                 (!text.is_empty()).then_some(text)
             })?;
-        let kinds = left_out_kinds(files);
-        let pick =
-            if kinds.len() == 1 { kinds[0].clone() } else { format!("{{{}}}", kinds.join(",")) };
-        Some(format!("include = \"{base}/**/*.{pick}\""))
+        Some(format!("include = \"{base}/**/*.{}\"", pick(&left_out_kinds(files))))
     }
 
     /// Takes in the files the include leaves out ([`Project::left_out`]):
@@ -492,7 +552,7 @@ impl Project {
     pub fn take_in_left_out(&mut self) -> Result<Option<String>, ModuleError> {
         let left = self.left_out();
         if left.is_empty() {
-            self.left_out = left;
+            self.look_left_out();
             return Ok(None);
         }
         let root = self.root().to_path_buf();
@@ -504,11 +564,10 @@ impl Project {
         let file = super::cfg::FileText::read(&cfg).map_err(io(&cfg))?;
         let text = file.text.as_str();
         // The include of the target's whose folder holds the first file.
-        let pattern = (self.target().includes.iter())
-            .find(|p| source_base(p).is_some_and(|base| left[0].starts_with(root.join(base))))
-            .cloned()
+        let (pattern, base) = (self.target().includes.iter())
+            .filter_map(|p| source_base(p).map(|base| (p.clone(), base)))
+            .find(|(_, base)| left[0].starts_with(root.join(base)))
             .ok_or_else(|| bad("no include of the target's looks in the files' folder".into()))?;
-        let added = self.include_for(&left).expect("files under an include's folder");
         // Beside that include's line, as indented, resolved from parsed cfg AST
         // (supporting `:`, comments, `source =`, `[sources]`, `$var` includes,
         // and inherited parent targets).
@@ -520,33 +579,72 @@ impl Project {
             .ok_or_else(|| bad(format!("include = \"{pattern}\" is not a line of it")))?;
         let at = end_line.saturating_sub(1).min(lines.len().saturating_sub(1));
         let indent: String = lines[at].chars().take_while(|c| c.is_whitespace()).collect();
-        let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-        out.insert(at + 1, format!("{indent}{added}"));
         // (In the file's own line ends: a Windows-written one's diff is
-        // the line added, not every line.)
+        // the lines added, not every line.)
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let mut written = out.join(newline);
-        if text.ends_with('\n') {
-            written.push_str(newline);
+        // What other targets pack that this one does too: a line added must
+        // not add to it.
+        let others: Vec<Covers> = (self.package.targets.iter())
+            .filter(|t| t.name != self.target)
+            .map(|t| t.covers_under(&root))
+            .collect();
+        let shared = |t: &Target| -> HashSet<PathBuf> {
+            (t.source_files(&root).unwrap_or_default().into_iter())
+                .filter(|p| others.iter().any(|o| o.covers(p)))
+                .collect()
+        };
+        let before = shared(self.target());
+        let under: Vec<PathBuf> =
+            left.iter().filter(|p| p.starts_with(root.join(&base))).cloned().collect();
+        // One line for them all; where that would take in another target's
+        // files, a line for each folder, else for each file.
+        let mut folders: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+        for p in &under {
+            let folder = p.parent().unwrap_or(&root).to_path_buf();
+            match folders.iter_mut().find(|(f, _)| *f == folder) {
+                Some((_, held)) => held.push(p.clone()),
+                None => folders.push((folder, vec![p.clone()])),
+            }
         }
-        // Not written unless it takes files in for the target edited (a
-        // line that does not would be added again at every try).
-        let written = file.bytes(&written);
-        let taken = Package::parse_bytes(&root, &written, &|k| std::env::var(k).ok())
-            .ok()
-            .and_then(|p| p.target(&self.target).map(|t| left_out_of(&root, t)))
-            .is_some_and(|after| after.len() < left.len());
-        if !taken {
-            return Err(bad(format!(
-                "the line {added} beside include = \"{pattern}\" would not take the files in for \
-                 the target {:?}: add an include for them by hand",
-                self.target
-            )));
+        let relative =
+            |p: &Path| p.strip_prefix(&root).unwrap_or(p).display().to_string().replace('\\', "/");
+        let by_folder: Vec<String> = (folders.iter())
+            .map(|(f, held)| {
+                format!("include = \"{}/*.{}\"", relative(f), pick(&left_out_kinds(held)))
+            })
+            .collect();
+        let by_file: Vec<String> =
+            under.iter().map(|p| format!("include = \"{}\"", relative(p))).collect();
+        let whole = self.include_for(&left).expect("files under an include's folder");
+        for added in [vec![whole], by_folder, by_file] {
+            let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            for (n, line) in added.iter().enumerate() {
+                out.insert(at + 1 + n, format!("{indent}{line}"));
+            }
+            let mut written = out.join(newline);
+            if text.ends_with('\n') {
+                written.push_str(newline);
+            }
+            // Not written unless it takes files in for the target edited (a
+            // line that does not would be added again at every try).
+            let written = file.bytes(&written);
+            let parsed = Package::parse_bytes(&root, &written, &|k| std::env::var(k).ok()).ok();
+            let Some(after) = parsed.as_ref().and_then(|p| p.target(&self.target)) else {
+                continue;
+            };
+            let took = left_out_of(&root, &self.package.targets, after).unpacked.len() < left.len();
+            if took && shared(after).is_subset(&before) {
+                crate::write_replacing(&cfg, &written).map_err(io(&cfg))?;
+                self.package = Package::read(&root)?;
+                self.look_left_out();
+                return Ok(Some(added.join(", ")));
+            }
         }
-        crate::write_replacing(&cfg, &written).map_err(io(&cfg))?;
-        self.package = Package::read(&root)?;
-        self.left_out = self.left_out();
-        Ok(Some(added))
+        Err(bad(format!(
+            "an include beside \"{pattern}\" would not take the files in for the target {:?} \
+             without taking in another target's: add an include for them by hand",
+            self.target
+        )))
     }
 
     /// The file a new talk table `name` is made in ([`Project::add_talk_table`]):
@@ -788,6 +886,7 @@ impl Project {
         crate::outside::Kind::Project {
             root: self.root().to_path_buf(),
             target: Box::new(self.target().clone()),
+            targets: self.package.targets.clone(),
             conversion: self.conversion(),
         }
     }
@@ -824,11 +923,11 @@ impl Project {
         // include doesn't look, it was moved there, and is said
         // ([`Project::left_out`]) rather than only taken for deleted.
         if let Some((left, moved)) = found.left_out {
-            let new = left != self.left_out;
-            self.left_out = left;
-            if moved && new {
-                let warning = self.left_out_warning();
-                self.warnings.push(warning);
+            let was = self.left_out_rev;
+            self.set_left_out(left);
+            if moved && was != self.left_out_rev {
+                let lines = self.left_out_lines();
+                self.warnings.extend(lines);
             }
         }
         (changes, found.problems)
@@ -1138,7 +1237,7 @@ impl Project {
         // (Now on disk where the include doesn't look: Build › Add Left-Out
         // Files to nasher.cfg can take them in.)
         if wrote_uncovered {
-            self.left_out = self.left_out();
+            self.look_left_out();
         }
         Ok(report)
     }
@@ -1306,6 +1405,7 @@ pub(crate) fn scan(
     files: &[Known],
     root: &Path,
     target: &Target,
+    targets: &[Target],
     conversion: Conversion,
     only: Option<&std::collections::HashSet<PathBuf>>,
 ) -> OutsideFound {
@@ -1409,8 +1509,9 @@ pub(crate) fn scan(
     let gone: Vec<ResKey> =
         changes.iter().filter(|c| c.resource.is_none()).map(|c| c.key).collect();
     if !gone.is_empty() {
-        let left = left_out_of(root, target);
-        let moved = left.iter().any(|p| {
+        let left = left_out_of(root, targets, target);
+        let mut all = left.unpacked.iter().chain(left.elsewhere.iter().map(|(p, _)| p));
+        let moved = all.any(|p| {
             let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
             resource_of(&name).is_some_and(|(k, _)| gone.contains(&k))
         });
@@ -1426,7 +1527,7 @@ pub(crate) fn scan(
 /// (`src/**/*.{nss,json}`) does not find `x.nss.moonglow-tmp`, so the
 /// project's own files never held it, and version control offered it for
 /// commit.
-fn left_out_of(root: &Path, target: &Target) -> Vec<PathBuf> {
+fn left_out_of(root: &Path, targets: &[Target], target: &Target) -> LeftOut {
     let mut bases: Vec<String> = target.includes.iter().filter_map(|p| source_base(p)).collect();
     bases.sort();
     bases.dedup();
@@ -1450,11 +1551,76 @@ fn left_out_of(root: &Path, target: &Target) -> Vec<PathBuf> {
             if key.restype == ResType::TXT && !path.with_extension("jui").is_file() {
                 continue;
             }
-            out.push(path);
+            out.push((path, key.restype));
         }
     }
     out.sort();
-    out
+    // A file another target packs is not left out of the project. A module's
+    // own kinds still are of a module target (a NUI window moved where only
+    // a hak's include looks): a `.2da` where this target packs 2DAs.
+    let others: Vec<(&Target, Covers)> = (targets.iter())
+        .filter(|t| t.name != target.name)
+        .map(|t| (t, t.covers_under(root)))
+        .collect();
+    let packs_2da = !others.is_empty()
+        && target
+            .source_files(root)
+            .unwrap_or_default()
+            .iter()
+            .any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("2da")));
+    let mut found = LeftOut::default();
+    for (path, restype) in out {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let packer = (others.iter()).find(|(t, c)| c.covers(&path) && !t.filtered(&name));
+        let module_kind =
+            matches!(restype, ResType::JUI | ResType::TXT | ResType::NSS | ResType::NCS)
+                || is_json_type(restype)
+                || (restype == ResType::TWODA && packs_2da);
+        match packer {
+            None => found.unpacked.push(path),
+            Some((other, _)) if target.is_module() && module_kind => {
+                found.elsewhere.push((path, other.name.clone()));
+            }
+            Some(_) => {}
+        }
+    }
+    found
+}
+
+/// What [`left_out_of`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LeftOut {
+    pub(crate) unpacked: Vec<PathBuf>,
+    pub(crate) elsewhere: Vec<(PathBuf, String)>,
+}
+
+/// "1 file" and "is", "3 files" and "are".
+fn count_of(n: usize) -> (String, &'static str) {
+    if n == 1 { ("1 file".to_string(), "is") } else { (format!("{n} files"), "are") }
+}
+
+/// An include pattern's extension: `jui`, or `{jui,txt}`.
+fn pick(kinds: &[String]) -> String {
+    if kinds.len() == 1 { kinds[0].clone() } else { format!("{{{}}}", kinds.join(",")) }
+}
+
+/// "mdl 300, dds 280": how many of each extension, the most first.
+fn kind_counts<'a>(files: impl Iterator<Item = &'a PathBuf>) -> String {
+    const MOST: usize = 8;
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for f in files {
+        let ext = f.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        *counts.entry(ext).or_default() += 1;
+    }
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let more = counts.len().saturating_sub(MOST);
+    let mut said: Vec<String> =
+        counts.iter().take(MOST).map(|(ext, n)| format!("{ext} {n}")).collect();
+    if more > 0 {
+        said.push(format!("and {more} other kinds"));
+    }
+    said.join(", ")
 }
 
 #[cfg(test)]
@@ -1893,7 +2059,7 @@ mod tests {
         assert!(!opened.contains(&key("test", ResType::JUI)));
         let warning = p.warnings.join("\n");
         assert!(
-            warning.contains("src/scripts/chat-commands/test.jui") && warning.contains("jui, txt"),
+            warning.contains("2 files in src are left out") && warning.contains("jui 1, txt 1"),
             "{warning}"
         );
         let added = p.take_in_left_out().unwrap();
@@ -1936,7 +2102,7 @@ mod tests {
         std::fs::rename(moved.join("src/win.jui"), moved.join("src/sub/win.jui")).unwrap();
         let _ = p.outside();
         assert_eq!(names(&p.left_out), ["win.jui"]);
-        assert!(p.warnings.iter().any(|w| w.contains("src/sub/win.jui")), "{:?}", p.warnings);
+        assert!(p.warnings.iter().any(|w| w.contains("jui 1")), "{:?}", p.warnings);
     }
 
     /// A project whose sources are scripts and JSON (`src/**/*.{nss,json}`,
@@ -1982,6 +2148,80 @@ mod tests {
         assert!(Module::open(&root).unwrap().contains(&window[0]));
     }
 
+    /// A module and a hak target over one `src` (a builder keeps a hak's
+    /// files beside the scripts that use them): the hak's files are not the
+    /// module's left-out ones, the module's kinds that only the hak packs
+    /// are said apart, and Add Left-Out Files takes in none of the hak's.
+    #[test]
+    fn left_out_files_another_target_packs_are_not_listed_or_added() {
+        let root = scratch("left-out-hak");
+        std::fs::write(
+            root.join("nasher.cfg"),
+            "[package]\nname = \"p\"\n\n[target]\nname = \"m\"\nfile = \"m.mod\"\n  \
+             [target.sources]\n  include = \"src/**/*.{nss,json}\"\n\n[target]\nname = \
+             \"hak\"\nfile = \"h.hak\"\n  [target.sources]\n  include = \"src/hak/**/*\"\n  \
+             include = \"src/**/*.jui\"\n",
+        )
+        .unwrap();
+        let location = ModuleLocation::Project { root: root.clone(), target: "m".into() };
+        module().save_as(&location).unwrap();
+        std::fs::create_dir_all(root.join("src/hak")).unwrap();
+        for f in ["hak/a.mdl", "hak/b.2da", "hak/c.tga", "hak/d.nss", "win.jui", "win.txt", "e.tga"]
+        {
+            std::fs::write(root.join("src").join(f), b"{}").unwrap();
+        }
+        let (mut p, _) = Project::open(&root, Some("m")).unwrap();
+        // (`d.nss` the module packs itself; its 2DAs it does not.)
+        assert_eq!(p.left_out, [root.join("src/e.tga"), root.join("src/win.txt")]);
+        assert_eq!(p.left_out_elsewhere, [(root.join("src/win.jui"), "hak".to_string())]);
+        assert_eq!(
+            p.left_out_lines(),
+            [
+                "2 files in src are left out of nasher.cfg's include: tga 1, txt 1. They are \
+                 not packed by nasher or read by Moonglow. An exclude in the target's sources \
+                 quiets files left out on purpose.",
+                "1 file in src is packed by target hak, not by this one: jui 1.",
+            ]
+        );
+        let hak = p.package.target("hak").unwrap().clone();
+        let shared = |p: &Project| -> Vec<PathBuf> {
+            (p.target().source_files(&root).unwrap().into_iter())
+                .filter(|f| hak.covers(&root, f))
+                .collect()
+        };
+        let before = shared(&p);
+        let added = p.take_in_left_out().unwrap().unwrap();
+        // (`src/**/*.{tga,txt}` would take in the hak's picture: by folder.)
+        assert_eq!(added, "include = \"src/*.{tga,txt}\"");
+        assert_eq!(shared(&p), before);
+        assert!(p.left_out.is_empty());
+    }
+
+    /// A NUI window moved to where only the hak's include looks is still
+    /// said, not only taken for deleted.
+    #[test]
+    fn a_window_moved_to_where_only_a_hak_packs_it_is_said() {
+        let root = scratch("left-out-moved-to-hak");
+        std::fs::write(
+            root.join("nasher.cfg"),
+            "[package]\nname = \"p\"\n\n[target]\nname = \"m\"\nfile = \"m.mod\"\n  \
+             [target.sources]\n  include = \"src/*.{nss,json,jui}\"\n\n[target]\nname = \
+             \"hak\"\nfile = \"h.hak\"\n  [target.sources]\n  include = \"src/hak/**/*\"\n",
+        )
+        .unwrap();
+        let location = ModuleLocation::Project { root: root.clone(), target: "m".into() };
+        module().save_as(&location).unwrap();
+        std::fs::create_dir_all(root.join("src/hak")).unwrap();
+        std::fs::write(root.join("src/win.jui"), br#"{"version":1}"#).unwrap();
+        let (mut p, _) = Project::open(&root, Some("m")).unwrap();
+        assert!(p.left_out_elsewhere.is_empty());
+        p.warnings.clear();
+        std::fs::rename(root.join("src/win.jui"), root.join("src/hak/win.jui")).unwrap();
+        p.outside();
+        assert_eq!(p.left_out_elsewhere, [(root.join("src/hak/win.jui"), "hak".to_string())]);
+        assert_eq!(p.warnings, p.left_out_lines());
+    }
+
     /// Two targets with the same include, each in its own sources, and
     /// the second edited: the line is added to that one's, not beside the
     /// first such line in the file (the other target's, which then packed
@@ -2013,9 +2253,17 @@ mod tests {
                 .ends_with("  include = \"src/**/*.{nss,json}\"\n  include = \"src/**/*.jui\"\n"),
             "{written}"
         );
-        // The other target still leaves the file out, as it did.
-        let (demo, _) = Project::open(&root, Some("demo")).unwrap();
-        assert_eq!(demo.left_out, [root.join("src/win.jui")]);
+        // The other target still leaves the file out: the edited one packs
+        // it now, so it is listed as that one's, and is not added again.
+        let (mut demo, _) = Project::open(&root, Some("demo")).unwrap();
+        assert!(demo.left_out.is_empty());
+        assert_eq!(demo.left_out_elsewhere, [(root.join("src/win.jui"), "m".to_string())]);
+        assert_eq!(
+            demo.left_out_lines(),
+            ["1 file in src is packed by target m, not by this one: jui 1."]
+        );
+        assert!(demo.take_in_left_out().unwrap().is_none());
+        assert_eq!(std::fs::read_to_string(root.join("nasher.cfg")).unwrap(), written);
 
         // A target with no includes of its own has the package's: the
         // line goes there.
