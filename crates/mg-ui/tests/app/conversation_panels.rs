@@ -1146,11 +1146,11 @@ fn save_conversation_as_holds_what_is_still_being_typed() {
             let at = dialog_tool(&mut h, "Save As…").rect().center();
             h.hover_at(at);
             h.step();
-            press(&mut h, at, true, egui::Modifiers::NONE);
+            press(&h, at, true, egui::Modifiers::NONE);
             if !one_frame {
                 h.step();
             }
-            press(&mut h, at, false, egui::Modifiers::NONE);
+            press(&h, at, false, egui::Modifiers::NONE);
             settle(&mut h);
             crate::conversations::save_as(&mut h, "copy", "Save");
             let copy = ResKey::parse("copy", ResType::DLG).unwrap();
