@@ -3653,9 +3653,15 @@ fn tools_script_editor_opens_on_an_untitled_script() {
     assert!(h.query_by_label_contains("Save changes to").is_none(), "not asked");
     assert!(h.state().dock.find_tab(&tab).is_none() && h.state().untitled_scripts().is_empty());
 
-    // Typed in: asked on closing; Save asks its name.
-    menu_command(&mut h, "Tools", "Script Editor");
+    // Typed in: asked on closing; Save asks its name. (Opened by the menu's
+    // keys: Alt+T, its letter, Enter.)
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::T);
     settle(&mut h);
+    h.key_press(egui::Key::S);
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().untitled_scripts(), [untitled], "opened by the keys");
     h.event(egui::Event::Text("// typed".into()));
     settle(&mut h);
     assert!(h.state().script_text(untitled).unwrap().contains("// typed"), "keys are its");
