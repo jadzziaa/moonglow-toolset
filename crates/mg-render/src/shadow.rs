@@ -1418,7 +1418,8 @@ impl ShadowMaps {
         plan: &LightPlan,
     ) -> usize {
         let maps = self.lights.get_or_insert_with(|| LightMaps::new(&gpu.device));
-        maps.hold(&gpu.device, plan.lights.len());
+        let afresh = (0..plan.lights.len()).all(|k| !maps.holds(k, plan));
+        maps.hold(&gpu.device, plan.lights.len(), afresh);
         let stale: Vec<usize> = (0..plan.lights.len()).filter(|&k| !maps.holds(k, plan)).collect();
         if stale.is_empty() {
             return 0;
@@ -1534,7 +1535,8 @@ fn uniform(
 static NEXT_LIGHTS_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The lights' shadow maps: one atlas, a square tile a creature, grown
-/// as more creatures cast (never shrunk); what each tile holds (drawn
+/// as more creatures cast and laid out afresh where every tile is drawn
+/// anew ([`LightMaps::hold`]); what each tile holds (drawn
 /// again only when that changes); what draws into them; the darkening
 /// pass's values, the maps' projections and tiles, and which of them reach
 /// each square of the screen.
@@ -1807,10 +1809,16 @@ impl LightMaps {
     }
 
     /// Room for `n` maps: the atlas made again, larger (what it held
-    /// lost), where it has less.
-    fn hold(&mut self, device: &wgpu::Device, n: usize) {
+    /// lost), where it has less; and where none of its tiles is kept
+    /// (`afresh`: another scene's maps, or day's after night's), laid out
+    /// as a fresh one is for `n`, smaller too. (It was never made smaller:
+    /// after an area of more than 64 maps every later one had tiles of
+    /// 256 texels, not a fresh renderer's 512. Shrinking only where every
+    /// tile is drawn anyway costs no draw, and wants no frame count that
+    /// a still view, drawn only when asked, would never run out.)
+    fn hold(&mut self, device: &wgpu::Device, n: usize, afresh: bool) {
         let (across, side) = atlas_layout(n);
-        if across > self.across {
+        if across > self.across || (afresh && across < self.across) {
             (self.across, self.side) = (across, side);
             self.atlas = LightMaps::atlas(device, across * side);
             self.held.clear();

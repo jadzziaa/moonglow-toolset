@@ -1,5 +1,13 @@
 # Update log
 
+## 2026-12-12
+
+* **Fix**: **Light shadows after an area of more than 64 lights' maps are drawn as finely as in a fresh window** (mg-render; closes the entry of [deferred](deferred.md), "The lights' shadow maps stay small after an area of many").
+  * **Before**: the lights' shadow atlas (`LightMaps::hold`, shadow.rs) grew where a frame needed more maps and was never made smaller. After an area of more than 64 maps (the Prelude's `m0q1b` casts 106 by night) its tiles were 256 texels, not 512, and stayed so for every area drawn after by that renderer: the app keeps one renderer for all its area views, so until Moonglow was started again. Chapter 1's `prisonmainfloor` and `prisonsecondflr`, by night after the Prelude, differed from a fresh renderer's pictures by 24 and 17 pixels at 512 by 384 (Moonglow's own shaders; on 2026-11-30, with the game's, 39 pictures of the prison floors by 4 to 79 pixels).
+  * **Now**: in a frame where none of the atlas's tiles is kept (another area's maps, or day's after night's), every tile is drawn anew anyway, and the atlas is laid out as a fresh renderer's is for the maps asked, smaller too. Otherwise it only grows, as before.
+  * **Why not the design filed with the entry** (shrink to the most maps asked in the last 120 frames; the orchestrator's ruling, 2026-12-12): a still view is drawn only when something asks, so a frame count would never run out there without a repaint request from the window, and a picture taken at once would still be the coarse one. Laying out afresh only where every tile is drawn anyway costs no draw: one new atlas, at most 4,096 texels square, in such a frame where the layout changes.
+  * Tests: mg-render `--test render light_shadows_after_a_scene_of_many_are_drawn_as_fresh` (70 maps, then 2: 10 pixels differed before); mg-corpus-tests `--test areas light_shadows_after_a_big_area_are_drawn_as_by_a_fresh_renderer` (the Prelude, then the prison floors; failed before with 24 and 17 pixels). Both fail on the old code.
+
 ## 2026-12-09
 
 * **Feature**: **View › Wrap Lines in the script editor and a NUI window's source** (BR98; requested by a builder: "Could we get Script and JSON editor windows to have a Wrap Lines (or Word Wrap) option to wrap lines in the View menu?"; mg-ui; [Scripts](manual/07-scripts.md#the-script-editor), [NUI Creator](manual/18-nui-creator.md), [The main window](manual/02-main-window.md#menus)).

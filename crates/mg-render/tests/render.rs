@@ -10824,6 +10824,77 @@ fn a_creature_of_parts_casts_one_shadow_from_a_light() {
     }
 }
 
+/// The lights' shadows of a small scene are drawn by a renderer that drew
+/// one of more than 64 maps before as by a fresh one. (The atlas grew to
+/// tiles of 256 texels for the many and kept them: every area drawn after
+/// had coarser light shadows than a fresh renderer's. It is laid out
+/// afresh in a frame whose tiles are all drawn anew, as another scene's
+/// are.)
+#[test]
+fn light_shadows_after_a_scene_of_many_are_drawn_as_fresh() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    // Plates `from` to `to`, each an object of its own (a map each), 40 cm
+    // apart in rows of 10, a meter up under one lamp.
+    let scene = |from: usize, to: usize| {
+        let mut instances = vec![Instance {
+            receives_shadows: true,
+            ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(6.0)))
+        }];
+        instances.extend((from..to).map(|i| {
+            let at = Vec3::new(((i % 10) as f32 - 4.5) * 0.4, ((i / 10) as f32 - 3.0) * 0.4, 1.0);
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.15)),
+                )
+            }
+        }));
+        Scene {
+            instances,
+            lights: vec![
+                mg_render::PointLight::new(Vec3::new(0.0, 0.0, 2.0), Vec3::ONE, 10.0, false, 4)
+                    .casting(true, 10.0, 2.0, 10.0),
+            ],
+            area: AreaLight {
+                ambient: Vec3::splat(0.004),
+                diffuse: Vec3::splat(0.012),
+                direction: Vec3::Z,
+            },
+            light_shadows: Some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+            ..Default::default()
+        }
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    // (The few not the many's first two: their tiles would be kept.)
+    let (many, few) = (scene(0, 70), scene(33, 35));
+    let mut used = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    used.render_image(&gpu, &NoAssets, &many, &camera, 256, 256);
+    assert_eq!(used.drawn.light_maps_drawn, 70, "a map for each plate");
+    let after = used.render_image(&gpu, &NoAssets, &few, &camera, 256, 256);
+    assert_eq!(used.drawn.light_maps_drawn, 2);
+    let mut fresh = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    let expected = fresh.render_image(&gpu, &NoAssets, &few, &camera, 256, 256);
+    let differ = (0..256u32)
+        .flat_map(|y| (0..256u32).map(move |x| (x, y)))
+        .filter(|&(x, y)| after.pixel(x, y) != expected.pixel(x, y))
+        .count();
+    save(&after, &mg_testkit::output_dir("render").join("light_shadows_after_many.png"));
+    save(&expected, &mg_testkit::output_dir("render").join("light_shadows_fresh.png"));
+    assert_eq!(differ, 0, "pixels that differ from a fresh renderer's");
+    // Drawn again, nothing is drawn into the atlas: it is kept as it is.
+    used.render_image(&gpu, &NoAssets, &few, &camera, 256, 256);
+    assert_eq!(used.drawn.light_maps_drawn, 0);
+}
+
 /// A unit cube from 0 to 1, each face's vertices its own (as a model's
 /// are where its texture coordinates part), wound outwards.
 fn cube() -> Model {

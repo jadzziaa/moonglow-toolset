@@ -814,3 +814,66 @@ fn water_ripples_with_time() {
     let water = moved(Some("ttr01_b20_01"));
     assert!(water > 500, "water moves: {water} pixels changed");
 }
+
+/// Chapter 1's prison floors' light shadows, by night, are drawn by a
+/// renderer that drew the Prelude first as by a fresh one. (The Prelude's
+/// `m0q1b` casts 106 maps; the lights' atlas kept the tiles of 256 texels
+/// it took for them, and `prisonmainfloor` and `prisonsecondflr` differed
+/// from a fresh renderer's by 24 and 17 pixels at 512 by 384.)
+#[test]
+fn light_shadows_after_a_big_area_are_drawn_as_by_a_fresh_renderer() {
+    use mg_module::Module;
+    let root = corpus!();
+    let Some(gpu) = gpu() else { return };
+    let install = GameInstall::new(&root, None, "en");
+    let open = |name: &str| {
+        let module = Module::open(&root.join("data/nwm").join(name)).unwrap();
+        let mut game = shared_game(&root);
+        let _ = module.stack_onto(&mut game.resman, &install);
+        (module, game)
+    };
+    let model = |game: &GameData, area: ResRef| {
+        let gff = |t: ResType| Gff::read(&game.resman.get(&ResKey::new(area, t)).unwrap()).unwrap();
+        let (are, git) = (gff(ResType::ARE), gff(ResType::GIT));
+        let set = are.root.resref("Tileset").and_then(|r| mg_area::tileset(game, r).ok());
+        AreaModel::read(game, &are.root, &git.root, set.as_ref())
+    };
+    let view = |m: &AreaModel| View {
+        night: true,
+        shadows: true,
+        creature_shadows: true,
+        light_shadows: true,
+        ..View::of(m)
+    };
+    let fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let mut used = Renderer::new(&gpu, fmt, 1);
+    let (pm, pg) = open("Prelude.nwm");
+    let mut most = 0;
+    for area in pm.areas().unwrap() {
+        let md = model(&pg, area);
+        let loaded = AreaScene::new(&gpu, &pg, &md);
+        let scene = loaded.scene(&md, &view(&md));
+        used.render_image(&gpu, &pg.resman, &scene, &overview(&md), 512, 384);
+        most = most.max(used.drawn.light_maps_drawn);
+    }
+    assert!(most > 64, "an area of more than 64 maps first: {most}");
+    used.clear_textures();
+    let (_, cg) = open("Chapter1.nwm");
+    let (mut differ, mut drawn) = (Vec::new(), 0);
+    for area in ["prisonmainfloor", "prisonsecondflr", "prisonthirdfloor"] {
+        let area = ResRef::from_str(area).unwrap();
+        let md = model(&cg, area);
+        let loaded = AreaScene::new(&gpu, &cg, &md);
+        let scene = loaded.scene(&md, &view(&md));
+        let a = used.render_image(&gpu, &cg.resman, &scene, &overview(&md), 512, 384);
+        let mut fresh = Renderer::new(&gpu, fmt, 1);
+        let b = fresh.render_image(&gpu, &cg.resman, &scene, &overview(&md), 512, 384);
+        drawn += used.drawn.light_maps_drawn;
+        let d = a.data.chunks(4).zip(b.data.chunks(4)).filter(|(x, y)| x != y).count();
+        if d > 0 {
+            differ.push(format!("{area}: {d} pixels"));
+        }
+    }
+    assert!(drawn > 0, "light shadows drawn");
+    assert!(differ.is_empty(), "differ from a fresh renderer's: {differ:?}");
+}
