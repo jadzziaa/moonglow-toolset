@@ -5,8 +5,9 @@
 //!
 //! - **B**, the lava's DDS alone with its rippling TXI: standing 1 m cards
 //!   in a row ([`b_cards`]), each the game's lava or floor DDS beside the
-//!   lava's TXI less a group of lines, read as "absent", "gray" or
-//!   "picture" against Moonglow's ground drawn without them ([`read_b`]).
+//!   lava's TXI less a group of lines, read as "absent", "gray", "veil"
+//!   or "picture" against Moonglow's ground drawn without them, a
+//!   two-tone backdrop ([`read_b`], [`veil_fit`]).
 //! - **C**, a skin's vertex that no bone weighs: a 2 m square of two
 //!   triangles, MX's rule scaled up, beside a control square with every
 //!   vertex weighted ([`skin_square`]); read by the share of the square's
@@ -93,10 +94,13 @@ const ERODE: usize = 1;
 /// Two pixels are within so many levels where each channel is.
 const B_LEVELS: u8 = 6;
 /// The share of a card's pixels within [`B_LEVELS`] for "absent" (of the
-/// ground) or "gray" (of one flat color).
+/// ground) or for the veil fit to hold ([`veil_fit`]).
 const B_SHARE: f32 = 0.9;
-/// "Gray": each channel's standard deviation over the card at most this.
-const B_SD: f32 = 3.0;
+/// The fit's ratio `a`: "veil" strictly between these, "gray" (opaque) at
+/// the upper or more.
+const B_VEIL: (f32, f32) = (0.05, 0.95);
+/// K3's `a` (gray at alpha 128 over the backdrop), both ends included.
+const B_K3_A: (f32, f32) = (0.4, 0.6);
 
 // Paper C's bands: the share of the square's predicted pixels drawn in
 // its color.
@@ -183,8 +187,9 @@ impl Card {
     }
 }
 
-/// B's cards, west to east, and their image and TXI.
-const B_CARDS: [(&str, &str); 14] = [
+/// B's cards, west to east, and their image and TXI: the first
+/// [`B_ROW`] in the row, K3 above it (the upper tier).
+const B_CARDS: [(&str, &str); 15] = [
     ("L0", "the lava DDS, the lava's whole TXI"),
     ("L1", "the lava DDS, the TXI less channelscale"),
     ("L2", "the lava DDS, the TXI less channeltranslate"),
@@ -199,7 +204,13 @@ const B_CARDS: [(&str, &str); 14] = [
     ("F1", "the floor DDS, proceduretype arturo alone"),
     ("K1", "the stock tde01_lava01 (control: picture)"),
     ("K2", "the lava TGA alone, the lava's whole TXI (control: picture)"),
+    (
+        "K3",
+        "our TGA, flat gray (128, 128, 128) at alpha 128, no TXI (control: veil, a 0.4 to 0.6), \
+         in the upper tier",
+    ),
 ];
+const B_ROW: usize = 14;
 /// The lines each of L1 to L8 takes out of the lava's TXI (by their first
 /// word; channelscale and channeltranslate with their 4 value lines), and
 /// how many lines that is.
@@ -214,20 +225,26 @@ const B_GROUPS: [(&[&str], usize); 8] = [
     (&["alphamean"], 1),
 ];
 /// The row: cards 1 m square on 1.1 m, their feet 0.05 m up, so far north
-/// of B's feet; the backdrop (2.5 m high) so far behind them, near enough
-/// that every pixel of a card sees it (not the cobbles), and saturated
-/// blue, which a little more or less light leaves as it is.
+/// of B's feet; the upper tier's feet [`B_UPPER`] higher. The backdrop
+/// (2.5 m high) so far behind them, near enough that every pixel of a
+/// card sees it (not the cobbles), in bands ([`B_BANDS`], over the
+/// ground) of two saturated tones in turn, blue at the foot: each tier's
+/// cards see both, so the veil fit has contrast behind every card (over
+/// one flat color, any ratio fits: start 1's L0 fitted from a 0.24 to
+/// 0.95).
 const B_AHEAD: f32 = 2.6;
 const B_PITCH: f32 = 1.1;
+const B_UPPER: f32 = 1.15;
 const B_BACK: f32 = 0.1;
-const B_BACK_RGB: [u8; 3] = [0, 0, 255];
+const B_BANDS: [f32; 5] = [0.0, 0.55, 1.125, 1.7, 2.5];
+const B_TONES: [[u8; 3]; 2] = [[0, 0, 255], [255, 255, 0]];
 
 /// The model the B cards' placeable holds, and the backdrop's.
 const B_MODEL: &str = "mgi6_bcards";
 const B_BACK_MODEL: &str = "mgi6_bback";
 
 fn b_row_west() -> f32 {
-    view('B').feet.x - (B_PITCH * (B_CARDS.len() - 1) as f32 + 1.0) / 2.0
+    view('B').feet.x - (B_PITCH * (B_ROW - 1) as f32 + 1.0) / 2.0
 }
 
 fn b_cards() -> Vec<Card> {
@@ -237,8 +254,11 @@ fn b_cards() -> Vec<Card> {
         .iter()
         .enumerate()
         .map(|(i, (name, _))| {
-            let x = west + B_PITCH * i as f32;
-            let p = |dx: f32, z: f32| Vec3::new(x + dx, y, GROUND_Z + z);
+            let (x, foot) = match i < B_ROW {
+                true => (west + B_PITCH * i as f32, GROUND_Z),
+                false => (v.feet.x - 0.5 + B_PITCH * (i - B_ROW) as f32, GROUND_Z + B_UPPER),
+            };
+            let p = |dx: f32, z: f32| Vec3::new(x + dx, y, foot + z);
             Card {
                 name: (*name).into(),
                 paper: 'B',
@@ -247,14 +267,16 @@ fn b_cards() -> Vec<Card> {
             }
         })
         .collect();
-    let (w0, w1) = (west - 0.5, west + B_PITCH * (B_CARDS.len() - 1) as f32 + 1.5);
+    let (w0, w1) = (west - 0.5, west + B_PITCH * (B_ROW - 1) as f32 + 1.5);
     let p = |x: f32, z: f32| Vec3::new(x, y + B_BACK, z);
-    out.push(Card {
-        name: "backdrop".into(),
-        paper: 'B',
-        quad: [p(w0, 0.0), p(w1, 0.0), p(w1, 2.5), p(w0, 2.5)],
-        read: false,
-    });
+    for (k, z) in B_BANDS.windows(2).enumerate() {
+        out.push(Card {
+            name: format!("backdrop{k}"),
+            paper: 'B',
+            quad: [p(w0, z[0]), p(w1, z[0]), p(w1, z[1]), p(w0, z[1])],
+            read: false,
+        });
+    }
     out
 }
 
@@ -301,9 +323,9 @@ fn c_cards() -> Vec<Card> {
         .collect()
 }
 
-/// D's cards, P0 to P5, flat on the ground (1.2 m, 0.2 m apart; P0 to P2
+/// D's cards, P0 to P6, flat on the ground (1.2 m, 0.2 m apart; P0 to P2
 /// the near row), and their MTRs ([`d_mtr`]).
-const D_CARDS: [&str; 6] = ["P0", "P1", "P2", "P3", "P4", "P5"];
+const D_CARDS: [&str; 7] = ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
 const D_SIDE: f32 = 1.2;
 const D_GAP: f32 = 0.2;
 /// The near row's south edge, north of D's feet.
@@ -315,10 +337,21 @@ const D_MODEL: &str = "mgi6_dcards";
 const D_LIGHT_AT: [f32; 3] = [0.0, 3.4, 1.6];
 const D_LIGHT_RADIUS: f32 = 6.0;
 const D_LAMP: &str = "mgi6_lamp";
+/// P5's and P6's own maps (our TGAs): `texture1` a flat normal map,
+/// `texture2` a black specular map (the stock slots' order: diffuse,
+/// normal, specular, roughness, height, self-illumination). Black, not
+/// white: with no Specularity parameter, `inc_material` reads specularity
+/// from the map's red channel (and roughness from it), so a white map
+/// would give the dropped card what the parameters give and hide whether
+/// they were dropped (Moonglow's two predictions 0 px apart, against all
+/// of P5's with black).
+const D_NORMAL: (&str, [u8; 3]) = ("mgi6_nrm", [128, 128, 255]);
+const D_SPECULAR: (&str, [u8; 3]) = ("mgi6_spec", [0, 0, 0]);
 
 fn d_card_at(i: usize) -> (f32, f32) {
     let v = view('D');
-    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+    // (P6 alone in a third row, in the middle.)
+    let (col, row) = if i == 6 { (1.0, 2.0) } else { ((i % 3) as f32, (i / 3) as f32) };
     let x = v.feet.x - 1.5 * D_SIDE - D_GAP + col * (D_SIDE + D_GAP);
     let y = v.feet.y + D_AHEAD + row * (D_SIDE + D_GAP);
     (x, y)
@@ -342,19 +375,18 @@ fn d_cards() -> Vec<Card> {
 }
 
 /// A D card's MTR (None: P0, no MTR), with its parameters kept or dropped.
+/// P5 (the positive control) is P2's with `renderhint NormalAndSpecMapped`
+/// and its own maps; P6 the same maps without the hint.
 fn d_mtr(card: &str, kept: bool) -> Option<String> {
-    let base = format!("texture0 {D_TEXTURE}\n");
+    let mut base = format!("texture0 {D_TEXTURE}\n");
+    if matches!(card, "P5" | "P6") {
+        base += &format!("texture1 {}\ntexture2 {}\n", D_NORMAL.0, D_SPECULAR.0);
+    }
     let shiny = "parameter float Specularity 1\nparameter float Roughness 0.1\n";
     let params = match card {
         "P0" => return None,
-        "P1" | "P5" => {
-            if card == "P5" {
-                shiny.to_string()
-            } else {
-                String::new()
-            }
-        }
-        "P2" => shiny.into(),
+        "P1" => String::new(),
+        "P2" | "P5" | "P6" => shiny.into(),
         "P3" => format!("{shiny}parameter float Metallicness 1\n"),
         "P4" => format!("{shiny}parameter float CustomSpecularColor 1 0 1 1\n"),
         _ => unreachable!(),
@@ -684,6 +716,7 @@ fn near(a: [u8; 3], b: [u8; 3], levels: u8) -> bool {
 enum BRead {
     Absent,
     Gray,
+    Veil,
     Picture,
 }
 
@@ -692,41 +725,87 @@ impl BRead {
         match self {
             BRead::Absent => "absent",
             BRead::Gray => "gray",
+            BRead::Veil => "veil",
             BRead::Picture => "picture",
         }
     }
 }
 
+/// A card's pixels `p` fitted as one flat color `c` over the ground `g` at
+/// one ratio `a`, `p = a c + (1 - a) g`, by least squares over the pixels
+/// and channels (one `a`, `c` channel by channel): the ground's slope `1 -
+/// a` is pooled over the channels' deviations from their means. Over a
+/// flat ground the slope is 0 (`a` 1). With the share of the pixels
+/// within [`B_LEVELS`] of the fit (every channel).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    a: f32,
+    c: [f32; 3],
+    share: f32,
+}
+
+fn veil_fit(img: &Rgba, ground: &Rgba, mask: &[usize]) -> Fit {
+    let n = mask.len().max(1) as f32;
+    let mut mean = [[0f32; 3]; 2];
+    for &i in mask {
+        let (p, g) = (px(img, i), px(ground, i));
+        for k in 0..3 {
+            mean[0][k] += p[k] as f32 / n;
+            mean[1][k] += g[k] as f32 / n;
+        }
+    }
+    let (mut num, mut den) = (0f32, 0f32);
+    for &i in mask {
+        let (p, g) = (px(img, i), px(ground, i));
+        for k in 0..3 {
+            let dg = g[k] as f32 - mean[1][k];
+            num += (p[k] as f32 - mean[0][k]) * dg;
+            den += dg * dg;
+        }
+    }
+    let slope = if den > 1e-3 { num / den } else { 0.0 };
+    let a = 1.0 - slope;
+    let u: [f32; 3] = std::array::from_fn(|k| mean[0][k] - slope * mean[1][k]);
+    let held = mask
+        .iter()
+        .filter(|&&i| {
+            let (p, g) = (px(img, i), px(ground, i));
+            (0..3).all(|k| (p[k] as f32 - u[k] - slope * g[k] as f32).abs() <= B_LEVELS as f32)
+        })
+        .count();
+    let c = if a.abs() > 1e-3 { u.map(|v| v / a) } else { [0.0; 3] };
+    Fit { a, c, share: held as f32 / n }
+}
+
 /// Paper B's reading of a card's pixels in `img` against `ground`:
 /// "absent" where [`B_SHARE`] of them are within [`B_LEVELS`] of the
-/// ground; else "gray" where [`B_SHARE`] are within [`B_LEVELS`] of one
-/// flat color (the pixels' median, channel by channel) and each channel's
-/// standard deviation is at most [`B_SD`]; else "picture". With the
-/// figures: the share near the ground, the median, the share near it, the
-/// largest deviation.
-fn read_b(img: &Rgba, ground: &Rgba, mask: &[usize]) -> (BRead, String) {
+/// ground; else, where the veil fit ([`veil_fit`]) holds for [`B_SHARE`]
+/// of them, "gray" (opaque) at `a` [`B_VEIL`]'s upper or more and "veil"
+/// strictly within [`B_VEIL`]; else "picture". With the fit and the
+/// figures: the share near the ground, the fit's `a`, `c` and share.
+fn read_b(img: &Rgba, ground: &Rgba, mask: &[usize]) -> (BRead, Fit, String) {
     let n = mask.len().max(1) as f32;
     let absent = mask.iter().filter(|&&i| near(px(img, i), px(ground, i), B_LEVELS)).count();
-    let mut median = [0u8; 3];
-    let mut sd = 0f32;
-    for (k, m) in median.iter_mut().enumerate() {
-        let mut v: Vec<u8> = mask.iter().map(|&i| px(img, i)[k]).collect();
-        v.sort_unstable();
-        *m = v.get(v.len() / 2).copied().unwrap_or(0);
-        let mean = v.iter().map(|&x| x as f32).sum::<f32>() / n;
-        let var = v.iter().map(|&x| (x as f32 - mean).powi(2)).sum::<f32>() / n;
-        sd = sd.max(var.sqrt());
-    }
-    let flat = mask.iter().filter(|&&i| near(px(img, i), median, B_LEVELS)).count();
-    let (a, f) = (absent as f32 / n, flat as f32 / n);
-    let read = if a >= B_SHARE {
+    let near_ground = absent as f32 / n;
+    let fit = veil_fit(img, ground, mask);
+    let read = if near_ground >= B_SHARE {
         BRead::Absent
-    } else if f >= B_SHARE && sd <= B_SD {
+    } else if fit.share >= B_SHARE && fit.a >= B_VEIL.1 {
         BRead::Gray
+    } else if fit.share >= B_SHARE && fit.a > B_VEIL.0 {
+        BRead::Veil
     } else {
         BRead::Picture
     };
-    (read, format!("near the ground {a:.3}, median {median:?}, near it {f:.3}, sd {sd:.2}"))
+    let c = fit.c.map(|v| v.round() as i32);
+    (
+        read,
+        fit,
+        format!(
+            "near the ground {near_ground:.3}, a {:.3}, c {c:?}, near the fit {:.3}",
+            fit.a, fit.share
+        ),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -925,7 +1004,8 @@ enum Verdict {
 
 /// The readings of a start's pictures: each paper's cards on both
 /// pictures (a card is read where both agree, else "unsteady"), then the
-/// gates: B's K1 and K2 "picture" and L0 "absent", C's control (b), D's P5
+/// gates: B's K1 and K2 "picture", K3 "veil" at an `a` within
+/// [`B_K3_A`] and L0 "veil", C's control (b), D's P5
 /// "kept"; each view's camera first.
 fn judge(l: &Layout, pics: &Pictures, pred: &Predictions) -> (Verdict, Vec<String>) {
     let mut lines = Vec::new();
@@ -954,9 +1034,13 @@ fn judge(l: &Layout, pics: &Pictures, pred: &Predictions) -> (Verdict, Vec<Strin
     let vl = l.of('B');
     let b = &pics[0];
     let mut b_reads = Vec::new();
+    let mut k3_a = Vec::new();
     for (n, &c) in vl.own.iter().enumerate() {
-        let (r1, f1) = read_b(&b[0], &pred.b_ground, &vl.masks[n]);
-        let (r2, f2) = read_b(&b[1], &pred.b_ground, &vl.masks[n]);
+        let (r1, fit1, f1) = read_b(&b[0], &pred.b_ground, &vl.masks[n]);
+        let (r2, fit2, f2) = read_b(&b[1], &pred.b_ground, &vl.masks[n]);
+        if l.cards[c].name == "K3" {
+            k3_a = vec![fit1.a, fit2.a];
+        }
         let word = if r1 == r2 { r1.word() } else { "unsteady" };
         lines.push(format!(
             "B {}: {word} ({} px; 1: {f1}; 2: {f2})",
@@ -966,10 +1050,15 @@ fn judge(l: &Layout, pics: &Pictures, pred: &Predictions) -> (Verdict, Vec<Strin
         b_reads.push((l.cards[c].name.clone(), (r1 == r2).then_some(r1)));
     }
     let b_of = |name: &str| b_reads.iter().find(|(n, _)| n == name).and_then(|(_, r)| *r);
-    for (card, want) in [("K1", BRead::Picture), ("K2", BRead::Picture), ("L0", BRead::Absent)] {
+    let gates =
+        [("K1", BRead::Picture), ("K2", BRead::Picture), ("K3", BRead::Veil), ("L0", BRead::Veil)];
+    for (card, want) in gates {
         if b_of(card) != Some(want) {
             void.push(format!("B's {card} is not {}", want.word()));
         }
+    }
+    if k3_a.is_empty() || !k3_a.iter().all(|a| (B_K3_A.0..=B_K3_A.1).contains(a)) {
+        void.push(format!("B's K3 a {k3_a:?} is not within {B_K3_A:?}"));
     }
     // C.
     let vl = l.of('C');
@@ -1063,9 +1152,8 @@ impl Lava {
         }
     }
 
-    /// Card `i`'s bitmap and its override files.
-    fn card(&self, i: usize) -> (String, Vec<(String, Vec<u8>)>) {
-        let name = B_CARDS[i].0;
+    /// A card's bitmap and its override files.
+    fn card(&self, name: &str) -> (String, Vec<(String, Vec<u8>)>) {
         let bitmap = format!("mgi6_{}", name.to_ascii_lowercase());
         let arturo = {
             let first = lines_of(&self.txi)[0];
@@ -1079,6 +1167,7 @@ impl Lava {
             "F1" => vec![("dds", self.floor.clone()), ("txi", arturo.into_bytes())],
             "K1" => return ("tde01_lava01".into(), Vec::new()),
             "K2" => vec![("tga", self.tga.clone()), ("txi", self.txi.clone().into_bytes())],
+            "K3" => vec![("tga", k3_tga())],
             _ => {
                 let k: usize = name[1..].parse().unwrap();
                 let (txi, _) = txi_less(&self.txi, B_GROUPS[k - 1].0);
@@ -1088,6 +1177,14 @@ impl Lava {
         let files = files.into_iter().map(|(ext, d)| (format!("{bitmap}.{ext}"), d)).collect();
         (bitmap, files)
     }
+}
+
+/// K3's TGA: 8 by 8, 32 bits, every pixel gray (128, 128, 128) at alpha
+/// 128.
+fn k3_tga() -> Vec<u8> {
+    let mut t = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 32, 8];
+    t.extend([128u8; 4].repeat(64));
+    t
 }
 
 /// A trimesh node of one quad, `local` corners a b c d (faces a b c and a
@@ -1186,19 +1283,29 @@ fn override_files(lava: &Lava, l: &Layout, kept: bool) -> Vec<(String, Vec<u8>)>
         ));
     }
     files.push(("mgi6_red.tga".into(), flat_tga(8, 8, [255, 0, 0])));
-    files.push(("mgi6_back.tga".into(), flat_tga(8, 8, B_BACK_RGB)));
+    for (name, rgb) in [D_NORMAL, D_SPECULAR] {
+        files.push((format!("{name}.tga"), flat_tga(8, 8, rgb)));
+    }
+    for (k, rgb) in B_TONES.iter().enumerate() {
+        files.push((format!("mgi6_back{k}.tga"), flat_tga(8, 8, *rgb)));
+    }
     // B.
     let b = view('B');
     let at = Vec3::new(b.feet.x, b.feet.y + B_AHEAD, 0.0);
     let mut quads = Vec::new();
-    for (i, card) in l.cards.iter().filter(|c| c.paper == 'B' && c.read).enumerate() {
-        let (bitmap, f) = lava.card(i);
+    for card in l.cards.iter().filter(|c| c.paper == 'B' && c.read) {
+        let (bitmap, f) = lava.card(&card.name);
         files.extend(f);
         quads.push((format!("mgi6_{}", card.name.to_ascii_lowercase()), card.quad, bitmap));
     }
     files.push((format!("{B_MODEL}.mdl"), quads_model(B_MODEL, at, &quads).into_bytes()));
-    let back = l.cards.iter().find(|c| c.name == "backdrop").unwrap();
-    let back = [("mgi6_back".to_string(), back.quad, "mgi6_back".to_string())];
+    let back: Vec<_> = l
+        .cards
+        .iter()
+        .filter(|c| c.name.starts_with("backdrop"))
+        .enumerate()
+        .map(|(k, c)| (c.name.clone(), c.quad, format!("mgi6_back{}", k % 2)))
+        .collect();
     files.push((format!("{B_BACK_MODEL}.mdl"), quads_model(B_BACK_MODEL, at, &back).into_bytes()));
     // C.
     files.push((format!("{C_TEST}.mdl"), skin_square(C_TEST, true).into_bytes()));
@@ -1498,7 +1605,7 @@ fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
     lines.push(format!("B: {b_off} px drawn off the cards' pixels; D: {d_off}"));
     ok &= b_off <= 200 && d_off <= 200;
     for (n, &c) in b.own.iter().enumerate() {
-        let (r, f) = read_b(&m.whole[0], &m.pred.b_ground, &b.masks[n]);
+        let (r, _, f) = read_b(&m.whole[0], &m.pred.b_ground, &b.masks[n]);
         let name = &l.cards[c].name;
         lines.push(format!(
             "B {name} ({} px): Moonglow draws {} ({f})",
@@ -1595,9 +1702,12 @@ fn register(l: &Layout, game: Option<&GameData>) -> String {
     let _ = writeln!(
         s,
         "B: absent where {B_SHARE} of the card's pixels are within {B_LEVELS} levels (every channel) of Moonglow's \
-         ground (its cards' placeable left out); gray where {B_SHARE} are within {B_LEVELS} of one flat color (the \
-         pixels' median, channel by channel) and each channel's standard deviation is {B_SD} or less (the client's \
-         gray of BR87 was 89, 82, 78: not neutral); else picture. Void unless K1 and K2 read picture and L0 absent."
+         ground g (its cards' placeable left out: the two-tone backdrop); else the card fitted as one flat color c \
+         over g at one ratio a, p = a c + (1 - a) g, by least squares (one a, c channel by channel), and where \
+         {B_SHARE} of the pixels are within {B_LEVELS} of the fit: gray (opaque) at a {} or more, veil at a strictly \
+         within {B_VEIL:?} (a and c recorded); else picture. Void unless K1 and K2 read picture, K3 veil with a \
+         within {B_K3_A:?} (both ends in) and L0 veil.",
+        B_VEIL.1
     );
     let _ = writeln!(
         s,
@@ -1653,15 +1763,19 @@ fn register(l: &Layout, game: Option<&GameData>) -> String {
     for (name, what) in B_CARDS {
         let _ = writeln!(s, "B {name}: {what}");
     }
-    let _ = writeln!(s, "B backdrop: flat {B_BACK_RGB:?}, {B_BACK} m behind the row, 2.5 m high");
+    let _ = writeln!(
+        s,
+        "B backdrop: {B_BACK} m behind the row, bands over the ground {B_BANDS:?} of {B_TONES:?} in turn \
+         (mgi6_back0, mgi6_back1); the row's feet {GROUND_Z} m up, K3's {B_UPPER} m higher, centered on B's feet"
+    );
     if let Some(game) = game {
         let lava = Lava::read(game);
         for (k, (group, n)) in B_GROUPS.iter().enumerate() {
             let (_, taken) = txi_less(&lava.txi, group);
             let _ = writeln!(s, "L{} takes out {n} lines: {:?}", k + 1, taken.concat());
         }
-        for (i, (name, _)) in B_CARDS.iter().enumerate() {
-            let (bitmap, files) = lava.card(i);
+        for (name, _) in B_CARDS {
+            let (bitmap, files) = lava.card(name);
             let f: Vec<String> = files.iter().map(|(n, d)| format!("{n} {}", hex(d))).collect();
             let _ = writeln!(s, "{name} bitmap {bitmap}: {}", f.join(", "));
         }
@@ -1675,6 +1789,12 @@ fn register(l: &Layout, game: Option<&GameData>) -> String {
     let _ = writeln!(
         s,
         "D: cards {D_SIDE} m, texture {D_TEXTURE}; light radius {D_LIGHT_RADIUS} at {D_LIGHT_AT:?} over D's feet"
+    );
+    let _ = writeln!(
+        s,
+        "P5 and P6 maps (our TGAs): {} {:?}, {} {:?} (black: with no Specularity parameter, inc_material reads \
+         specularity from the map's red channel, so a white map would hide a dropped parameter)",
+        D_NORMAL.0, D_NORMAL.1, D_SPECULAR.0, D_SPECULAR.1
     );
     for card in D_CARDS {
         let _ = writeln!(
@@ -1928,10 +2048,21 @@ fn card_pixels(l: &Layout, v: &View, card: usize) -> Vec<usize> {
     (0..ids.len()).filter(|&i| ids[i] == card as u16).collect()
 }
 
-/// The self-test's predictions: B's ground noise, D's kept a +40 patch
-/// over most of every card's pixels (only 300 of P1's), dropped noise.
+/// The self-test's predictions: B's ground noise, two tones behind each
+/// card (the backdrop's, as drawn: its upper half yellow, its lower
+/// blue), D's kept a +40 patch over most of every card's pixels (only 300
+/// of P1's), dropped noise.
 fn doctored_predictions(l: &Layout) -> Predictions {
-    let b_ground = noise(1);
+    let mut b_ground = noise(1);
+    let v = view('B');
+    for &c in &l.of('B').own {
+        let all = card_pixels(l, v, c);
+        let mid = middle(&all)[1];
+        for i in all {
+            let up = ((i as u32 / SIZE.0) as f32) < mid;
+            put(&mut b_ground, i, if up { [230, 226, 28] } else { [28, 27, 251] });
+        }
+    }
     let d_dropped = noise(2);
     let mut d_kept = d_dropped.clone();
     let d = l.of('D');
@@ -1945,10 +2076,38 @@ fn doctored_predictions(l: &Layout) -> Predictions {
     Predictions { b_ground, d_kept, d_dropped }
 }
 
+/// What the self-test paints on a B card: the ground, an opaque gray, a
+/// veil (gray or `c`) at a ratio, a picture, or a veil with a picture in
+/// it (a picture, refused as a veil).
+#[derive(Clone, Copy, Debug)]
+enum BPaint {
+    Absent,
+    Gray,
+    Veil(f32, [u8; 3]),
+    Picture,
+    VeiledPicture,
+}
+
+impl BPaint {
+    fn read(self) -> BRead {
+        match self {
+            BPaint::Absent => BRead::Absent,
+            BPaint::Gray => BRead::Gray,
+            BPaint::Veil(..) => BRead::Veil,
+            BPaint::Picture | BPaint::VeiledPicture => BRead::Picture,
+        }
+    }
+}
+
+/// A veil: `c` over `g` at `a`.
+fn veiled(a: f32, c: [u8; 3], g: [u8; 3]) -> [u8; 3] {
+    [0, 1, 2].map(|k| (a * c[k] as f32 + (1.0 - a) * g[k] as f32).round() as u8)
+}
+
 /// The readings the self-test paints: B by card name, C's test square, D
 /// by card (P1 is never decidable).
 struct Doctor<'a> {
-    b: &'a dyn Fn(&str) -> BRead,
+    b: &'a dyn Fn(&str) -> BPaint,
     c: CRead,
     c_control: CRead,
     d: &'a dyn Fn(&str) -> DRead,
@@ -1967,12 +2126,18 @@ fn doctored(l: &Layout, pred: &Predictions, doc: &Doctor) -> Pictures {
     for &c in &vl.own {
         let name = &l.cards[c].name;
         for (k, i) in card_pixels(l, v, c).into_iter().enumerate() {
+            let g = px(&pred.b_ground, i);
             let p = match (doc.b)(name) {
-                BRead::Absent => jitter(px(&pred.b_ground, i), 4),
-                BRead::Gray => jitter([89, 82, 78], 3),
-                BRead::Picture => {
+                BPaint::Absent => jitter(g, 4),
+                BPaint::Gray => jitter([89, 82, 78], 3),
+                BPaint::Veil(a, c) => jitter(veiled(a, c, g), 3),
+                BPaint::Picture => {
                     let t = ((k / 7) % 9) as u8;
                     [200 - t * 15, 60 + t * 12, 20 + t * 5]
+                }
+                BPaint::VeiledPicture => {
+                    let by = [0u8, 25, 50][(k / 5) % 3];
+                    veiled(0.5, [128; 3], g).map(|v| v.saturating_add(by).saturating_sub(25))
                 }
             };
             put(&mut b, i, p);
@@ -2076,9 +2241,13 @@ fn item6_self_test() {
             assert!(model_name(m).len() <= 16, "{}", model_name(m));
         }
     }
-    // Behind every pixel of B's cards, the backdrop.
+    // Behind every pixel of B's cards, the backdrop, both its tones behind
+    // each card (a quarter of its pixels or more each).
     let b = view('B');
-    let back = l.cards.iter().position(|c| c.name == "backdrop").unwrap() as u16;
+    let bands: Vec<u16> = (0..l.cards.len())
+        .filter(|&c| l.cards[c].name.starts_with("backdrop"))
+        .map(|c| c as u16)
+        .collect();
     let behind: Vec<Card> = l
         .cards
         .iter()
@@ -2092,18 +2261,32 @@ fn item6_self_test() {
         .collect();
     let ids = render(&scene_tris(&behind, &l.all_markers()), &b.vp());
     for (n, mask) in l.of('B').masks.iter().enumerate() {
-        let other = mask.iter().filter(|&&i| ids[i] != back).count();
+        let other = mask.iter().filter(|&&i| !bands.contains(&ids[i])).count();
         assert_eq!(other, 0, "B card {n}: {other} px see past the backdrop");
+        for tone in 0..2 {
+            let seen = mask
+                .iter()
+                .filter(|&&i| {
+                    bands.iter().position(|&b| b == ids[i]).is_some_and(|k| k % 2 == tone)
+                })
+                .count();
+            assert!(seen * 4 >= mask.len(), "B card {n}: tone {tone} behind {seen} px");
+        }
     }
     let pred = doctored_predictions(&l);
     let judged = |doc: &Doctor| judge(&l, &doctored(&l, &pred, doc), &pred);
     let mut failures = Vec::new();
-    // Every reading, each on some card: B's three, C's (a), D's three and
-    // its "no difference" (P1, 300 px).
+    // Every reading, each on some card: B's four (veils at a 0.3 and 0.6
+    // over both tones, gray and colored, and a veil with a picture in it
+    // refused), C's (a), D's three and its "no difference" (P1, 300 px).
     let b_way = |n: &str| match n {
-        "L0" | "L3" => BRead::Absent,
-        "L1" | "F0" | "L9" => BRead::Gray,
-        _ => BRead::Picture,
+        "L3" => BPaint::Absent,
+        "L4" | "F0" | "L9" => BPaint::Gray,
+        "L0" | "K3" => BPaint::Veil(0.5, [128; 3]),
+        "L1" => BPaint::Veil(0.3, [128; 3]),
+        "L2" => BPaint::Veil(0.6, [200, 40, 40]),
+        "L5" => BPaint::VeiledPicture,
+        _ => BPaint::Picture,
     };
     let d_way = |n: &str| match n {
         "P2" => DRead::Dropped,
@@ -2119,7 +2302,7 @@ fn item6_self_test() {
             continue;
         }
         for (name, _) in B_CARDS {
-            if w.get(&format!("B {name}")).map(String::as_str) != Some(b_way(name).word()) {
+            if w.get(&format!("B {name}")).map(String::as_str) != Some(b_way(name).read().word()) {
                 failures.push(format!("B {name}: {:?}", w.get(&format!("B {name}"))));
             }
         }
@@ -2133,12 +2316,27 @@ fn item6_self_test() {
             }
         }
     }
+    // The veils' ratios and colors, as painted.
+    {
+        let doc = Doctor { b: &b_way, c: CRead::A, c_control: CRead::B, d: &d_way };
+        let pics = doctored(&l, &pred, &doc);
+        let vl = l.of('B');
+        for (n, &c) in vl.own.iter().enumerate() {
+            let BPaint::Veil(a, col) = b_way(&l.cards[c].name) else { continue };
+            let (_, fit, f) = read_b(&pics[0][0], &pred.b_ground, &vl.masks[n]);
+            let off = (0..3).map(|k| (fit.c[k] - col[k] as f32).abs()).fold(0f32, f32::max);
+            if (fit.a - a).abs() > 0.03 || off > 8.0 {
+                failures
+                    .push(format!("B {}: painted a {a} c {col:?}, fitted {f}", l.cards[c].name));
+            }
+        }
+    }
     // The gates: each failing alone voids the start.
-    let gates: [(&str, Doctor); 5] = [
+    let gates: [(&str, Doctor); 8] = [
         (
             "K1 gray",
             Doctor {
-                b: &|n| if n == "K1" { BRead::Gray } else { b_way(n) },
+                b: &|n| if n == "K1" { BPaint::Gray } else { b_way(n) },
                 c: CRead::A,
                 c_control: CRead::B,
                 d: &d_way,
@@ -2147,7 +2345,7 @@ fn item6_self_test() {
         (
             "K2 absent",
             Doctor {
-                b: &|n| if n == "K2" { BRead::Absent } else { b_way(n) },
+                b: &|n| if n == "K2" { BPaint::Absent } else { b_way(n) },
                 c: CRead::A,
                 c_control: CRead::B,
                 d: &d_way,
@@ -2156,7 +2354,34 @@ fn item6_self_test() {
         (
             "L0 gray",
             Doctor {
-                b: &|n| if n == "L0" { BRead::Gray } else { b_way(n) },
+                b: &|n| if n == "L0" { BPaint::Gray } else { b_way(n) },
+                c: CRead::A,
+                c_control: CRead::B,
+                d: &d_way,
+            },
+        ),
+        (
+            "K3 gray",
+            Doctor {
+                b: &|n| if n == "K3" { BPaint::Gray } else { b_way(n) },
+                c: CRead::A,
+                c_control: CRead::B,
+                d: &d_way,
+            },
+        ),
+        (
+            "K3 a 0.8",
+            Doctor {
+                b: &|n| if n == "K3" { BPaint::Veil(0.8, [128; 3]) } else { b_way(n) },
+                c: CRead::A,
+                c_control: CRead::B,
+                d: &d_way,
+            },
+        ),
+        (
+            "K3 a 0.3",
+            Doctor {
+                b: &|n| if n == "K3" { BPaint::Veil(0.3, [128; 3]) } else { b_way(n) },
                 c: CRead::A,
                 c_control: CRead::B,
                 d: &d_way,
@@ -2280,6 +2505,10 @@ fn item6_module() {
     assert_eq!(file("mgi6_l0.txi"), lava.txi.as_bytes());
     assert_eq!(file("mgi6_f0.dds"), lava.floor);
     assert_eq!(file("mgi6_k2.tga"), lava.tga);
+    let k3 = mg_image::read(ResType::TGA, &file("mgi6_k3.tga")).unwrap();
+    let k3 = &k3.mips[0];
+    assert!(k3.as_chunks::<4>().0.iter().all(|p| *p == [128; 4]), "K3: gray at alpha 128");
+    assert!(!over.join("mgi6_k3.txi").exists());
     for card in D_CARDS {
         let Some(_) = d_mtr(card, true) else {
             assert!(!over.join(format!("{}.mtr", d_bitmap(card))).exists());
@@ -2299,6 +2528,9 @@ fn item6_module() {
         );
         let hinted = m.renderhint == mg_image::mtr::RenderHint::NormalAndSpecMapped;
         assert_eq!(hinted, card == "P5", "{card}");
+        let mapped = matches!(card, "P5" | "P6");
+        assert_eq!(m.textures[1].as_deref(), mapped.then_some(D_NORMAL.0), "{card}");
+        assert_eq!(m.textures[2].as_deref(), mapped.then_some(D_SPECULAR.0), "{card}");
         let dropped = mg_image::mtr::Mtr::parse(d_mtr(card, false).unwrap().as_bytes());
         assert!(dropped.params.is_empty() && dropped.renderhint == m.renderhint, "{card}");
     }
@@ -2316,9 +2548,9 @@ fn item6_module() {
     // A start's folder, doctored, judged as the batch judges it.
     let pred = doctored_predictions(&l);
     let b_way = |n: &str| match n {
-        "L0" => BRead::Absent,
-        "K1" | "K2" => BRead::Picture,
-        _ => BRead::Gray,
+        "L0" | "K3" => BPaint::Veil(0.5, [128; 3]),
+        "K1" | "K2" => BPaint::Picture,
+        _ => BPaint::Gray,
     };
     let doc = Doctor { b: &b_way, c: CRead::A, c_control: CRead::B, d: &|_| DRead::Kept };
     let pics = doctored(&l, &pred, &doc);
