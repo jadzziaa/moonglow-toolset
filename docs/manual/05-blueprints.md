@@ -1775,14 +1775,16 @@ A creature's editor has these pages:
     bonuses add up, to +20. The tooltip names an item whose bonus does
     not count.
   - A creature with **Plot** set takes no decrease from its items:
-    their lower armor class, abilities, saves, and attack penalties do
-    not count. The tooltip says so where an item's decrease is left out.
+    their lower armor class, abilities, saves, attack penalties, and
+    damage penalties do not count. The tooltip says so where an item's decrease is left out.
   - A creature weapon needs the Creature Weapon Proficiency feat. Without
     it, the game takes the creature weapons off and the creature fights
     unarmed.
-  - Haste adds one attack at the first attack's bonus. A creature's first
-    round in a fight, as it closes in, is 4 lower; the section does not
-    show it.
+  - Haste adds one attack at the first attack's bonus.
+  - In a fight, the moment adds its own, which the section leaves out: a
+    creature that does not see its target yet attacks 4 lower, and one
+    that flanks its target (with another attacker on the other side)
+    attacks 2 higher.
   - An immobile creature (movement rate Immobile) that wears any item
     has a Dexterity of 3.
   - An ability is not lower than 3, also after the race's adjustment.

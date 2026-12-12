@@ -397,7 +397,7 @@ impl GameData {
         let in_slot = |s: u32| worn.iter().find(|w| w.slot == s);
 
         // A plot creature's items lower nothing (measured: armor class,
-        // abilities, saves and attack bonus).
+        // abilities, saves, attack bonus and damage).
         let plot = creature.integer("Plot").is_some_and(|p| p != 0);
         // Abilities, with the items' bonuses (they add up, to the limit).
         let limit = 12;
@@ -586,7 +586,8 @@ impl GameData {
         if lowers(&[prop::REDUCED_SAVES, prop::REDUCED_SAVES_SPECIFIC, prop::DECREASE_ABILITY]) {
             saves.iter_mut().for_each(|t| t.notes.push(plot_note()));
         }
-        if lowers(&[prop::ATTACK_PENALTY, prop::TO_HIT_PENALTY, prop::DECREASE_ABILITY]) {
+        let attack = [prop::ATTACK_PENALTY, prop::TO_HIT_PENALTY, prop::DAMAGE_PENALTY];
+        if lowers(&attack) || lowers(&[prop::DECREASE_ABILITY]) {
             hands.iter_mut().for_each(|h| h.attack.notes.push(plot_note()));
         }
 

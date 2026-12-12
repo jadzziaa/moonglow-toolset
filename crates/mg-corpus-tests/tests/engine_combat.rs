@@ -452,6 +452,11 @@ fn attack_probes(game: &GameData) -> Vec<Probe> {
             Probe { plot: true, ..f("plot_longsword_penalty2") },
             vec![(RIGHT, item(1, vec![property(10, 0, 20, 2)]))],
         ),
+        with(f("longsword_damage_penalty5"), vec![(RIGHT, item(1, vec![property(21, 0, 20, 5)]))]),
+        with(
+            Probe { plot: true, ..f("plot_longsword_damage_penalty5") },
+            vec![(RIGHT, item(1, vec![property(21, 0, 20, 5)]))],
+        ),
         with(f("longsword_haste"), vec![(RIGHT, item(1, vec![])), (CLOAK, haste())]),
         with(f("longbow_haste"), vec![(RIGHT, item(8, vec![])), (CLOAK, haste())]),
         with(Probe { race: (3, 3), ..f("halfling_dagger") }, vec![(RIGHT, item(22, vec![]))]),
@@ -477,6 +482,14 @@ fn attack_probes(game: &GameData) -> Vec<Probe> {
         with(monk("monk10_kama", 10, 14), vec![(RIGHT, item(40, vec![]))]),
         monk("monk20_unarmed", 20, 14),
         Probe { classes: vec![(5, 25)], ..monk("monk25_unarmed", 25, 14) },
+        with(monk("monk25_kama", 25, 14), vec![(RIGHT, item(40, vec![]))]),
+        Probe { classes: vec![(5, 20), (4, 5)], ..monk("monk20_fighter5", 25, 14) },
+        monk("monk21_unarmed", 21, 14),
+        monk("monk22_unarmed", 22, 14),
+        monk("monk23_unarmed", 23, 14),
+        monk("monk30_unarmed", 30, 14),
+        Probe { classes: vec![(5, 22), (4, 3)], ..monk("monk22_fighter3", 25, 14) },
+        Probe { classes: vec![(4, 5), (5, 20)], ..monk("fighter5_monk20", 25, 14) },
         with(
             Probe { classes: vec![(4, 16)], feats: vec![289], ..f("claws16") },
             vec![(0x4000, item(69, vec![property(77, 0, 19, 3)]))],
@@ -960,6 +973,19 @@ fn attack_bonuses_match_nwnx() {
 #[cfg(target_os = "linux")]
 #[test]
 fn attacks_in_a_fight_match_nwnx() {
+    // (The least and most damage of a hit, `multiplier` times on a
+    // critical one; the game deals at least 1.)
+    fn damage_range(d: &mg_rules::combat::Damage, multiplier: u32) -> (i32, i32) {
+        let (m, b) = (multiplier as i32, &d.base);
+        let extra = |most: bool| -> i32 {
+            let n =
+                |x: &mg_rules::combat::Dice| x.count as i32 * if most { x.sides as i32 } else { 1 };
+            d.extra.iter().map(|(_, x)| n(x) + x.bonus).sum()
+        };
+        let lo = (b.count as i32 + b.bonus) * m + extra(false);
+        let hi = (b.count as i32 * b.sides as i32 + b.bonus) * m + extra(true);
+        (lo.max(0), hi.max(1))
+    }
     let root = corpus!();
     if server_binary(&root).is_none() {
         eprintln!("skipped: no nwserver for this platform");
@@ -987,6 +1013,19 @@ fn attacks_in_a_fight_match_nwnx() {
         "monk10_unarmed",
         "halfling",
         "plot_longsword_penalty2",
+        "longsword_damage_penalty5",
+        "plot_longsword_damage_penalty5",
+        "monk25_unarmed",
+        "monk20_unarmed",
+        "monk25_kama",
+        "monk20_fighter5",
+        "fighter30",
+        "monk21_unarmed",
+        "monk22_unarmed",
+        "monk23_unarmed",
+        "monk30_unarmed",
+        "monk22_fighter3",
+        "fighter5_monk20",
     ];
     let probes: Vec<Probe> =
         attack_probes(&game).into_iter().filter(|p| fighting.contains(&p.name.as_str())).collect();
@@ -998,16 +1037,25 @@ fn attacks_in_a_fight_match_nwnx() {
         std::fs::read(home.join("NWScript/nwnx_damage.nss")).unwrap(),
     )
     .unwrap();
+    std::fs::write(
+        user.join("nwnx_creature.nss"),
+        std::fs::read(home.join("NWScript/nwnx_creature.nss")).unwrap(),
+    )
+    .unwrap();
     // The attack event's script: the attacker's name, the attack's
-    // number in the round, its kind and its to-hit modifier.
-    let event = "#include \"nwnx_damage\"\nvoid main()\n{\n    \
+    // number in the round, its kind, its to-hit modifier, its result and
+    // damage, whether the attacker sees its target and whether it flanks
+    // it (NWNX's reader).
+    let event = "#include \"nwnx_damage\"\n#include \"nwnx_creature\"\nvoid main()\n{\n    \
                  struct NWNX_Damage_AttackEventData d = NWNX_Damage_GetAttackEventData();\n    \
                  WriteTimestampedLogEntry(\"MG_A \" + GetLocalString(OBJECT_SELF, \"MG_N\") + \"=\" + \
                  IntToString(d.iAttackNumber) + \",\" + IntToString(d.iWeaponAttackType) + \",\" + \
                  IntToString(d.iToHitModifier) + \",\" + IntToString(d.iAttackType) + \",\" + \
                  IntToString(d.iAttackResult) + \",\" + IntToString(d.iToHitRoll) + \",\" + \
                  IntToString(d.iBase) + \",\" + IntToString(d.iSlash) + \",\" + IntToString(d.iPierce) + \",\" + \
-                 IntToString(d.iBludgeoning) + \",\" + IntToString(d.iMagical));\n}\n";
+                 IntToString(d.iBludgeoning) + \",\" + IntToString(d.iMagical) + \",\" + \
+                 IntToString(GetObjectSeen(d.oTarget, OBJECT_SELF)) + \",\" + \
+                 IntToString(NWNX_Creature_GetIsFlanking(OBJECT_SELF, d.oTarget)));\n}\n";
     std::fs::write(user.join("mg_atk.nss"), event).unwrap();
     let out = std::process::Command::new(&compiler)
         .current_dir(&user)
@@ -1058,34 +1106,69 @@ fn attacks_in_a_fight_match_nwnx() {
     let module = "mg_fight";
     probe_module(&root, &user, module, &script, &[], &extra);
     let log = run_with_nwnx(&root, &user, module, &home, Duration::from_secs(300));
+    std::fs::write(dir.join("fight.log"), &log).unwrap();
 
-    // What each made: its attacks' modifiers by kind, from its second
-    // round (its first, as it steps up to its target, 4 lower). An
-    // attack of opportunity takes one of the round's places (its bonus
-    // aside), and the "unarmed extra" (type 8) is what an unarmed
-    // creature makes in its stead: seen only in rounds with one.
+    // What each made: its attacks' modifiers by kind. Two are of the
+    // moment, not the creature, measured: an attacker that does not see
+    // its target yet (as it comes up to it) attacks 4 lower, and one that
+    // flanks it (another attacker on its other side) 2 higher; each
+    // attack's is taken back to the creature's. The round's attacks are
+    // counted from its second (its first may begin on the way). An attack
+    // of opportunity takes one of the round's places (its bonus aside).
+    // An "unarmed extra" (type 8) was seen only in a round with an attack
+    // of opportunity (not in every such round): the test holds it to
+    // that. Each hit's damage is held to the hand's dice and bonus, times
+    // its multiplier on a critical hit.
     let mut seen: HashMap<String, std::collections::BTreeSet<(&str, i32)>> = HashMap::new();
     let mut rounds: HashMap<String, usize> = HashMap::new();
     let mut raw: HashMap<String, Vec<Vec<i32>>> = HashMap::new();
     let mut most: HashMap<String, usize> = HashMap::new();
+    // (Rounds with an attack of opportunity, with an unarmed extra; hits:
+    // kind, result and damage.)
+    let mut opportunity = std::collections::HashSet::new();
+    let mut unarmed_extra = Vec::new();
+    let mut hits: HashMap<String, Vec<(i32, i32, i32)>> = HashMap::new();
+    let (mut unseen, mut flanking) = (0, 0);
     for l in log.lines() {
         let Some(at) = l.find("MG_A ") else { continue };
         let Some((name, v)) = l[at + 5..].trim().split_once('=') else { continue };
         // (Number in the round, kind, to-hit modifier, attack type.)
         let v: Vec<i32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
         raw.entry(name.to_string()).or_default().push(v.clone());
-        let [number, kind, modifier, special, ..] = v[..] else { continue };
+        let [number, kind, modifier, special, _, _, _, _, _, _, _, sees, flanks] = v[..] else {
+            continue;
+        };
         let round = rounds.entry(name.to_string()).or_default();
         *round += usize::from(number == 1);
-        if kind == 8 || *round < 2 {
+        if special == 65002 {
+            opportunity.insert((name.to_string(), *round));
+        }
+        if kind == 8 {
+            unarmed_extra.push((name.to_string(), *round));
+        }
+        // (Hit, critical hit, automatic hit: the damage, its kinds added.)
+        if let [_, _, _, _, result @ (1 | 3 | 7), _, ref rest @ ..] = v[..] {
+            let damage = &rest[..rest.len().min(5)];
+            hits.entry(name.to_string()).or_default().push((
+                kind,
+                result,
+                damage.iter().filter(|&&d| d > 0).sum(),
+            ));
+        }
+        if kind == 8 {
             continue;
         }
         // An attack of opportunity takes one of the round's places.
-        let m = most.entry(name.to_string()).or_default();
-        *m = (*m).max(number as usize);
+        if *round >= 2 {
+            let m = most.entry(name.to_string()).or_default();
+            *m = (*m).max(number as usize);
+        }
         if special != 0 {
             continue;
         }
+        unseen += usize::from(sees == 0);
+        flanking += usize::from(flanks != 0);
+        let modifier = modifier + if sees == 0 { 4 } else { 0 } - if flanks != 0 { 2 } else { 0 };
         let kind = match kind {
             1 => "main hand",
             2 => "off hand",
@@ -1129,13 +1212,50 @@ fn attacks_in_a_fight_match_nwnx() {
             .map(|h| h.attacks.len())
             .sum();
         let most = most.get(name).copied().unwrap_or(0);
-        if !theirs.is_subset(&ours) || most != count {
+        let lone = unarmed_extra.iter().filter(|r| r.0 == *name && !opportunity.contains(*r));
+        let lone = lone.count();
+        // Each hit's damage, against the hands it may be of.
+        let hands_of = |kind: i32| -> Vec<&Hand> {
+            c.hands
+                .iter()
+                .filter(|h| match kind {
+                    1 => matches!(h.kind, HandKind::MainHand | HandKind::Ranged),
+                    2 => h.kind == HandKind::OffHand,
+                    3..=5 => h.kind == HandKind::CreatureWeapon,
+                    7 | 8 => h.kind == HandKind::Unarmed,
+                    _ => true,
+                })
+                .take(if kind == 6 { 1 } else { usize::MAX })
+                .collect()
+        };
+        let off: Vec<_> = hits
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|&&(kind, result, total)| {
+                !hands_of(kind).iter().any(|h| {
+                    let (lo, hi) =
+                        damage_range(&h.damage, if result == 3 { h.damage.multiplier } else { 1 });
+                    total >= lo && total <= hi
+                })
+            })
+            .collect();
+        if !theirs.is_subset(&ours) || most != count || lone > 0 || !off.is_empty() {
             let made = raw.get(name).map(|v| format!("{v:?}")).unwrap_or_default();
+            let damage: Vec<String> = c.hands.iter().map(|h| h.damage.text()).collect();
             wrong.push(format!(
-                "{name}: the engine's {theirs:?} ({most} a round), ours {ours:?} ({count}); made {made}"
+                "{name}: the engine's {theirs:?} ({most} a round), ours {ours:?} ({count}); \
+                 {lone} unarmed extra without an attack of opportunity; hits off our damage \
+                 {damage:?} (kind, result, damage): {off:?}; made {made}"
             ));
         }
     }
-    eprintln!("{} creatures fought, {} differ", creatures.len() - 1, wrong.len());
+    let hit: usize = hits.values().map(Vec::len).sum();
+    eprintln!(
+        "{} creatures fought ({hit} hits; {unseen} attacks not seeing the target, {flanking} \
+         flanking), {} differ",
+        creatures.len() - 1,
+        wrong.len()
+    );
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
