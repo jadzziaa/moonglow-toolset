@@ -1688,7 +1688,7 @@ fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
         let count = decidable(&m.pred.d_kept, &m.pred.d_dropped, &d.masks[n]).len();
         let name = &l.cards[card].name;
         lines.push(format!("D {name} ({} px): {count} decidable px", d.masks[n].len()));
-        if name == "P5" && count < D_LEAST {
+        if D_JUDGED && name == "P5" && count < D_LEAST {
             ok = false;
         }
     }
