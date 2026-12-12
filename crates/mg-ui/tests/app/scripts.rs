@@ -3601,3 +3601,81 @@ fn open_script_s_menu_opens_by_the_keys() {
         assert_eq!(cursor(&h), 1, "the list's keys again");
     }
 }
+
+/// Tools › Script Editor, Aurora's (a builder's request): an untitled
+/// script and no name asked, the Reference pane and Find In Files with no
+/// script opened from the module tree, Save asking the name; closed, asked
+/// of only when typed in.
+#[test]
+fn tools_script_editor_opens_on_an_untitled_script() {
+    let dir = mg_testkit::scratch_dir("ui-tools-script-editor");
+    let path = sample_module(&dir);
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    let mut h = harness(app, 1280.0, 800.0);
+    settle(&mut h);
+    let untitled = ResKey::parse("untitled000", ResType::NSS).unwrap();
+    let tab = Tab::Script(untitled);
+
+    menu_command(&mut h, "Tools", "Script Editor");
+    settle(&mut h);
+    assert!(h.state().script_picker.is_none() && h.query_by_label("Name").is_none(), "no name");
+    assert_eq!(h.state().untitled_scripts(), [untitled]);
+    assert!(h.state().dock.find_tab(&tab).is_some(), "in the editor");
+    assert!(h.query_by_label("Functions").is_some(), "Reference beside it");
+    assert!(h.query_by_label("Constants").is_some());
+    // Chosen again with nothing typed: the same one, not a second.
+    h.key_press_modifiers(egui::Modifiers::CTRL | egui::Modifiers::ALT, egui::Key::S);
+    settle(&mut h);
+    assert_eq!(h.state().untitled_scripts(), [untitled]);
+
+    // Find In Files from it: the module's scripts.
+    let search = &mut h.state_mut().script_tools.search;
+    (search.open, search.script, search.in_files) = (true, Some(untitled), true);
+    search.find = "main".into();
+    settle(&mut h);
+    h.get_by_label("Find All").click();
+    settle(&mut h);
+    let hello = ResKey::parse("hello", ResType::NSS).unwrap();
+    assert!(
+        h.state()
+            .search_results
+            .hits
+            .iter()
+            .any(|x| matches!(x, Hit::Line { script, .. } if *script == hello))
+    );
+    h.state_mut().script_tools.search.open = false;
+
+    // Closed untouched: no question, and gone.
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![tab.clone()]));
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Save changes to").is_none(), "not asked");
+    assert!(h.state().dock.find_tab(&tab).is_none() && h.state().untitled_scripts().is_empty());
+
+    // Typed in: asked on closing; Save asks its name.
+    menu_command(&mut h, "Tools", "Script Editor");
+    settle(&mut h);
+    h.event(egui::Event::Text("// typed".into()));
+    settle(&mut h);
+    assert!(h.state().script_text(untitled).unwrap().contains("// typed"), "keys are its");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    settle(&mut h);
+    assert!(h.state().script_picker.is_some(), "Ctrl+S asks the name");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![tab.clone()]));
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Save changes to untitled000").is_some(), "asked");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Save changes to").is_none(), "canceled");
+    h.get_all_by_label("Save").last().unwrap().click();
+    settle(&mut h);
+    h.state_mut().script_picker.as_mut().expect("Save Resource").name = "mg_new".into();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    let saved = ResKey::parse("mg_new", ResType::NSS).unwrap();
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&saved));
+    assert!(h.state().dock.find_tab(&Tab::Script(saved)).is_some(), "its tab took the name");
+}

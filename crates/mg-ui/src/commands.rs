@@ -79,6 +79,8 @@ pub enum Id {
     /// Tools › 2DA File…: a table anywhere, in the 2DA editor.
     OpenTable,
     NewScript,
+    /// Aurora's Tools › Script Editor: an untitled script, no name asked.
+    ScriptEditor,
     NewNui,
     Palettes,
     PlaceableGallery,
@@ -315,6 +317,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::Journal),
             Do(Id::TalkTable),
             Do(Id::OpenTable),
+            Do(Id::ScriptEditor),
             Do(Id::NewScript),
             Do(Id::NewNui),
             Separator,
@@ -606,6 +609,9 @@ impl Id {
                 "Edit one of the module's or project's 2DAs, or a .2da file anywhere",
             ),
             Id::NewScript => ("new-script", "New Script…", ""),
+            Id::ScriptEditor => {
+                ("script-editor", "Script Editor", "Open the script editor on a new script")
+            }
             Id::NewNui => ("new-nui", "New NUI Window…", "Create a game UI window and its scripts"),
             Id::Palettes => {
                 ("palettes", "Palettes", "The blueprint and tile palettes, in the Right Dock")
@@ -995,6 +1001,7 @@ impl Id {
             | Id::Factions
             | Id::Journal
             | Id::NewScript
+            | Id::ScriptEditor
             | Id::NewNui
             | Id::CompileAll
             | Id::CompileModels
@@ -1228,6 +1235,7 @@ impl Id {
                 app.new_script = Some(crate::widgets::code_start(app, mg_core::ResType::NSS));
                 return;
             }
+            Id::ScriptEditor => return app.open_script_editor(),
             Id::NewNui => {
                 app.new_nui = Some(crate::widgets::code_start(app, mg_core::ResType::JUI));
                 return;

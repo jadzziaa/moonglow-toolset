@@ -9,9 +9,19 @@ generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T09:38:03Z }
 # Scripts
 
 Scripts are NWScript source files (`.nss`). Moonglow compiles them into
-the bytecode that the game runs (`.ncs`). **Tools › New Script** makes a
-script. To open a script in the **script editor**, double-click it in the
-module tree.
+the bytecode that the game runs (`.ncs`). To open a script in the **script
+editor**, double-click it in the module tree. **Tools › New Script…** asks
+a name and makes a script in the module.
+
+**Tools › Script Editor** (Ctrl+Alt+S) opens the editor without a name or a
+script from the tree, as in the Aurora Toolset. Use it to search the
+module's scripts (**Find**, then **Find In Files**) or to read the
+functions and constants in Reference. The editor holds a new untitled
+script (`untitled000`, `void main()`). Its **Save** asks the name, and then
+the script is the module's. If you close an untitled script that you did
+not change, Moonglow asks nothing. If you changed it, Moonglow asks to
+save it. If you choose Script Editor again before you type, Moonglow shows
+the same untitled script.
 
 ## The script editor
 

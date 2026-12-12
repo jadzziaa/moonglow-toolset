@@ -24069,3 +24069,33 @@ fn short_inventory_columns() {
         }
     }
 }
+
+/// The Tools menu (Script Editor, with its keys), and the script editor it
+/// opens on an untitled script.
+#[test]
+#[ignore]
+fn tools_script_editor() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("screens-tools-script-editor");
+    let path = dir.join("sample.mod");
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    m.set(ResKey::parse("hello", ResType::NSS).unwrap(), b"void main() { }\n".to_vec());
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let game = GameInstall::new(&root, None, "en");
+    let mut app = Moonglow::new(Some(game), Box::new(NoDialogs::default()));
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run();
+    h.get_by_label("Tools").click();
+    h.run();
+    shoot(&mut h, &dir, "tools-menu");
+    h.get_by_label_contains("Script Editor").click();
+    h.run();
+    shoot(&mut h, &dir, "tools-script-editor");
+}

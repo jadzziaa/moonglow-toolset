@@ -551,7 +551,11 @@ impl Moonglow {
     /// untitled (`untitled000`, the first number free), not yet the
     /// module's; its Save asks its name ([`Purpose::Save`]) and then fills
     /// the field (`fill`).
-    pub(crate) fn open_untitled_script(&mut self, fill: Option<Fill>, condition: bool) {
+    pub(crate) fn open_untitled_script(
+        &mut self,
+        fill: Option<Fill>,
+        condition: bool,
+    ) -> Option<ResKey> {
         let taken = |app: &Moonglow, key: &ResKey| {
             app.scripts.contains_key(key)
                 || app.ws.as_ref().is_some_and(|ws| ws.module.contains(key))
@@ -561,7 +565,7 @@ impl Moonglow {
             .filter_map(|n| ResKey::parse(&format!("untitled{n:03}"), ResType::NSS))
             .find(|k| !taken(self, k))
         else {
-            return;
+            return None;
         };
         let text = if condition { NEW_CONDITION } else { NEW_SCRIPT };
         let mut buffer = ScriptBuffer::read(text.as_bytes(), (0, 0, 0));
@@ -569,6 +573,26 @@ impl Moonglow {
         self.scripts.insert(key, buffer);
         self.untitled.insert(key, Untitled { fill, shown: false });
         self.actions.push(Action::OpenTab(Tab::Script(key)));
+        Some(key)
+    }
+
+    /// Tools › Script Editor: an untitled script in the editor. One it
+    /// opened and nothing was typed in is shown again, not another made.
+    pub(crate) fn open_script_editor(&mut self) {
+        let unused = (self.untitled.iter())
+            .find(|(k, u)| u.fill.is_none() && self.scripts.get(k).is_some_and(|b| !b.is_dirty()))
+            .map(|(k, _)| *k);
+        let key = match unused {
+            Some(key) => {
+                self.actions.push(Action::OpenTab(Tab::Script(key)));
+                Some(key)
+            }
+            None => self.open_untitled_script(None, false),
+        };
+        // (The keys are the editor's, on the empty line in `main`.)
+        if let Some((key, buf)) = key.and_then(|k| Some((k, self.scripts.get(&k)?))) {
+            self.script_tools.jump = Some((key, crate::script_tools::line_start(&buf.text, 2)));
+        }
     }
 
     /// The untitled scripts in editors, by name (for tests).

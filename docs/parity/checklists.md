@@ -432,7 +432,7 @@ Wizard.
 | Build › Build Module | Build › Build Module… | ✅ [build_module_compiles_and_reports] |
 | Build › Test Module (F9) | Build › Test Module (F9), and Test Module, Choose Character (Shift+F9) | ✅ |
 | Build › Area Statistics | Build › Area Statistics | ✅ |
-| Tools › Conversation Editor (Ctrl+Alt+V), Script Editor (Ctrl+Alt+S) | Tools › New Conversation…, New Script…, with Aurora's keys | ✅ |
+| Tools › Conversation Editor (Ctrl+Alt+V), Script Editor (Ctrl+Alt+S) | Tools › New Conversation…; Tools › Script Editor, an untitled script whose Save asks its name; with Aurora's keys (New Script… has none) | ✅ [tools_script_editor_opens_on_an_untitled_script] |
 | Tools › Faction Editor (Ctrl+Alt+F), Journal Editor (Ctrl+Alt+J) | Tools › Faction Editor, Journal Editor, with Aurora's keys | ✅ |
 | Tools › Options | Tools › Options… | ✅ |
 | Wizards › Module Wizard (Ctrl+Alt+M; hidden: the Welcome dialog's) | File › New Module… (Ctrl+N), the Welcome tab's New Module… | ✅ |

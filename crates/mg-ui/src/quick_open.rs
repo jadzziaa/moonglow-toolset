@@ -1284,6 +1284,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::Wizard(_)
         | Id::NewConversation
         | Id::NewScript
+        | Id::ScriptEditor
         | Id::NewNui
         | Id::NewTileset
         | Id::OpenTileset
@@ -2994,7 +2995,7 @@ mod tests {
         }
         // (Given a key by the user: Close Module waits too.)
         assert!(!runs_from_field(Id::Close));
-        for id in [Id::NextTab, Id::ReopenTab, Id::NewScript, Id::NewConversation, Id::Exit] {
+        for id in [Id::NextTab, Id::ReopenTab, Id::ScriptEditor, Id::NewConversation, Id::Exit] {
             assert!(wait.contains(&id), "{id:?} waits");
         }
         for id in [Id::Save, Id::CompileAll, Id::TestModule, Id::ViewLog, Id::QuickOpen] {

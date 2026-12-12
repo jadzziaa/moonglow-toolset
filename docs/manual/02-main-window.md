@@ -93,7 +93,7 @@ and the list of the hak editor.
 | Edit | Undo and Redo. Each names the step of the module that it takes. From the editor of a hak or of a 2DA, each names that editor's step instead: see Undo and redo under [Tabs and windows](#tabs-and-windows). While a script's editor has the keyboard, they are the script's own, and they say plain Undo and Redo: see [Scripts](07-scripts.md). Then Module Properties, Builder Code… ([your code](03-modules.md#your-builder-code), for a module folder or a nasher project), Claims Table… ([who holds each area](03-modules.md#claimed-areas), in a project that keeps claims), Resize Area…, Rotate Area…, Tile Heights (a submenu: Shift Height… and Flatten Tiles…), Fill Selected Tiles and Fill Selected Tiles with Copied Tiles ([filling tiles](04-areas.md#filling-tiles)), Change Tileset… ([Areas](04-areas.md)), Find Instance…, Prefabs, Edit Areas Together…, Update All Instances… ([for every blueprint](05-blueprints.md#update-instances)), Find and Replace Text…, Find References…, Advanced Search…, Convert Indentation to Tabs, and Convert Indentation to Spaces. The last two act on the script in front: see [Scripts](07-scripts.md). |
 | View | Left Dock (the Module and Resources panels), Right Dock (the Palette, Preview, and Properties panels, and also Tile Properties), Properties Panel (beside an area, its Properties pane alone), Reference Pane (beside a script, its Reference: [Scripts](07-scripts.md)), and Log. Each of these is checked while it is shown. Wrap Lines wraps the long lines of the editor in front, a script or the source of a NUI window, and is checked while it is on for that kind of editor ([Scripts](07-scripts.md#the-script-editor)). Then Copy Log, Save Log…, Clear Log, Go to Start Location, Split Editor (see [Tabs and windows](#tabs-and-windows)), Interface Size, Hide All Panels, and Reset Layout. Interface Size has Zoom In, Zoom Out, Reset Zoom, and the sizes from 90% to 300%. The size in use is checked (Options › General › Interface size). Hide All Panels says Show All Panels while the panels are hidden. |
 | Wizards | Area Wizard…, Creature Wizard…, a wizard for each other blueprint type (Door, Encounter, Item, Placeable, Sound, Store, Trigger, Waypoint), and the wizards of the plugins that are enabled. |
-| Tools | New Conversation…, Faction Editor, Journal Editor, Talk Table, 2DA File…, New Script…, New NUI Window… ([NUI Creator](18-nui-creator.md)), Palettes, Preview, Appearance Gallery, Resource Browser, Tilesets (New Tileset…, Open Tileset…), Haks (New Hak, Open Hak…, Build Hak from Folder…), Reload Resources, and Options…. |
+| Tools | New Conversation…, Faction Editor, Journal Editor, Talk Table, 2DA File…, Script Editor, New Script…, New NUI Window… ([NUI Creator](18-nui-creator.md)), Palettes, Preview, Appearance Gallery, Resource Browser, Tilesets (New Tileset…, Open Tileset…), Haks (New Hak, Open Hak…, Build Hak from Folder…), Reload Resources, and Options…. |
 | Build | Compile All Scripts, Compile Models, Build Module…, Publish to NWSync…, NWSync Content…, Verify Module, Round-Trip Check, Test Module, Test Module, Choose Character, Stop Test Server, Pack *file*, Add Left-Out Files to nasher.cfg, and Area Statistics. Stop Test Server is there while the local server of Test Module runs. Pack *file* and Add Left-Out Files to nasher.cfg are there only in a nasher project. |
 | Plugins | The commands of the plugins that you have enabled, **Panels** (the panels of the plugins, where they have any), Manage Plugins (the Plugins tab), and Install Plugin from File… ([Plugins](15-plugins.md)). The Plugins tab is a document tab in the middle. If it is open already, it is brought to the front. You close it from the menu of its tab, as you close any tab. |
 | Help | User Manual, Command Palette… ([Quick Open](#quick-open)), Check for Updates… ([Updates](#updates)), and About Moonglow Toolset. |
@@ -248,7 +248,7 @@ are the commands that save, build, test, show a panel, open a view or a
 tool, or give help. For example, Ctrl+S saves the module, F9 tests it,
 and F1 opens the manual. Other commands wait. These are the commands
 that change or close the module, a resource, or a tab: Undo, Redo, New,
-Open and Close Module, Import, the wizards, New Script, Close Tab and the
+Open and Close Module, Import, the wizards, Script Editor, New Script, Close Tab and the
 keys of the tabs and the panes, Reload Resources, and Clear Log. The
 commands of the plugins and of the project also wait. A menu that you
 open by its key (Alt, F10) closes Quick Open. While an input method
@@ -293,7 +293,7 @@ still type on German and French keyboards.
 | Shift+F9 | Save the module and test it, and choose the character in the game. |
 | F1 | User Manual. |
 | Ctrl+Alt+V | New Conversation. |
-| Ctrl+Alt+S | New Script. |
+| Ctrl+Alt+S | Script Editor, on a new untitled script. |
 | Ctrl+Alt+C | Creature Wizard. |
 | Ctrl+Alt+I | Item Wizard. |
 | Ctrl+Alt+R | Reorient Camera. The camera of the area that was shown last faces north again. This is also the button under the compass of that area. |

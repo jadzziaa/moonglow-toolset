@@ -82,6 +82,7 @@ pub enum Cmd {
     Manual,
     NewConversation,
     NewScript,
+    ScriptEditor,
     CreatureWizard,
     ItemWizard,
     FullScreen,
@@ -209,7 +210,7 @@ const SHIFT: Modifiers = Modifiers::SHIFT;
 const NONE: Modifiers = Modifiers::NONE;
 
 impl Cmd {
-    pub const ALL: [Cmd; 100] = [
+    pub const ALL: [Cmd; 101] = [
         Cmd::NewModule,
         Cmd::OpenModule,
         Cmd::Save,
@@ -225,6 +226,7 @@ impl Cmd {
         Cmd::Manual,
         Cmd::NewConversation,
         Cmd::NewScript,
+        Cmd::ScriptEditor,
         Cmd::CreatureWizard,
         Cmd::ItemWizard,
         Cmd::FullScreen,
@@ -335,6 +337,7 @@ impl Cmd {
             Cmd::Manual => ("manual", None, General),
             Cmd::NewConversation => ("new-conversation", None, General),
             Cmd::NewScript => ("new-script", None, General),
+            Cmd::ScriptEditor => ("script-editor", None, General),
             Cmd::CreatureWizard => ("creature-wizard", None, General),
             Cmd::ItemWizard => ("item-wizard", None, General),
             Cmd::FullScreen => ("full-screen", None, General),
@@ -465,7 +468,8 @@ impl Cmd {
             Cmd::Manual => vec![k(NONE, Key::F1)],
             // Aurora's keys.
             Cmd::NewConversation => vec![k(CTRL | Modifiers::ALT, Key::V)],
-            Cmd::NewScript => vec![k(CTRL | Modifiers::ALT, Key::S)],
+            // (Aurora's Script Editor key; New Script has none.)
+            Cmd::ScriptEditor => vec![k(CTRL | Modifiers::ALT, Key::S)],
             Cmd::CreatureWizard => vec![k(CTRL | Modifiers::ALT, Key::C)],
             Cmd::ItemWizard => vec![k(CTRL | Modifiers::ALT, Key::I)],
             Cmd::FullScreen => vec![k(NONE, Key::F11)],
@@ -484,6 +488,7 @@ impl Cmd {
             Cmd::Ruler => vec![k(NONE, Key::M)],
             // (The toolbar rework, TB-6: no key at first.)
             Cmd::SelectObjects | Cmd::Terrain => vec![],
+            Cmd::NewScript => vec![],
             // (Moonglow's tools: Aurora has none of them but the Eraser,
             // which has no key there.)
             Cmd::Eraser => vec![k(NONE, Key::X)],
@@ -756,9 +761,11 @@ impl Eq for Keymap {}
 /// file), the key stays that command's and this one goes without it
 /// ([`Keymap::give_way`]). Quick Open's Ctrl+P; the bookmarks' Next and
 /// Previous (Ctrl+F2, Ctrl+Shift+F2) and the 2DA editor's Toggle Bookmark
-/// (F5), of 5.13.0; the area view's Ruler (M); Select All Tiles (Ctrl+A).
-const GIVES_WAY: [Cmd; 12] = [
+/// (F5), of 5.13.0; the area view's Ruler (M); Select All Tiles (Ctrl+A);
+/// Script Editor (Ctrl+Alt+S, New Script's before).
+const GIVES_WAY: [Cmd; 13] = [
     Cmd::QuickOpen,
+    Cmd::ScriptEditor,
     Cmd::Ruler,
     Cmd::ReorientCamera,
     Cmd::FocusSelection,
