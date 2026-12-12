@@ -4889,12 +4889,29 @@ fn a_tile_s_textures_show_where_the_tile_is_looked_at() {
     assert!(h.query_all_by_label(&first).next().is_some(), "{first} shown");
     assert!(h.query_all_by_label_contains("diffuse of ").next().is_some(), "its uses");
     // A texture's menu: what it opens (its materials, its TXI, the Viewer),
-    // then Copy Name.
+    // then Copy Name and Copy All Names.
     h.query_all_by_label(&first).last().unwrap().click_secondary();
     h.run_steps(3);
-    let items = menu_items(&h, "Copy Name");
-    assert_eq!(items, [format!("View {}.txi", first), "Copy Name".to_string()]);
-    h.key_press(egui::Key::Escape);
+    let items = menu_items(&h, "Copy All Names");
+    assert_eq!(items, [format!("View {}.txi", first), "Copy Name".into(), "Copy All Names".into()]);
+    // Copy All Names: every texture listed, one to a line.
+    h.get_all_by_label("Copy All Names").next_back().unwrap().click();
+    h.step();
+    let copied: Vec<String> = (h.output().platform_output.commands.iter())
+        .filter_map(|c| match c {
+            egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    // (The model's own, and the area's environment map the list adds.)
+    let [copied] = &copied[..] else { panic!("one copy: {copied:?}") };
+    let lines: Vec<&str> = copied.lines().collect();
+    for name in listed("ttr01_b01_01") {
+        assert!(lines.contains(&name.as_str()), "{name} copied: {lines:?}");
+    }
+    for line in &lines {
+        assert!(h.query_all_by_label(line).next().is_some(), "{line} is a row shown");
+    }
     h.run();
     // A variant put in: the textures its model draws.
     let props = h.state().tile_props.clone().unwrap();

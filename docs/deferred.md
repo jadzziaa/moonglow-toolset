@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:09:08Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:59:05Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -867,10 +867,6 @@ Nothing open.
   a change to each list's focus and keys. (M, beyond what was asked:
   the context menu rework of 2026-12-08 reworked the menus' rows,
   [the model](context-menus-proposal.md#7-deferred))
-- **Copy All Names in the menu of a model's textures:** the Appearance
-  panel's texture menu has Copy Name and Copy All Names, and the menu
-  of a model's or a tile's textures has Copy Name alone. (S, beyond
-  what was asked: a new row; the context menu rework of 2026-12-08)
 - **Open in Moonglow Viewer on a placed object's row of the module
   tree:** the area view's menu of the same object has it, and the
   tree's row and the Outliner's have not. (S, beyond what was asked: a

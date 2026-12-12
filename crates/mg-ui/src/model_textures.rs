@@ -286,7 +286,7 @@ pub(crate) fn section(
                 if i > 0 {
                     ui.add_space(4.0);
                 }
-                row_ui(app, ui, row);
+                row_ui(app, ui, row, &l.rows);
             }
         };
         match place.max_height {
@@ -403,7 +403,7 @@ pub(crate) fn panel(
                 if name.clicked() || name.secondary_clicked() {
                     choose = Some(row.name.clone());
                 }
-                mg_uikit::context_menu(&name, |ui| menu(app, ui, row));
+                mg_uikit::context_menu(&name, |ui| menu(app, ui, row, &l.rows));
                 if is_chosen {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let copy =
@@ -481,7 +481,7 @@ fn tip(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
 }
 
 /// A texture's row: its picture beside its name and what it is.
-fn row_ui(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
+fn row_ui(app: &mut Moonglow, ui: &mut Ui, row: &Row, all: &[Row]) {
     ui.horizontal_top(|ui| {
         picture(app, ui, row);
         ui.vertical(|ui| {
@@ -490,7 +490,7 @@ fn row_ui(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
                 let text = egui::RichText::new(&row.name).strong();
                 let text = if missing { text.color(ui.visuals().error_fg_color) } else { text };
                 let name = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-                mg_uikit::context_menu(&name, |ui| menu(app, ui, row));
+                mg_uikit::context_menu(&name, |ui| menu(app, ui, row, all));
                 if ui.small_button("Copy").on_hover_text("Copy the texture's name").clicked() {
                     ui.ctx().copy_text(row.name.clone());
                 }
@@ -580,9 +580,9 @@ fn picture(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
     }
 }
 
-/// A texture's menu: its name to the clipboard, its materials and TXI to
-/// read.
-fn menu(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
+/// A texture's menu: its name, or all of `all`'s, to the clipboard, its
+/// materials and TXI to read.
+fn menu(app: &mut Moonglow, ui: &mut Ui, row: &Row, all: &[Row]) {
     crate::menu::menu_groups(ui, |ui, group| match group {
         MenuGroup::Open => {
             for (m, layer) in &row.materials {
@@ -611,9 +611,16 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
                 app.actions.push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
             }
         }
-        MenuGroup::Clipboard if ui.button("Copy Name").clicked() => {
-            ui.ctx().copy_text(row.name.clone());
-            ui.close();
+        MenuGroup::Clipboard => {
+            if ui.button("Copy Name").clicked() {
+                ui.ctx().copy_text(row.name.clone());
+                ui.close();
+            }
+            if ui.button("Copy All Names").clicked() {
+                let names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+                ui.ctx().copy_text(names.join("\n"));
+                ui.close();
+            }
         }
         _ => {}
     });

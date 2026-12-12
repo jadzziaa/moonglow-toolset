@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T16:16:59Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:59:05Z }
 ---
 
 # Areas
@@ -3374,7 +3374,9 @@ these:
 - Its **name**, with **Copy** beside it. A right-click on the name also
   offers to read as text the material (`.mtr`) that the texture is drawn
   through, and its `.txi`. **Open in Moonglow Viewer** on that menu
-  shows the texture in Moonglow Viewer. For a name longer than 16 characters, the
+  shows the texture in Moonglow Viewer. **Copy All Names** on that menu
+  copies the names of all the textures in the list, one on each line.
+  For a name longer than 16 characters, the
   list says the name that the game reads (its first 16 characters).
 - What the file is:
   - **DDS**, **TGA**, or **PLT**;
