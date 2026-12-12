@@ -54,7 +54,7 @@ use super::*;
 use std::fmt::Write as _;
 
 /// The word that allows the client's start.
-const GO: &str = "item-6-paper-d-q2";
+const GO: &str = "item-6-paper-d-q2-2";
 
 /// The uniform's initializer in every program, and what the siblings set:
 /// a sibling's card is twice its reference's, well under the picture's
@@ -727,17 +727,54 @@ fn link(from: &Path, to: &Path) {
     }
 }
 
-/// The builder's appearance.2da with rows 1 and 6 given the game's races
-/// again (`custom_body.rs`'s rule: the player's model loads).
+/// The builder's appearance.2da with rows 1 and 6 the game's own, column
+/// by column (the player, the client's default elf, is row 1: the
+/// builder's row gives it race V's model, which the files lack, and a
+/// HEIGHT of 2 against the game's 1.75, which moves the client's camera;
+/// the first start was void by it).
 fn appearance_table(files: &Path) -> Vec<u8> {
+    let root = mg_testkit::nwn_root().unwrap();
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let stock = game.resman.get_named("appearance", ResType::TWODA).unwrap();
+    let stock = String::from_utf8_lossy(&stock).replace("\r\n", "\n");
     let table = std::fs::read_to_string(files.join("appearance.2da")).unwrap();
-    let model = "Character_model           ";
+    let cells = |l: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = l.trim_start();
+        while !rest.is_empty() {
+            let end = if let Some(r) = rest.strip_prefix('"') {
+                r.find('"').map_or(rest.len(), |i| i + 2)
+            } else {
+                rest.find(char::is_whitespace).unwrap_or(rest.len())
+            };
+            out.push(rest[..end].to_string());
+            rest = rest[end..].trim_start();
+        }
+        out
+    };
+    let header = |t: &str| -> Vec<String> {
+        t.lines().filter(|l| !l.trim().is_empty()).nth(1).map(cells).unwrap_or_default()
+    };
+    let (theirs, ours) = (header(&table), header(&stock));
+    let stock_row = |n: &str| -> Vec<String> {
+        stock.lines().map(cells).find(|c| c.first().map(String::as_str) == Some(n)).unwrap()
+    };
     let rows: Vec<String> = table
         .lines()
-        .map(|l| match l.split_whitespace().next() {
-            Some("1") => l.replacen(&format!("{model}V"), &format!("{model}E"), 1),
-            Some("6") => l.replacen(&format!("{model}Q"), &format!("{model}H"), 1),
-            _ => l.to_string(),
+        .map(|l| {
+            let c = cells(l);
+            match c.first().map(String::as_str) {
+                Some(n @ ("1" | "6")) if c.len() == theirs.len() + 1 => {
+                    let st = stock_row(n);
+                    let mut out = vec![n.to_string()];
+                    for (k, col) in theirs.iter().enumerate() {
+                        let v = ours.iter().position(|o| o.eq_ignore_ascii_case(col));
+                        out.push(v.map_or_else(|| c[k + 1].clone(), |i| st[i + 1].clone()));
+                    }
+                    out.join(" ")
+                }
+                _ => l.to_string(),
+            }
         })
         .collect();
     (rows.join("\r\n") + "\r\n").into_bytes()
@@ -1215,7 +1252,8 @@ fn register(l: &Layout, game: Option<&GameData>, zeroed: Option<&[ZeroedMtr]>) -
     let _ = writeln!(
         s,
         "the builder's files ({BUILDER}) linked into the scratch override; its appearance.2da a file of our own \
-         with rows 1 and 6 given races E and H (custom_body.rs's rule); stand-ins for the layout {STAND_IN:?} \
+         with rows 1 and 6 the game's own, column by column (the builder's row 1, the player's, moved the camera: \
+         HEIGHT 2 against 1.75); stand-ins for the layout {STAND_IN:?} \
          (half width, before and behind, height) keep markers off the bodies; Q's feet ({:.2}, {:.2})",
         q.feet.x, q.feet.y
     );
@@ -1749,6 +1787,15 @@ fn item6q_module() {
     let table = String::from_utf8(file("appearance.2da")).unwrap();
     assert_eq!(table.as_bytes(), appearance_table(dir).as_slice());
     assert_ne!(table.as_bytes(), std::fs::read(dir.join("appearance.2da")).unwrap().as_slice());
+    // The player's row (1) and row 6 the game's: HEIGHT 1.75 and head_g,
+    // as the stock table has them.
+    for n in ["1", "6"] {
+        let row = table.lines().find(|l| l.split_whitespace().next() == Some(n)).unwrap();
+        assert!(row.contains(" head_g "), "row {n}: {row}");
+        assert!(!row.contains(" j_kao "), "row {n}: {row}");
+    }
+    let row1 = table.lines().find(|l| l.split_whitespace().next() == Some("1")).unwrap();
+    assert!(row1.contains(" 1.75 ") && !row1.contains("Character_model           V"), "{row1}");
     // The zero lines: some MTRs, each line a uniform the builder declares
     // with a value and the MTR doesn't set.
     let programs = builder_programs(dir);
