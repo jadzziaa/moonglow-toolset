@@ -7283,14 +7283,22 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             .filter(|_| view.terrain.is_some());
     }
     // The context menu's key, the view with the keys: the menu of what
-    // is selected, at it (Paste there too), or at the view's middle.
+    // is selected, at it (Paste there too), or at the view's middle, as a
+    // right click there would.
     let keyed = menu_key(app, ui, view).then(|| {
         let start = start_on_ground(app, view).map(|(p, _)| p);
         let at = selection_on_screen(view, start).filter(|p| response.rect.contains(*p));
         let at = at.unwrap_or(response.rect.center());
+        // (The rows a right click there gives: the tile's too, on the
+        // ground. With nothing selected the menu is the ground's, whatever
+        // stands at the middle.)
+        let on_ground = view.selection.is_empty() || view.pick(at).is_none();
         view.menu_pos = Some(at);
         view.menu_at = view.area_point(at);
-        view.menu_tile = None;
+        view.menu_tile = Some(at)
+            .filter(|_| on_ground)
+            .and_then(|p| crate::tile_select::tile_at(view, p))
+            .filter(|_| view.terrain.is_some());
         at
     });
     mg_uikit::context_menu_keyed_at(response, keyed, |ui| context_menu(app, view, ui));

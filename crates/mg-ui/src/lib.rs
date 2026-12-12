@@ -8214,6 +8214,12 @@ impl Moonglow {
         self.areas_held
     }
 
+    /// The Outliner's keys' cursor, as words: for the tests.
+    #[doc(hidden)]
+    pub fn outliner_cursor_for_test(&self) -> Option<String> {
+        self.outliner.cursor.as_ref().map(|c| format!("{c:?}"))
+    }
+
     /// The area views held while a command had the haks closed
     /// ([`Moonglow::areas_held`]) let go of their pictures and read the
     /// area again, as the game data's change had them do.

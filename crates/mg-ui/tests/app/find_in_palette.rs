@@ -461,3 +461,32 @@ fn find_in_palette_finds_a_blueprint_in_the_gallery() {
     until(&mut h, "the custom chest's cell selected in sight", |h| shown_selected(h, CUSTOM));
     assert!(h.state().palette.custom, "the Custom palette");
 }
+
+/// The Outliner with the keys: the context menu's key opens the cursor's
+/// row's menu, the rows a right click gives, its first row with the
+/// keyboard; Escape closes it, the cursor kept.
+#[test]
+fn the_outliner_s_menu_opens_by_the_keys() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    let Some((mut h, area)) = harness_with("outliner-menu-key", |_| {}) else { return };
+    open_row_menu(&mut h, area, 0, "FIP_STANDARD");
+    let clicked = menu_items(&h, "Properties");
+    for _ in 0..2 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+    for menu in [false, true] {
+        // (A click on the row: the Outliner has the keys, its cursor there.)
+        outliner_row(&h, "tag FIP_STANDARD").unwrap().click();
+        settle(&mut h);
+        let cursor = h.state().outliner_cursor_for_test();
+        assert!(cursor.is_some(), "its cursor");
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, "Properties"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Properties").all(|n| !in_menu(&n)), "closed");
+        assert_eq!(h.state().outliner_cursor_for_test(), cursor, "the cursor kept");
+    }
+}

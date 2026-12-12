@@ -1160,7 +1160,8 @@ pub(crate) fn ask_menu(ctx: &egui::Context, list: Keys) -> bool {
     if !(keys_are(ctx, list) && free && ctx.input_mut(mg_uikit::take_menu_key)) {
         return false;
     }
-    ctx.data_mut(|d| d.insert_temp(menu_ask_id(), list));
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(menu_ask_id(), (list, pass)));
     true
 }
 
@@ -1168,9 +1169,14 @@ pub(crate) fn ask_menu(ctx: &egui::Context, list: Keys) -> bool {
 /// [`ask_menu`]): taken, so it opens once. Asked only by the cursor row,
 /// as it is drawn.
 pub(crate) fn menu_asked(ctx: &egui::Context, list: Keys) -> bool {
-    let asked = ctx.data(|d| d.get_temp::<Keys>(menu_ask_id())) == Some(list);
+    // (Asked a few passes ago at most, while the row is brought into
+    // sight: a press with no cursor row drawn lapses, and opens no menu
+    // later on a row the arrows come to.)
+    let pass = ctx.cumulative_pass_nr();
+    let asked = ctx.data(|d| d.get_temp::<(Keys, u64)>(menu_ask_id()));
+    let asked = asked.is_some_and(|(l, at)| l == list && at + 3 >= pass);
     if asked {
-        ctx.data_mut(|d| d.remove::<Keys>(menu_ask_id()));
+        ctx.data_mut(|d| d.remove::<(Keys, u64)>(menu_ask_id()));
     }
     asked && keys_are(ctx, list)
 }

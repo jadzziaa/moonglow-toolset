@@ -405,6 +405,35 @@ fn the_context_menu_s_key_opens_the_selection_s_menu() {
         assert!(menu_row(&h, "Properties").is_none(), "closed");
         assert_eq!(h.state().area_views[&area].selection, [(ObjectKind::Creature, 0)]);
     }
+    // Nothing selected: the ground's menu, as a right click on bare
+    // ground gives (the key opens the selection's menu, never that of
+    // what lies under the view's middle).
+    h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+    settle(&mut h);
+    right_click(&mut h, area, Vec3::new(5.0, 5.0, 0.0));
+    assert!(h.state().area_views[&area].selection.is_empty(), "bare ground");
+    let ground = rows_open(&h);
+    assert!(!ground.is_empty(), "the ground's menu");
+    close(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+    h.hover_at(egui::pos2(5.0, 5.0));
+    settle(&mut h);
+    press_menu_key(&mut h, true);
+    assert_eq!(rows_open(&h), ground, "nothing selected: the ground's");
+    close(&mut h);
+}
+
+/// The rows of the menu open (not the menu bar's).
+fn rows_open(h: &Harness<'_, Moonglow>) -> Vec<String> {
+    let bar = |n: &egui_kittest::Node<'_>| {
+        std::iter::successors(n.accesskit_node().parent(), |p| p.parent())
+            .any(|p| p.label().as_deref() == Some("Top Bar"))
+    };
+    let button =
+        |n: &egui_kittest::kittest::AccessKitNode<'_>| n.role() == egui::accesskit::Role::Button;
+    let mut buttons = h.query_all_by(button).filter(|n| in_menu(n) && !bar(n));
+    let row = buttons.find_map(|n| n.accesskit_node().label());
+    row.map(|r| menu_items(h, &r)).unwrap_or_default()
 }
 
 /// In Select Tiles, the context menu's key opens the menu of the first
