@@ -156,7 +156,8 @@ installed game; `crates/mg-corpus-tests/examples/observed_schema.rs`).
   read-only system, Steam hidden (no Steam API, presence or cloud sync), no
   network, D-Bus or audio, and only SCRATCH writable (its user directory is
   SCRATCH/user). It refuses any display but the running off-screen
-  session's (`tools/aurora/headless.sh check`; the desktop holds :0 and :1),
+  session's (`tools/aurora/headless.sh check`; it never takes :0, which is
+  the desktop's or, on a machine without one, reserved),
   as `run-aurora.sh` does.
 - **Test servers stay private.** Run `nwserver` only through
   `mg_serve::Server::start` with its defaults (which
