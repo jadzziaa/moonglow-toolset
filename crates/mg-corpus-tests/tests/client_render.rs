@@ -102,6 +102,8 @@ mod item6;
 mod item6a;
 #[path = "client_render/item6d.rs"]
 mod item6d;
+#[path = "client_render/item6q.rs"]
+mod item6q;
 #[path = "client_render/joined.rs"]
 mod joined;
 #[path = "client_render/local_z.rs"]
