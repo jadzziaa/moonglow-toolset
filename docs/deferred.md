@@ -775,7 +775,16 @@ Nothing open.
     `c04_21`'s B1/B2 pair had 51 of 507 px unlike the winner (10.06 %). In B1's,
     the third tile had 465 of 4,493 px unlike B1 (10.35 %). The judge allows 10 %,
     and that limit stays as chosen.
-  - Waiting on a design of its own for the night. (M, the tile run, December 2026)
+  - Item 6's paper A (2026-12-12, `client_render`'s `item6a`) stopped at its
+    Moonglow gate before any client start. Close cameras over the keyed windows
+    gave each telling pair 8,811 to 15,034 px. But at W (`c04_21`, tile 0),
+    B0's doctored picture was 11.20 % (B1/B0) and 5.04 % (B0/B2) unlike itself,
+    against the 5 % gate the owner set; H (`f07_04`) passed. A failed gate
+    stops the paper by the owner's ruling. The renderer keeps the hypotheses
+    as a hidden switch (`mg_render::TileBucket`, `Today` by default) for a
+    paper to come.
+  - Waiting on a design of its own for the night, or the owner's word on
+    paper A. (M, the tile run, December 2026)
 
 - **Moonglow's own water, made cheaper: stopped.**
   - The work was in two steps: first WGSL override constants `CLEAR` and `LINEAR`,

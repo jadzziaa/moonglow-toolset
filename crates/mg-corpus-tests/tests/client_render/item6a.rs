@@ -22,7 +22,8 @@
 //!
 //! - `item6a_self_test`, `item6a_register`: no client, no GPU.
 //! - `item6a_module`: builds the module and checks it, no client.
-//! - `item6a_moonglow`: the gate ([`gate`], a GPU): Moonglow's pictures,
+//! - `item6a_moonglow` (ignored: the paper stopped at it, W's B0 failing):
+//!   the gate ([`gate`], a GPU): Moonglow's pictures,
 //!   each telling pair's pixels and the doctored control, in
 //!   `target/test-output/client_reading_item6a_moonglow/`.
 //! - `item6a_batch` (ignored): the client's start, only with
@@ -1614,8 +1615,12 @@ fn item6a_module() {
 
 /// The gate (a GPU): Moonglow's pictures at the registered cameras, the
 /// pairs' pixels and the doctored control, in
-/// `target/test-output/client_reading_item6a_moonglow/`.
+/// `target/test-output/client_reading_item6a_moonglow/`. Ignored: the
+/// paper stopped at this gate (12 December 2026: W's doctored B0 11.20%
+/// and 5.04% unlike itself against the 5% gate, as the owner ruled a
+/// failed gate stops it); run by hand to see it fail.
 #[test]
+#[ignore = "paper A stopped at its Moonglow gate (W's B0)"]
 fn item6a_moonglow() {
     let _ = corpus!();
     let _ = oracle_tool!("nwn_script_comp");

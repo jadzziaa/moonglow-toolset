@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **Stopped**: **Item 6's paper A (a stock tile's buckets at night) stopped at its Moonglow gate** (mg-corpus-tests `client_render`'s `item6a`; [deferred](deferred.md) "A stock tile's buckets at night"). No client start was made. The gate failed at W: B0's doctored picture was 11.20 % and 5.04 % unlike itself, against 5 %. `item6a_moonglow` is ignored with its reason. `mg_render::TileBucket`, the hypotheses as a hidden renderer switch, stays (`Today` by default).
+
 * **Fix**: **The game's programs no longer take an MTR's Specularity and Roughness, as the client doesn't** (mg-render; item 6's paper D; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs); closes the entry of [deferred](deferred.md) "A material's parameters without a render hint").
   * **Read**: one client start judged by limits hashed before it (`client_render`'s `item6d`): mirror pairs of cards under one light, no render hint. With or without a decimal point, and `Roughness 0.1` alone, the pair is the same to the pixel; the control, a hinted card with a specular map beside one without, differs (5013 of 6613 pixels). A custom pair's uniform no MTR sets reads 0 in the client.
   * **Now**: `Renderer::slots` drops `Specularity` and `Roughness` for the game's programs, hinted or not (the owner's ruling), and keeps them for a custom pair. Moonglow reads the paper as the client did (N pairs 0 pixels apart, S1 4963). The unset uniform is filed in [deferred](deferred.md), waiting on a count.
