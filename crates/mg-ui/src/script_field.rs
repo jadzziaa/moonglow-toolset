@@ -561,12 +561,9 @@ impl Moonglow {
                 || app.ws.as_ref().is_some_and(|ws| ws.module.contains(key))
                 || app.game.as_deref().is_some_and(|g| g.resman.contains(key))
         };
-        let Some(key) = (0..1000)
+        let key = (0..1000)
             .filter_map(|n| ResKey::parse(&format!("untitled{n:03}"), ResType::NSS))
-            .find(|k| !taken(self, k))
-        else {
-            return None;
-        };
+            .find(|k| !taken(self, k))?;
         let text = if condition { NEW_CONDITION } else { NEW_SCRIPT };
         let mut buffer = ScriptBuffer::read(text.as_bytes(), (0, 0, 0));
         buffer.untitled = true;
