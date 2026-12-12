@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:08:53Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T19:13:24Z }
 ---
 
 # Blueprints
@@ -2122,7 +2122,10 @@ An item's editor has these pages:
 - **Properties**: the item properties that its base item allows, with
   their parameters.
   - **Search** over the list finds a property or one of its choices
-    (for example, a spell of Cast Spell), by every word typed.
+    (for example, a spell of Cast Spell), by every word typed. When you
+    type, every property with a match opens. You can close a property
+    again while you look. When you clear the search, each property is
+    open or closed again as it was before.
   - The list is a tree of one Tab stop. **Right** and **Left** open and
     fold a property's choices. **Enter** or a double-click adds the
     choice selected.
@@ -2389,7 +2392,10 @@ placeable's inventory, a creature's backpack), the palette shows the
 chosen item under the tree before you add it. On a wide page where the
 palette stands over the contents, it shows the item beside the tree. It
 shows the item's icon, base item, cost, weight, damage or armor class,
-the level and Lore it needs, and its properties.
+the level and Lore it needs, and its properties. When you type in its
+**Find**, every category with a match opens. You can close a category
+again while you look. When you clear Find, each category is open or
+closed again as it was before.
 
 ### Sounds
 

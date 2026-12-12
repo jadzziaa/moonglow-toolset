@@ -2885,6 +2885,43 @@ fn blueprint_editors() {
     }
 }
 
+/// An item's Available Properties searched for "cast fireball", Cast
+/// Spell clicked to fold it: folded, as a builder folds it (reported by a
+/// builder: the search held it open).
+#[test]
+#[ignore]
+fn searched_property_folded() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    let game = app.game.as_deref().unwrap();
+    let (name, t) = ("nw_wswls001", ResType::UTI);
+    let data = game.resman.get_named(name, t).unwrap().into_owned();
+    let mut m = mg_module::Module::new();
+    let key = ResKey::parse(name, t).unwrap();
+    m.set(key, data);
+    let path = dir.join("searched-property.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000.0, 760.0))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.state_mut().blueprint_pages.insert((key, GffPath::root()), "Properties");
+    h.run_steps(5);
+    let search =
+        |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Search properties");
+    h.get(egui_kittest::kittest::by().predicate(search)).click();
+    h.run_steps(3);
+    h.get(egui_kittest::kittest::by().predicate(search)).type_text("cast fireball");
+    h.run_steps(30);
+    h.get_by_label("Cast Spell").click();
+    h.run_steps(30);
+    shoot(&mut h, &dir, "searched-property-folded");
+}
+
 /// A placeable's Illuminated box (a brazier's, and a chest's, which has no
 /// light), and a creature's faction: of the PC faction, kept and named so,
 /// and the list opened without it.

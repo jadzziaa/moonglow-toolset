@@ -1262,6 +1262,11 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
             let needle = mg_core::text::Needle::new(&search);
             let has = |text: &str| needle.finds(text);
+            // (A change of what is typed opens the kinds it finds, once:
+            // they fold again after, as the module tree's do. Held open,
+            // a click on a kind's arrow was undone the next frame, a
+            // builder's report.)
+            let typed = crate::widgets::text_changed(ui, search_id, &search) && !needle.is_empty();
             // The kinds found, each with the choices shown under it.
             let mut kinds = Vec::new();
             for t in &*available {
@@ -1290,7 +1295,10 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             use crate::list_keys::TreeRow;
             let tree_id = egui::Id::unique(("uti-available-keys", key));
             let cursor_id = tree_id.with("cursor");
-            let fold_id = |path: &[usize]| tree_id.with(("branch", path));
+            // (A kind's fold while a search is there is its own: cleared,
+            // the list is folded as it was before, as the palette's is.)
+            let searching = !needle.is_empty();
+            let fold_id = |path: &[usize]| tree_id.with(("branch", searching, path));
             let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
             let mut rows: Vec<TreeRow<(u16, Option<u16>)>> = Vec::new();
             let mut names: Vec<&str> = Vec::new();
@@ -1309,7 +1317,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                     false,
                 );
                 // (A search opens out the kinds it finds.)
-                if !needle.is_empty() && !state.is_open() {
+                if typed && !state.is_open() {
                     state.set_open(true);
                     state.store(ui.ctx());
                 }
