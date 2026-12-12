@@ -8098,12 +8098,9 @@ const GAME_CAMERA: f32 = mg_area::GAME_CAMERA;
 /// as a player enters without a view yet.
 ///
 /// `View::camera` wants the distance as the game keeps it (a script's
-/// `SetCameraFacing` distance); the orbit's is an eye's, which the game's
-/// fitted cameras put a little nearer (19 m for its 20, 11 for 12, 5.0
-/// for 5.5, fitted with a field of view of 48; at the client's 45 a
-/// script's camera stands at its distance as given: `docs/findings.md`,
-/// "The skybox's height and a script's camera"). The orbit's is taken as
-/// it is.
+/// `SetCameraFacing` distance); the orbit's is an eye's, which the client
+/// puts at the distance as given (`docs/findings.md`, "The client's
+/// camera, read"). The orbit's is taken as it is.
 /// The ground the skybox stands on in the view ([`View::ground`]): the
 /// height of the orbit's target, which stands on the ground where the
 /// view looks, as the client stands the sky on its player's ground; 0

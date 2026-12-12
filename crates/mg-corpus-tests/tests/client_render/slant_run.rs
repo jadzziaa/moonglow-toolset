@@ -419,7 +419,7 @@ fn slant_run_build() {
         ("fov_48", distance, pitch, 1.25, 48.0),
         ("facing_91", distance, pitch, 1.25, FOV),
         ("fov_46", distance, pitch, 1.25, 46.0),
-        ("entry", Camera::GAME_ENTRY.0, Camera::GAME_ENTRY.1, 1.25, Camera::GAME_FOV),
+        ("entry", FITTED_48_ENTRY.0, FITTED_48_ENTRY.1, 1.25, FITTED_48_FOV),
     ] {
         let facing = if name == "facing_91" { 91.0 } else { facing };
         let c = Camera::game(FEET, facing, d, p, focus, fov);

@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T11:12:19Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -782,10 +782,7 @@ A script's `SetCameraFacing(90, distance, 65)` (given a second after
 entry) is drawn from exactly that distance and pitch with a vertical
 field of view of 45 degrees about a point 1.25 m over the feet: fitted
 with all three free, the ground matched to 0.2 to 0.3 of 255 at 10 and
-20 m. The toolset's `Camera::GAME_FOV` (48) and its fitted entry and
-scripted cameras (19 m at 50, 11 m at 44 for 12 and 45: the "0.92 of
-the distance") were fitted with that wider field of view and have not
-been fitted again at 45; Moonglow Client's `CAMERA_FOV` is 45.
+20 m. Read since for every camera ("The client's camera, read", below).
 
 The 1.25 m is the elf's: the client tests' player is the first of the
 game's own characters (`aluviandarkstar.bic`, an elf woman by its `Race`
@@ -796,8 +793,8 @@ Client read other races in the game: human 1.45 to 1.50 m top down and
 1.95 to 2.0 in the chase camera, dwarf 1.00 and 1.50 (within 0.6 px),
 half-orc 1.70 and 2.19 (within 3.8 px). Top down, `appearance.2da`'s
 `HEIGHT` less 0.5 agrees with the four (elf 1.75, human 2, dwarf 1.5,
-half-orc 2.25, the half-orc within 0.05); whether it is the engine's rule
-is not read.
+half-orc 2.25, the half-orc within 0.05); read since to be the rule
+("The client's camera, read", below).
 
 - **Checked:** game client, `client_render.rs`
   `sky_under_fog_matches_the_client` (`client_render/sky_fog.rs`,
@@ -806,6 +803,47 @@ is not read.
   orbit's target height), the scene's sky instances, and
   `mg_render::renderer::sky_place`;
   `areas.rs` `the_sky_stands_on_the_ground_the_camera_looks_at`.
+- **Wiki:** not described.
+
+### The client's camera, read
+
+The client draws a script's `SetCameraFacing(facing, distance, pitch)`
+from exactly that distance and pitch, with a vertical field of view of
+45 degrees, about a point the player's `appearance.2da` `HEIGHT` less
+0.5 m over its feet (camera mode 1, top down). Its own camera as the
+player enters is 20 m at 50 degrees. Read in one batch of 11 client
+starts on a flat city square, each card judged by the middles of colored
+squares (on the ground and 2 m up) against candidate cameras named in
+advance, every candidate's middles painted from the scene's own
+triangles; the cards, markers and limits were hashed before the first
+start:
+
+| Card | The script's camera | Read | Worst marker |
+|---|---|---|---|
+| Entry view | (90, 12, 45) at once, not taken | 20 m, 50, 45 degrees | 0.64 px (the old 19 m at 48: 11.1) |
+| Turned | (0, 12, 45) a second after entry | exact | 0.58 px (11 m at 44 and 48: 8.9) |
+| Close | (90, 3, 80) | exact | 0.08 px (0.92 of the distance: 19.6) |
+| Steep | (90, 5.5, 84) | exact | 0.10 px |
+| Far | (90, 25, 10) | exact | 0.04 px |
+| Focus | (90, 6, 60), the player's appearance set by script | elf 1.25, dwarf 1.00, human 1.50, half-orc 1.75 m | the fit and two rulers beside the player agree to 0.01 m |
+| `HEIGHT` alone | an elf row copied with `HEIGHT` 2.75 | 2.25 m | as above |
+
+The focus follows the appearance the player has (set by
+`SetCreatureAppearanceType` at entry), read from its `HEIGHT` column,
+not from its race. The entry view, read first and last, agreed to
+0.00 px. The client tests' earlier camera (48 degrees, 19 m at 50, 11 m
+at 44, a script's camera at 0.92 of its distance and a degree less
+pitch) was fitted with the wider field of view; it is refuted at every
+card. The chase modes (0 and 2) were not read.
+
+- **Checked:** game client, `client_render.rs` `camera_refs_batch`
+  (`client_render/camera_refs.rs`, 8193.37-17, 2026-12-12; its first
+  start, judged before markers covered by the area's trees were left
+  out, was undecided and is kept as a lead).
+- **Moonglow:** `mg_render::Camera::GAME_FOV`, `GAME_ENTRY`,
+  `GAME_SCRIPTED_12_45` and `GAME_FOCUS` (the elf's: no view of
+  Moonglow's has a player); the client tests not yet judged again keep
+  the fit as `FITTED_48_*` (`client_render.rs`).
 - **Wiki:** not described.
 
 ### Point lights

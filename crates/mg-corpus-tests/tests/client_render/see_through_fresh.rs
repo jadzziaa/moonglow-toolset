@@ -954,7 +954,7 @@ fn see_through_fresh_layout() {
         eprintln!("pair {i}: {:.0?}", pair_box(&c, i));
     }
     assert_eq!(layout_faults(&c), Vec::<String>::new());
-    let near = Camera::game(PLAYER, 90.0, 11.0, 44.0, 1.25, Camera::GAME_FOV);
+    let near = Camera::game(PLAYER, 90.0, 11.0, 44.0, 1.25, FITTED_48_FOV);
     assert!(layout_faults(&near).iter().any(|f| f.contains("px inside")));
 }
 
@@ -1533,12 +1533,12 @@ fn see_through_fresh_moonglow() {
     // The camera: the right one passes, each other is refused, no pair read.
     let others = [
         ("the toolset's fitted (19 m, 50) at its 48 degrees", {
-            let (d, p) = Camera::GAME_ENTRY;
-            Camera::game(PLAYER, 90.0, d, p, Camera::GAME_FOCUS, Camera::GAME_FOV)
+            let (d, p) = FITTED_48_ENTRY;
+            Camera::game(PLAYER, 90.0, d, p, Camera::GAME_FOCUS, FITTED_48_FOV)
         }),
         ("the focus 0.25 m higher", self::camera(focus_of(height) + 0.25)),
         ("the order's distance and pitch at 48 degrees", {
-            Camera::game(PLAYER, ORDER.0, ORDER.1, ORDER.2, focus_of(height), Camera::GAME_FOV)
+            Camera::game(PLAYER, ORDER.0, ORDER.1, ORDER.2, focus_of(height), FITTED_48_FOV)
         }),
         ("the client's entry view (20 m, 50, 45)", {
             Camera::game(PLAYER, 90.0, 20.0, 50.0, focus_of(height), CLIENT_FOV)

@@ -105,7 +105,11 @@ pub(super) fn shoot_close_beside_at(
 }
 
 /// Moonglow's camera for the client's `(facing, distance, pitch)` given a
-/// second after entry over the player standing at `pc` ([`shoot_close`]).
+/// second after entry over the player standing at `pc` ([`shoot_close`]),
+/// as fitted before the client's was read: 0.92 of the distance, a degree
+/// less pitch, at `FITTED_48_FOV`. The client draws such a camera exactly
+/// (item 5, `camera_refs.rs`); the tests here keep the fit until they are
+/// judged again.
 pub(super) fn close_camera(pc: Vec3, (facing, distance, pitch): (f32, f32, f32)) -> Camera {
     camera_facing(pc, facing, FIT_FOV, FIT_FOCUS, distance * 0.92, pitch - 1.0)
 }

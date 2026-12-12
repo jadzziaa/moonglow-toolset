@@ -143,14 +143,24 @@ mod uv_sets;
 const FACING: f32 = 90.0;
 /// The armoire, metres north of the player.
 const AHEAD: f32 = 3.0;
+/// The camera the client tests fitted before the client's was read (item
+/// 5, 2026-12-12; [`Camera::GAME_FOV`] and its siblings hold what was
+/// read: 45 degrees, 20 m at 50, 12 m at 45). Kept, test-only, for the
+/// tests not yet judged again with the read camera (`docs/deferred.md`):
+/// the field of view, the entry view's distance and pitch, and those of
+/// `SetCameraFacing(f, 12, 45)` given a second after entry.
+const FITTED_48_FOV: f32 = 48.0;
+const FITTED_48_ENTRY: (f32, f32) = (19.0, 50.0);
+const FITTED_48_SCRIPTED_12_45: (f32, f32) = (11.0, 44.0);
+
 /// The view the client shows for `SetCameraFacing(90, 12, 45)`: field of
 /// view (degrees), focus height, distance, pitch (degrees from straight
 /// down): the client's own camera there, which does not take the command
-/// given at once ([`Camera::GAME_ENTRY`], where the fit is kept).
-const FIT_FOV: f32 = Camera::GAME_FOV;
+/// given at once, as fitted ([`FITTED_48_ENTRY`]).
+const FIT_FOV: f32 = FITTED_48_FOV;
 const FIT_FOCUS: f32 = Camera::GAME_FOCUS;
-const FIT_DISTANCE: f32 = Camera::GAME_ENTRY.0;
-const FIT_PITCH: f32 = Camera::GAME_ENTRY.1;
+const FIT_DISTANCE: f32 = FITTED_48_ENTRY.0;
+const FIT_PITCH: f32 = FITTED_48_ENTRY.1;
 
 const ENTER: &str = r#"
 void Log(string s) { WriteTimestampedLogEntry(s); }
@@ -481,8 +491,8 @@ fn off_and_on(
 /// second after the player enters (as [`save_area_module_facing`] turns
 /// it): field of view and focus as [`fitted_camera`]'s, this distance and
 /// pitch (fitted to its pictures: [`fit_turned_camera`]).
-const TURNED_DISTANCE: f32 = Camera::GAME_SCRIPTED_12_45.0;
-const TURNED_PITCH: f32 = Camera::GAME_SCRIPTED_12_45.1;
+const TURNED_DISTANCE: f32 = FITTED_48_SCRIPTED_12_45.0;
+const TURNED_PITCH: f32 = FITTED_48_SCRIPTED_12_45.1;
 
 /// [`camera_facing`] for the camera [`save_area_module_facing`] gives the
 /// client: [`fitted_camera`]'s looking north, else turned.

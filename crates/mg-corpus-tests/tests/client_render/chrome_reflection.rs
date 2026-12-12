@@ -14,7 +14,7 @@
 //! own as the player enters (looking north, 19 m, 50 degrees from straight
 //! down), `SetCameraFacing(180, 12, 45)` (looking west) and one from above
 //! (`SetCameraFacing(90, 8, 15)`: Moonglow's eye for it is unfitted, the
-//! ratio of [`Camera::GAME_SCRIPTED_12_45`] to 12 and 45, so each face is
+//! ratio of `FITTED_48_SCRIPTED_12_45` to 12 and 45, so each face is
 //! sampled well inside), each under the area's sun (diffuse white, ambient
 //! gray), without (ambient gray, no diffuse) and in the dark (ambient
 //! near 0).
@@ -102,8 +102,8 @@ use super::readings::{Reading, enter, logged, print_log};
 use super::*;
 
 /// A camera: its name, the script's (facing, distance, pitch), and whether
-/// Moonglow's eye for it is fitted ([`Camera::GAME_ENTRY`] and
-/// [`Camera::GAME_SCRIPTED_12_45`]).
+/// Moonglow's eye for it is fitted (`FITTED_48_ENTRY` and
+/// `FITTED_48_SCRIPTED_12_45`).
 struct View {
     name: &'static str,
     script: (f32, f32, f32),

@@ -2777,7 +2777,7 @@ fn sky_ground(view: &View) -> glam::Mat4 {
 /// How far the game's camera stands from the player as a player enters
 /// an area (its distance as the client keeps it, metres, in the terms of
 /// `SetCameraFacing`'s distance; the eye Moonglow draws that camera from
-/// is `mg_render::Camera::GAME_ENTRY`'s 19 m): the camera the fog's start
+/// is `mg_render::Camera::GAME_ENTRY`'s, the same 20 m): the camera the fog's start
 /// is given for by [`fog`].
 pub const GAME_CAMERA: f32 = 20.0;
 

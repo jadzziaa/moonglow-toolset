@@ -4446,11 +4446,11 @@ fn client_walker(t: f32) -> (glam::Vec3, f32) {
 /// (`mg_area::View::player`, `mg_area::player_light`: ambient, it casts
 /// no shadow) and the game's camera: `Camera::game` over its feet, facing
 /// north, at the client's own distance and pitch as a player enters
-/// (`mg_render::Camera::GAME_ENTRY`, 19 m and 50 degrees, fitted to the
-/// client's pictures), turning about Moonglow Client's focus and with its
+/// (`mg_render::Camera::GAME_ENTRY`, 20 m and 50 degrees, read from the
+/// client), turning about Moonglow Client's focus and with its
 /// field of view (`CAMERA_FOCUS` 1.49 m, `CAMERA_FOV` 45 degrees,
-/// moonglow-client's `crates/mc-scene/src/lib.rs`, whose `CAMERA_ENTRY`
-/// is the same `GAME_ENTRY`; the toolset's own fit is 1.25 m and 48).
+/// moonglow-client's `crates/mc-scene/src/lib.rs`; the toolset's own
+/// focus is the elf's 1.25 m).
 /// The game's shaders on, every shadow on, at the screen's 3440×1440
 /// with 4× MSAA, the creatures' lights' shadows capped at High as Moonglow
 /// Client caps them (`cap_creature_light_shadows`); two parts, Fast and
