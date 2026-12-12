@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T11:12:19Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T16:38:55Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2637,8 +2637,14 @@ answers nothing.
   99% of their place). Moonglow left all 15 out and has drawn them since
   2026-12-01.
 
-Not judged: a vertex that no bone weighs in one of a face's two triangles
-(card MX). Not blind: the places of the first rule's cards, of the name's card
+A vertex that no bone weighs in one of a quad's two triangles (card MX,
+not judged in that run: its limits did not hold at the camera) was read
+again on a card of its own, 2 m square, from a script's camera 6 m away
+at 60 degrees (`item6.rs`, start 3, 2026-12-12): the client draws the
+other triangle alone (0.537 of the square), its control of every vertex
+weighted whole. A face with such a vertex is left out and the rest of
+the mesh drawn, as Moonglow draws it (`vs_skinned`'s weightless vertex,
+since commit aafcb4df3). Not blind: the places of the first rule's cards, of the name's card
 and of four quads of the skins' row were seen in the void run's pictures,
 after the predictions were fixed and before this judge was made. So it is a
 verdict by fixed rules on pictures nobody had seen, of rules whose authors
@@ -2679,25 +2685,43 @@ was taken: its moving was not compared); so is the same
 pair in `override/`, and the key's TGA under the floor's DDS put in
 `override/` as `tde01_lava01.dds`. The game ships four more such pairs:
 `c_air_skin`, `c_water_skin`, `tic01_water01`, and `tin01_water02`.
-The lava's DDS alone with its TXI is not drawn at all in this reading
-(the floor shows through the card), where the zombie's coals and the
-floor stones above were drawn gray.
+The lava's DDS alone with its TXI looked not drawn in that reading (the
+floor showing through the card). Read again over a backdrop of two
+colors, it is drawn, and so is every DDS under the procedure: a
+mid-gray at half alpha, whatever the image. The lava's DDS and the floor
+stones' alike, under the lava's whole TXI or the TXI less any one of
+its other groups of lines, are one color over the backdrop at one ratio:
+`a` 0.493 to 0.495, the color about (130, 129, 127), beside a card of
+our own TGA of (128, 128, 128) at alpha 128 read as 0.499 and (128,
+128, 131). Over the floor, half of a gray of 129 and half of the floor
+looked like the floor seen through. The coals and floor stones above
+are this gray added by its alpha (they are additive).
+
+Two more TXIs, each read on one card and not taken apart further: the
+lava's TXI less its `distort 1` line draws nothing (the backdrop whole),
+and `proceduretype arturo` alone, on the lava's DDS or the floor's,
+draws a picture of the image's own (a pale swirl of it, not the gray).
 
 - **Checked:** game client, `batch6.rs`'s `batch6_bioware_dxt1` and
   `batch6_procedure_on_dds` (2026-11-01); the TGA beside or under the
   DDS, `batch6.rs`'s `procedure_dds_beside_tga` (2026-12-07, builder
-  report BR87).
+  report BR87); the gray's ratio and color, and the two single cards,
+  `item6.rs`'s `item6_batch`, start 3 (2026-12-12; starts 1 and 2,
+  void by their controls, read the same).
 - **Moonglow, the TGA:** reads a rippling texture (not shiny water) from its TGA
   wherever it is since 2026-12-07 (mg-resman `texture_tga_first`, which
   the renderer and Tile Properties' texture list use), so the Abyss
   tileset's lava and tde01's are drawn with their picture. The lava's
-  DDS alone is still drawn gray, not left out
-  ([deferred](deferred.md#models-and-textures)).
-- **Moonglow:** as the client since 2026-11-02: a texture with the
-  procedure whose picture is a DDS (compressed) is drawn flat gray
-  (`renderer.rs`'s `procedure_picture`, its gray fitted so that the
-  reading's cards draw 86 and 96 of 255 where the client's are 83 and
-  92). Shiny water (`bumpmaptexture shinywater` in the TXI) keeps its
+  DDS alone is drawn as every DDS under the procedure is (below).
+- **Moonglow:** a texture with the procedure whose picture is a DDS
+  (compressed) is drawn in a gray: opaque 72 from 2026-11-02 (fitted
+  so that the coals' cards drew 86 and 96 of 255 where the client's are
+  83 and 92), and since 2026-12-12 the client's, 129 at half alpha
+  (`renderer.rs`'s `procedure_picture` and `LOST_PROCEDURE`; Moonglow
+  draws `item6`'s cards at `a` 0.502 and about (132, 131, 132)). The two
+  single cards' TXIs (no `distort`; the procedure alone) are drawn as
+  the rest, not as the client draws them: one card each, and no
+  builder's content is known to have them. Shiny water (`bumpmaptexture shinywater` in the TXI) keeps its
   picture since 2026-11-26: the client draws The Domains of Dread's
   fountain and ttr01's pools with their DDS whole, where the gray had
   smoothed the basin's floor out of the water and made its clarity
