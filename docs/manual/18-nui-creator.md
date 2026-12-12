@@ -3,7 +3,7 @@ type: Manual Page
 title: NUI Creator
 description: The NUI Creator - designing an Enhanced Edition UI window (JUI) on a canvas with the game's skin and fonts, images, keys, binds, swap layout variants, event handlers (or one event script for several windows), the settings file, building its scripts, making windows without the window (render, layout, import), and what the game refuses or does on its own.
 tags: [manual, nui, scripts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T09:38:03Z }
 sources:
   - id: mg-nui
     resource: crates/mg-nui
@@ -108,7 +108,8 @@ in the script editor ([Scripts](07-scripts.md#the-script-editor)). A long
 string, such as a label's text, then shows whole. Only the first row of
 a line has a number, and the mark of the cursor's line covers all of its
 rows. Moonglow keeps this setting for the source apart from the setting
-for scripts.
+for scripts. The command has no key at first. You can give it one in
+Options › Keyboard, and that key works in both editors.
 
 Moonglow sets what you type in the source when you leave the source. You
 leave it when you choose another position of the switch, click elsewhere,

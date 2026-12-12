@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T09:38:03Z }
 ---
 
 # Scripts
@@ -37,8 +37,8 @@ by rows. Wrap Lines is off at first, and Aurora has no such command: its
 long lines scroll sideways. Moonglow keeps the setting after a restart,
 for the script editor and the source of a NUI window, each separately
 ([NUI Creator](18-nui-creator.md)). The command has no key at first. You
-can give it a key in Options › Keyboard, or choose it in Quick Open
-(Ctrl+P).
+can give it a key in Options › Keyboard (find Wrap Lines in its list),
+or choose it in Quick Open (Ctrl+P).
 
 Over the text is the script's **header**, in one row. The header has
 these commands, in this order:

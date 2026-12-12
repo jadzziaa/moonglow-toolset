@@ -474,3 +474,42 @@ fn the_live_error_s_wave_is_under_its_row() {
     let rows = (line.height() / ROW).round() as usize;
     assert_eq!(ys.len(), rows, "a wave a row: {ys:?}");
 }
+
+/// Wrap Lines has no key at first (the owner's word: each builder gives
+/// it one in Options › Keyboard). One given there works while the
+/// script editor or a NUI window's source has the keys, each kind's
+/// setting its own.
+#[test]
+fn a_key_given_wrap_lines_works_in_both_editors() {
+    let (mut h, key) = editor("wrap-lines-key", &script(), false);
+    assert!(h.state().keymap.keys_of("wrap-lines").is_empty(), "no key at first");
+    let ctrl_alt_l =
+        egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::L);
+    h.state_mut().keymap.set_of("wrap-lines", vec![ctrl_alt_l]);
+    assert!(h.state().keymap.conflicts().is_empty(), "{:?}", h.state().keymap.conflicts());
+    let press_it = |h: &mut Harness<'_, Moonglow>| {
+        h.key_press_modifiers(ctrl_alt_l.modifiers, ctrl_alt_l.logical_key);
+        settle(h);
+    };
+    // The script editor, with the keys.
+    put(&mut h, key, 0);
+    press_it(&mut h);
+    assert!(h.state().settings.wrap_script_lines, "on");
+    assert!(!h.state().settings.wrap_nui_source_lines, "the script's alone");
+    assert_eq!(h.state().script_text(key).unwrap(), script(), "nothing typed");
+    press_it(&mut h);
+    assert!(!h.state().settings.wrap_script_lines, "off again");
+
+    // A NUI window's source, with the keys.
+    let nui = ResKey::parse("nui_test", ResType::JUI).unwrap();
+    h.state_mut().run(mg_ui::Action::NewNui("nui_test".into()));
+    h.state_mut().actions.push(mg_ui::Action::NuiSource(nui, true));
+    settle(&mut h);
+    h.get_by_label(mg_ui::nui_names::SOURCE_TEXT).click();
+    settle(&mut h);
+    press_it(&mut h);
+    assert!(h.state().settings.wrap_nui_source_lines, "on");
+    assert!(!h.state().settings.wrap_script_lines, "the source's alone");
+    press_it(&mut h);
+    assert!(!h.state().settings.wrap_nui_source_lines, "off again");
+}
