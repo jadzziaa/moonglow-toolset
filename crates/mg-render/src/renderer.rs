@@ -3644,13 +3644,6 @@ impl Renderer {
         self.game.busy()
     }
 
-    /// How many of the game's pipelines have been made (or found that they
-    /// can't be) so far: a view whose picture was drawn without some draws
-    /// it again as this grows.
-    pub fn programs_made(&self) -> u64 {
-        (self.game.stats.pipelines + self.game.stats.failed) as u64
-    }
-
     /// Takes what was read and made apart since the last frame (the
     /// textures, the game's pipelines) now, not at the next frame drawn:
     /// [`Renderer::progress`] then counts it, for a picture that waits for
