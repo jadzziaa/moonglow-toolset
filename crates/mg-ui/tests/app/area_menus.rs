@@ -406,3 +406,37 @@ fn the_context_menu_s_key_opens_the_selection_s_menu() {
         assert_eq!(h.state().area_views[&area].selection, [(ObjectKind::Creature, 0)]);
     }
 }
+
+/// In Select Tiles, the context menu's key opens the menu of the first
+/// tile selected, at it: the rows a right click on that tile gives.
+#[test]
+fn the_context_menu_s_key_opens_the_selected_tile_s_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    let Some((mut h, area)) = placed_harness("menu-key-tiles") else { return };
+    let ground = Vec3::new(15.0, 15.0, 0.0);
+    {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.tile_mode = true;
+        view.selection.clear();
+        view.tile_selection = vec![(1, 1)];
+    }
+    settle(&mut h);
+    right_click(&mut h, area, ground);
+    let row = "Tile Properties";
+    let clicked = menu_items(&h, row);
+    close(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().tile_selection = vec![(1, 1)];
+    settle(&mut h);
+    for menu in [false, true] {
+        h.hover_at(egui::pos2(5.0, 5.0));
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, row), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        let first = h.query_all_by_label(&clicked[0]).find(in_menu).unwrap().rect();
+        let at = screen(&h, area, ground);
+        assert!((first.left() - at.x).abs() < 8.0, "at the tile: {first:?} {at:?}");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label(row).all(|n| !in_menu(&n)), "closed");
+    }
+}

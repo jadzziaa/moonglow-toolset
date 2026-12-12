@@ -3934,6 +3934,33 @@ fn menu_key(app: &Moonglow, ui: &egui::Ui, view: &AreaView) -> bool {
         && ui.input_mut(mg_uikit::take_menu_key)
 }
 
+/// Where the context menu's key opens a tile's menu ([`menu_key`]): at
+/// the first tile selected (its middle on the ground), or the view's
+/// middle; the menu's tile the one there.
+fn tile_menu_key(
+    app: &Moonglow,
+    ui: &egui::Ui,
+    view: &mut AreaView,
+    response: &egui::Response,
+) -> Option<Pos2> {
+    if !menu_key(app, ui, view) {
+        return None;
+    }
+    let half = mg_area::TILE_SIZE / 2.0;
+    let middle = |&(x, y): &(u32, u32)| {
+        let at = Vec3::new(
+            x as f32 * mg_area::TILE_SIZE + half,
+            y as f32 * mg_area::TILE_SIZE + half,
+            0.0,
+        );
+        view.screen_pos(at)
+    };
+    let at = view.tile_selection.first().and_then(middle).filter(|p| response.rect.contains(*p));
+    let at = at.unwrap_or(response.rect.center());
+    view.tile_menu_at = Some(at);
+    Some(at)
+}
+
 /// Where the selection shows on screen: the middle of its first object
 /// (or the start location `start`, selected).
 fn selection_on_screen(view: &AreaView, start: Option<Vec3>) -> Option<Pos2> {
@@ -6821,8 +6848,9 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             if response.secondary_clicked() {
                 view.tile_menu_at = response.interact_pointer_pos();
             }
+            let keyed = tile_menu_key(app, ui, view, response);
             let at = view.tile_menu_at;
-            mg_uikit::context_menu(response, |ui| {
+            mg_uikit::context_menu_keyed_at(response, keyed, |ui| {
                 crate::tile_select::context_menu(app, view, ui, at)
             });
         }
@@ -6838,9 +6866,12 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         if response.secondary_clicked() {
             view.tile_menu_at = response.interact_pointer_pos();
         }
-        if !shift {
+        // (Not for Shift + right click, which steps the tile; Shift held
+        // otherwise, Shift+F10's among them, leaves the menu as it is.)
+        let keyed = tile_menu_key(app, ui, view, response);
+        if !(shift && response.secondary_clicked()) {
             let at = view.tile_menu_at;
-            mg_uikit::context_menu(response, |ui| {
+            mg_uikit::context_menu_keyed_at(response, keyed, |ui| {
                 crate::tile_select::context_menu(app, view, ui, at)
             });
         }
