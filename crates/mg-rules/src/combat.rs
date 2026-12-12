@@ -176,12 +176,12 @@ impl Damage {
         format!("{} (avg {:.1})", parts.join(", "), self.average())
     }
 
-    /// "19-20/×2", "×3".
+    /// "19-20/x2", "20/x3".
     pub fn critical_text(&self) -> String {
         if self.threat >= 20 {
-            format!("20/×{}", self.multiplier)
+            format!("20/x{}", self.multiplier)
         } else {
-            format!("{}-20/×{}", self.threat, self.multiplier)
+            format!("{}-20/x{}", self.threat, self.multiplier)
         }
     }
 }
@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(h.attacks, [15, 10]);
         // (Strength 3, enhancement 1, Weapon Specialization 2.)
         assert_eq!(h.damage.text(), "1d8+6 (avg 10.5)");
-        assert_eq!(h.damage.critical_text(), "17-20/×2");
+        assert_eq!(h.damage.critical_text(), "17-20/x2");
     }
 
     /// Two weapons: -6 and -10, 2 less each with a light off-hand weapon

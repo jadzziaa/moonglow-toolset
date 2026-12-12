@@ -1757,7 +1757,7 @@ A creature's editor has these pages:
     creature weapon): the attack bonus of each attack in a round, for
     example `+15/+10` (Haste adds one), and the **Damage**: the dice,
     the bonus, and the average of a hit, for example `1d8+4 (avg 8.5)`, then the critical
-    range and multiplier (`19-20/×2`). A creature with creature weapons
+    range and multiplier (`19-20/x2`). A creature with creature weapons
     shows each weapon's attack bonus, and **Attacks in a round**: each
     attack is made with one of its creature weapons.
   - **Saves**, **Spell resistance**, and **Hit points**, with the items'

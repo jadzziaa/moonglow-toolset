@@ -274,16 +274,9 @@ fn combat_section(f: &Form<'_>, ui: &mut Ui) {
             let tip = "Each attack is made with one of the creature weapons.".to_string();
             row(ui, "Attacks in a round", h.attacks.len().to_string(), tip);
         }
-        let names = ["Fortitude", "Reflex", "Will"];
-        let saves: Vec<String> =
-            c.saves.iter().zip(names).map(|(t, n)| format!("{n} {}", signed(t.value))).collect();
-        let tips: Vec<String> = c
-            .saves
-            .iter()
-            .zip(names)
-            .map(|(t, n)| format!("{n}: {}", t.breakdown().replace('\n', ", ")))
-            .collect();
-        row(ui, "Saves", saves.join(", "), tips.join("\n"));
+        for (t, name) in c.saves.iter().zip(["Fortitude", "Reflex", "Will"]) {
+            row(ui, name, signed(t.value), t.breakdown());
+        }
         if c.spell_resistance.value > 0 {
             let sr = &c.spell_resistance;
             row(ui, "Spell resistance", sr.value.to_string(), sr.breakdown());
@@ -478,15 +471,13 @@ fn statistics(f: &mut Form<'_>, ui: &mut Ui) {
     // (Ability Scores and Saves, then Armor Class and Hit Points, where
     // the page has two columns, as the Creature board; in one, Ability
     // Scores, Armor Class, Hit Points, Saves, as WideCreature.)
-    // (Combat, what the game works out of them all, last.)
     let columns = mg_uikit::form::form_columns(ui.available_width());
-    let order: [usize; 5] = if columns > 1 { [0, 3, 1, 2, 4] } else { [0, 1, 2, 3, 4] };
+    let order: [usize; 4] = if columns > 1 { [0, 3, 1, 2] } else { [0, 1, 2, 3] };
     mg_uikit::form::FormColumns::new(f.id("utc-statistics")).columns(columns).keys(order).show(
         ui,
-        5,
+        4,
         |ui, s| {
             match order[s] {
-                4 => combat_section(f, ui),
                 0 => {
                     let names = [
                         "Strength",
@@ -638,6 +629,9 @@ fn statistics(f: &mut Form<'_>, ui: &mut Ui) {
             }
         },
     );
+    // (Combat, what the game works out of them all, last, across the
+    // columns: the board's sections keep their places.)
+    combat_section(f, ui);
 }
 
 fn signed(v: i32) -> String {

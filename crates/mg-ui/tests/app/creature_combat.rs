@@ -21,7 +21,7 @@ fn the_combat_section_follows_the_creature() {
     };
     assert!(shows(&h, "Combat"), "the section");
     assert!(shows(&h, "Main hand: Longsword"));
-    assert!(shows(&h, "1d8+2 (avg 6.5), 19-20/×2"), "its damage");
+    assert!(shows(&h, "1d8+2 (avg 6.5), 19-20/x2"), "its damage");
     let strength = vec![mg_edit::Edit::SetField {
         key,
         path: mg_edit::GffPath::root(),
@@ -30,8 +30,8 @@ fn the_combat_section_follows_the_creature() {
     }];
     h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("str", strength)));
     settle(&mut h);
-    assert!(shows(&h, "1d8+3 (avg 7.5), 19-20/×2"), "worked out again after the edit");
+    assert!(shows(&h, "1d8+3 (avg 7.5), 19-20/x2"), "worked out again after the edit");
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     settle(&mut h);
-    assert!(shows(&h, "1d8+2 (avg 6.5), 19-20/×2"), "and after Undo");
+    assert!(shows(&h, "1d8+2 (avg 6.5), 19-20/x2"), "and after Undo");
 }

@@ -513,11 +513,10 @@ fn templates(game: &GameData) -> HashMap<u32, Struct> {
 }
 
 /// The creatures and items of `probes` as files: (name, UTC) and the UTIs.
-fn build(
-    game: &GameData,
-    probes: &[Probe],
-    prefix: &str,
-) -> (Vec<(String, Struct)>, Vec<(ResRef, Struct)>) {
+/// Creatures by their names and the items they wear by their resrefs.
+type Built = (Vec<(String, Struct)>, Vec<(ResRef, Struct)>);
+
+fn build(game: &GameData, probes: &[Probe], prefix: &str) -> Built {
     let templates = templates(game);
     let chest = game.table("parts_chest").unwrap();
     let torso = |ac: u32| -> u8 {
