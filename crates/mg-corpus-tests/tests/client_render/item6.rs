@@ -65,8 +65,8 @@ const GO: &str = "item-6-start-3";
 const D_JUDGED: bool = false;
 /// The area: item 5's city tileset, lit as item 5 lit it (white ambient
 /// light, no sun, no tile lights).
-const TILESET: &str = "tcn01";
-fn lighting() -> Lighting {
+pub(super) const TILESET: &str = "tcn01";
+pub(super) fn lighting() -> Lighting {
     Lighting { ambient: 0xFFFFFF, diffuse: 0, main_light: 0, only_tile: None }
 }
 /// The client's camera: field of view and focus height (item 5).
@@ -74,27 +74,27 @@ const FOV: f32 = 45.0;
 const FOCUS: f32 = 1.25;
 /// How long each view is held (s), and when the first is given after the
 /// player enters.
-const HOLD: f32 = 25.0;
-const FIRST: f32 = 5.0;
+pub(super) const HOLD: f32 = 25.0;
+pub(super) const FIRST: f32 = 5.0;
 /// Tries of a view: from its `MG_VIEW` line, every [`TRY_EVERY`], for at
 /// most so long.
-const TRY_FOR: Duration = Duration::from_secs(19);
+pub(super) const TRY_FOR: Duration = Duration::from_secs(19);
 /// The least markers found ([`ENOUGH`] px) for a view's camera to be
 /// judged; every one found must be within [`LIMIT`].
-const MARKERS_LEAST: usize = 6;
+pub(super) const MARKERS_LEAST: usize = 6;
 /// The markers laid out in a view: at least, at most.
-const MARKERS_LAID: usize = 8;
+pub(super) const MARKERS_LAID: usize = 8;
 const MARKERS_MOST: usize = 12;
 /// The markers' height over the ground (m), as item 5's.
-const GROUND_Z: f32 = 0.05;
+pub(super) const GROUND_Z: f32 = 0.05;
 /// Markers lie on the plaza's light cobbles, inside its curb (x and y
 /// from, to: m); off them the ground is not at their height.
-const MARKERS_IN: [f32; 4] = [9.0, 7.0, 31.0, 31.0];
+pub(super) const MARKERS_IN: [f32; 4] = [9.0, 7.0, 31.0, 31.0];
 /// A marker is laid out only with this many pixels or more.
 const MARKER_PX: usize = 150;
 /// A card's predicted pixels lose their edge: a pixel counts where it and
 /// its four neighbors are the card's (edges are blended).
-const ERODE: usize = 1;
+pub(super) const ERODE: usize = 1;
 
 // Paper B's limits.
 /// Two pixels are within so many levels where each channel is.
@@ -128,20 +128,20 @@ const D_RATIO: f32 = 2.0;
 
 /// A paper's view: where the player stands, and the script's camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct View {
-    paper: char,
-    feet: Vec3,
-    facing: f32,
-    distance: f32,
-    pitch: f32,
+pub(super) struct View {
+    pub(super) paper: char,
+    pub(super) feet: Vec3,
+    pub(super) facing: f32,
+    pub(super) distance: f32,
+    pub(super) pitch: f32,
 }
 
 impl View {
-    fn camera(&self) -> Camera {
+    pub(super) fn camera(&self) -> Camera {
         Camera::game(self.feet, self.facing, self.distance, self.pitch, FOCUS, FOV)
     }
 
-    fn vp(&self) -> Mat4 {
+    pub(super) fn vp(&self) -> Mat4 {
         let c = self.camera();
         c.projection(SIZE.0 as f32 / SIZE.1 as f32) * c.view()
     }
@@ -150,7 +150,7 @@ impl View {
 /// All three look north over the plaza's plain middle ([`PLAIN`]): B from
 /// its middle, C and D from the south west and south east, outside B's
 /// view (and B's cards behind theirs).
-const VIEWS: [View; 3] = [
+pub(super) const VIEWS: [View; 3] = [
     View {
         paper: 'B',
         feet: Vec3::new(20.0, 20.0, 0.0),
@@ -165,10 +165,10 @@ const VIEWS: [View; 3] = [
 /// The area's tiles (x, y) given the plain cobbles of tile (1, 1) (its
 /// tile and orientation): the plaza's middle, whose (2, 1) and (2, 2) are
 /// lawns with a tree, made plain.
-const PLAIN_FROM: (usize, usize) = (1, 1);
-const PLAIN: [(usize, usize); 3] = [(2, 1), (1, 2), (2, 2)];
+pub(super) const PLAIN_FROM: (usize, usize) = (1, 1);
+pub(super) const PLAIN: [(usize, usize); 3] = [(2, 1), (1, 2), (2, 2)];
 
-fn view(paper: char) -> &'static View {
+pub(super) fn view(paper: char) -> &'static View {
     VIEWS.iter().find(|v| v.paper == paper).unwrap()
 }
 
@@ -178,16 +178,16 @@ fn view(paper: char) -> &'static View {
 /// A quad of the scene in the world: its corners a, b, c, d (two
 /// triangles, a b c and a c d) and its paper.
 #[derive(Clone, Debug)]
-struct Card {
-    name: String,
-    paper: char,
-    quad: [Vec3; 4],
+pub(super) struct Card {
+    pub(super) name: String,
+    pub(super) paper: char,
+    pub(super) quad: [Vec3; 4],
     /// Read (a card of its paper), or scenery (B's backdrop).
-    read: bool,
+    pub(super) read: bool,
 }
 
 impl Card {
-    fn tris(&self, id: u16) -> [Tri; 2] {
+    pub(super) fn tris(&self, id: u16) -> [Tri; 2] {
         let [a, b, c, d] = self.quad;
         [Tri { v: [a, b, c], id, color: ' ' }, Tri { v: [a, c, d], id, color: ' ' }]
     }
@@ -332,17 +332,17 @@ fn c_cards() -> Vec<Card> {
 /// D's cards, P0 to P6, flat on the ground (1.2 m, 0.2 m apart; P0 to P2
 /// the near row), and their MTRs ([`d_mtr`]).
 const D_CARDS: [&str; 7] = ["P0", "P1", "P2", "P3", "P4", "P5", "P6"];
-const D_SIDE: f32 = 1.2;
-const D_GAP: f32 = 0.2;
+pub(super) const D_SIDE: f32 = 1.2;
+pub(super) const D_GAP: f32 = 0.2;
 /// The near row's south edge, north of D's feet.
-const D_AHEAD: f32 = 0.6;
+pub(super) const D_AHEAD: f32 = 0.6;
 /// The cards' texture: the game's (it has no MTR of its own).
-const D_TEXTURE: &str = "tic01_floor01";
+pub(super) const D_TEXTURE: &str = "tic01_floor01";
 const D_MODEL: &str = "mgi6_dcards";
 /// The point light: where, of what radius (white, multiplier 1).
-const D_LIGHT_AT: [f32; 3] = [0.0, 3.4, 1.6];
-const D_LIGHT_RADIUS: f32 = 6.0;
-const D_LAMP: &str = "mgi6_lamp";
+pub(super) const D_LIGHT_AT: [f32; 3] = [0.0, 3.4, 1.6];
+pub(super) const D_LIGHT_RADIUS: f32 = 6.0;
+pub(super) const D_LAMP: &str = "mgi6_lamp";
 /// P5's and P6's own maps (our TGAs): `texture1` a flat normal map,
 /// `texture2` a black specular map (the stock slots' order: diffuse,
 /// normal, specular, roughness, height, self-illumination). Black, not
@@ -354,7 +354,7 @@ const D_LAMP: &str = "mgi6_lamp";
 const D_NORMAL: (&str, [u8; 3]) = ("mgi6_nrm", [128, 128, 255]);
 const D_SPECULAR: (&str, [u8; 3]) = ("mgi6_spec", [0, 0, 0]);
 
-fn d_card_at(i: usize) -> (f32, f32) {
+pub(super) fn d_card_at(i: usize) -> (f32, f32) {
     let v = view('D');
     // (P6 alone in a third row, in the middle.)
     let (col, row) = if i == 6 { (1.0, 2.0) } else { ((i % 3) as f32, (i / 3) as f32) };
@@ -418,7 +418,7 @@ fn all_cards() -> Vec<Card> {
 
 /// Each pixel's nearest quad (an index into the scene's ids, or
 /// [`NOT_A_MARKER`]).
-fn render(tris: &[Tri], vp: &Mat4) -> Vec<u16> {
+pub(super) fn render(tris: &[Tri], vp: &Mat4) -> Vec<u16> {
     let n = (SIZE.0 * SIZE.1) as usize;
     let (mut ids, mut depth) = (vec![NOT_A_MARKER; n], vec![f32::MAX; n]);
     for t in tris {
@@ -435,12 +435,12 @@ fn render(tris: &[Tri], vp: &Mat4) -> Vec<u16> {
 }
 
 /// The pixels some triangles cover alone (nothing else in front).
-fn alone(tris: &[Tri], vp: &Mat4) -> Vec<usize> {
+pub(super) fn alone(tris: &[Tri], vp: &Mat4) -> Vec<usize> {
     let ids = render(tris, vp);
     (0..ids.len()).filter(|&i| ids[i] != NOT_A_MARKER).collect()
 }
 
-fn bounds(px: &[usize]) -> Rect {
+pub(super) fn bounds(px: &[usize]) -> Rect {
     let mut b = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
     for &i in px {
         let (x, y) = ((i % SIZE.0 as usize) as i32, (i / SIZE.0 as usize) as i32);
@@ -449,7 +449,7 @@ fn bounds(px: &[usize]) -> Rect {
     b
 }
 
-fn middle(px: &[usize]) -> [f32; 2] {
+pub(super) fn middle(px: &[usize]) -> [f32; 2] {
     let mut s = [0f64; 2];
     for &i in px {
         s[0] += (i % SIZE.0 as usize) as f64 + 0.5;
@@ -485,27 +485,27 @@ fn eroded(ids: &[u16], id: u16) -> Vec<usize> {
 
 /// A view's laid-out scene.
 #[derive(Clone, Debug)]
-struct ViewLayout {
-    markers: Vec<Marker>,
+pub(super) struct ViewLayout {
+    pub(super) markers: Vec<Marker>,
     /// Each marker's search box, and where the camera puts its middle (and
     /// how many pixels).
-    boxes: Vec<Rect>,
-    expect: Vec<(usize, [f32; 2])>,
+    pub(super) boxes: Vec<Rect>,
+    pub(super) expect: Vec<(usize, [f32; 2])>,
     /// The paper's read cards (indices into [`Layout::cards`]), each with
     /// its predicted pixels (eroded) and their count unpainted.
-    own: Vec<usize>,
-    masks: Vec<Vec<usize>>,
-    whole: Vec<usize>,
+    pub(super) own: Vec<usize>,
+    pub(super) masks: Vec<Vec<usize>>,
+    pub(super) whole: Vec<usize>,
     /// C's test square's triangle holding the vertex no bone weighs (its
     /// pixels, not eroded), for the self-test.
-    c_half: Vec<usize>,
-    dropped: Vec<String>,
+    pub(super) c_half: Vec<usize>,
+    pub(super) dropped: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
-struct Layout {
-    cards: Vec<Card>,
-    views: Vec<ViewLayout>,
+pub(super) struct Layout {
+    pub(super) cards: Vec<Card>,
+    pub(super) views: Vec<ViewLayout>,
 }
 
 impl Layout {
@@ -514,13 +514,13 @@ impl Layout {
     }
 
     /// Every marker of every view.
-    fn all_markers(&self) -> Vec<Marker> {
+    pub(super) fn all_markers(&self) -> Vec<Marker> {
         self.views.iter().flat_map(|v| v.markers.iter().copied()).collect()
     }
 }
 
 /// The scene's triangles: the cards (ids 0..), then `markers` (ids after).
-fn scene_tris(cards: &[Card], markers: &[Marker]) -> Vec<Tri> {
+pub(super) fn scene_tris(cards: &[Card], markers: &[Marker]) -> Vec<Tri> {
     let mut t: Vec<Tri> = cards.iter().enumerate().flat_map(|(i, c)| c.tris(i as u16)).collect();
     for (j, m) in markers.iter().enumerate() {
         t.extend(square_tris(m, (cards.len() + j) as u16));
@@ -557,10 +557,14 @@ const MARKER_COLORS: [char; 3] = ['G', 'Y', 'C'];
 /// another), then every card's pixels in its paper's view with all the
 /// markers in the scene.
 fn layout() -> Layout {
-    let cards = all_cards();
+    layout_of(all_cards(), &VIEWS)
+}
+
+/// The layout of `cards` at `views`' cameras (as [`layout`]).
+pub(super) fn layout_of(cards: Vec<Card>, cameras: &[View]) -> Layout {
     let mut markers: Vec<Vec<Marker>> = Vec::new();
     let mut dropped: Vec<Vec<String>> = Vec::new();
-    for v in &VIEWS {
+    for v in cameras {
         let vp = v.vp();
         let ids = render(&scene_tris(&cards, &[]), &vp);
         // The boxes of the cards this view sees.
@@ -653,7 +657,7 @@ fn layout() -> Layout {
     let tris = scene_tris(&cards, &every);
     let mut views = Vec::new();
     let mut first_marker = cards.len();
-    for (k, v) in VIEWS.iter().enumerate() {
+    for (k, v) in cameras.iter().enumerate() {
         let vp = v.vp();
         let ids = render(&tris, &vp);
         let mut expect = Vec::new();
@@ -708,7 +712,7 @@ fn layout() -> Layout {
 // ---------------------------------------------------------------------------
 // The readings.
 
-fn px(img: &Rgba, i: usize) -> [u8; 3] {
+pub(super) fn px(img: &Rgba, i: usize) -> [u8; 3] {
     let d = &img.data[i * 4..i * 4 + 3];
     [d[0], d[1], d[2]]
 }
@@ -933,7 +937,7 @@ fn find_markers(img: &Rgba, v: &ViewLayout) -> Vec<Option<[f32; 2]>> {
 /// Whether a picture is the view's camera: [`MARKERS_LEAST`] markers
 /// found, each within [`LIMIT`] of where the camera puts it. The line that
 /// says so, or why not.
-fn markers_check(img: &Rgba, v: &ViewLayout) -> Result<String, String> {
+pub(super) fn markers_check(img: &Rgba, v: &ViewLayout) -> Result<String, String> {
     let found = find_markers(img, v);
     let d: Vec<f32> =
         found.iter().zip(&v.expect).filter_map(|(f, e)| f.map(|f| far(f, e.1))).collect();
@@ -963,7 +967,7 @@ fn markers_check(img: &Rgba, v: &ViewLayout) -> Result<String, String> {
 
 /// Two tries of a view alike: the same markers found, each within
 /// [`STEADY`], and the camera checked.
-fn steady(a: &Rgba, b: &Rgba, v: &ViewLayout) -> bool {
+pub(super) fn steady(a: &Rgba, b: &Rgba, v: &ViewLayout) -> bool {
     let (fa, fb) = (find_markers(a, v), find_markers(b, v));
     markers_check(b, v).is_ok()
         && fa.iter().zip(&fb).all(|(a, b)| match (a, b) {
@@ -1003,7 +1007,7 @@ type Pictures = [[Rgba; 2]; 3];
 
 /// A start's verdict: void (why), or judged; and the lines that show it.
 #[derive(Clone, Debug, PartialEq)]
-enum Verdict {
+pub(super) enum Verdict {
     Judged,
     Void(String),
 }
@@ -1205,6 +1209,25 @@ fn k3_tga() -> Vec<u8> {
 /// c d, both ways where `both`), its texture whole over it (a at u 0 v 0,
 /// b u 1, d v 1).
 fn quad_node(node: &str, parent: &str, local: [Vec3; 4], bitmap: &str, both: bool) -> String {
+    quad_node_uv(
+        node,
+        parent,
+        local,
+        bitmap,
+        both,
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    )
+}
+
+/// [`quad_node`] with the corners' texture coordinates given.
+pub(super) fn quad_node_uv(
+    node: &str,
+    parent: &str,
+    local: [Vec3; 4],
+    bitmap: &str,
+    both: bool,
+    uvs: [[f32; 2]; 4],
+) -> String {
     let mut verts = String::new();
     for p in local {
         verts += &format!("    {} {} {}\n", p.x, p.y, p.z);
@@ -1215,11 +1238,11 @@ fn quad_node(node: &str, parent: &str, local: [Vec3; 4], bitmap: &str, both: boo
     }
     let faces: String =
         faces.iter().map(|[a, b, c]| format!("    {a} {b} {c} 1 {a} {b} {c} 0\n")).collect();
+    let tverts: String = uvs.iter().map(|[u, v]| format!("    {u} {v} 0\n")).collect();
     format!(
         "node trimesh {node}\n  parent {parent}\n  position 0 0 0\n  orientation 0 0 0 0\n  \
          ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap {bitmap}\n  \
-         render 1\n  shadow 0\n  verts 4\n{verts}  tverts 4\n    0 0 0\n    1 0 0\n    1 1 0\n    \
-         0 1 0\n  faces {}\n{faces}endnode\n",
+         render 1\n  shadow 0\n  verts 4\n{verts}  tverts 4\n{tverts}  faces {}\n{faces}endnode\n",
         if both { 4 } else { 2 }
     )
 }
@@ -1235,7 +1258,7 @@ fn quads_model(name: &str, at: Vec3, quads: &[(String, [Vec3; 4], String)]) -> S
 
 /// A light alone (white, radius [`D_LIGHT_RADIUS`]) at `D_LIGHT_AT` over
 /// its placeable.
-fn lamp_model() -> String {
+pub(super) fn lamp_model() -> String {
     let [x, y, z] = D_LIGHT_AT;
     format!(
         "newmodel {D_LAMP}\nsetsupermodel {D_LAMP} NULL\nclassification tile\nsetanimationscale 1\n\
@@ -1447,8 +1470,15 @@ fn build(l: &Layout, tag: &str) -> Built {
 /// script's camera a second later, `MG_VIEW` with where the player stands
 /// 2.5 s after), the creatures' places, the client's version.
 fn script() -> String {
+    script_of(&VIEWS, &[C_TEST, C_CONTROL])
+}
+
+/// [`script`] for `views`, with the places of the objects tagged `objs`.
+pub(super) fn script_of(views_of: &[View], objs: &[&str]) -> String {
+    let objs: String =
+        objs.iter().map(|t| format!("    DelayCommand(3.5, Obj(\"{t}\"));\n")).collect();
     let mut views = String::new();
-    for (k, v) in VIEWS.iter().enumerate() {
+    for (k, v) in views_of.iter().enumerate() {
         let _ = writeln!(
             views,
             "    DelayCommand({:.1}, View(\"{}\", {:.2}, {:.2}, {:.1}, {:.1}, {:.1}));",
@@ -1492,13 +1522,11 @@ void main()
     LockCameraPitch(pc, TRUE);
     LockCameraDistance(pc, TRUE);
     DelayCommand(3.5, Log("MG_VERSION " + IntToString(GetPlayerBuildVersionMajor(pc)) + "." + IntToString(GetPlayerBuildVersionMinor(pc)) + "-" + IntToString(GetPlayerBuildVersionPostfix(pc))));
-    DelayCommand(3.5, Obj("{C_TEST}"));
-    DelayCommand(3.5, Obj("{C_CONTROL}"));
-    DelayCommand(4.0, Log("MG_READY"));
+{objs}    DelayCommand(4.0, Log("MG_READY"));
 {views}    DelayCommand({:.1}, Log("MG_DONE"));
 }}
 "#,
-        FIRST + HOLD * VIEWS.len() as f32
+        FIRST + HOLD * views_of.len() as f32
     )
 }
 
@@ -1506,7 +1534,7 @@ void main()
 // Moonglow's side.
 
 /// The client's settings have its grass off (`mode = 0`): Moonglow's too.
-fn no_grass(v: &mut mg_area::View) {
+pub(super) fn no_grass(v: &mut mg_area::View) {
     v.grass = None;
 }
 
@@ -1670,7 +1698,7 @@ fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
 // ---------------------------------------------------------------------------
 // The register.
 
-fn hex(d: &[u8]) -> String {
+pub(super) fn hex(d: &[u8]) -> String {
     mg_core::sha256::sha256(d).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -1839,6 +1867,11 @@ fn register(l: &Layout, game: Option<&GameData>) -> String {
 /// until two in a row are steady, copied to `{p}_1.png` and `{p}_2.png`.
 /// Never panics on the client.
 fn run(dir: &Path, l: &Layout) -> bool {
+    run_views(dir, l, &VIEWS)
+}
+
+/// [`run`] for `views`, `l` laid out at them.
+pub(super) fn run_views(dir: &Path, l: &Layout, views: &[View]) -> bool {
     let mut note = String::new();
     let before = clients();
     let _ = writeln!(note, "clients before: {before:?}");
@@ -1883,7 +1916,7 @@ fn run(dir: &Path, l: &Layout) -> bool {
         start.elapsed().as_secs_f32()
     );
     let mut all = ready;
-    for (k, v) in VIEWS.iter().enumerate().filter(|_| ready) {
+    for (k, v) in views.iter().enumerate().filter(|_| ready) {
         let p = v.paper.to_ascii_lowercase();
         let waited = Instant::now();
         let key = format!("MG_VIEW {}", v.paper);
@@ -2034,7 +2067,7 @@ fn judge_start(l: &Layout, dir: &Path, facings: [f32; 2]) -> (Verdict, Vec<Strin
 // The tests.
 
 /// A picture of noise (deterministic), for the self-test's grounds.
-fn noise(seed: u64) -> Rgba {
+pub(super) fn noise(seed: u64) -> Rgba {
     let mut rng = fastrand::Rng::with_seed(seed);
     let mut img = Rgba::new(SIZE.0, SIZE.1);
     for y in 0..SIZE.1 {
@@ -2050,12 +2083,12 @@ fn noise(seed: u64) -> Rgba {
     img
 }
 
-fn put(img: &mut Rgba, i: usize, rgb: [u8; 3]) {
+pub(super) fn put(img: &mut Rgba, i: usize, rgb: [u8; 3]) {
     img.data[i * 4..i * 4 + 3].copy_from_slice(&rgb);
 }
 
 /// A view's markers painted in their colors.
-fn paint_markers(img: &mut Rgba, v: &View, vl: &ViewLayout) {
+pub(super) fn paint_markers(img: &mut Rgba, v: &View, vl: &ViewLayout) {
     for m in &vl.markers {
         for i in alone(&square_tris(m, 0), &v.vp()) {
             put(img, i, rgb_of(m.color).unwrap());
@@ -2064,7 +2097,7 @@ fn paint_markers(img: &mut Rgba, v: &View, vl: &ViewLayout) {
 }
 
 /// A card's pixels (not eroded) in a view.
-fn card_pixels(l: &Layout, v: &View, card: usize) -> Vec<usize> {
+pub(super) fn card_pixels(l: &Layout, v: &View, card: usize) -> Vec<usize> {
     let ids = render(&scene_tris(&l.cards, &l.all_markers()), &v.vp());
     (0..ids.len()).filter(|&i| ids[i] == card as u16).collect()
 }
@@ -2218,7 +2251,7 @@ fn doctored(l: &Layout, pred: &Predictions, doc: &Doctor) -> Pictures {
 
 /// The readings of a start's judge lines, by their card: `paper name` →
 /// its word.
-fn words(lines: &[String]) -> HashMap<String, String> {
+pub(super) fn words(lines: &[String]) -> HashMap<String, String> {
     lines
         .iter()
         .filter_map(|l| {
