@@ -745,14 +745,6 @@ Nothing open.
   Deferred as going beyond what was asked: no view of Moonglow's has a player,
   and it stands with the fitted camera's own entry above. (December 2026)
 
-- **The scene is resolved twice in a frame that copies the framebuffer.** The
-  pass is ended, the copy made and the pass begun again, and both ends pass
-  the resolve target (`renderer.rs`'s `scene_pass`, `copy_framebuffer`). Read
-  in the code; nothing seen reads the resolved picture between. To be checked
-  first (every user of the target), then timed. Deferred as going beyond what
-  was asked (the cost of Moonglow's own shiny water). The work on that water
-  stopped: see "Moonglow's own water, made cheaper: stopped" below. (December 2026)
-
 - **A stock tile's buckets at night: which alpha a keyed mesh takes.**
   - The day is settled. The client keeps Moonglow's order (A1): each tile model's
     meshes of one texture take its first mesh's alpha. Design 5's run read it on
@@ -1577,6 +1569,19 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **The scene is resolved once in a frame that copies the framebuffer, not
+  twice** (the orchestrator's ruling, 2026-12-12; read, not a fault): the
+  multisampled picture is resolved at the end of the last pass alone. In
+  `mg-render`'s `renderer.rs`, `first_resolve` is `None` while copying
+  (line 5316, since bd7e538f9, 27 October 2026), and the scene's first pass
+  (5321) and the pass begun again after the shadows are laid (5431) take it;
+  only the pass after the copy (`copy_and_draw_late`, `copy_framebuffer`,
+  5848) takes the resolve target, once a frame (`copied`). The copier reads
+  the multisampled target itself. The copy never comes before the shadows
+  are laid: it is taken at the first late or additive draw, and no such draw
+  receives shadows, so `lay_shadows!` runs on it first. (Filed 2026-12-01
+  as "The scene is resolved twice".)
 
 - **A row whose STRING_REF no talk table has is left out, not shown as
   `BadStrRef(N)`** (the owner's ruling SB-2 A, 2026-12-09): read on the
