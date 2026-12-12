@@ -10,6 +10,10 @@
 //!   ground and 2 m up, two rulers beside the player ([`ruler_tris`]), and
 //!   magenta squares laid out for the entry view ([`void_markers`]), by
 //!   which a start whose camera order was not taken is told.
+//! - Registered again after the first C0 start (the owner's "Item 5 rerun:
+//!   A"): a marker counts only found whole ([`WHOLE`]), as the area's trees
+//!   and buildings covered some, and none lies under the client's
+//!   interface ([`GUI`]).
 //! - The judge is arithmetic: each marker's middle in the client's picture
 //!   (the largest patch of its color in its search box) against where each
 //!   candidate camera puts it. Where a candidate puts it is painted by
@@ -67,6 +71,17 @@ const FOCUS_TO: f32 = 2.4;
 const FOCUS_STEP: f32 = 0.01;
 /// The ruler and the fit must agree within this (m).
 const FOCUS_AGREE: f32 = 0.05;
+/// A found marker counts for a candidate only with this part of the pixels
+/// the candidate puts whole (a focus card's: the least over its focus
+/// heights); less, it is covered (by the area's trees or buildings, read in
+/// the first C0 start) and left out. A candidate needs [`JUDGED_LEAST`]
+/// markers whole to pass.
+const WHOLE: f32 = 0.9;
+/// The client's interface over the picture (read in the first C0 start,
+/// with some margin): the portrait and its buttons, the chat panel, the
+/// compass and the quickbar. No marker's box may touch them.
+const GUI: [Rect; 4] =
+    [[935, 0, 1024, 200], [0, 625, 730, 768], [0, 720, 1024, 768], [930, 625, 1024, 768]];
 /// The colors of the card's markers; rulers are red and blue, the entry
 /// view's markers magenta.
 const COLORS: [char; 3] = ['G', 'Y', 'C'];
@@ -531,6 +546,8 @@ struct Layout {
     boxes: Vec<Rect>,
     voids: Vec<Marker>,
     void_boxes: Vec<Rect>,
+    /// Each marker's least pixels whole ([`WHOLE`]) under the layout's cameras.
+    least: Vec<usize>,
     /// What was dropped and why, for the register.
     dropped: Vec<String>,
 }
@@ -604,23 +621,27 @@ fn layout(card: &Card) -> Layout {
         boxes: Vec::new(),
         voids: voids.clone(),
         void_boxes: Vec::new(),
+        least: Vec::new(),
         dropped: Vec::new(),
     };
     let frames: Vec<Vec<(usize, [f32; 2])>> = cams.iter().map(|c| scene.rendered(c)).collect();
     let mut keep = Vec::new();
     let mut boxes: Vec<Rect> = Vec::new();
+    let mut least = Vec::new();
     for (i, m) in wanted.iter_mut().enumerate() {
         let mut b: Option<Rect> = None;
         let mut why = None;
         // Each camera sees it whole and well, or (a candidate but the
         // first) not at all.
         let mut sees = Vec::new();
+        let mut fewest = usize::MAX;
         for (c, f) in cams.iter().zip(&frames) {
             let (n, r) = alone(m, c);
             sees.push(n > 0);
             if n == 0 && !must_see(c) {
                 continue;
             }
+            fewest = fewest.min(n);
             if n < LAID || !inside(r, 4) {
                 why = Some(format!("{} px under {} {:.2}", n, c.name, c.focus));
             } else if f[i].0 != n {
@@ -647,6 +668,10 @@ fn layout(card: &Card) -> Layout {
         }
         let [l, t, r, bt] = b.unwrap();
         let b = [l - MARGIN, t - MARGIN, r + MARGIN, bt + MARGIN];
+        if GUI.iter().any(|g| overlap(*g, b)) {
+            dropped.push(format!("({:.2}, {:.2}): under the interface", m.at.x, m.at.y));
+            continue;
+        }
         let free = COLORS.iter().find(|&&c| {
             keep.iter()
                 .zip(&boxes)
@@ -657,6 +682,7 @@ fn layout(card: &Card) -> Layout {
                 m.color = c;
                 keep.push(*m);
                 boxes.push(b);
+                least.push(fewest);
             }
             None => dropped.push(format!("({:.2}, {:.2}): no color free", m.at.x, m.at.y)),
         }
@@ -671,23 +697,26 @@ fn layout(card: &Card) -> Layout {
             boxes: Vec::new(),
             voids: voids.clone(),
             void_boxes: Vec::new(),
+            least: Vec::new(),
             dropped: Vec::new(),
         };
         let seen = with.rendered(&E45);
         for (j, v) in voids.iter().enumerate() {
             let (n, r) = alone(v, &E45);
-            if n >= LAID && inside(r, 4) && seen[keep.len() + j].0 == n {
+            let b = [r[0] - MARGIN, r[1] - MARGIN, r[2] + MARGIN, r[3] + MARGIN];
+            let free = !GUI.iter().any(|g| overlap(*g, b));
+            if n >= LAID && inside(r, 4) && seen[keep.len() + j].0 == n && free {
                 kept_voids.push(*v);
-                void_boxes.push([r[0] - MARGIN, r[1] - MARGIN, r[2] + MARGIN, r[3] + MARGIN]);
+                void_boxes.push(b);
             } else {
                 dropped.push(format!(
-                    "void ({:.2}, {:.2}): not whole in the entry view",
+                    "void ({:.2}, {:.2}): not whole in the entry view, or under the interface",
                     v.at.x, v.at.y
                 ));
             }
         }
     }
-    Layout { markers: keep, boxes, voids: kept_voids, void_boxes, dropped }
+    Layout { markers: keep, boxes, voids: kept_voids, void_boxes, least, dropped }
 }
 
 // ---------------------------------------------------------------------------
@@ -747,16 +776,54 @@ fn patch(img: &Rgba, b: Rect, color: char) -> (usize, [f32; 2]) {
 struct Found {
     markers: Vec<Option<[f32; 2]>>,
     voids: Vec<Option<[f32; 2]>>,
+    /// The pixels of each (0 where not found).
+    counts: Vec<usize>,
+    void_counts: Vec<usize>,
 }
 
+/// Each marker's middle where found ([`ENOUGH`]), and its pixels.
 fn find_in(img: &Rgba, l: &Layout) -> Found {
     let one = |m: &Marker, b: &Rect| {
         let (n, at) = patch(img, *b, m.color);
-        (n >= ENOUGH).then_some(at)
+        if n >= ENOUGH { (Some(at), n) } else { (None, 0) }
     };
-    Found {
-        markers: l.markers.iter().zip(&l.boxes).map(|(m, b)| one(m, b)).collect(),
-        voids: l.voids.iter().zip(&l.void_boxes).map(|(m, b)| one(m, b)).collect(),
+    let (markers, counts) = l.markers.iter().zip(&l.boxes).map(|(m, b)| one(m, b)).unzip();
+    let (voids, void_counts) = l.voids.iter().zip(&l.void_boxes).map(|(m, b)| one(m, b)).unzip();
+    Found { markers, voids, counts, void_counts }
+}
+
+/// The found ones whole by a camera's count ([`WHOLE`] of `expect`'s; one the
+/// camera puts none of stays, infinitely far), and the covered ones' lines.
+fn whole(
+    found: &[Option<[f32; 2]>],
+    counts: &[usize],
+    expect: &[(usize, [f32; 2])],
+) -> (Vec<Option<[f32; 2]>>, Vec<String>) {
+    let mut covered = Vec::new();
+    let kept = found
+        .iter()
+        .zip(counts)
+        .zip(expect)
+        .enumerate()
+        .map(|(i, ((f, n), e))| {
+            let f = (*f)?;
+            if e.0 > 0 && (*n as f32) < WHOLE * e.0 as f32 {
+                covered.push(format!("{i}: {n} of {} px", e.0));
+                return None;
+            }
+            Some(f)
+        })
+        .collect();
+    (kept, covered)
+}
+
+impl Found {
+    /// The markers whole by the least any of the layout's cameras puts
+    /// whole (a focus card's: over its focus heights).
+    fn whole_least(&self, l: &Layout) -> (Found, Vec<String>) {
+        let least: Vec<(usize, [f32; 2])> = l.least.iter().map(|&n| (n, [0.0; 2])).collect();
+        let (markers, covered) = whole(&self.markers, &self.counts, &least);
+        (Found { markers, ..self.clone() }, covered)
     }
 }
 
@@ -816,7 +883,9 @@ impl Verdict {
 /// found, all within [`LIMIT`] of where the entry view puts them.
 fn entry_view(found: &Found, l: &Layout) -> Option<String> {
     let expect = l.expect(&E45);
-    let (worst, mean, n) = misfit(&found.voids, &expect[l.markers.len()..]);
+    let expect = &expect[l.markers.len()..];
+    let (voids, _) = whole(&found.voids, &found.void_counts, expect);
+    let (worst, mean, n) = misfit(&voids, expect);
     (n >= JUDGED_LEAST && worst <= LIMIT).then(|| {
         format!("the entry view's camera: {n} void markers, worst {worst:.2}, mean {mean:.2} px")
     })
@@ -960,12 +1029,19 @@ fn judge(card: &Card, l: &Layout, img: &Rgba) -> (Verdict, Vec<String>) {
         How::Cameras(cams) => {
             let mut passed = Vec::new();
             for c in cams {
-                let (worst, mean, n) = misfit(&found.markers, &l.expect(c));
-                let pass = worst <= LIMIT;
+                let e = l.expect(c);
+                let (kept, covered) = whole(&found.markers, &found.counts, &e);
+                let (worst, mean, n) = misfit(&kept, &e);
+                let pass = n >= JUDGED_LEAST && worst <= LIMIT;
                 lines.push(format!(
-                    "{}: worst {worst:.2} px, mean {mean:.2} px over {n}: {}",
+                    "{}: worst {worst:.2} px, mean {mean:.2} px over {n}: {}{}",
                     c.name,
-                    if pass { "PASSES" } else { "fails" }
+                    if pass { "PASSES" } else { "fails" },
+                    if covered.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (covered by its count, left out: {})", covered.join(", "))
+                    }
                 ));
                 if pass {
                     passed.push(c.name);
@@ -981,6 +1057,13 @@ fn judge(card: &Card, l: &Layout, img: &Rgba) -> (Verdict, Vec<String>) {
             }
         }
         How::Focus { at, follows } => {
+            let (found, covered) = found.whole_least(l);
+            if !covered.is_empty() {
+                lines.push(format!("covered, left out: {}", covered.join(", ")));
+            }
+            if found.markers.iter().flatten().count() < JUDGED_LEAST {
+                return (Verdict::Void("under 8 markers whole".into()), lines);
+            }
             let (f, worst, mean) = fit_focus(&found, l, at);
             let read = rulers(img, at);
             lines.push(format!("fit: focus {f:.2} m, worst {worst:.2} px, mean {mean:.2} px"));
@@ -1375,7 +1458,7 @@ fn judge_start(card: &Card, l: &Layout, dir: &Path) -> (Verdict, Vec<String>) {
     if let Verdict::Undecided(_) = v
         && let How::Cameras(cams) = &card.how
     {
-        let found = find_in(&img, l);
+        let found = find_in(&img, l).whole_least(l).0;
         lines.extend(cams.iter().map(|c| free_fit(&found, l, c)));
     }
     annotate(card, l, &img, &dir.join("judged.png"));
@@ -1407,7 +1490,9 @@ fn annotate(card: &Card, l: &Layout, img: &Rgba, to: &Path) {
     let found = find_in(img, l);
     let cams: Vec<Cam> = match &card.how {
         How::Cameras(c) => c.clone(),
-        How::Focus { at, .. } => vec![*at, at.at_focus(fit_focus(&found, l, at).0)],
+        How::Focus { at, .. } => {
+            vec![*at, at.at_focus(fit_focus(&found.whole_least(l).0, l, at).0)]
+        }
     };
     let shades = [[0, 0, 0], [255, 140, 0], [150, 0, 200]];
     for (c, rgb) in cams.iter().zip(shades) {
@@ -1439,7 +1524,7 @@ fn register() -> String {
         s,
         "LIMIT {LIMIT} px, SEPARATION {SEPARATION} px, ENOUGH {ENOUGH} px, LAID {LAID} px, \
          JUDGED_LEAST {JUDGED_LEAST}, STEADY {STEADY} px, tries every {TRY_EVERY:?} for {TRY_FOR:?}, \
-         MARGIN {MARGIN} px, K {K:?}, focus {FOCUS_FROM}..{FOCUS_TO} by {FOCUS_STEP}, agree {FOCUS_AGREE} m"
+         MARGIN {MARGIN} px, WHOLE {WHOLE}, GUI {GUI:?}, K {K:?}, focus {FOCUS_FROM}..{FOCUS_TO} by {FOCUS_STEP}, agree {FOCUS_AGREE} m"
     );
     let _ = writeln!(
         s,
@@ -1573,6 +1658,30 @@ fn camera_refs_self_test() {
                     if v != Verdict::Decided(c.name.into()) {
                         failures.push(format!(
                             "{} painted with {}: {v:?} {lines:?}",
+                            card.name, c.name
+                        ));
+                    }
+                    // A marker half covered (its left half gray) is left
+                    // out by the candidate's count, and the verdict stands.
+                    let e = l.expect(c);
+                    let i = e.iter().position(|e| e.0 > 0).unwrap();
+                    let [x0, y0, x1, y1] = l.boxes[i];
+                    let mid = e[i].1[0] as i32;
+                    let mut half = img.clone();
+                    for y in y0.max(0)..y1.min(SIZE.1 as i32) {
+                        for x in x0.max(0)..mid.min(x1) {
+                            let k = (y as usize * SIZE.0 as usize + x as usize) * 4;
+                            if is(img.pixel(x as u32, y as u32), l.markers[i].color) {
+                                half.data[k..k + 4].copy_from_slice(&[110, 110, 110, 255]);
+                            }
+                        }
+                    }
+                    let found = find_in(&half, &l);
+                    let (kept, _) = whole(&found.markers, &found.counts, &e);
+                    let (v, lines) = judge(&card, &l, &half);
+                    if kept[i].is_some() || v != Verdict::Decided(c.name.into()) {
+                        failures.push(format!(
+                            "{} with {}, marker {i} half covered: {v:?} {lines:?}",
                             card.name, c.name
                         ));
                     }
