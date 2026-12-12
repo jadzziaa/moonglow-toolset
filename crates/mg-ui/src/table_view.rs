@@ -3079,6 +3079,12 @@ pub(crate) fn grid_in(
     let gutter_y = target_y.unwrap_or(scroll_y);
     let id = doc.id;
     let selected_column = selected.map(|s| s.1);
+    // (The context menu's key with the grid's keys, nothing typed in: the
+    // menu of the cell's column's heading, the grid's one menu.)
+    let menu_key = has_keys
+        && selected_column.is_some()
+        && !ui.ctx().egui_wants_keyboard_input()
+        && ui.input_mut(mg_uikit::take_menu_key);
     ui.horizontal(|ui| {
         // (The corner over the rows' numbers, the gutter's.)
         let (corner, _) =
@@ -3141,7 +3147,8 @@ pub(crate) fn grid_in(
                                 ui.painter().vline(x, rect.y_range(), stroke);
                             }
                         }
-                        mg_uikit::context_menu(&r, |ui| {
+                        let keyed = menu_key && selected_column == Some(index);
+                        mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                             crate::menu::menu_groups(ui, |ui, group| match group {
                                 MenuGroup::Edit if !read_only => {
                                     if ui.button("Rename Column…").clicked() {

@@ -2779,3 +2779,66 @@ fn a_read_only_table_is_bookmarked_too() {
     h.get_by_label("Row number 0, bookmarked");
     h.get_by_label("Row number 3, bookmarked");
 }
+
+/// A table's grid with the keys: the context menu's key opens the menu of
+/// the cell's column's heading (the grid's one menu), the rows a right
+/// click on the heading gives, its first row with the keyboard; Escape
+/// closes it and the arrows are the grid's again.
+#[test]
+fn the_context_menu_s_key_opens_the_cell_s_column_s_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    let dir = mg_testkit::scratch_dir("ui-table-menu-key");
+    let path = sample_module(&dir);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let key = ResKey::parse("mystore", ResType::TWODA).unwrap();
+    app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
+        "A table",
+        vec![mg_edit::Edit::SetResource { key, data: Some(SMALL_TABLE.to_vec()) }],
+    )));
+    let mut h = harness(app, 1200.0, 800.0);
+    h.run_steps(3);
+    mg_ui::table_view::open_table_window(h.state_mut());
+    h.run_steps(3);
+    h.get_by_label("mystore.2da").click();
+    h.run_steps(4);
+    let at = column_name(&h, "Cost").rect().center();
+    h.hover_at(at);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    let clicked = menu_items(&h, "Remove Column");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    let cell = |h: &Harness<'_, Moonglow>| h.state().tables[0].selected;
+    for menu in [false, true] {
+        h.get_by_label("Bread").click();
+        h.run_steps(2);
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(2);
+        assert_eq!(cell(&h), Some((0, 1)), "Bread's cost");
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, "Remove Column"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        // (Under the heading of the cell's column.)
+        let first = h.get_by_label(&clicked[0]).rect();
+        let heading = column_name(&h, "Cost").rect();
+        assert!((first.top() - heading.bottom()).abs() < 12.0, "{first:?} {heading:?}");
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(cell(&h), Some((0, 1)), "Down in the menu is the menu's");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Remove Column").next().is_none(), "closed");
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(cell(&h), Some((1, 1)), "the grid's keys again");
+    }
+}
