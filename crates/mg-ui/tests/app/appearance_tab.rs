@@ -1670,8 +1670,7 @@ fn the_context_menu_s_key_opens_the_cursor_s_picture_s_menu() {
     h.set_size(egui::vec2(1600.0, 900.0));
     open_gallery(&mut h);
     kind(&mut h, Kind::Placeable);
-    h.state_mut().area_views.get_mut(&area).unwrap().selection =
-        vec![(ObjectKind::Placeable, 0)];
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];
     settle(&mut h);
     click_nth(&mut h, "Placeables", 2, true);
     let last = "Give to the Selection";

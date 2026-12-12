@@ -3544,3 +3544,60 @@ fn next_and_previous_bookmark_go_round_the_script() {
     assert_eq!(went, [1, 3, 4, 1, 4, 3], "next, round, previous");
     assert!(h.state().script_tools.completion.is_none(), "not F2's Complete");
 }
+
+/// In Open Script, no name typed, the context menu's key opens the menu of
+/// the script at the cursor, the rows a right click on it gives, its
+/// first row with the keyboard; Escape closes the menu (the window
+/// stays) and the arrows are the list's again.
+#[test]
+fn open_script_s_menu_opens_by_the_keys() {
+    use crate::menu_groups::{focused_label, press_menu_key, right_click_at};
+    let Some((mut h, _)) = area_ui_harness("open-script-menu-key") else { return };
+    let mut edits = Vec::new();
+    for name in ["hello", "hello_2"] {
+        let key = ResKey::parse(name, ResType::NSS).unwrap();
+        edits.push(mg_edit::Edit::SetResource { key, data: Some(b"void main() { }\n".to_vec()) });
+    }
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", edits)));
+    let hello = ResKey::parse("hello", ResType::NSS).unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(hello)));
+    h.run_steps(4);
+    script_click(&mut h, "Open…");
+    h.run_steps(3);
+    h.get_by_label("Module only").click();
+    h.run_steps(2);
+    let window = |h: &Harness<'_, Moonglow>| h.state().script_tools.open_script.is_some();
+    let cursor =
+        |h: &Harness<'_, Moonglow>| h.state().script_tools.open_script.as_ref().unwrap().cursor;
+    let first = {
+        let w = h.state().script_tools.open_script.as_ref().unwrap();
+        let ours = w.scripts.iter().filter(|s| s.1 == mg_ui::script_tools::ScriptFrom::Module);
+        let ours: Vec<String> = ours.map(|s| s.0.resref.to_string()).collect();
+        assert!(ours.len() > 1, "{ours:?}");
+        ours[0].clone()
+    };
+    let at = h.get_by_label(&first).rect().center();
+    right_click_at(&mut h, at);
+    let clicked = menu_items(&h, "Select All Listed");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(window(&h), "the window stays");
+    for menu in [false, true] {
+        h.key_press(egui::Key::Home);
+        h.run_steps(2);
+        assert_eq!(cursor(&h), 0);
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, "Select All Listed"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(cursor(&h), 0, "Down in the menu is the menu's");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Select All Listed").next().is_none(), "closed");
+        assert!(window(&h), "the window stays");
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(2);
+        assert_eq!(cursor(&h), 1, "the list's keys again");
+    }
+}

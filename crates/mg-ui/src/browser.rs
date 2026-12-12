@@ -777,8 +777,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
                     && copy_arc.is_none()
                     && in_module(k)
                     && matches!(Tab::for_resource(*k), Some(t) if !matches!(t, Tab::Model(_)));
-                let keyed = cursor == Some(at)
-                    && crate::palette_view::menu_asked(ui.ctx(), Keys::Browser);
+                let keyed =
+                    cursor == Some(at) && crate::palette_view::menu_asked(ui.ctx(), Keys::Browser);
                 mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                     menu::menu_groups(ui, |ui, group| match group {
                         MenuGroup::Open => {

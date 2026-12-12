@@ -973,7 +973,8 @@ impl GalleryGrid {
                 clicked = Some(index);
             }
             let menu = menu_at == Some(index);
-            let state = CellState { hovered: r.hovered(), cursor: cursor == Some(index), keys, menu };
+            let state =
+                CellState { hovered: r.hovered(), cursor: cursor == Some(index), keys, menu };
             cell(ui, index, at, layout.tile, &r, state);
             said_in_list(ui.ctx(), r.id, index, self.count);
         }

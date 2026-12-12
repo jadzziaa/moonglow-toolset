@@ -3994,6 +3994,16 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
             if !typing {
                 keys.extend([(egui::Key::End, far), (egui::Key::Home, -far)]);
             }
+            // (Not while a script's menu is open: its arrows are its own.)
+            if egui::Popup::is_any_open(ui.ctx()) {
+                keys.clear();
+            }
+            // The context menu's key: the menu of the script at the
+            // cursor (the name's own, Cut, Copy and Paste, while a name is
+            // typed in it, as Home and End are).
+            let menu_key = !typing
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.input_mut(mg_uikit::take_menu_key);
             for (key, by) in keys {
                 // (Shift first: a key without it matches one with it.)
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, key)) {
@@ -4092,7 +4102,7 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
             let height = ui.available_height().max(3.0 * row);
             crate::list_keys::keep_page(ui.ctx(), page_id, height, pitch);
             let mut list = egui::ScrollArea::vertical().auto_shrink(false).max_height(height);
-            if moved != 0 {
+            if moved != 0 || menu_key {
                 let above = (height / 2.0 - pitch).max(0.0);
                 list = list.vertical_scroll_offset((cursor as f32 * pitch - above).max(0.0));
             }
@@ -4125,9 +4135,11 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
                         if r.double_clicked() {
                             chosen = vec![(key, from)];
                         }
-                        // A right click: on a script not selected, that
-                        // one alone first, as a click.
-                        if r.secondary_clicked() && !w.selected.contains(&key) {
+                        // A right click (the context menu's key at the
+                        // cursor): on a script not selected, that one
+                        // alone first, as a click.
+                        let keyed = menu_key && at == cursor;
+                        if (r.secondary_clicked() || keyed) && !w.selected.contains(&key) {
                             crate::widgets::select_in_list(
                                 &mut w.selected,
                                 &mut w.anchor,
@@ -4138,7 +4150,7 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
                             );
                             w.cursor = at;
                         }
-                        mg_uikit::context_menu(&r, |ui| {
+                        mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                             crate::menu::menu_groups(ui, |ui, group| match group {
                                 MenuGroup::Open => {
                                     let several = w.selected.len() > 1;
