@@ -565,8 +565,8 @@ pub struct AreaView {
     /// Ground and Onto Objects on may stand on (not the selection), each
     /// with its box's extent seen from above: found once for the drag, as
     /// the lifts are (with 5,000 selected and as many not, a ray at each
-    /// box for each was 0.6 s a frame).
-    drag_surfaces: std::cell::RefCell<Option<Vec<(usize, [f32; 4])>>>,
+    /// box for each was 0.6 s a frame), by the squares they reach into.
+    drag_surfaces: std::cell::RefCell<Option<Footprints>>,
     /// The outlines of tile-sized squares laid along the ground
     /// ([`AreaView::tile_outline`]), by the square's place: asked of the
     /// walkmesh once for the ground as it is, not every frame (every tile
@@ -2307,10 +2307,8 @@ impl AreaView {
         let ray = Ray { origin: at.truncate().extend(floor + ONTO_REACH), dir: Vec3::NEG_Z };
         let mut surfaces = self.drag_surfaces.borrow_mut();
         let surfaces = surfaces.get_or_insert_with(|| self.surfaces_from_above(model, scene));
-        let xy = at.truncate();
-        let over = |b: &[f32; 4]| xy.x >= b[0] && xy.y >= b[1] && xy.x <= b[2] && xy.y <= b[3];
-        let hit = (surfaces.iter().filter(|(_, b)| over(b)))
-            .filter_map(|&(j, _)| scene.ray_hit(model, j, &ray).flatten())
+        let hit = (surfaces.under(at.truncate()))
+            .filter_map(|j| scene.ray_hit(model, j, &ray).flatten())
             .filter(|t| *t >= 0.0 && *t < ONTO_REACH)
             .min_by(f32::total_cmp);
         hit.map_or(at, |t| ray.origin - Vec3::Z * t)
@@ -2320,11 +2318,11 @@ impl AreaView {
     /// its model's box's extent seen from above, a hair wider (min x, min
     /// y, max x, max y; everywhere for one without a box): what
     /// [`AreaView::stuck`] may set an object on.
-    fn surfaces_from_above(&self, model: &AreaModel, scene: &AreaScene) -> Vec<(usize, [f32; 4])> {
+    fn surfaces_from_above(&self, model: &AreaModel, scene: &AreaScene) -> Footprints {
         const PAD: f32 = 1e-3;
         let mut chosen = vec![false; model.objects.len()];
         self.selected_indices().for_each(|i| chosen[i] = true);
-        (0..model.objects.len())
+        let boxes = (0..model.objects.len())
             .filter(|&j| !chosen[j] && self.surface_kind(model, j))
             .map(|j| {
                 let Some((min, max)) = scene.model_bounds(model, j) else {
@@ -2343,7 +2341,8 @@ impl AreaView {
                 }
                 (j, [b[0] - PAD, b[1] - PAD, b[2] + PAD, b[3] + PAD])
             })
-            .collect()
+            .collect();
+        Footprints::new(boxes)
     }
 
     /// Where an object put down with the pointer at `pos` stands (before
@@ -3503,6 +3502,62 @@ fn sticks(kind: ObjectKind) -> bool {
 /// stays as deep (the owner's ruling).
 fn drag_lift(kind: ObjectKind, lift: f32, stick: bool) -> f32 {
     if stick && sticks(kind) { lift.min(0.0) } else { lift }
+}
+
+/// The surfaces a drag with Stick to Ground and Onto Objects may set what
+/// it moves on ([`AreaView::surfaces_from_above`]), by where they are seen
+/// from above: each one's place in the model and its box's extent (min x,
+/// min y, max x, max y), listed in each square of a grid that it reaches
+/// into. An object looks only at those of its own square (each of 2,500
+/// dragged over 2,500 at all of them was 2.6 ms a frame, release).
+#[derive(Debug, Default)]
+struct Footprints {
+    boxes: Vec<(usize, [f32; 4])>,
+    /// The boxes (by place in `boxes`) that reach into each square.
+    squares: std::collections::HashMap<(i32, i32), Vec<u32>>,
+    /// Those over more squares than [`Footprints::MOST`] a side, or with no
+    /// box: looked at everywhere.
+    everywhere: Vec<u32>,
+}
+
+impl Footprints {
+    /// A square's side, meters: about a placeable's.
+    const SQUARE: f32 = 2.0;
+    /// The most squares a side a box is listed in.
+    const MOST: f32 = 32.0;
+
+    fn square(p: f32) -> i32 {
+        (p / Self::SQUARE).floor() as i32
+    }
+
+    fn new(boxes: Vec<(usize, [f32; 4])>) -> Footprints {
+        let mut out = Footprints::default();
+        for (k, (_, b)) in boxes.iter().enumerate() {
+            let k = k as u32;
+            let wide = (b[2] - b[0]).max(b[3] - b[1]) / Self::SQUARE;
+            if !wide.is_finite() || wide > Self::MOST {
+                out.everywhere.push(k);
+                continue;
+            }
+            for x in Self::square(b[0])..=Self::square(b[2]) {
+                for y in Self::square(b[1])..=Self::square(b[3]) {
+                    out.squares.entry((x, y)).or_default().push(k);
+                }
+            }
+        }
+        out.boxes = boxes;
+        out
+    }
+
+    /// The places in the model of those whose boxes `xy` is over.
+    fn under(&self, xy: Vec2) -> impl Iterator<Item = usize> + '_ {
+        let square = (Self::square(xy.x), Self::square(xy.y));
+        let listed = self.squares.get(&square).into_iter().flatten();
+        (listed.chain(&self.everywhere))
+            .map(|&k| self.boxes[k as usize])
+            .filter(move |(_, b)| xy.x >= b[0] && xy.y >= b[1] && xy.x <= b[2] && xy.y <= b[3])
+            .map(|(j, _)| j)
+    }
 }
 
 /// How far `pos` is from the piece from `a` to `b`.
@@ -11397,6 +11452,30 @@ mod tests {
         for kind in [K::Waypoint, K::Sound, K::Creature, K::Trigger, K::Encounter] {
             assert_eq!(drag_lift(kind, 1.5, true), 1.5, "{kind:?}: kept");
         }
+    }
+
+    /// The surfaces under a point are those whose boxes it is over, in
+    /// its square or across squares, and one with no box everywhere.
+    #[test]
+    fn footprints_find_the_boxes_under_a_point() {
+        use super::Footprints;
+        let boxes = vec![
+            (10, [0.5, 0.5, 1.5, 1.5]),
+            (11, [1.9, 1.9, 2.1, 2.1]),
+            (12, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]),
+            (13, [-100.0, -100.0, 100.0, 100.0]),
+        ];
+        let f = Footprints::new(boxes);
+        let under = |x: f32, y: f32| {
+            let mut v: Vec<usize> = f.under(Vec2::new(x, y)).collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(under(1.0, 1.0), [10, 12, 13]);
+        assert_eq!(under(2.05, 2.05), [11, 12, 13], "across the squares' corner");
+        assert_eq!(under(1.95, 1.95), [11, 12, 13]);
+        assert_eq!(under(50.0, -50.0), [12, 13]);
+        assert_eq!(under(500.0, 0.0), [12]);
     }
 
     use super::*;
