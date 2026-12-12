@@ -923,7 +923,7 @@ fn read_d(img: &Rgba, kept: &Rgba, dropped: &Rgba, mask: &[usize]) -> (DRead, us
 // A view's camera check.
 
 /// Each marker's middle where found ([`ENOUGH`] px of its color in its box).
-fn find_markers(img: &Rgba, v: &ViewLayout) -> Vec<Option<[f32; 2]>> {
+pub(super) fn find_markers(img: &Rgba, v: &ViewLayout) -> Vec<Option<[f32; 2]>> {
     v.markers
         .iter()
         .zip(&v.boxes)

@@ -98,6 +98,8 @@ mod held_items;
 mod icons;
 #[path = "client_render/item6.rs"]
 mod item6;
+#[path = "client_render/item6a.rs"]
+mod item6a;
 #[path = "client_render/item6d.rs"]
 mod item6d;
 #[path = "client_render/joined.rs"]
