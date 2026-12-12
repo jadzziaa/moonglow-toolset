@@ -7381,7 +7381,7 @@ impl Moonglow {
         let left_out = project.left_out_lines();
         for mut w in std::mem::take(&mut project.warnings) {
             if left_out.contains(&w) {
-                w = format!("{w} Problems ({}) lists them.", problems::NASHER);
+                w = format!("{w} Problems ({}) shows which.", problems::NASHER);
             }
             self.log.warn(w);
         }
@@ -7396,7 +7396,11 @@ impl Moonglow {
         };
         match project.take_in_left_out() {
             Ok(Some(line)) => {
-                self.log.info(format!("nasher.cfg: added {line}"));
+                let said = match line.matches("include = ").count() {
+                    1 => line,
+                    n => format!("{n} include lines"),
+                };
+                self.log.info(format!("nasher.cfg: added {said}"));
                 self.reload_project_files();
             }
             Ok(None) => self.log.info("The project's include leaves no file out"),

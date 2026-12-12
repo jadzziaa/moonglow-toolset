@@ -920,6 +920,8 @@ not pack them, and where Moonglow does not read them back. `new`,
 `validate`, New NUI Window, and Verify (the `nui-sources` check) say so.
 They give the `include` line that takes the files in. **Build › Add
 Left-Out Files to nasher.cfg** adds that line once the files are saved.
+If only another target of `nasher.cfg` (a hak, for example) packs a
+window's files, `validate` and Verify name that target and give no line.
 
 ## What the game refuses, and what it does on its own
 

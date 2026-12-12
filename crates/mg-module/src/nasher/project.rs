@@ -525,14 +525,23 @@ impl Project {
         out
     }
 
-    /// The `include` line that takes in `files` (paths in the project) with
-    /// the kinds of file they are: `include = "src/**/*.{jui,txt}"`, from
-    /// the folder an include of the target's looks in that holds the first
-    /// of them, else from that file's own folder. `None` for no files, or
-    /// files outside the project.
+    /// The `include` lines that take in `files` (paths in the project) with
+    /// the kinds of file they are, as one text: `include =
+    /// "src/**/*.{jui,txt}"`. `None` for no files, or files outside the
+    /// project, or where no line would do without taking in another
+    /// target's file.
     pub fn include_for(&self, files: &[PathBuf]) -> Option<String> {
+        let lines = self.include_lines(files);
+        (!lines.is_empty()).then(|| lines.join(", "))
+    }
+
+    /// [`Project::include_for`]'s lines: one from the folder an include of
+    /// the target's looks in that holds the first of `files`, else from that
+    /// file's own folder; where that would take in a file another target
+    /// packs, one for each folder, else one for each file.
+    fn include_lines(&self, files: &[PathBuf]) -> Vec<String> {
         let root = self.root();
-        let first = files.first()?;
+        let Some(first) = files.first() else { return Vec::new() };
         let base = (self.target().includes.iter())
             .filter_map(|p| source_base(p))
             .find(|base| first.starts_with(root.join(base)))
@@ -540,8 +549,43 @@ impl Project {
                 let folder = first.parent()?.strip_prefix(root).ok()?;
                 let text = folder.display().to_string().replace('\\', "/");
                 (!text.is_empty()).then_some(text)
-            })?;
-        Some(format!("include = \"{base}/**/*.{}\"", pick(&left_out_kinds(files))))
+            });
+        let Some(base) = base else { return Vec::new() };
+        let under: Vec<PathBuf> =
+            files.iter().filter(|p| p.starts_with(root.join(&base))).cloned().collect();
+        let relative =
+            |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string().replace('\\', "/");
+        let mut folders: Vec<(&Path, Vec<PathBuf>)> = Vec::new();
+        for p in &under {
+            let folder = p.parent().unwrap_or(root);
+            match folders.iter_mut().find(|(f, _)| *f == folder) {
+                Some((_, held)) => held.push(p.clone()),
+                None => folders.push((folder, vec![p.clone()])),
+            }
+        }
+        let by_folder = (folders.iter())
+            .map(|(f, held)| format!("{}/*.{}", relative(f), pick(&left_out_kinds(held))))
+            .collect();
+        let by_file = under.iter().map(|p| relative(p)).collect();
+        let whole = vec![format!("{base}/**/*.{}", pick(&left_out_kinds(files)))];
+        let own = self.target().covers_under(root);
+        let others: Vec<Covers> = (self.package.targets.iter())
+            .filter(|t| t.name != self.target)
+            .map(|t| t.covers_under(root))
+            .collect();
+        // (A file this target takes in or leaves out on purpose already
+        // stays as it is.)
+        let takes_another_s = |pattern: &String| {
+            !others.is_empty()
+                && super::glob::walk(root, pattern).unwrap_or_default().iter().any(|p| {
+                    !own.covers(p) && !own.excluded(p) && others.iter().any(|o| o.covers(p))
+                })
+        };
+        let lines: [Vec<String>; 3] = [whole, by_folder, by_file];
+        (lines.into_iter())
+            .find(|patterns| !patterns.iter().any(takes_another_s))
+            .map(|patterns| patterns.iter().map(|p| format!("include = \"{p}\"")).collect())
+            .unwrap_or_default()
     }
 
     /// Takes in the files the include leaves out ([`Project::left_out`]):
@@ -564,9 +608,9 @@ impl Project {
         let file = super::cfg::FileText::read(&cfg).map_err(io(&cfg))?;
         let text = file.text.as_str();
         // The include of the target's whose folder holds the first file.
-        let (pattern, base) = (self.target().includes.iter())
-            .filter_map(|p| source_base(p).map(|base| (p.clone(), base)))
-            .find(|(_, base)| left[0].starts_with(root.join(base)))
+        let pattern = (self.target().includes.iter())
+            .find(|p| source_base(p).is_some_and(|base| left[0].starts_with(root.join(base))))
+            .cloned()
             .ok_or_else(|| bad("no include of the target's looks in the files' folder".into()))?;
         // Beside that include's line, as indented, resolved from parsed cfg AST
         // (supporting `:`, comments, `source =`, `[sources]`, `$var` includes,
@@ -582,69 +626,33 @@ impl Project {
         // (In the file's own line ends: a Windows-written one's diff is
         // the lines added, not every line.)
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        // What other targets pack that this one does too: a line added must
-        // not add to it.
-        let others: Vec<Covers> = (self.package.targets.iter())
-            .filter(|t| t.name != self.target)
-            .map(|t| t.covers_under(&root))
-            .collect();
-        let shared = |t: &Target| -> HashSet<PathBuf> {
-            (t.source_files(&root).unwrap_or_default().into_iter())
-                .filter(|p| others.iter().any(|o| o.covers(p)))
-                .collect()
-        };
-        let before = shared(self.target());
-        let under: Vec<PathBuf> =
-            left.iter().filter(|p| p.starts_with(root.join(&base))).cloned().collect();
-        // One line for them all; where that would take in another target's
-        // files, a line for each folder, else for each file.
-        let mut folders: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
-        for p in &under {
-            let folder = p.parent().unwrap_or(&root).to_path_buf();
-            match folders.iter_mut().find(|(f, _)| *f == folder) {
-                Some((_, held)) => held.push(p.clone()),
-                None => folders.push((folder, vec![p.clone()])),
-            }
+        let added = self.include_lines(&left);
+        let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        for (n, line) in added.iter().enumerate() {
+            out.insert(at + 1 + n, format!("{indent}{line}"));
         }
-        let relative =
-            |p: &Path| p.strip_prefix(&root).unwrap_or(p).display().to_string().replace('\\', "/");
-        let by_folder: Vec<String> = (folders.iter())
-            .map(|(f, held)| {
-                format!("include = \"{}/*.{}\"", relative(f), pick(&left_out_kinds(held)))
-            })
-            .collect();
-        let by_file: Vec<String> =
-            under.iter().map(|p| format!("include = \"{}\"", relative(p))).collect();
-        let whole = self.include_for(&left).expect("files under an include's folder");
-        for added in [vec![whole], by_folder, by_file] {
-            let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-            for (n, line) in added.iter().enumerate() {
-                out.insert(at + 1 + n, format!("{indent}{line}"));
-            }
-            let mut written = out.join(newline);
-            if text.ends_with('\n') {
-                written.push_str(newline);
-            }
-            // Not written unless it takes files in for the target edited (a
-            // line that does not would be added again at every try).
-            let written = file.bytes(&written);
-            let parsed = Package::parse_bytes(&root, &written, &|k| std::env::var(k).ok()).ok();
-            let Some(after) = parsed.as_ref().and_then(|p| p.target(&self.target)) else {
-                continue;
-            };
-            let took = left_out_of(&root, &self.package.targets, after).unpacked.len() < left.len();
-            if took && shared(after).is_subset(&before) {
-                crate::write_replacing(&cfg, &written).map_err(io(&cfg))?;
-                self.package = Package::read(&root)?;
-                self.look_left_out();
-                return Ok(Some(added.join(", ")));
-            }
+        let mut written = out.join(newline);
+        if text.ends_with('\n') {
+            written.push_str(newline);
         }
-        Err(bad(format!(
-            "an include beside \"{pattern}\" would not take the files in for the target {:?} \
-             without taking in another target's: add an include for them by hand",
-            self.target
-        )))
+        // Not written unless it takes files in for the target edited (a
+        // line that does not would be added again at every try).
+        let written = file.bytes(&written);
+        let parsed = Package::parse_bytes(&root, &written, &|k| std::env::var(k).ok()).ok();
+        let took = (parsed.as_ref().and_then(|p| p.target(&self.target))).is_some_and(|after| {
+            left_out_of(&root, &self.package.targets, after).unpacked.len() < left.len()
+        });
+        if added.is_empty() || !took {
+            return Err(bad(format!(
+                "no include beside \"{pattern}\" would take the files in for the target {:?} \
+                 without taking in another target's: add an include for them by hand",
+                self.target
+            )));
+        }
+        crate::write_replacing(&cfg, &written).map_err(io(&cfg))?;
+        self.package = Package::read(&root)?;
+        self.look_left_out();
+        Ok(Some(added.join(", ")))
     }
 
     /// The file a new talk table `name` is made in ([`Project::add_talk_table`]):
@@ -1570,8 +1578,7 @@ fn left_out_of(root: &Path, targets: &[Target], target: &Target) -> LeftOut {
             .any(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("2da")));
     let mut found = LeftOut::default();
     for (path, restype) in out {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let packer = (others.iter()).find(|(t, c)| c.covers(&path) && !t.filtered(&name));
+        let packer = (others.iter()).find(|(_, c)| c.covers(&path));
         let module_kind =
             matches!(restype, ResType::JUI | ResType::TXT | ResType::NSS | ResType::NCS)
                 || is_json_type(restype)
@@ -2195,6 +2202,28 @@ mod tests {
         assert_eq!(added, "include = \"src/*.{tga,txt}\"");
         assert_eq!(shared(&p), before);
         assert!(p.left_out.is_empty());
+    }
+
+    /// A module target that packs 2DAs: one that only the hak packs is
+    /// said, apart from those left out.
+    #[test]
+    fn a_hak_s_2da_is_said_where_the_module_packs_2das() {
+        let root = scratch("left-out-2da");
+        std::fs::write(
+            root.join("nasher.cfg"),
+            "[package]\nname = \"p\"\n\n[target]\nname = \"m\"\nfile = \"m.mod\"\n  \
+             [target.sources]\n  include = \"src/*.{nss,json,2da}\"\n\n[target]\nname = \
+             \"hak\"\nfile = \"h.hak\"\n  [target.sources]\n  include = \"src/hak/**/*\"\n",
+        )
+        .unwrap();
+        let location = ModuleLocation::Project { root: root.clone(), target: "m".into() };
+        module().save_as(&location).unwrap();
+        std::fs::create_dir_all(root.join("src/hak")).unwrap();
+        std::fs::write(root.join("src/own.2da"), b"2DA V2.0").unwrap();
+        std::fs::write(root.join("src/hak/rows.2da"), b"2DA V2.0").unwrap();
+        let (p, _) = Project::open(&root, Some("m")).unwrap();
+        assert!(p.left_out.is_empty(), "{:?}", p.left_out);
+        assert_eq!(p.left_out_elsewhere, [(root.join("src/hak/rows.2da"), "hak".to_string())]);
     }
 
     /// A NUI window moved to where only the hak's include looks is still

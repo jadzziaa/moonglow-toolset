@@ -39,7 +39,7 @@ fn a_nui_window_the_include_leaves_out_is_said_and_taken_in() {
     h.run();
     let log = format!("{:?}", h.state().log.entries);
     let said = "2 files in src are left out of nasher.cfg's include: jui 1, txt 1.";
-    assert!(log.contains(said) && log.contains("Problems (nasher Sources) lists them."), "{log}");
+    assert!(log.contains(said) && log.contains("Problems (nasher Sources) shows which."), "{log}");
     assert!(
         log.contains("1 file in src is packed by target hak, not by this one: jui 1."),
         "{log}"
@@ -72,6 +72,24 @@ fn a_nui_window_the_include_leaves_out_is_said_and_taken_in() {
     assert!(cfg.contains("include = \"src/scripts/chat-commands/*.{jui,txt}\""), "{cfg}");
     assert_eq!(listed(&h), ["src/hak/other.jui: Packed by target hak, not by this one"]);
     assert!(h.query_by_label(mg_ui::problems::ADD_LEFT_OUT).is_none());
+
+    // The command in the Build menu does the same.
+    let written = std::fs::read_to_string(project.join("nasher.cfg")).unwrap();
+    let was: String = (written.lines())
+        .filter(|l| !l.contains("chat-commands/*"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(project.join("nasher.cfg"), was).unwrap();
+    h.state_mut().open_module(&project);
+    h.run_steps(3);
+    assert_eq!(listed(&h).len(), 3);
+    h.get_by_label("Build").click();
+    h.run();
+    h.get_by_label("Add Left-Out Files to nasher.cfg").click();
+    h.run_steps(3);
+    let cfg = std::fs::read_to_string(project.join("nasher.cfg")).unwrap();
+    assert!(cfg.contains("include = \"src/scripts/chat-commands/*.{jui,txt}\""), "{cfg}");
+    assert_eq!(listed(&h).len(), 1);
 }
 
 /// A script of a nasher project edited in the editor and saved is the

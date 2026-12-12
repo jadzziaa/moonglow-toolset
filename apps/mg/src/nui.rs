@@ -355,7 +355,9 @@ fn write(
     if let Some(left) = left {
         out.note(format!("warning: {}", left.said(&ws.module)));
         out.json["left_out"] = left.files(&ws.module).into();
-        out.json["include"] = left.line.into();
+        if let Some(line) = left.line {
+            out.json["include"] = line.into();
+        }
     }
     for r in &resources {
         out.line(r.to_string());
@@ -369,32 +371,58 @@ fn write(
 /// A window's files a nasher project's include leaves out: on disk where
 /// it doesn't look, or to be written there.
 struct LeftOut {
+    /// Those no target packs, and the `include` line that takes them in.
     files: Vec<PathBuf>,
-    /// The `include` line that takes them in.
-    line: String,
+    line: Option<String>,
+    /// Those only another target packs, each with its name.
+    elsewhere: Vec<(PathBuf, String)>,
+}
+
+/// A file as nasher.cfg's patterns name it: from the project's folder, with
+/// `/`.
+fn in_project(m: &Module, f: &Path) -> String {
+    let root = m.project.as_deref().map(|p| p.root());
+    let f = root.and_then(|r| f.strip_prefix(r).ok()).unwrap_or(f);
+    f.display().to_string().replace('\\', "/")
 }
 
 impl LeftOut {
-    /// The files, as nasher.cfg's patterns name them: from the project's
-    /// folder, with `/`.
+    /// Every file of them.
     fn files(&self, m: &Module) -> Vec<String> {
-        let root = m.project.as_deref().map(|p| p.root().to_path_buf()).unwrap_or_default();
-        (self.files.iter())
-            .map(|f| f.strip_prefix(&root).unwrap_or(f).display().to_string().replace('\\', "/"))
-            .collect()
+        let mut all: Vec<String> = (self.files.iter())
+            .chain(self.elsewhere.iter().map(|(f, _)| f))
+            .map(|f| in_project(m, f))
+            .collect();
+        all.sort();
+        all
     }
 
     fn said(&self, m: &Module) -> String {
-        let includes = m.project.as_deref().map(|p| p.target().includes.join(", "));
-        format!(
-            "{}: nasher.cfg's include ({}) leaves {} out: nasher won't pack {} and it won't be \
-             read back. Add this line to the target's sources in nasher.cfg: {}",
-            self.files(m).join(", "),
-            includes.unwrap_or_default(),
-            if self.files.len() == 1 { "it" } else { "them" },
-            if self.files.len() == 1 { "it" } else { "them" },
-            self.line
-        )
+        let mut said = Vec::new();
+        if !self.files.is_empty() {
+            let includes = m.project.as_deref().map(|p| p.target().includes.join(", "));
+            let files: Vec<String> = self.files.iter().map(|f| in_project(m, f)).collect();
+            let it = if files.len() == 1 { "it" } else { "them" };
+            let mend = match &self.line {
+                Some(line) => {
+                    format!("Add this line to the target's sources in nasher.cfg: {line}")
+                }
+                None => "Add an include for them to the target's sources in nasher.cfg".into(),
+            };
+            said.push(format!(
+                "{}: nasher.cfg's include ({}) leaves {it} out: nasher won't pack {it} and it \
+                 won't be read back. {mend}",
+                files.join(", "),
+                includes.unwrap_or_default(),
+            ));
+        }
+        for (f, target) in &self.elsewhere {
+            said.push(format!(
+                "{}: packed by target {target}, not by this one: it isn't read into the module.",
+                in_project(m, f)
+            ));
+        }
+        said.join(" ")
     }
 }
 
@@ -402,18 +430,21 @@ impl LeftOut {
 fn left_out(m: &Module, keys: &[ResKey]) -> Option<LeftOut> {
     let p = m.project.as_deref()?;
     let names: Vec<String> = keys.iter().map(|k| k.to_string().to_ascii_lowercase()).collect();
-    let mut files: Vec<PathBuf> = (p.all_left_out())
-        .filter(|f| {
-            let name = f.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-            names.contains(&name)
-        })
-        .cloned()
-        .collect();
+    let asked = |f: &Path| {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        names.contains(&name)
+    };
+    let mut files: Vec<PathBuf> = (p.left_out.iter()).filter(|f| asked(f)).cloned().collect();
     files.extend(p.uncovered(keys));
     files.sort();
     files.dedup();
-    let line = p.include_for(&files)?;
-    Some(LeftOut { files, line })
+    let elsewhere: Vec<(PathBuf, String)> =
+        (p.left_out_elsewhere.iter()).filter(|(f, _)| asked(f)).cloned().collect();
+    if files.is_empty() && elsewhere.is_empty() {
+        return None;
+    }
+    let line = p.include_for(&files);
+    Some(LeftOut { files, line, elsewhere })
 }
 
 /// `mg nui validate`: the NUI Creator's checks of one window, reported as
@@ -428,7 +459,16 @@ fn validate(module: &Path, name: &str) -> Result<Output> {
     let txt = key(ResType::TXT)?;
     // In a nasher project whose include leaves the window out, that is
     // why it isn't in the module.
-    let left = left_out(&m, &[jui, txt]);
+    let mut left = left_out(&m, &[jui, txt]);
+    // (A window another target packs, and not in the module, has no file of
+    // the module's to take in: only those on disk are spoken of.)
+    if let Some(left) = &mut left
+        && !left.elsewhere.is_empty()
+        && !m.contains(&jui)
+    {
+        left.files.retain(|f| f.is_file());
+        left.line = m.project.as_deref().and_then(|p| p.include_for(&left.files));
+    }
     let Some(data) = m.get(&jui) else {
         match left {
             Some(left) => bail!("{jui} is not in the module: {}", left.said(&m)),

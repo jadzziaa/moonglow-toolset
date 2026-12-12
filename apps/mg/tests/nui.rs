@@ -853,3 +853,31 @@ fn render_draws_a_window_into_a_png_at_its_scale() {
     assert_eq!(drawn.unwrap()["window"], "crier");
     assert_eq!(png_size(&out), (500, 320));
 }
+
+/// A window that only the project's hak target packs: `validate` and Verify
+/// say whose it is, and give no include line.
+#[test]
+fn a_window_only_a_hak_packs_is_said_to_be_the_hak_s() {
+    let root = mg_testkit::scratch_dir("mg-nui-nasher-hak");
+    let cfg = "[package]\n  [package.rules]\n  \"*\" = \"src\"\n[target]\nname = \"m\"\n\
+               file = \"m.mod\"\n  [target.sources]\n  include = \"src/*.{nss,json}\"\n\
+               [target]\nname = \"hak\"\nfile = \"h.hak\"\n  [target.sources]\n  \
+               include = \"src/hak/**/*\"\n";
+    std::fs::write(root.join("nasher.cfg"), cfg).unwrap();
+    let mut m = Module::new();
+    m.set_info(&Gff::new(*b"IFO ")).unwrap();
+    m.save_as(&ModuleLocation::Project { root: root.clone(), target: "m".into() }).unwrap();
+    std::fs::create_dir_all(root.join("src/hak")).unwrap();
+    std::fs::write(root.join("src/hak/crier.jui"), b"{}").unwrap();
+    let p = root.to_str().unwrap();
+    let whose = "packed by target hak, not by this one";
+
+    let (ok, checked) = mg(None, &["validate", p, "crier"]);
+    let error = checked["error"].as_str().unwrap();
+    assert!(!ok && error.contains(whose) && !error.contains("include ="), "{error}");
+
+    let out = output(None, &["--json", "verify", p]);
+    let report = String::from_utf8_lossy(&out.stdout);
+    assert!(report.contains("nui-sources") && report.contains(whose), "{report}");
+    assert!(!report.contains("include = "), "{report}");
+}

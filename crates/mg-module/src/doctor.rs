@@ -1979,7 +1979,8 @@ pub fn palette_groups(
 /// A NUI window's files that a nasher project's include leaves out (one
 /// made with `src/**/*.{nss,json}`): on disk where nasher won't pack them
 /// and Moonglow doesn't read them, or the module's, to be written there on
-/// the next save. Each is said with the line that takes them in.
+/// the next save. Each is said with the line that takes them in; one that
+/// another target packs, with that target, and no line.
 fn nui_sources(d: &mut Doctor, module: &Module) {
     let Some(p) = module.project.as_deref() else { return };
     let window = |k: &ResKey| {
@@ -1987,31 +1988,46 @@ fn nui_sources(d: &mut Doctor, module: &Module) {
             || (k.restype == ResType::TXT && module.contains(&ResKey::new(k.resref, ResType::JUI)))
     };
     let held: Vec<ResKey> = module.keys().filter(|k| window(k)).copied().collect();
-    let mut files: Vec<std::path::PathBuf> = (p.all_left_out())
-        .filter(|f| {
-            let name = f.file_name().unwrap_or_default().to_string_lossy();
-            ResKey::from_filename(&name).is_some_and(|k| {
-                k.restype == ResType::JUI
-                    || (k.restype == ResType::TXT && f.with_extension("jui").is_file())
-            })
+    let of_a_window = |f: &std::path::Path| {
+        let name = f.file_name().unwrap_or_default().to_string_lossy();
+        ResKey::from_filename(&name).filter(|k| {
+            k.restype == ResType::JUI
+                || (k.restype == ResType::TXT && f.with_extension("jui").is_file())
         })
-        .cloned()
-        .collect();
-    files.extend(p.uncovered(&held));
-    files.sort();
-    files.dedup();
-    let Some(line) = p.include_for(&files) else { return };
+    };
     let root = p.root();
-    for f in &files {
-        let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let Some(key) = ResKey::from_filename(&name) else { continue };
-        let shown = f.strip_prefix(root).unwrap_or(f).display().to_string().replace('\\', "/");
+    let shown = |f: &std::path::Path| {
+        f.strip_prefix(root).unwrap_or(f).display().to_string().replace('\\', "/")
+    };
+    for (f, target) in &p.left_out_elsewhere {
+        let Some(key) = of_a_window(f) else { continue };
         d.push(
             Severity::Warning,
             Check::NuiSources,
             "nasher.cfg",
             key,
-            shown,
+            shown(f),
+            format!(
+                "This NUI window's file is packed by target {target}, not by this one: the \
+                 module doesn't have it. Move it to where the module target's include looks"
+            ),
+        );
+    }
+    let mut files: Vec<std::path::PathBuf> =
+        p.left_out.iter().filter(|f| of_a_window(f).is_some()).cloned().collect();
+    files.extend(p.uncovered(&held));
+    files.sort();
+    files.dedup();
+    let Some(line) = p.include_for(&files) else { return };
+    for f in &files {
+        let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let Some(key) = ResKey::from_filename(&name) else { continue };
+        d.push(
+            Severity::Warning,
+            Check::NuiSources,
+            "nasher.cfg",
+            key,
+            shown(f),
             format!(
                 "nasher.cfg's include ({}) leaves this NUI window's file out: nasher won't pack \
                  it and Moonglow doesn't read it back. Add the line {line} to the target's \
