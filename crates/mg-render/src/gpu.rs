@@ -327,15 +327,30 @@ fn headless_pick(choice: &AdapterChoice) -> Result<(wgpu::Adapter, crate::backen
     {
         eprintln!("{said}");
     }
-    let backends = from_environment.unwrap_or(wgpu::Backends::PRIMARY | wgpu::Backends::GL);
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends,
-        backend_options: crate::dx12::backend_options(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapters = pollster::block_on(instance.enumerate_adapters(backends));
-    let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|a| a.get_info()).collect();
     let platform = crate::backend::Platform::current();
+    let enumerate = |backends: wgpu::Backends| {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            backend_options: crate::dx12::backend_options(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        pollster::block_on(instance.enumerate_adapters(backends))
+    };
+    // (OpenGL only where nothing else draws: `instance_backends`. The
+    // last set it asked about is the one taken, most often: its adapters
+    // are kept rather than found again.)
+    let mut last: Option<(wgpu::Backends, Vec<wgpu::Adapter>)> = None;
+    let backends = crate::backend::instance_backends(from_environment, None, platform, |b| {
+        let found = enumerate(b);
+        let infos = found.iter().map(|a| a.get_info()).collect();
+        last = Some((b, found));
+        infos
+    });
+    let adapters = match last {
+        Some((b, found)) if b == backends => found,
+        _ => enumerate(backends),
+    };
+    let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|a| a.get_info()).collect();
     let pick = crate::backend::pick_chosen(&infos, choice, from_environment.is_some(), platform)
         .map_err(|e| format!("no graphics adapter to draw with: {e}"))?;
     let adapter = adapters.into_iter().nth(pick.index).expect("picked among them");

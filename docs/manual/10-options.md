@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T07:57:37Z }
 ---
 
 # Options
@@ -616,7 +616,9 @@ window:
   here, even if the check finds it drawing nothing. A notice under the
   Top Bar then says so, and offers the other backend. OpenGL is not
   offered. Moonglow draws with OpenGL only where nothing else is there:
-  with one sample a pixel, and no anti-aliasing. The choice takes effect
+  with one sample a pixel, and no anti-aliasing. It starts OpenGL's
+  driver only then, and a backend chosen here is the only one it starts.
+  The choice takes effect
   the next time Moonglow starts, and the page says what this run draws
   with. If a backend has no adapter on this machine, Moonglow falls back
   to Automatic, and the log says so. The `WGPU_BACKEND` environment

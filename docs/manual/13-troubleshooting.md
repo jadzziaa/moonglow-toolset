@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Troubleshooting
-description: Troubleshooting - the game is not found, no GPU in the area viewer, an area that draws nothing or loses its tiles on AMD under Windows (the graphics backend, its startup check, the lit check and the area view's watch; what to send), Direct3D 12's shader compiler (the DXC shipped beside Moonglow, and FXC where it is missing), Test Module does nothing, no sound, after a crash, text that shows boxes, mg lock waiting or refusing, and where Moonglow keeps its files.
+description: Troubleshooting - the game is not found, no GPU in the area viewer, Moonglow closing as it starts (a graphics driver; OpenGL started only where nothing else draws), an area that draws nothing or loses its tiles on AMD under Windows (the graphics backend, its startup check, the lit check and the area view's watch; what to send), Direct3D 12's shader compiler (the DXC shipped beside Moonglow, and FXC where it is missing), Test Module does nothing, no sound, after a crash, text that shows boxes, mg lock waiting or refusing, and where Moonglow keeps its files.
 tags: [manual, troubleshooting]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T07:57:37Z }
 ---
 
 # Troubleshooting
@@ -64,6 +64,28 @@ distribution: Mesa's `vulkan-radeon` or `vulkan-intel`, or NVIDIA's
 driver. **Tools › Options › General › Graphics backend** chooses the
 backend. The choice applies from the next start. The `graphics:` line of
 the debug log tells you which adapter Moonglow took, and why.
+
+## Moonglow closes as it starts, before its window opens
+
+A graphics driver can stop Moonglow before the window opens. Then no
+message shows. On Windows, the Event Viewer (Windows Logs › Application)
+names the driver's file, for example `atio6axx.dll` (AMD's OpenGL
+driver) or `nvoglv64.dll` (NVIDIA's).
+
+Moonglow starts only the backends that it can draw with: the backend
+chosen in **Tools › Options › General › Graphics backend**, or on
+Automatic the platform's backends. It starts OpenGL only if no GPU draws
+through those. Moonglow 5.23.0 and earlier started OpenGL at every
+start, and AMD's OpenGL driver stopped it on some laptops that have an
+AMD GPU and an NVIDIA GPU.
+
+If Moonglow still closes as it starts:
+
+- Update the drivers of both GPUs.
+- On a laptop with two GPUs, open Windows' **Settings › System › Display
+  › Graphics**, choose `moonglow.exe`, and set **High performance**.
+- Set the `WGPU_BACKEND` environment variable to `dx12` or `vulkan`
+  before you start Moonglow. Moonglow then starts that backend alone.
 
 ## The window stops drawing: the graphics device was lost
 

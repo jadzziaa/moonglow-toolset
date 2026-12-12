@@ -276,8 +276,9 @@ impl std::error::Error for ScreenError {}
 
 /// An instance of the backends Moonglow draws with, for a window's
 /// surface: those `WGPU_BACKEND` names, else Vulkan, Direct3D 12 or
-/// Metal, with OpenGL where nothing else draws (as [`Gpu::headless`]
-/// takes them; [`open`] prefers the others). `display` is the window
+/// Metal, with OpenGL only where nothing else draws
+/// ([`crate::backend::instance_backends`], as [`Gpu::headless`] takes
+/// them; [`open`] prefers the others). `display` is the window
 /// system's display (winit's `OwnedDisplayHandle`), which wgpu's OpenGL
 /// back end needs on Wayland; the others don't use it.
 pub fn instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
@@ -287,7 +288,12 @@ pub fn instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wg
         log::warn!("{said}");
     }
     let mut descriptor = wgpu::InstanceDescriptor {
-        backends: from_environment.unwrap_or(wgpu::Backends::PRIMARY | wgpu::Backends::GL),
+        backends: crate::backend::instance_backends(
+            from_environment,
+            None,
+            crate::backend::Platform::current(),
+            crate::backend::adapters_of,
+        ),
         backend_options: crate::dx12::backend_options(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     };

@@ -744,21 +744,27 @@ fn main() -> eframe::Result<()> {
         wgpu_options: egui_wgpu::WgpuConfiguration {
             // (Direct3D 12 compiles shaders with the DXC beside the
             // program, else FXC: `mg_render::dx12`.)
-            wgpu_setup: mg_ui::graphics_setup(egui_wgpu::WgpuSetup::CreateNew(
-                egui_wgpu::WgpuSetupCreateNew {
+            // (The backend chosen in Options decides which backends the
+            // instance starts, before any adapter is looked at: GitHub
+            // issue 69's OpenGL driver crashed Moonglow otherwise.)
+            wgpu_setup: mg_ui::graphics_setup_for(
+                egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
                     // (BC textures where the GPU reads them, the GPU's
                     // memory in small blocks: `device_descriptor`.)
                     device_descriptor: std::sync::Arc::new(|adapter| {
                         device_descriptor(adapter.features(), adapter.limits())
                     }),
-                    // The instance keeps every backend (or `WGPU_BACKEND`'s),
-                    // so that a backend chosen with no adapter can fall back.
+                    // The instance has the platform's backends (or
+                    // `WGPU_BACKEND`'s) unless the backend chosen has an
+                    // adapter, so that a backend chosen with none falls
+                    // back to Automatic.
                     native_adapter_selector: Some(std::sync::Arc::new(move |adapters, surface| {
                         pick_adapter(adapters, surface, wanted, &failed, &picked)
                     })),
                     ..egui_wgpu::WgpuSetupCreateNew::without_display_handle()
-                },
-            )),
+                }),
+                wanted,
+            ),
             ..Default::default()
         },
         // The settings stay where they were before the window had an app

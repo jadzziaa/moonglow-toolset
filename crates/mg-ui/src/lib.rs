@@ -225,15 +225,32 @@ pub use wizards::{AreaWizard, Wizard};
 /// for WebGL 2's there, which allow no storage buffer in a vertex shader,
 /// and the renderer's first pipeline was a validation panic (the tests'
 /// device; the window's asks for the adapter's already). What else was
-/// asked for stays (the tests' 8192 pixels a texture at most).
-pub fn graphics_setup(mut setup: egui_wgpu::WgpuSetup) -> egui_wgpu::WgpuSetup {
+/// asked for stays (the tests' 8192 pixels a texture at most). The
+/// instance's backends are Automatic's: [`graphics_setup_for`].
+pub fn graphics_setup(setup: egui_wgpu::WgpuSetup) -> egui_wgpu::WgpuSetup {
+    graphics_setup_for(setup, None)
+}
+
+/// [`graphics_setup`] with the backend chosen in Options (`wanted`;
+/// `None`: Automatic): the instance is made with that backend alone where
+/// it has an adapter, and with OpenGL only where nothing else draws
+/// ([`mg_render::backend::instance_backends`]: making an instance starts
+/// its backends, and an OpenGL driver crashed Moonglow so, GitHub issue
+/// 69).
+pub fn graphics_setup_for(
+    mut setup: egui_wgpu::WgpuSetup,
+    wanted: Option<wgpu::Backend>,
+) -> egui_wgpu::WgpuSetup {
     if let egui_wgpu::WgpuSetup::CreateNew(new) = &mut setup {
         new.instance_descriptor.backend_options = mg_render::dx12::backend_options();
         // (`WGPU_BACKEND` set but empty or naming no backend is as not
         // set: wgpu's own reading leaves no backend then, and no window.)
-        new.instance_descriptor.backends = mg_render::backend::backends_from_env()
-            .0
-            .unwrap_or(wgpu::Backends::PRIMARY | wgpu::Backends::GL);
+        new.instance_descriptor.backends = mg_render::backend::instance_backends(
+            mg_render::backend::backends_from_env().0,
+            wanted,
+            mg_render::backend::Platform::current(),
+            mg_render::backend::adapters_of,
+        );
         let asked = new.device_descriptor.clone();
         new.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut descriptor = asked(adapter);

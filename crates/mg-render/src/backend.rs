@@ -56,8 +56,8 @@ impl Platform {
     /// others, but with one sample a pixel (no anti-aliasing,
     /// [`Gpu::samples`](crate::Gpu::samples)), and that is tried on Mesa's
     /// radeonsi only; other vendors' drivers, Windows and GLES are untried.
-    /// wgpu still falls back to it where nothing else draws, as it did
-    /// before the choice.)
+    /// It is still the fallback where nothing else draws, as it was before
+    /// the choice, and started only then: [`instance_backends`].)
     pub fn backends(self) -> &'static [Backend] {
         match self {
             Platform::Windows => &[Backend::Vulkan, Backend::Dx12],
@@ -319,6 +319,70 @@ pub fn named_backends(value: Option<&str>) -> (Option<wgpu::Backends>, Vec<Strin
 /// instance, the headless one's and the pick all go by.
 pub fn backends_from_env() -> (Option<wgpu::Backends>, Vec<String>) {
     named_backends(std::env::var("WGPU_BACKEND").ok().as_deref())
+}
+
+/// The backends a wgpu instance of Moonglow's is made with (the window's,
+/// a headless device's, a window surface's): those `WGPU_BACKEND` names
+/// (`from_environment`); else the backend chosen in Options (`wanted`)
+/// alone, where it has an adapter; else the platform's
+/// ([`Platform::backends`]); and OpenGL only where those have no adapter
+/// Automatic draws with ([`Fallback`]), as [`pick_adapter`] takes it only
+/// then. `adapters` lists what an instance of the backends given finds
+/// ([`adapters_of`]; a closure, so that this is tested without a GPU).
+///
+/// A backend in an instance is started as the instance is made, before
+/// any adapter is picked: on Windows wgpu's OpenGL loads `opengl32.dll`
+/// and makes a context, which loads the OpenGL driver of the GPU that
+/// draws the desktop. AMD's (`atio6axx.dll`, driver 32.0.31033.3001)
+/// crashed Moonglow so on a laptop with an AMD and an NVIDIA GPU, on
+/// Automatic and with Direct3D 12 chosen alike (GitHub issue 69), where
+/// `WGPU_BACKEND=dx12`, which left OpenGL out, started it.
+pub fn instance_backends(
+    from_environment: Option<wgpu::Backends>,
+    wanted: Option<Backend>,
+    platform: Platform,
+    mut adapters: impl FnMut(wgpu::Backends) -> Vec<AdapterInfo>,
+) -> wgpu::Backends {
+    if let Some(backends) = from_environment {
+        return backends;
+    }
+    if let Some(backend) = wanted {
+        let alone = wgpu::Backends::from(backend);
+        if !adapters(alone).is_empty() {
+            return alone;
+        }
+    }
+    let platforms =
+        platform.backends().iter().fold(wgpu::Backends::empty(), |all, &b| all | b.into());
+    if adapters(platforms).iter().any(|a| Fallback::of(a, platform).is_none()) {
+        platforms
+    } else {
+        platforms | wgpu::Backends::GL
+    }
+}
+
+/// The adapters an instance of `backends` finds (made and dropped for the
+/// asking, by [`instance_backends`]). Found once a process for each set:
+/// an instance takes 0.1 to 0.3 s to find them (RX 6950 XT, RADV), and
+/// each UI test's window asks.
+pub fn adapters_of(backends: wgpu::Backends) -> Vec<AdapterInfo> {
+    static FOUND: std::sync::Mutex<Vec<(wgpu::Backends, Vec<AdapterInfo>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, adapters)) = found.iter().find(|(b, _)| *b == backends) {
+        return adapters.clone();
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        backend_options: crate::dx12::backend_options(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapters: Vec<AdapterInfo> = pollster::block_on(instance.enumerate_adapters(backends))
+        .iter()
+        .map(|a| a.get_info())
+        .collect();
+    found.push((backends, adapters.clone()));
+    adapters
 }
 
 /// What to say of `WGPU_BACKEND`'s names that are no backend (`None`:
@@ -1138,5 +1202,72 @@ mod tests {
         ];
         assert_eq!(other_backend(&two, 0, Platform::Windows, &[]), Some(2));
         assert_eq!(other_backend(&two, 1, Platform::Windows, &[]), None);
+    }
+
+    /// An instance's backends as [`instance_backends`] makes them, of a
+    /// machine whose adapters are `listed`; and the sets it asked about.
+    fn backends_of(
+        listed: &[AdapterInfo],
+        env: Option<wgpu::Backends>,
+        wanted: Option<Backend>,
+        platform: Platform,
+    ) -> (wgpu::Backends, Vec<wgpu::Backends>) {
+        let mut asked = Vec::new();
+        let backends = instance_backends(env, wanted, platform, |b| {
+            asked.push(b);
+            listed.iter().filter(|a| b.contains(a.backend.into())).cloned().collect()
+        });
+        (backends, asked)
+    }
+
+    /// GitHub issue 69: an AMD laptop GPU (drawing the desktop) beside an
+    /// NVIDIA one, whose OpenGL driver crashed Moonglow as the instance
+    /// started it. OpenGL is left out on Automatic and with a backend
+    /// chosen; the chosen one is the instance's alone, and nothing else is
+    /// asked about.
+    #[test]
+    fn opengl_is_started_only_where_nothing_else_draws() {
+        use wgpu::Backends as B;
+        let mut laptop = windows(AMD, 0x15bf, DeviceType::IntegratedGpu);
+        laptop.extend(windows(NVIDIA, 0x2d19, DeviceType::DiscreteGpu));
+        let platforms = B::VULKAN | B::DX12;
+        assert_eq!(
+            backends_of(&laptop, None, None, Platform::Windows),
+            (platforms, vec![platforms])
+        );
+        let dx12 = backends_of(&laptop, None, Some(Backend::Dx12), Platform::Windows);
+        assert_eq!(dx12, (B::DX12, vec![B::DX12]));
+        // A backend chosen with no adapter: the platform's, so that the
+        // pick falls back to Automatic (`Pick::missing`).
+        let metal = backends_of(&laptop, None, Some(Backend::Metal), Platform::Windows);
+        assert_eq!(metal, (platforms, vec![B::METAL, platforms]));
+        // `WGPU_BACKEND` decides, OpenGL included, unasked.
+        assert_eq!(backends_of(&laptop, Some(B::GL), None, Platform::Windows), (B::GL, vec![]));
+        assert_eq!(
+            backends_of(&laptop, Some(B::DX12), Some(Backend::Vulkan), Platform::Windows),
+            (B::DX12, vec![])
+        );
+    }
+
+    /// Where the platform's backends have no adapter Automatic draws with
+    /// (none at all, or a software one alone), OpenGL is started too, as
+    /// before: [`pick_adapter`] may take it.
+    #[test]
+    fn opengl_is_the_fallback_where_the_platforms_backends_have_no_gpu() {
+        use wgpu::Backends as B;
+        let gl = adapter(Backend::Gl, AMD, 0, DeviceType::Other);
+        let lavapipe = adapter(Backend::Vulkan, 0x10005, 0, DeviceType::Cpu);
+        let warp = adapter(Backend::Dx12, 0x1414, 0x8c, DeviceType::Cpu);
+        let linux = |listed: &[AdapterInfo]| backends_of(listed, None, None, Platform::Linux).0;
+        assert_eq!(linux(std::slice::from_ref(&gl)), B::VULKAN | B::GL);
+        assert_eq!(linux(&[lavapipe.clone(), gl.clone()]), B::VULKAN | B::GL);
+        assert_eq!(linux(&[]), B::VULKAN | B::GL);
+        let vm = [warp, gl.clone()];
+        assert_eq!(backends_of(&vm, None, None, Platform::Windows).0, B::VULKAN | B::DX12 | B::GL);
+        // A GPU of the platform's backends: OpenGL is not started.
+        let radv = adapter(Backend::Vulkan, AMD, 0x73a5, DeviceType::DiscreteGpu);
+        assert_eq!(linux(&[radv, gl]), B::VULKAN);
+        // Chosen and there, if only a software one: kept, as the pick keeps it.
+        assert_eq!(backends_of(&vm, None, Some(Backend::Dx12), Platform::Windows).0, B::DX12);
     }
 }
