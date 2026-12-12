@@ -655,7 +655,7 @@ fn reload_resources_reads_an_area_again_on_a_thread() {
         assert!(waited, "the area's textures are read again");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    h.run_steps(6);
+    settle(&mut h);
     h.state_mut().background_jobs = false;
     assert_eq!(h.state().area_views[&area].orbit, camera, "the camera stays");
     let again = view_picture(&mut h, area);

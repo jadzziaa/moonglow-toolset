@@ -429,9 +429,14 @@ fn the_lit_check_turns_the_game_s_shaders_off_where_they_draw_wrong() {
     // their threads, as in the desktop app: the frames until they are.
     // The lit check can end first, and a tile still waiting for its
     // textures is left out of the picture.)
+    // (Its read too, beside the window: until then nothing waits, and the
+    // view has no camera yet.)
     let drawn = |h: &Harness<'_, Moonglow>| h.state().viewport.as_ref().unwrap().renderer.drawn;
+    let unread = |h: &Harness<'_, Moonglow>| {
+        h.state().area_views[&area].orbit.is_none() || h.state().under_way().is_some()
+    };
     let started = std::time::Instant::now();
-    while drawn(&h).textures_pending > 0 || drawn(&h).game_pending > 0 {
+    while unread(&h) || drawn(&h).textures_pending > 0 || drawn(&h).game_pending > 0 {
         assert!(started.elapsed().as_secs() < 30, "never ready: {:?}", drawn(&h));
         std::thread::sleep(std::time::Duration::from_millis(5));
         h.step();
