@@ -411,7 +411,8 @@ leaves out spaces, as for every resource name.
 - If the module has a conversation of the new name, the window says so,
   and **Save** replaces it.
 
-It is one step, and you can undo it. To copy a conversation that is not
+It is one step, and you can undo it. Undo takes the editor back to the
+original, and Redo takes it to the copy again. To copy a conversation that is not
 open, use **Edit Copy…** in the [module tree](02-main-window.md#the-module-tree).
 Then set the copy as the creature's conversation on its Properties
 page.

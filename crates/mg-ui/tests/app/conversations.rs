@@ -1288,19 +1288,41 @@ fn deleting_conversation_lines_by_key_menu_and_button() {
     }
 }
 
-/// The Save Conversation As window's name field, `typed` over what it
-/// holds, then its button `press`.
-fn save_as(h: &mut Harness<'_, Moonglow>, typed: &str, press: &str) {
-    let window =
-        |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Window;
-    let w = h.get_all_by_label("Save Conversation As").find(window).expect("the window");
-    w.get_all_by_role(egui::accesskit::Role::TextInput)
+/// The Save Conversation As window.
+fn save_as_window<'h>(h: &'h Harness<'_, Moonglow>) -> egui_kittest::Node<'h> {
+    h.get_all_by_label("Save Conversation As")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::Window)
+        .expect("the window")
+}
+
+/// Types over what the window's name field holds.
+fn name_it(h: &mut Harness<'_, Moonglow>, typed: &str) {
+    save_as_window(h)
+        .get_all_by_role(egui::accesskit::Role::TextInput)
         .find(|n| n.accesskit_node().label().as_deref() != Some("Quick Open"))
         .unwrap()
         .type_text(typed);
     h.run_steps(2);
-    let w = h.get_all_by_label("Save Conversation As").find(window).unwrap();
-    w.get_by_label(press).click();
+}
+
+/// [`name_it`], then the window's button `press`.
+fn save_as(h: &mut Harness<'_, Moonglow>, typed: &str, press: &str) {
+    name_it(h, typed);
+    save_as_window(h).get_by_label(press).click();
+    settle(h);
+}
+
+/// The conversation editor open on `key`, and on no other of `others`.
+#[track_caller]
+fn editor_on(h: &Harness<'_, Moonglow>, key: ResKey, others: &[ResKey]) {
+    assert!(h.state().dock.find_tab(&Tab::Dialog(key)).is_some(), "the editor's on {key}");
+    for other in others {
+        assert!(h.state().dock.find_tab(&Tab::Dialog(*other)).is_none(), "not on {other}");
+    }
+}
+
+fn undo_redo(h: &mut Harness<'_, Moonglow>, action: mg_ui::Action) {
+    h.state_mut().actions.push(action);
     settle(h);
 }
 
@@ -1323,16 +1345,74 @@ fn save_conversation_as_copies_what_is_edited_and_leaves_the_original() {
     assert_eq!(dialog_lines(&mut h, copy), edited);
     assert_eq!(dialog_lines(&mut h, key), BRANCHING);
     assert_eq!(module_gff(&mut h, "talk", ResType::DLG).unwrap(), before);
-    // The copy's window has nothing to take back: its Cancel leaves it.
+    // One Undo step: the copy gone, the original edited again, and the
+    // editor back on it; Redo takes it to the copy again.
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    assert!(module_gff(&mut h, "talkcopyofthelon", ResType::DLG).is_none());
+    editor_on(&h, key, &[copy]);
+    assert_eq!(dialog_lines(&mut h, key), edited);
+    undo_redo(&mut h, mg_ui::Action::Redo);
+    editor_on(&h, copy, &[key]);
+    assert_eq!(dialog_lines(&mut h, copy), edited);
+    assert_eq!(dialog_lines(&mut h, key), BRANCHING);
+    // Back on the original, its Cancel is what it was before Save As.
+    undo_redo(&mut h, mg_ui::Action::Undo);
     h.get_by_label(mg_ui::dialog_view::CONVERSATION_HEADER).get_by_label("Cancel").click();
     settle(&mut h);
-    assert!(h.state().dock.find_tab(&Tab::Dialog(copy)).is_none());
-    assert_eq!(dialog_lines(&mut h, copy), edited);
-    // One Undo step: the copy gone, the original edited again.
-    h.state_mut().actions.push(mg_ui::Action::Undo);
+    assert!(h.state().dock.find_tab(&Tab::Dialog(key)).is_none());
+    assert_eq!(dialog_lines(&mut h, key), BRANCHING);
+}
+
+/// The copy's own window has nothing to take back: its Cancel leaves it.
+/// Undone with its editor closed and the original opened again, the
+/// copy's is closed and the original's is left alone by Redo.
+#[test]
+fn save_conversation_as_and_the_editors_closed_or_opened_again() {
+    let (mut h, key) = dialog_from_tree("ui-dialog-save-as-reopen", &branching_dialog());
+    let copy = ResKey::parse("copy", ResType::DLG).unwrap();
+    delete_line(&mut h, key, "Farewell. [END DIALOGUE]", 0, DeleteBy::Key);
+    let edited = dialog_lines(&mut h, key);
+    dialog_click(&mut h, "Save As…");
+    save_as(&mut h, "copy", "Save");
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Dialog(key)));
     settle(&mut h);
-    assert!(module_gff(&mut h, "talkcopyofthelon", ResType::DLG).is_none());
-    assert_eq!(dialog_lines(&mut h, key), edited);
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    editor_on(&h, key, &[copy]);
+    undo_redo(&mut h, mg_ui::Action::Redo);
+    editor_on(&h, key, &[copy]);
+    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Dialog(key)));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Dialog(copy)));
+    settle(&mut h);
+    h.get_by_label(mg_ui::dialog_view::CONVERSATION_HEADER).get_by_label("Cancel").click();
+    settle(&mut h);
+    assert_eq!(dialog_lines(&mut h, copy), edited);
+}
+
+/// A conversation only looked at (one of the game's) saved under another
+/// name is the module's, edited there; Undo goes back to looking at it.
+#[test]
+fn save_conversation_as_from_one_only_looked_at() {
+    let (mut h, _) = dialog_from_tree("ui-dialog-save-as-viewed", &branching_dialog());
+    h.state_mut()
+        .actions
+        .push(mg_ui::Action::CloseTab(Tab::Dialog(ResKey::parse("talk", ResType::DLG).unwrap())));
+    settle(&mut h);
+    let game = ResKey::parse("game_talk", ResType::DLG).unwrap();
+    let copy = ResKey::parse("mine", ResType::DLG).unwrap();
+    h.state_mut().ws.as_mut().unwrap().view(game, branching_dialog());
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Dialog(game)));
+    settle(&mut h);
+    dialog_click(&mut h, "Save As…");
+    save_as(&mut h, "mine", "Save");
+    editor_on(&h, copy, &[game]);
+    assert_eq!(dialog_lines(&mut h, copy), BRANCHING);
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&game), "the game's not taken");
+    delete_line(&mut h, copy, "Farewell. [END DIALOGUE]", 0, DeleteBy::Key);
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    editor_on(&h, game, &[copy]);
+    assert_eq!(dialog_lines(&mut h, game), BRANCHING);
+    assert!(module_gff(&mut h, "mine", ResType::DLG).is_none());
 }
 
 /// With the module saved while the window is open, the original is left
@@ -1376,7 +1456,10 @@ fn save_conversation_as_over_another_and_refused_names() {
     assert!(h.query_by_label("Save Conversation As").is_none());
     assert!(dialog_lines(&mut h, other).is_empty());
     dialog_click(&mut h, "Save As…");
-    save_as(&mut h, "other", "Save");
+    name_it(&mut h, "other");
+    assert!(h.query_by_label(taken).is_some(), "said before it is replaced");
+    save_as_window(&h).get_by_label("Save").click();
+    settle(&mut h);
     assert_eq!(dialog_lines(&mut h, other), BRANCHING);
     assert_eq!(dialog_lines(&mut h, key), BRANCHING);
     assert!(h.state().dock.find_tab(&Tab::Dialog(other)).is_some());

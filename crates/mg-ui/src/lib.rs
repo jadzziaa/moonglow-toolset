@@ -1044,6 +1044,9 @@ pub struct Moonglow {
     /// The conversation Save Conversation As is asking a name for, and
     /// the name typed.
     pub(crate) dialog_save_as: Option<(ResKey, String)>,
+    /// The conversations saved under another name, for Undo and Redo to
+    /// move their editors.
+    pub(crate) dialog_saves: Vec<dialog_view::SavedAs>,
     /// The New Script window's name.
     pub new_script: Option<String>,
     pub script_wizard: Option<script_wizard::ScriptWizard>,
@@ -2084,6 +2087,7 @@ impl Moonglow {
             nui_widened: HashMap::new(),
             script_save_as: None,
             dialog_save_as: None,
+            dialog_saves: Vec::new(),
             script_picker: None,
             script_names: None,
             untitled: HashMap::new(),
@@ -5926,6 +5930,7 @@ impl Moonglow {
         self.new_script = None;
         self.script_save_as = None;
         self.dialog_save_as = None;
+        self.dialog_saves.clear();
         self.update_draft = None;
         self.palette_delete = None;
         self.delete_found = None;
@@ -6609,6 +6614,9 @@ impl Moonglow {
                     Ok(Some(label)) => {
                         talk_typed::stepped(self, action == Action::Redo, depth);
                         blueprint::follow::retarget(self, followed);
+                        if let Some(step) = step {
+                            dialog_view::save_as_stepped(self, step, redo);
+                        }
                         // (A script's editor reads its text again where
                         // the step changed it; one with unsaved text
                         // keeps it, as it does when its file changes.)

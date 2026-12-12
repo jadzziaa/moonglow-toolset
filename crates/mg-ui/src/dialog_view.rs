@@ -1339,6 +1339,54 @@ fn follow_view(
     }
 }
 
+/// A Save Conversation As, kept by its step of Undo.
+pub(crate) struct SavedAs {
+    step: u64,
+    from: ResKey,
+    to: ResKey,
+    /// What `from`'s window had changed, for its Cancel.
+    window: Option<crate::blueprint::WindowChanges>,
+    /// Undo moved the editor back to `from`: Redo moves it again.
+    moved: bool,
+}
+
+/// Moves the conversation editor on `was`, with its view, to `now`.
+fn move_editor(app: &mut Moonglow, was: ResKey, now: ResKey) {
+    for (_, tab) in app.dock.iter_all_tabs_mut() {
+        if *tab == Tab::Dialog(was) {
+            *tab = Tab::Dialog(now);
+        }
+    }
+    if let Some(view) = app.dialog_views.remove(&was) {
+        app.dialog_views.insert(now, view);
+    }
+    app.dialog_keys = Some(now);
+}
+
+/// Undo or Redo of `step`: where it is a Save Conversation As, its editor
+/// goes back to the original (with what its Cancel took back then), or to
+/// the copy again.
+pub(crate) fn save_as_stepped(app: &mut Moonglow, step: u64, redo: bool) {
+    let Some(at) = app.dialog_saves.iter().position(|s| s.step == step) else { return };
+    let SavedAs { from, to, ref window, moved, .. } = app.dialog_saves[at];
+    let window = window.clone();
+    let (was, now) = if redo { (from, to) } else { (to, from) };
+    let open = |app: &Moonglow, key| app.dock.find_tab(&Tab::Dialog(key)).is_some();
+    let moves = (!redo || moved) && open(app, was) && !open(app, now);
+    app.dialog_saves[at].moved = !redo && moves;
+    if moves {
+        move_editor(app, was, now);
+        if !redo && let Some(changes) = window {
+            app.properties_changed.insert((from, GffPath::root()), changes);
+        } else {
+            app.properties_changed.remove(&(from, GffPath::root()));
+        }
+    } else if !redo && app.ws.as_ref().is_some_and(|ws| !ws.module.contains(&to)) {
+        // (The original open already: the copy's editor has nothing left.)
+        crate::tabs::close_tabs(&mut app.dock, |t| *t != Tab::Dialog(to));
+    }
+}
+
 /// What the header asked for that the editor does ([`header`]).
 #[derive(Default)]
 struct HeaderAsked {
@@ -4522,7 +4570,13 @@ impl Moonglow {
     /// (as its Cancel would), in one Undo step, and the editor moves on to
     /// the copy.
     fn save_conversation_as(&mut self, from: ResKey, to: ResKey) {
-        let Some(data) = self.copy_source(from) else { return };
+        // (One only looked at is not the module's: as the editor shows it.)
+        let Some(ws) = &mut self.ws else { return };
+        let data = match ws.is_viewed(&from) {
+            true => ws.doc(&from).ok().and_then(|g| g.to_bytes().ok()),
+            false => self.copy_source(from),
+        };
+        let Some(data) = data else { return };
         let window = (from, GffPath::root());
         let mut edits = vec![Edit::SetResource { key: to, data: Some(data) }];
         // (Saved with the window open: back to what is on disk, which the
@@ -4538,20 +4592,15 @@ impl Moonglow {
         if let Err(e) = self.apply(Command::new(format!("Save {from} as {to}"), edits)) {
             return self.log.error(e.to_string());
         }
-        self.properties_changed.remove(&window);
+        let changes = self.properties_changed.remove(&window);
         self.properties_changed.remove(&(to, GffPath::root()));
+        if let Some(step) = self.ws.as_ref().and_then(|ws| ws.last_step()) {
+            self.dialog_saves.push(SavedAs { step, from, to, window: changes, moved: false });
+        }
         // (The one replaced, open in an editor of its own: this one takes
         // its place.)
         crate::tabs::close_tabs(&mut self.dock, |t| *t != Tab::Dialog(to));
-        for (_, tab) in self.dock.iter_all_tabs_mut() {
-            if *tab == Tab::Dialog(from) {
-                *tab = Tab::Dialog(to);
-            }
-        }
-        if let Some(view) = self.dialog_views.remove(&from) {
-            self.dialog_views.insert(to, view);
-        }
-        self.dialog_keys = Some(to);
+        move_editor(self, from, to);
         self.log.info(format!("Saved {from} as {to}"));
     }
 
