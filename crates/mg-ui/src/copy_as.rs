@@ -51,7 +51,7 @@ fn resref_field(t: ResType) -> Option<&'static str> {
 
 impl Moonglow {
     /// A resource's bytes: the module's as it is now, else the game's.
-    fn copy_source(&mut self, key: ResKey) -> Option<Vec<u8>> {
+    pub(crate) fn copy_source(&mut self, key: ResKey) -> Option<Vec<u8>> {
         let ws = self.ws.as_mut()?;
         ws.flush().ok()?;
         let own = ws.module.get(&key).map(<[u8]>::to_vec);

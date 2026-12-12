@@ -1031,6 +1031,7 @@ mod tests {
                     ),
                 ],
                 opening: false,
+                saved: false,
             },
         );
         let moved = Followed {

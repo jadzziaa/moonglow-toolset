@@ -734,7 +734,7 @@ fn records_naming_the_old_bottom_pane_read_without_error() {
 }
 
 /// The conversation header's controls, in their order.
-const DIALOG_CONTROLS: [&str; 15] = [
+const DIALOG_CONTROLS: [&str; 16] = [
     "Add",
     "Copy",
     "Cut",
@@ -747,6 +747,7 @@ const DIALOG_CONTROLS: [&str; 15] = [
     "Collapse All",
     "Highlight",
     "Scripts",
+    "Save As…",
     "Export",
     "Import Lines…",
     "Test",

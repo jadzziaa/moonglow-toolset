@@ -6393,6 +6393,13 @@ fn conversation_and_factions_in_both_themes() {
         let theme = if light { "light" } else { "dark" };
         shoot_in(&mut h, &dir, &format!("conversation-{theme}"), light);
         if !light {
+            h.get_by_label(mg_ui::dialog_view::CONVERSATION_HEADER)
+                .get_by_label("Save As…")
+                .click();
+            h.run_steps(5);
+            shoot_in(&mut h, &dir, "conversation-save-as", light);
+            h.key_press(egui::Key::Escape);
+            h.run_steps(5);
             narrow(&mut h, &mg_ui::Tab::Dialog(dlg));
             shoot_in(&mut h, &dir, "conversation-narrow", light);
         }

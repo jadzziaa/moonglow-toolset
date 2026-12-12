@@ -4413,6 +4413,14 @@ pub(crate) fn place_cursor(ui: &egui::Ui, field: &egui::Response, at: usize) {
     state.store(ui.ctx(), field.id);
 }
 
+/// Selects all of a text field's `len` characters, from the next frame.
+fn select_all(ui: &egui::Ui, field: &egui::Response, len: usize) {
+    let mut state = egui::TextEdit::load_state(ui.ctx(), field.id).unwrap_or_default();
+    let (a, b) = (egui::text::CCursor::new(0), egui::text::CCursor::new(len));
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(a, b)));
+    state.store(ui.ctx(), field.id);
+}
+
 /// Whether a field is shown for the first time (since it was last away):
 /// [`autofocus`] focuses it then.
 fn first_shown(ui: &egui::Ui, field: &egui::Response) -> bool {
@@ -4434,6 +4442,9 @@ pub(crate) struct NameWindow<'a> {
     pub taken: &'a str,
     /// One of the name is replaced (said as a warning), not refused.
     pub replaces: bool,
+    /// The resource being saved under another name: its own name is no
+    /// warning, and is selected as the window opens, to be typed over.
+    pub own: Option<ResKey>,
     /// The button that takes the name ("Create", "Save").
     pub button: &'a str,
 }
@@ -4469,13 +4480,16 @@ impl NameWindow<'_> {
                     place_cursor(ui, &field, naming.before().chars().count());
                 }
             }
+            if self.own.is_some() && first_shown(ui, &field) {
+                select_all(ui, &field, name.chars().count());
+            }
             autofocus(ui, &field);
             let key = mg_core::ResRef::from_str(name.trim())
                 .ok()
                 .filter(|r| !r.is_empty())
                 .map(|r| ResKey::new(r, self.restype));
             let exists = key.is_some_and(|k| module.is_some_and(|m| m.contains(&k)));
-            if exists {
+            if exists && key != self.own {
                 let color = match self.replaces {
                     true => ui.visuals().warn_fg_color,
                     false => ui.visuals().error_fg_color,

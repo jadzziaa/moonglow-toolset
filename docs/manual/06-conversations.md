@@ -129,13 +129,13 @@ At its left, the header has **Add** with its word. Then it has Copy, Cut,
 Paste, Paste As Link, and Delete, then Move Up and Move Down, and then
 Expand All and Collapse All, as icons. The tooltip of each icon names it.
 At its right, the header has the five highlights, **Scripts**,
-**Export**, **Import Lines…**, and **Test**. At its end, the header has
+**Save As…**, **Export**, **Import Lines…**, and **Test**. At its end, the header has
 **OK** and **Cancel**. OK closes the conversation and keeps its changes.
 Cancel sets back what changed since you opened the conversation, as one
 Undo step. If the editor is too narrow for all of the commands, the
 header makes room in this order:
 
-1. Add, Scripts, Export, Import Lines…, and Test lose their words. Each
+1. Add, Scripts, Save As…, Export, Import Lines…, and Test lose their words. Each
    becomes an icon, and its tooltip names it.
 2. Then the commands go into **More**, at the header's end. The commands
    of the left group go first, from the group's end (Collapse All first).
@@ -153,6 +153,7 @@ size, whatever text size Options › Conversation Editor gives the lines.
 | Move Up and Move Down (Alt+Up, Alt+Down) | Moves the selected line up or down among the lines of its parent. This order is the order in which the game tries a speaker's lines. It is also the order in which the game lists a player's replies. |
 | Delete | Deletes the selected line and everything under it. On a link, deletes only the link. |
 | Expand All, Collapse All | Opens or closes the whole tree. |
+| Save As… | Saves the conversation under another name (see below). |
 | Export | Writes the conversation as plain text, CSV, Twine, or Ink (see below). |
 | Import Lines… | Reads back the text of an edited CSV export. |
 | Comments, Actions, Quests, Animations, Sounds | Highlights the lines that have a comment, an action script, a journal update, an animation, or a sound. |
@@ -392,6 +393,28 @@ languages, the row of each language has its own **Token…**. Its list
 resizes with its window. A token goes in where the caret was last in the
 text, in place of the selected text. If the caret was never in the text,
 the token goes in at the end.
+
+## Saving a conversation under another name
+
+**Save As…** makes a copy of the conversation that is open, under a name
+that you give. Use it to make a changed copy of a conversation, for
+example for a copy of a creature. The name field starts with the name of
+the conversation, selected, so that you can type the new name over it.
+A name has at most 16 characters. Moonglow makes letters lower case and
+leaves out spaces, as for every resource name.
+
+- The copy has the conversation as you see it, with your changes.
+- The editor then shows the copy.
+- The original conversation loses the changes that you made since you
+  opened it, as with **Cancel**. If you saved the module while the
+  conversation was open, the original stays as you saved it.
+- If the module has a conversation of the new name, the window says so,
+  and **Save** replaces it.
+
+It is one step, and you can undo it. To copy a conversation that is not
+open, use **Edit Copy…** in the [module tree](02-main-window.md#the-module-tree).
+Then set the copy as the creature's conversation on its Properties
+page.
 
 ## Writing conversations elsewhere
 

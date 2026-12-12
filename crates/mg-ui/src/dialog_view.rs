@@ -1352,6 +1352,7 @@ struct HeaderAsked {
     down: bool,
     expand: bool,
     collapse: bool,
+    save_as: bool,
     export: Option<mg_module::dialog_io::Format>,
     import: bool,
     test: bool,
@@ -1464,6 +1465,10 @@ fn header(
         )
         .right(Item::separator())
         .right(
+            Item::button(icon::SAVE_AS, "Save As…")
+                .tip("Save the conversation under another name and edit that one"),
+        )
+        .right(
             Item::menu(Some(icon::EXPORT), "Export", formats)
                 .words_icon(true)
                 .tip("Export the lines as plain text, CSV, Twine or Ink"),
@@ -1481,6 +1486,7 @@ fn header(
     HeaderAsked {
         add: out.clicked("Add"),
         copy: out.clicked("Copy"),
+        save_as: out.clicked("Save As…"),
         cut: out.clicked("Cut"),
         paste: out.clicked("Paste"),
         paste_link: out.clicked("Paste As Link"),
@@ -1797,6 +1803,9 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
             }
             Err(e) => app.log.error(format!("{}: {e}", path.display())),
         }
+    }
+    if h.save_as {
+        app.dialog_save_as = Some((key, key.resref.to_string()));
     }
     if h.test {
         view.test = Some(Vec::new());
@@ -4269,6 +4278,31 @@ pub(crate) fn new_file() -> Vec<u8> {
 
 /// The New Conversation window.
 pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
+    if let Some((from, mut name)) = app.dialog_save_as.clone() {
+        let window = NameWindow {
+            new: false,
+            title: "Save Conversation As",
+            label: "New name (up to 16 characters)",
+            restype: ResType::DLG,
+            taken: "The module has a conversation of this name; it will be replaced.",
+            replaces: true,
+            own: Some(from),
+            button: "Save",
+        };
+        let module = app.ws.as_ref().map(|w| &w.module);
+        app.dialog_save_as = match window.show(ui.ctx(), module, &mut name) {
+            Named::Open => Some((from, name)),
+            Named::Cancelled => None,
+            Named::Chosen(to) => {
+                // (Its own name: what the workspace holds is what there is.)
+                if to != from {
+                    app.save_conversation_as(from, to);
+                }
+                None
+            }
+        };
+    }
+
     use crate::widgets::{NameWindow, Named};
     let Some(mut name) = app.new_dialog.clone() else { return };
     let window = NameWindow {
@@ -4278,6 +4312,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
         restype: ResType::DLG,
         taken: "The module already has a conversation of this name.",
         replaces: false,
+        own: None,
         button: "Create",
     };
     let module = app.ws.as_ref().map(|w| &w.module);
@@ -4482,6 +4517,44 @@ fn search_pane(
 }
 
 impl Moonglow {
+    /// Save Conversation As (Aurora's Save As): the conversation as it is
+    /// now is written as `to`, `from` is set back as its window found it
+    /// (as its Cancel would), in one Undo step, and the editor moves on to
+    /// the copy.
+    fn save_conversation_as(&mut self, from: ResKey, to: ResKey) {
+        let Some(data) = self.copy_source(from) else { return };
+        let window = (from, GffPath::root());
+        let mut edits = vec![Edit::SetResource { key: to, data: Some(data) }];
+        // (Saved with the window open: back to what is on disk, which the
+        // next save then leaves as it is.)
+        if self.properties_changed.get(&window).is_some_and(|c| c.saved) {
+            if let Some(on_disk) = self.ws.as_ref().and_then(|ws| ws.saved().get(&from)) {
+                edits.push(Edit::SetResource { key: from, data: Some(on_disk.to_vec()) });
+            }
+        } else if let Some(mut back) = crate::blueprint::cancel_command(self, &window, false) {
+            back.edits.retain(|e| *e.key() == from);
+            edits.append(&mut back.edits);
+        }
+        if let Err(e) = self.apply(Command::new(format!("Save {from} as {to}"), edits)) {
+            return self.log.error(e.to_string());
+        }
+        self.properties_changed.remove(&window);
+        self.properties_changed.remove(&(to, GffPath::root()));
+        // (The one replaced, open in an editor of its own: this one takes
+        // its place.)
+        crate::tabs::close_tabs(&mut self.dock, |t| *t != Tab::Dialog(to));
+        for (_, tab) in self.dock.iter_all_tabs_mut() {
+            if *tab == Tab::Dialog(from) {
+                *tab = Tab::Dialog(to);
+            }
+        }
+        if let Some(view) = self.dialog_views.remove(&from) {
+            self.dialog_views.insert(to, view);
+        }
+        self.dialog_keys = Some(to);
+        self.log.info(format!("Saved {from} as {to}"));
+    }
+
     /// Brings conversation `key`'s Search to the front as Find (Ctrl+F)
     /// does, from the next frame ([`search_forward`]). For the window's
     /// tests.

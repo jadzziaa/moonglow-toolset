@@ -495,6 +495,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
         restype: ResType::JUI,
         taken: "The module already has a NUI window of this name.",
         replaces: false,
+        own: None,
         button: "Create",
     };
     let module = app.ws.as_ref().map(|w| &w.module);

@@ -1288,6 +1288,100 @@ fn deleting_conversation_lines_by_key_menu_and_button() {
     }
 }
 
+/// The Save Conversation As window's name field, `typed` over what it
+/// holds, then its button `press`.
+fn save_as(h: &mut Harness<'_, Moonglow>, typed: &str, press: &str) {
+    let window =
+        |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Window;
+    let w = h.get_all_by_label("Save Conversation As").find(window).expect("the window");
+    w.get_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|n| n.accesskit_node().label().as_deref() != Some("Quick Open"))
+        .unwrap()
+        .type_text(typed);
+    h.run_steps(2);
+    let w = h.get_all_by_label("Save Conversation As").find(window).unwrap();
+    w.get_by_label(press).click();
+    settle(h);
+}
+
+/// Save As writes the conversation as edited under the new name, which the
+/// editor goes on with, and sets the original back as its window found it,
+/// in one Undo step (Aurora's Save As; a builder's request).
+#[test]
+fn save_conversation_as_copies_what_is_edited_and_leaves_the_original() {
+    let (mut h, key) = dialog_from_tree("ui-dialog-save-as", &branching_dialog());
+    let before = module_gff(&mut h, "talk", ResType::DLG).unwrap();
+    delete_line(&mut h, key, "Farewell. [END DIALOGUE]", 0, DeleteBy::Key);
+    let edited = dialog_lines(&mut h, key);
+    assert_ne!(edited, BRANCHING);
+    dialog_click(&mut h, "Save As…");
+    // (Cut to a ResRef as Aurora's: lower case, no spaces, 16.)
+    save_as(&mut h, "Talk Copy of the long name", "Save");
+    let copy = ResKey::parse("talkcopyofthelon", ResType::DLG).unwrap();
+    assert!(h.state().dock.find_tab(&Tab::Dialog(copy)).is_some(), "the editor's on the copy");
+    assert!(h.state().dock.find_tab(&Tab::Dialog(key)).is_none());
+    assert_eq!(dialog_lines(&mut h, copy), edited);
+    assert_eq!(dialog_lines(&mut h, key), BRANCHING);
+    assert_eq!(module_gff(&mut h, "talk", ResType::DLG).unwrap(), before);
+    // The copy's window has nothing to take back: its Cancel leaves it.
+    h.get_by_label(mg_ui::dialog_view::CONVERSATION_HEADER).get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(h.state().dock.find_tab(&Tab::Dialog(copy)).is_none());
+    assert_eq!(dialog_lines(&mut h, copy), edited);
+    // One Undo step: the copy gone, the original edited again.
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert!(module_gff(&mut h, "talkcopyofthelon", ResType::DLG).is_none());
+    assert_eq!(dialog_lines(&mut h, key), edited);
+}
+
+/// With the module saved while the window is open, the original is left
+/// as saved, not as the window found it.
+#[test]
+fn save_conversation_as_leaves_the_original_as_the_module_was_saved() {
+    let (mut h, key) = dialog_from_tree("ui-dialog-save-as-saved", &branching_dialog());
+    delete_line(&mut h, key, "Farewell. [END DIALOGUE]", 0, DeleteBy::Key);
+    let saved = dialog_lines(&mut h, key);
+    h.state_mut().actions.push(mg_ui::Action::Save);
+    settle(&mut h);
+    delete_line(&mut h, key, "Bye. [END DIALOGUE]", 0, DeleteBy::Key);
+    let edited = dialog_lines(&mut h, key);
+    dialog_click(&mut h, "Save As…");
+    save_as(&mut h, "copy", "Save");
+    let copy = ResKey::parse("copy", ResType::DLG).unwrap();
+    assert_eq!(dialog_lines(&mut h, copy), edited);
+    assert_eq!(dialog_lines(&mut h, key), saved);
+}
+
+/// Save As a name the module has says it is replaced, and replaces it; a
+/// name of nothing is refused; its own name, or Cancel, changes nothing.
+#[test]
+fn save_conversation_as_over_another_and_refused_names() {
+    let (mut h, key) = dialog_from_tree("ui-dialog-save-as-taken", &branching_dialog());
+    let other = ResKey::parse("other", ResType::DLG).unwrap();
+    let data = mg_module::dialog::new_dialog().to_bytes().unwrap();
+    let edit = mg_edit::Edit::SetResource { key: other, data: Some(data) };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Other", vec![edit])));
+    settle(&mut h);
+    let taken = "The module has a conversation of this name; it will be replaced.";
+    dialog_click(&mut h, "Save As…");
+    assert!(h.query_by_label(taken).is_none(), "its own name is not another's");
+    save_as(&mut h, "talk", "Save");
+    assert_eq!(dialog_lines(&mut h, key), BRANCHING);
+    dialog_click(&mut h, "Save As…");
+    save_as(&mut h, "!! ??", "Save");
+    assert!(h.query_by_label("Save Conversation As").is_some(), "Save refused: no name");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label("Save Conversation As").is_none());
+    assert!(dialog_lines(&mut h, other).is_empty());
+    dialog_click(&mut h, "Save As…");
+    save_as(&mut h, "other", "Save");
+    assert_eq!(dialog_lines(&mut h, other), BRANCHING);
+    assert_eq!(dialog_lines(&mut h, key), BRANCHING);
+    assert!(h.state().dock.find_tab(&Tab::Dialog(other)).is_some());
+}
+
 /// Deleting lines one after another as the lines left are numbered anew,
 /// down to the last; a selection the tree no longer has (redone under it)
 /// is let go; Delete with nothing selected does nothing.

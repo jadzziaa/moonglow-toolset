@@ -4430,6 +4430,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
             restype: ResType::NSS,
             taken: "The module has a script of this name; it will be replaced.",
             replaces: true,
+            own: None,
             button: "Save",
         };
         let module = app.ws.as_ref().map(|w| &w.module);
@@ -4462,6 +4463,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
             restype: ResType::NSS,
             taken: "The module already has a script of this name.",
             replaces: false,
+            own: None,
             button: "Create",
         };
         let module = app.ws.as_ref().map(|w| &w.module);

@@ -1041,6 +1041,9 @@ pub struct Moonglow {
     pub(crate) nui_widened: HashMap<ResKey, (egui::Rect, egui::Rect, Option<egui::Pos2>)>,
     /// The Save Script As window: the script and the new name.
     pub(crate) script_save_as: Option<(ResKey, String)>,
+    /// The conversation Save Conversation As is asking a name for, and
+    /// the name typed.
+    pub(crate) dialog_save_as: Option<(ResKey, String)>,
     /// The New Script window's name.
     pub new_script: Option<String>,
     pub script_wizard: Option<script_wizard::ScriptWizard>,
@@ -2080,6 +2083,7 @@ impl Moonglow {
             nui_checks_forward: Vec::new(),
             nui_widened: HashMap::new(),
             script_save_as: None,
+            dialog_save_as: None,
             script_picker: None,
             script_names: None,
             untitled: HashMap::new(),
@@ -5921,6 +5925,7 @@ impl Moonglow {
         self.new_dialog_for = None;
         self.new_script = None;
         self.script_save_as = None;
+        self.dialog_save_as = None;
         self.update_draft = None;
         self.palette_delete = None;
         self.delete_found = None;
@@ -7222,6 +7227,7 @@ impl Moonglow {
         let module_saved = result.is_ok();
         match result {
             Ok(()) => {
+                self.properties_changed.values_mut().for_each(|c| c.saved = true);
                 let path = self.module_path().unwrap_or_default();
                 self.log.info(format!("Saved {}", path.display()));
                 self.settings.remember_saved(&path);

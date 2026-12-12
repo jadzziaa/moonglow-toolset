@@ -87,6 +87,9 @@ pub struct WindowChanges {
     /// Noted before the window opened (a blueprint just made,
     /// [`note_made`]): kept while it is about to, until it is drawn.
     pub opening: bool,
+    /// The module was saved with these changes in it: Save Conversation
+    /// As sets the original back to what was saved, not before them.
+    pub saved: bool,
 }
 
 /// A thing a window changed, as it was before the window's first change
@@ -190,9 +193,13 @@ pub(crate) fn note_command(
                 (key, path, list)
             }
             Edit::SetResource { key, .. } => {
-                let entry = app.properties_changed.entry(first.clone()).or_insert_with(|| {
-                    WindowChanges { tab: tab.clone(), was: Vec::new(), opening: false }
-                });
+                let entry =
+                    app.properties_changed.entry(first.clone()).or_insert_with(|| WindowChanges {
+                        tab: tab.clone(),
+                        was: Vec::new(),
+                        opening: false,
+                        saved: false,
+                    });
                 if !entry.was.iter().any(|w| matches!(w, Was::Resource(k, _) if k == key)) {
                     // (As the open documents have it, not as last saved.)
                     let _ = ws.flush();
@@ -213,6 +220,7 @@ pub(crate) fn note_command(
             tab: tab.clone(),
             was: Vec::new(),
             opening: false,
+            saved: false,
         });
         let known = |w: &Was| match w {
             Was::Field(wk, wp, wl, _) => wk == k && *wp == at && *wl == field,
@@ -289,7 +297,11 @@ pub(crate) fn but_for(cmd: &Command, kept: &[ResKey]) -> Command {
 /// it was: `None` with nothing to set back. With `all`, every field the
 /// window changed whatever it holds now: a change asked for this frame is
 /// not made yet, and is to be set back once it is.
-fn cancel_command(app: &mut Moonglow, first: &(ResKey, GffPath), all: bool) -> Option<Command> {
+pub(crate) fn cancel_command(
+    app: &mut Moonglow,
+    first: &(ResKey, GffPath),
+    all: bool,
+) -> Option<Command> {
     let changes = app.properties_changed.get(first)?;
     let ws = app.ws.as_mut()?;
     if changes.was.iter().any(|w| matches!(w, Was::Resource(..))) {
