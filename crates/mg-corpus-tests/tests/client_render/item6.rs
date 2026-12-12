@@ -56,7 +56,13 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 /// The word that allows the client's start.
-const GO: &str = "item-6-start-1";
+const GO: &str = "item-6-start-3";
+/// Whether D is judged. Start 3 (the owner's "Item 6 start 2: Q1 A")
+/// judges B and C alone: D's cards stay in the scene and its view is still
+/// drawn, so B's and C's are as registered at 5fa146c82, but neither D's
+/// readings nor its gate (P5 "kept") nor its camera count. D's question has
+/// a paper of its own.
+const D_JUDGED: bool = false;
 /// The area: item 5's city tileset, lit as item 5 lit it (white ambient
 /// light, no sun, no tile lights).
 const TILESET: &str = "tcn01";
@@ -1010,7 +1016,7 @@ enum Verdict {
 fn judge(l: &Layout, pics: &Pictures, pred: &Predictions) -> (Verdict, Vec<String>) {
     let mut lines = Vec::new();
     let mut void: Vec<String> = Vec::new();
-    for (k, v) in VIEWS.iter().enumerate() {
+    for (k, v) in VIEWS.iter().enumerate().filter(|(_, v)| D_JUDGED || v.paper != 'D') {
         let vl = &l.views[k];
         for (j, img) in pics[k].iter().enumerate() {
             match markers_check(img, vl) {
@@ -1078,6 +1084,14 @@ fn judge(l: &Layout, pics: &Pictures, pred: &Predictions) -> (Verdict, Vec<Strin
         void.push("C's control is not (b)".into());
     }
     // D.
+    if !D_JUDGED {
+        lines.push("D: not judged in this start".into());
+        return if void.is_empty() {
+            (Verdict::Judged, lines)
+        } else {
+            (Verdict::Void(void.join("; ")), lines)
+        };
+    }
     let vl = l.of('D');
     let d = &pics[2];
     let mut p5 = None;
@@ -1666,6 +1680,13 @@ fn hex(d: &[u8]) -> String {
 fn register(l: &Layout, game: Option<&GameData>) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# Item 6, start 1: papers B, C and D (the GO word {GO})\n");
+    if !D_JUDGED {
+        let _ = writeln!(
+            s,
+            "start 3: B and C judged alone; D's cards and view stay as registered, \
+             its readings, gate and camera not judged\n"
+        );
+    }
     let _ = writeln!(
         s,
         "picture {}x{}, camera Camera::game(feet, facing, distance, pitch, focus {FOCUS}, fov {FOV})",
@@ -2309,7 +2330,7 @@ fn item6_self_test() {
         if w.get(&format!("C {C_TEST}")).map(String::as_str) != Some(c.word()) {
             failures.push(format!("C {c:?}: {:?}", w.get(&format!("C {C_TEST}"))));
         }
-        for name in D_CARDS {
+        for name in D_CARDS.iter().copied().filter(|_| D_JUDGED) {
             let want = if name == "P1" { DRead::NoDifference } else { d_way(name) };
             if w.get(&format!("D {name}")).map(String::as_str) != Some(want.word()) {
                 failures.push(format!("D {name}: {:?}", w.get(&format!("D {name}"))));
@@ -2398,7 +2419,7 @@ fn item6_self_test() {
             },
         ),
     ];
-    for (what, doc) in &gates {
+    for (what, doc) in gates.iter().filter(|(w, _)| D_JUDGED || *w != "P5 dropped") {
         if !matches!(judged(doc).0, Verdict::Void(_)) {
             failures.push(format!("{what}: not void"));
         }
@@ -2406,7 +2427,7 @@ fn item6_self_test() {
     // Shifted pictures, and another view's picture, are refused.
     let good = Doctor { b: &b_way, c: CRead::A, c_control: CRead::B, d: &d_way };
     let pics = doctored(&l, &pred, &good);
-    for k in 0..3 {
+    for k in 0..if D_JUDGED { 3 } else { 2 } {
         for s in SHIFTS {
             let mut p = pics.clone();
             p[k][1] = shifted(&p[k][1], s);
