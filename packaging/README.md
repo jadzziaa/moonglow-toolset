@@ -65,10 +65,9 @@ The application ID is `io.github.moonglow_toolset.Moonglow`. On macOS, it
 is `io.github.moonglow-toolset.Moonglow`, because bundle IDs take no
 underscores. The ID names the desktop entry, the icon, the AppStream
 component, and the Wayland app ID (`APP_ID` in
-`apps/moonglow/src/main.rs`). Change them together. The ID is provisional
-until the project has a public home. The missing homepage in the
-AppStream metadata is also provisional (`appstreamcli validate` warns
-about it).
+`apps/moonglow/src/main.rs`). Change them together. The AppStream metadata
+uses the [project repository](https://github.com/jadzziaa/moonglow-toolset)
+as its homepage.
 
 ## Signing a release
 

@@ -22,6 +22,7 @@
       of Neverwinter Nights: Enhanced Edition.
     </p>
   </description>
+  <url type="homepage">https://github.com/jadzziaa/moonglow-toolset</url>
   <launchable type="desktop-id">io.github.moonglow_toolset.Moonglow.desktop</launchable>
   <provides>
     <binary>moonglow</binary>
@@ -45,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.25.0" date="2026-12-13">
+      <description>
+        <p>The creature editor shows how equipment affects combat numbers.
+        You can keep objects on the floor as you drag them or move placeables
+        beyond the edge of an area. The script editor can open an untitled
+        script.</p>
+        <p>You can widen the Right Dock in narrow windows and scroll to the
+        last item in a Backpack. See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.24.0" date="2026-12-12">
       <description>
         <p>Every context menu opens from the keyboard with Shift+F10 or the
