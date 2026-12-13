@@ -28,7 +28,7 @@ const NOTES: [(Align2, Icon, &str); 4] = [
         Icon::ChevronLeft,
         "Tools: what a click in the view does. One tool at a time.",
     ),
-    (Align2::LEFT_TOP, Icon::ChevronUp, "The tool in hand, by name, and its settings"),
+    (Align2::LEFT_TOP, Icon::ChevronUp, "Settings for the selected tool"),
     (
         Align2::RIGHT_TOP,
         Icon::ChevronUp,

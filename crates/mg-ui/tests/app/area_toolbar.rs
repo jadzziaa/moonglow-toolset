@@ -56,9 +56,12 @@ fn a_right_click_on_the_header_gives_the_control_s_menu() {
     assert!(menu_has(&h, "Hide Paint"), "Paint's menu");
     h.key_press(egui::Key::Escape);
     settle(&mut h);
-    // The row where no control is: the middle of the wide row.
+    // The row where no control is: between the tools and Show.
     let row = mg_uikit::header::records(&h.ctx, AREA_HEADER)[0].row;
-    let empty = egui::pos2(row.center().x, row.center().y);
+    let header = h.get_by_label(AREA_HEADER);
+    let left = header.get_by_label("Stick to Ground").rect().right();
+    let right = header.get_by_label("Show").rect().left();
+    let empty = egui::pos2((left + right) * 0.5, row.center().y);
     let over = |h: &Harness<'_, Moonglow>| {
         h.get_by_label(AREA_HEADER)
             .query_all(egui_kittest::kittest::by())

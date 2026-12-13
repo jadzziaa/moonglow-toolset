@@ -6915,6 +6915,7 @@ fn area_header_narrow() {
     h.get_by_label("Area header").get_by_label("Stick to Ground").click();
     h.run_steps(2);
     popover(&mut h, "Lighting", "area-header-lighting");
+    popover(&mut h, "Scene", "area-header-scene");
     popover(&mut h, "Overlays", "area-header-overlays");
     popover(&mut h, "Audio", "area-header-audio");
     popover(&mut h, "More", "area-header-more");
@@ -6933,6 +6934,17 @@ fn area_header_narrow() {
     h.set_size(egui::vec2(3000.0, 700.0));
     h.run_steps(6);
     shoot(&mut h, &dir, "area-header-wide");
+    h.set_size(egui::vec2(900.0, 840.0));
+    h.state_mut().paint = true;
+    h.run_steps(6);
+    popover(&mut h, "Brush", "area-header-compact-brush");
+    h.state_mut().paint = false;
+    h.state_mut().settings.ui_scale = Some(200);
+    h.set_size(egui::vec2(2400.0, 1500.0));
+    h.run_steps(6);
+    h.get_by_label("Area header").get_by_label("Use Area Lighting").click();
+    h.run_steps(4);
+    popover(&mut h, "Shadows", "area-header-suspended");
 }
 
 /// The area header and the tool shelf with each tool in hand (Select
@@ -7254,7 +7266,7 @@ fn area_header_held_menus() {
 /// columns): the row's width, where each item went, each part's width,
 /// and the room left between the groups, written to `widths.txt`; the
 /// row cropped (the whole row, and the right group at twice the size,
-/// split where it is long, to read on a phone), dark, and 3440 light.
+/// split where it is long, to read on a phone), in both themes.
 /// In `target/test-output/screens-toolbar/`.
 #[test]
 #[ignore]
@@ -7297,7 +7309,14 @@ fn area_header_toolbar_widths() {
         let node = h.get_by_label(header);
         node.query_all_by_label(name).next().map(|n| n.rect())
     };
-    let cases: [(f32, bool); 9] = [
+    h.state_mut().settings.snapping.grid = 25;
+    h.state_mut().settings.snapping.angle = 180;
+    let cases: [(f32, bool); 14] = [
+        (420.0, false),
+        (520.0, false),
+        (600.0, false),
+        (725.0, false),
+        (900.0, false),
         (1280.0, false),
         (1600.0, false),
         (1920.0, false),
@@ -7362,7 +7381,7 @@ fn area_header_toolbar_widths() {
             continue;
         }
         let tag = format!("{}{}", width as u32, if selected { "-selected" } else { "" });
-        let shots: &[bool] = if width == 3440.0 && !selected { &[false, true] } else { &[false] };
+        let shots: &[bool] = if !selected { &[false, true] } else { &[false] };
         for &light in shots {
             h.state_mut().settings.light_theme = light;
             h.run_steps(3);
@@ -7452,33 +7471,6 @@ fn area_header_toolbar_widths() {
             h.get_by_label("Area tools").get_by_label("Select Objects").click();
             h.run_steps(2);
         }
-    }
-    // The least row on which each popover unfolds (the window widened
-    // from 2560 in steps of 2): what the kit needs, measured.
-    {
-        let view = h.state_mut().area_views.get_mut(&area).unwrap();
-        view.selection = Vec::new();
-    }
-    let mut seen: Vec<&str> = Vec::new();
-    let mut width = 2560.0;
-    while width <= 3000.0 && seen.len() < 3 {
-        h.set_size(egui::vec2(width, 1000.0));
-        h.run_steps(4);
-        let record = mg_uikit::header::records(&h.ctx, header).into_iter().next().expect("drawn");
-        for name in ["Lighting", "Overlays", "Audio"] {
-            let unfolded = (record.places.iter())
-                .any(|(n, p)| n == name && *p == mg_uikit::header::Place::Unfolded);
-            if unfolded && !seen.contains(&name) {
-                seen.push(name);
-                writeln!(
-                    report,
-                    "== all up to {name} unfolded from window {width} (row {:.0})",
-                    record.row.width()
-                )
-                .unwrap();
-            }
-        }
-        width += 2.0;
     }
     std::fs::write(dir.join("widths.txt"), &report).unwrap();
     println!("{report}");
@@ -12053,10 +12045,7 @@ fn area_shadows_menu() {
     let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
     let path = scratch.join("shadows.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    // The area header's Lighting popover (M4's U3): the shadows' kinds
-    // and quality among its rows; then, Creature shadows unticked, Light
-    // shadows grayed out, its tick kept, the tooltip saying why; and the
-    // wide row's Shadows toggle, right-clicked, its menu.
+    // The Shadows arrow keeps the light setting when creatures are off.
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -12073,7 +12062,7 @@ fn area_shadows_menu() {
         .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
     themed(&mut h);
     h.run_steps(5);
-    h.get_by_label("Area header").get_by_label("Lighting").click();
+    h.get_by_label("Area header").get_by_label("Shadows").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "shadows-menu");
     h.get_by_label("Creature Shadows").click();
@@ -12082,7 +12071,7 @@ fn area_shadows_menu() {
     h.run_steps(60);
     shoot(&mut h, &dir, "shadows-menu-no-creatures");
     h.get_by_label("Creature Shadows").click();
-    h.get_by_label("Area header").get_by_label("Lighting").click();
+    h.get_by_label("Area header").get_by_label("Shadows").click();
     h.run_steps(3);
     h.set_size(egui::vec2(2800.0, 700.0));
     h.run_steps(6);

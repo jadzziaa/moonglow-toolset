@@ -1392,31 +1392,40 @@ const BRUSH_SPACING: f32 = 120.0;
 /// A Brush popover row's height inside its 1 point margins.
 const BRUSH_ROW: f32 = 26.0;
 
-/// Paint's options in the area header's left group while Paint is the
-/// tool in hand (the AreaPaint board; the proposal's section 6.1): the
-/// mode as a segmented control (Scatter, Row, Fill, Erase), Radius and
-/// Density where the mode takes them (Scatter both, Erase the radius
-/// alone), and the Brush popover with the rest: Count all, Spacing and
-/// By size, Flow, Turn, Scale (Scatter), Gap (Row and Fill), Height and
-/// Lock (all but Erase), the note on which mode takes which, and Snap and
-/// Turn "as with the Select tool". Each moves into More where the row
-/// has no room. `s` is the settings, written back by the caller after
-/// the header is drawn; `placing` the Select tool's Snap and Turn (none
-/// where both are hidden).
+fn modes_width(ui: &egui::Ui) -> f32 {
+    use mg_uikit::metrics::CONTROL_PADDING_X;
+    let words = MODES.iter().map(|(_, w, _)| text_width(ui, w) + 2.0 * CONTROL_PADDING_X);
+    (words.sum::<f32>() + (MODES.len() - 1) as f32).ceil()
+}
+
+fn field_width(ui: &egui::Ui, name: &str) -> f32 {
+    (text_width(ui, name) + HEADER_GAP + HEADER_FIELD).ceil()
+}
+
+/// Scatter is the longest tool. Reserve its fields before adding shortcuts,
+/// even while a different tool is selected.
+pub(crate) fn scatter_width(ui: &egui::Ui) -> f32 {
+    modes_width(ui)
+        + field_width(ui, "Radius")
+        + field_width(ui, "Density")
+        + mg_uikit::KitButton::new(None, BRUSH).opens(false).width(ui)
+        + 3.0 * mg_uikit::header::HEADER_GAP
+}
+
+/// The current mode and Brush stay together. Fields that do not fit beside
+/// them lead the Brush menu. Its placement steps stay available even when
+/// the builder has hidden the corresponding header buttons.
 pub(crate) fn header_items<'a>(
     mut h: mg_uikit::header::EditorHeader<'a>,
     ui: &egui::Ui,
     s: &'a std::cell::Cell<PaintSettings>,
-    placing: Option<impl FnOnce(&mut egui::Ui) + 'a>,
+    placing: impl FnOnce(&mut egui::Ui) + 'a,
+    expanded_modes: bool,
+    fields_on_row: bool,
 ) -> mg_uikit::header::EditorHeader<'a> {
     use mg_uikit::header::Item;
-    use mg_uikit::metrics::CONTROL_PADDING_X;
     let now = s.get();
-    // The mode.
-    let seg_width =
-        MODES.iter().map(|(_, w, _)| text_width(ui, w) + 2.0 * CONTROL_PADDING_X).sum::<f32>()
-            + (MODES.len() - 1) as f32;
-    let seg_width = seg_width.ceil();
+    let seg_width = modes_width(ui);
     let seg = move |ui: &mut egui::Ui| {
         let mut p = s.get();
         let mut m = mode_of(&p);
@@ -1425,44 +1434,32 @@ pub(crate) fn header_items<'a>(
         (p.row, p.fill, p.erase) = m;
         s.set(p);
     };
-    h = h.left(Item::custom(MODE, seg_width, seg).more(seg_width, move |ui| {
-        ui.horizontal(seg);
-    }));
+    if expanded_modes {
+        h = h.left(Item::custom(MODE, seg_width, seg).more(seg_width, move |ui| {
+            ui.horizontal(seg);
+        }));
+    } else {
+        let mut menu = mg_uikit::popover::Popover::new(MODE);
+        for (mode, name, tip) in MODES {
+            menu = menu.custom(move |ui| {
+                let mut p = s.get();
+                if ui.selectable_label(mode_of(&p) == mode, name).on_hover_text(tip).clicked() {
+                    (p.row, p.fill, p.erase) = mode;
+                    s.set(p);
+                    ui.close();
+                }
+            });
+        }
+        h = h.left(
+            Item::popover(None, menu)
+                .shown_words(mode_words(&now))
+                .primary()
+                .tip("Choose how the brush paints"),
+        );
+    }
     // Radius and Density.
     let t = mg_uikit::tokens(ui.ctx());
     let label = t.text_2;
-    if !now.by_drag() {
-        let width = (text_width(ui, "Radius") + HEADER_GAP + HEADER_FIELD).ceil();
-        let radius = move |ui: &mut egui::Ui| {
-            ui.spacing_mut().item_spacing.x = HEADER_GAP;
-            words(ui, "Radius", 0.0, label);
-            let mut p = s.get();
-            let mut cm = i32::from(p.radius_cm);
-            let (low, high) = (f32::from(RADIUS.0) / 100.0, f32::from(RADIUS.1) / 100.0);
-            meters(ui, &mut cm, (low, high), ("Radius", HEADER_FIELD))
-                .on_hover_text("The circle's size (Shift+wheel)");
-            p.radius_cm = cm.clamp(i32::from(RADIUS.0), i32::from(RADIUS.1)) as u16;
-            s.set(p);
-        };
-        h = h.left(Item::custom("Radius", width, radius).more(width, move |ui| {
-            ui.horizontal(radius);
-        }));
-    }
-    if !now.by_drag() && !now.erase {
-        let width = (text_width(ui, "Density") + HEADER_GAP + HEADER_FIELD).ceil();
-        let density = move |ui: &mut egui::Ui| {
-            ui.spacing_mut().item_spacing.x = HEADER_GAP;
-            words(ui, "Density", 0.0, label);
-            let mut p = s.get();
-            let field = egui::DragValue::new(&mut p.density).range(1..=400).suffix(" a tile");
-            number(ui, "Density", HEADER_FIELD, field)
-                .on_hover_text("How many placeables a 10 by 10 m tile holds once painted");
-            s.set(p);
-        };
-        h = h.left(Item::custom("Density", width, density).more(width, move |ui| {
-            ui.horizontal(density);
-        }));
-    }
     // The Brush popover.
     let text = t.text;
     let row = move |ui: &mut egui::Ui, label: &str| {
@@ -1470,12 +1467,66 @@ pub(crate) fn header_items<'a>(
         // (Rows 28 apart, the board's: 26 and the popover's 1 at each
         // side.)
         ui.set_min_height(BRUSH_ROW);
-        words(ui, label, BRUSH_LABEL, text);
+        words(ui, label, BRUSH_LABEL.max(text_width(ui, "Turn spread").ceil()), text);
     };
+    let field_label = move |ui: &mut egui::Ui, name: &str| {
+        if fields_on_row {
+            ui.spacing_mut().item_spacing.x = HEADER_GAP;
+            words(ui, name, 0.0, label);
+        } else {
+            row(ui, name);
+        }
+    };
+    let field_size = if fields_on_row { HEADER_FIELD } else { BRUSH_FIELD };
     let mut pop = mg_uikit::popover::Popover::new(BRUSH)
         .title(Some(mg_uikit::Icon::Brush), BRUSH)
         .title_note(mode_words(&now))
         .min_width(BRUSH_WIDTH);
+    if now.by_drag() {
+        pop = pop.custom(move |ui| {
+            row(ui, "Gap");
+            let mut p = s.get();
+            let mut cm = i32::from(p.gap_cm);
+            meters(ui, &mut cm, (-10.0, 10.0), ("Gap", BRUSH_FIELD))
+                .on_hover_text("Room between pieces, by their models' boxes (below 0, an overlap)");
+            p.gap_cm = cm.clamp(-1000, 1000) as i16;
+            s.set(p);
+        });
+    }
+    if !now.by_drag() {
+        let width = field_width(ui, "Radius");
+        let radius = move |ui: &mut egui::Ui| {
+            field_label(ui, "Radius");
+            let mut p = s.get();
+            let mut cm = i32::from(p.radius_cm);
+            let (low, high) = (f32::from(RADIUS.0) / 100.0, f32::from(RADIUS.1) / 100.0);
+            meters(ui, &mut cm, (low, high), ("Radius", field_size))
+                .on_hover_text("The circle's size (Shift+wheel)");
+            p.radius_cm = cm.clamp(i32::from(RADIUS.0), i32::from(RADIUS.1)) as u16;
+            s.set(p);
+        };
+        if fields_on_row {
+            h = h.left(Item::custom("Radius", width, radius));
+        } else {
+            pop = pop.custom(radius);
+        }
+    }
+    if !now.by_drag() && !now.erase {
+        let width = field_width(ui, "Density");
+        let density = move |ui: &mut egui::Ui| {
+            field_label(ui, "Density");
+            let mut p = s.get();
+            let field = egui::DragValue::new(&mut p.density).range(1..=400).suffix(" a tile");
+            number(ui, "Density", field_size, field)
+                .on_hover_text("How many placeables a 10 by 10 m tile holds once painted");
+            s.set(p);
+        };
+        if fields_on_row {
+            h = h.left(Item::custom("Density", width, density));
+        } else {
+            pop = pop.custom(density);
+        }
+    }
     if !now.by_drag() && !now.erase {
         pop = pop
             .custom(move |ui| {
@@ -1511,7 +1562,7 @@ pub(crate) fn header_items<'a>(
                 s.set(p);
             })
             .custom(move |ui| {
-                row(ui, "Turn");
+                row(ui, "Turn spread");
                 let mut p = s.get();
                 let field = egui::DragValue::new(&mut p.turn_spread).range(0..=360).suffix("°");
                 number(ui, TURN_SPREAD, BRUSH_FIELD, field)
@@ -1530,17 +1581,6 @@ pub(crate) fn header_items<'a>(
                 );
                 s.set(p);
             });
-    }
-    if now.by_drag() {
-        pop = pop.custom(move |ui| {
-            row(ui, "Gap");
-            let mut p = s.get();
-            let mut cm = i32::from(p.gap_cm);
-            meters(ui, &mut cm, (-10.0, 10.0), ("Gap", BRUSH_FIELD))
-                .on_hover_text("Room between pieces, by their models' boxes (below 0, an overlap)");
-            p.gap_cm = cm.clamp(-1000, 1000) as i16;
-            s.set(p);
-        });
     }
     if !now.erase {
         pop = pop
@@ -1571,12 +1611,9 @@ pub(crate) fn header_items<'a>(
             ui.add(egui::Label::new(egui::RichText::new(words).color(note)).wrap());
         });
     });
-    // (Snap and Turn, where the header shows them: no heading over none.)
-    if let Some(placing) = placing {
-        pop = pop.separator().heading("Placing, as with the Select tool").custom(placing);
-    }
+    pop = pop.separator().heading("Placement Snapping").custom(placing);
     let tip = "The brush's other settings, and Snap and Turn";
-    h.left(Item::popover(Some(mg_uikit::Icon::Brush), pop).words_icon(false).tip(tip))
+    h.left(Item::popover(Some(mg_uikit::Icon::Brush), pop).words_icon(false).primary().tip(tip))
 }
 
 /// The name of the Brush popover's Turn field (how far facings stray),

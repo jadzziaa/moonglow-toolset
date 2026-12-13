@@ -973,6 +973,10 @@ pub(crate) fn in_toolbar(n: &egui_kittest::Node<'_>) -> bool {
             "Left Dock",
             AREA_HEADER,
             "More in Area header",
+            "Scene",
+            "Placing",
+            "Tiles",
+            "How the brush paints",
             "Lighting",
             "Overlays",
             "Audio",
@@ -1190,17 +1194,12 @@ pub(crate) const AREA_HEADER: &str = "Area header";
 /// named apart from the Top Bar's Tools menu).
 pub(crate) const AREA_TOOLS: &str = "Area tools";
 
-/// The area header's popovers and menus by their names, each with the
-/// controls it holds (by their accessible names): the compact header's
-/// Show popover, the full header's All or None menu, Lighting, Overlays,
-/// Walkmesh, Audio; and the wide row's Shadows split button. On the wide
-/// row, the arrows named Lighting, Shadows, Overlays, and Walkmesh hang
-/// the rows that the row does not show (the owner's ruling on the area
-/// toolbar, 2026-12-06, and the request BR91).
-const AREA_HOLDERS: [(&str, &[&str]); 8] = [
-    // (The wide row's Shadows split button, before Lighting, whose arrow
-    // does not hang the kinds of shadows there: elsewhere Shadows is not
-    // on the row, and Lighting's popover holds them.)
+/// Menu owners and the accessible names of the controls they retain
+/// even when the header also has room for shortcuts.
+const AREA_HOLDERS: &[(&str, &[&str])] = &[
+    ("Placing", &["Together", "Onto Objects", "Stick to Ground"]),
+    ("Tiles", &["Cut Tiles", "Copy Tiles", "Paste Tiles", "Delete Tiles", "Tile Properties"]),
+    ("How the brush paints", &["Scatter", "Row", "Fill", "Erase"]),
     ("Shadows", &["Sun and Moon Shadows", "Creature Shadows", "Light Shadows", "Fast", "High"]),
     (
         "Show",
@@ -1221,26 +1220,8 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "None",
         ],
     ),
-    ("Show All or None", &["Show All", "Show None"]),
-    (
-        "Lighting",
-        &[
-            "Use Area Lighting",
-            "Sun and Moon Shadows",
-            "Creature Shadows",
-            "Light Shadows",
-            "Fast",
-            "High",
-            "Fog",
-            "Player's Light",
-            "Fade Geometry",
-            "Animations",
-            "Grass",
-            "Tile Border",
-            "Sky",
-            "Shaders",
-        ],
-    ),
+    ("Lighting", &["Use Area Lighting", "Fog", "Player's Light"]),
+    ("Scene", &["Fade Geometry", "Animations", "Grass", "Tile Border", "Sky", "Shaders"]),
     (
         "Overlays",
         &[
@@ -1260,6 +1241,8 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
     (
         "Brush",
         &[
+            "Radius",
+            "Density",
             "Count all",
             "Spacing",
             "By size",
@@ -1300,15 +1283,11 @@ pub(crate) fn beside_header<'t>(
     found.next().expect("the palette's row")
 }
 
-/// Show All and Show None as what holds them names them: the arrow's menu
-/// in the full header, "All" and "None" under Show in the Show popover.
-fn show_row<'t>(h: &Harness<'_, Moonglow>, name: &'t str) -> &'t str {
-    let full =
-        mg_uikit::header::places(&h.ctx, AREA_HEADER).iter().any(|(n, _)| n == "Show All or None");
+fn show_row(name: &str) -> &str {
     match name {
-        "Show All" if !full => "All",
-        "Show None" if !full => "None",
-        other => other,
+        "Show All" => "All",
+        "Show None" => "None",
+        _ => name,
     }
 }
 
@@ -1323,6 +1302,10 @@ pub(crate) fn area_tool_shown<'t>(
         return Some(n);
     }
     let holders = [
+        "Scene",
+        "Placing",
+        "Tiles",
+        "How the brush paints",
         "More in Area header",
         "Lighting",
         "Shadows",
@@ -1341,12 +1324,6 @@ pub(crate) fn area_tool_shown<'t>(
                 return Some(n);
             }
         }
-    }
-    // (The arrow's, an egui popup over everything: All or None's rows,
-    // drawn last.)
-    let held = AREA_HOLDERS.iter().filter(|(holder, _)| *holder == "Show All or None");
-    if egui::Popup::is_any_open(&h.ctx) && held.into_iter().any(|(_, rows)| rows.contains(&name)) {
-        return h.query_all_by_label(name).last();
     }
     None
 }
@@ -1380,11 +1357,8 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
         open_more(h);
         return;
     }
-    for (holder, rows) in AREA_HOLDERS {
-        // (The full header's Show is a joined group, not a popover: its
-        // All and None are the arrow's.)
-        let joined = holder == "Show" && place("Show All or None").is_some();
-        if !rows.contains(&name) || joined {
+    for &(holder, rows) in AREA_HOLDERS {
+        if !rows.contains(&name) {
             continue;
         }
         match place(holder) {
@@ -1421,7 +1395,7 @@ pub(crate) fn area_tool<'t>(
     h: &'t mut Harness<'_, Moonglow>,
     name: &'t str,
 ) -> egui_kittest::Node<'t> {
-    let name = show_row(h, name);
+    let name = show_row(name);
     open_area_tool(h, name);
     let h: &'t Harness<'_, Moonglow> = h;
     match area_tool_shown(h, name) {

@@ -4,25 +4,9 @@
 //! made it (`docs/area-toolbar-rework-proposal.md`, the owner's rulings
 //! TB-1 to TB-8 of 2026-12-08).
 //!
-//! The left group is the tool in hand's (TB-2): its icon and name, a
-//! quiet label that gives way first where the row is short, then only
-//! what that tool reads. Select Objects: Snap to Grid and Snap to Angle
-//! (their value text gone under 550), Together, Onto Objects and Stick
-//! to Ground (into More under 490). Paint: its options (`paint_mode::header_items`: the
-//! mode, Radius, Density, the Brush popover with the two snaps). Select
-//! Tiles: the tile commands. The Ruler: Copy Measure and Clear. Terrain:
-//! the brush in hand and the Eraser.
-//!
-//! The right group is the view, whatever the tool (TB-1): Show first (the
-//! ten kind toggles as a joined group of icons with Show All and Show
-//! None on the arrow beside it; under an editor 990 wide, or with
-//! another tool than Select Objects in hand, one Show popover whose
-//! button carries the count, "Show 5 of 10", which gives way to its icon
-//! first and never goes into More), then Day | Night (one moon toggle
-//! under 990), the Lighting, Overlays, and Audio popovers (icons under
-//! 990; unfolded into the row where it has room, section 5.3), Area
-//! Properties (its icon under 990), and the warning for what could not be
-//! read. More holds To Scratch and Save as Prefab….
+//! BR106: the shelf selects a tool. Its settings use the space left of
+//! a stable group of view controls. A wider pane adds labels before
+//! repeated shortcuts. No setting depends on how it was reached.
 //!
 //! A right click on a control is that control's menu (TB-3,
 //! [`super::header_menu`]): its settings, Hide, Customize Header…. Every
@@ -30,11 +14,7 @@
 //! key the builder gave it runs ([`AreaView::asked`]), and that key shows
 //! last in its tooltip.
 //!
-//! It yields by the editor's width (`mg_uikit::shell::Yields`), as every
-//! editor's header does (Options' old "Editors' toolbar buttons" is
-//! retired: M4's U23).
 
-use mg_uikit::PopupMenu as _;
 use std::cell::Cell;
 
 use egui::{FontId, Ui, vec2};
@@ -55,10 +35,8 @@ use crate::{Action, Moonglow};
 /// controls in.
 pub(crate) const AREA_HEADER: &str = "Area header";
 
-/// The compact header's Show popover, and the full header's menu of All
-/// and None beside the kind toggles.
+/// The visibility menu remains available beside its wide shortcuts.
 pub(crate) const SHOW: &str = "Show";
-pub(crate) const ALL_OR_NONE: &str = "Show All or None";
 /// The Lighting popover's master switch (the view's lighting on or off).
 pub(crate) const USE_LIGHTING: &str = names::USE_AREA_LIGHTING;
 /// The Overlays popover's master switch.
@@ -87,12 +65,9 @@ pub(crate) const ERASER: &str = "Eraser";
 /// More's tooltip.
 const MORE_TIP: &str = "More: controls with no room on the row, and To Scratch";
 
-/// The width of the arrow at the end of the Show toggles (`.join.kinds`'
-/// last button: 16 px).
-const ARROW_WIDTH: f32 = 16.0;
-
 /// The gap between a combo box's lead icon and its box.
-const LEAD_GAP: f32 = 4.0;
+const LEAD_GAP: f32 = 2.0;
+const SNAP_PADDING: f32 = 4.0;
 
 /// `words`' width in the header's text (the kit's body size).
 fn text_width(ui: &Ui, words: &str) -> f32 {
@@ -117,10 +92,11 @@ fn lead_icon(ui: &mut Ui, icon: Icon, name: &str) {
     r.on_hover_text(name);
 }
 
-/// Lays out a combo box and its lead icon in `ui`: 4 apart, its words
-/// never cut (its width is measured for its widest value).
+/// Keep the same seam between each snap face and its value as on the
+/// other split buttons. Measure for the widest value.
 fn combo_row(ui: &mut Ui) {
-    ui.spacing_mut().item_spacing.x = LEAD_GAP;
+    ui.spacing_mut().button_padding.x = SNAP_PADDING;
+    ui.spacing_mut().item_spacing.x = mg_uikit::popover::JOIN_SEAM;
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 }
 
@@ -185,17 +161,10 @@ struct SnapTips {
 }
 
 /// Snap to Grid and its combo box (`value`: the grid and whether it
-/// snaps, `text` whether the box shows the grid).
-fn snap_combo(
-    ui: &mut Ui,
-    value: &Cell<(u16, bool)>,
-    width: f32,
-    text: bool,
-    squares: u8,
-    tip: &str,
-) {
+/// snaps).
+fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, squares: u8, tip: &str) {
     let (mut v, mut on) = value.get();
-    let shown = if text { grid_text(v) } else { String::new() };
+    let shown = grid_text(v);
     combo_row(ui);
     snap_toggle(ui, &mut on, crate::icons::SNAP, names::SNAP_TO_GRID, tip);
     let r = crate::widgets::dropdown("snap-grid")
@@ -209,9 +178,9 @@ fn snap_combo(
 
 /// Snap to Angle and its combo box, with any other angle in whole
 /// degrees.
-fn turn_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool, tip: &str) {
+fn turn_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, tip: &str) {
     let (mut v, mut on) = value.get();
-    let shown = if text { angle_text(v) } else { String::new() };
+    let shown = angle_text(v);
     combo_row(ui);
     snap_toggle(ui, &mut on, crate::icons::TURN, names::SNAP_TO_ANGLE, tip);
     let r = crate::widgets::dropdown("snap-angle")
@@ -328,14 +297,6 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let tool = super::tools::tool_of(app, view);
     let hidden = &app.settings.hidden_area_tools;
     let shown = |name: &str| !hidden.iter().any(|h| h == name);
-    let window = ui.ctx().content_rect().width();
-    let yields = mg_uikit::shell::Yields::of(window, ui.available_width());
-    let compact = yields.header_compact;
-    let form = match (compact, yields.wide) {
-        (true, _) => PopForm::Compact,
-        (false, false) => PopForm::Words,
-        (false, true) => PopForm::Unfolds,
-    };
     let ctx = ui.ctx().clone();
     // (A key the builder gave a toggle, none at first: last in its tip,
     // TB-6.)
@@ -361,7 +322,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut kinds = kinds_were;
     // (The unfolded Shadows toggle's, apart from the popover's rows: one
     // of the two is drawn.)
-    let unfolded_kinds = Cell::new(kinds_were);
+
     let shadows_before = Cell::new(view.shadows_before);
     let quality = Cell::new(app.settings.shadow_quality);
     let mut fog = view.fog;
@@ -378,7 +339,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let shaders_were = app.game_shaders();
     let mut shaders = shaders_were;
     let mut overlays = !view.hide_overlays;
-    let overlays_were = overlays;
+
     let grid_was = view.grid;
     let mut grid = grid_was;
     let unfolded_grid = Cell::new(grid_was);
@@ -480,10 +441,17 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // measures its own (the kit's text).
     // (As wide as what they show, the Main board's: measured in the frame
     // they are drawn in, so a value always gives the same row.)
-    let snap_width = combo_width(ui, &[grid_text(snap.get().0)]);
-    let turn_width = combo_width(ui, &[angle_text(turn.get().0)]);
-    let compact_combo = combo_width(ui, &[String::new()]);
-    let lead = metrics::ICON_BUTTON + LEAD_GAP;
+    // Reserve the longest choices even while snapping is off. Varying the
+    // slot with the current step would move the next target under the mouse.
+    let trim = 2.0 * (metrics::CONTROL_PADDING_X - SNAP_PADDING);
+    let snap_width = combo_width(ui, &GRIDS.map(grid_text)) - trim;
+    let turn_width = combo_width(ui, &[angle_text(180), angle_text(99)]) - trim;
+    let lead = metrics::ICON_BUTTON + mg_uikit::popover::JOIN_SEAM;
+    let warning_width = warning.as_ref().map_or(0.0, |(n, _)| {
+        (metrics::ICON + 3.0 * LEAD_GAP + text_width(ui, &n.to_string())).ceil()
+    });
+    let pane = ui.available_width();
+    let width = pane - if pane >= 390.0 && warning.is_some() { warning_width + 4.0 } else { 0.0 };
     let fade_width = combo_width(ui, &[fade.get().name().to_string()]);
     let day_night = [("Day", "Show the area by day"), ("Night", "Show the area at night")];
     let day_night_width = day_night
@@ -493,35 +461,34 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         .ceil()
         + 1.0;
 
-    let mut h = EditorHeader::new(AREA_HEADER).more_tip(MORE_TIP);
+    let layout =
+        Layout::new(ui, width, 2.0 * lead + snap_width + turn_width + 4.0, day_night_width);
+    let compact = !layout.time_words;
+    let mut h = EditorHeader::new(AREA_HEADER).more_tip(MORE_TIP).restore_focus_on_escape();
 
     // The left group: the tool in hand, by name, and what it reads.
     let (tool_icon, name) = tool_name(tool);
     let mark = Item::custom(TOOL_IN_HAND, tool_mark_width(ui, name), move |ui| {
         tool_mark(ui, tool_icon, name);
     });
-    h = h.left(mark.gives_way_first());
+    if layout.tool {
+        h = h.left(mark.gives_way_first());
+    }
     if painting {
         let (snap, turn) = (&snap, &turn);
-        let (show_snap, show_turn) = (shown(names::SNAP_TO_GRID), shown(names::SNAP_TO_ANGLE));
         let tips = snap_tips.clone();
         let placing = move |ui: &mut Ui| {
-            if show_snap {
-                snap_combo(ui, snap, snap_width, true, squares_now, &tips.grid);
-                ui.add_space(LEAD_GAP);
-            }
-            if show_turn {
-                turn_combo(ui, turn, turn_width, true, &tips.angle);
-            }
+            snap_combo(ui, snap, snap_width, squares_now, &tips.grid);
+            ui.add_space(LEAD_GAP);
+            turn_combo(ui, turn, turn_width, &tips.angle);
         };
-        let placing = (show_snap || show_turn).then_some(placing);
-        h = crate::paint_mode::header_items(h, ui, &paint, placing);
+        h = crate::paint_mode::header_items(h, ui, &paint, placing, layout.tool, layout.full);
     }
     if let Some(tile_tips) = tile_tips.as_ref() {
         let has = !view.tile_selection.is_empty();
         let paste = app.tile_clip.as_ref().zip(view.terrain.as_ref());
         let paste = paste.is_some_and(|(c, t)| c.tileset == t.tileset);
-        h = tiles_items(h, has, paste, tile_tips, &mut tile_properties);
+        h = tiles_items(h, has, paste, tile_tips, &mut tile_properties, layout.tool, layout.full);
     }
     if tool == AreaTool::Ruler {
         let copy = app.keymap.label_of("copy", &ctx);
@@ -540,12 +507,14 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // toggle says it.)
     if tool == AreaTool::Terrain && !eraser {
         let words = brush.as_ref().map_or("No brush in hand".to_string(), |b| b.label.clone());
-        let width = (text_width(ui, &words) + 2.0 * LEAD_GAP).ceil();
+        let width = (text_width(ui, &words) + 2.0 * LEAD_GAP).ceil().min(
+            (layout.brush_width - metrics::ICON_BUTTON - mg_uikit::header::HEADER_GAP).max(48.0),
+        );
         let item = Item::custom(BRUSH_IN_HAND, width, move |ui| {
             let t = mg_uikit::tokens(ui.ctx());
-            let r = ui.add(egui::Label::new(egui::RichText::new(&words).color(t.text)));
+            let r = ui.add(egui::Label::new(egui::RichText::new(&words).color(t.text)).truncate());
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, BRUSH_IN_HAND));
-            r.on_hover_text("The Tiles palette's brush in hand");
+            r.on_hover_text(words);
         });
         h = h.left(item);
     }
@@ -556,95 +525,92 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         };
         h = h.left(Item::toggle(Some(crate::icons::ERASER), ERASER, &mut eraser).tip(tip));
     }
-    if tool == AreaTool::Select && shown(names::SNAP_TO_GRID) {
-        let value = &snap;
-        let full = lead + snap_width;
-        let (t1, t2, t3) = (snap_tips.grid.clone(), snap_tips.grid.clone(), snap_tips.grid.clone());
-        let mut item = Item::custom(names::SNAP_TO_GRID, full, move |ui| {
-            snap_combo(ui, value, snap_width, true, squares_now, &t1)
-        })
-        .compact(lead + compact_combo, move |ui| {
-            snap_combo(ui, value, compact_combo, false, squares_now, &t2)
-        })
-        .more(full, move |ui| {
-            ui.horizontal(|ui| snap_combo(ui, value, snap_width, true, squares_now, &t3));
-        });
-        if !yields.value_text {
-            // (Under 550 the value text goes whatever the room: its compact
-            // form at its full width's step and the next.)
-            let (t1, t2) = (snap_tips.grid.clone(), snap_tips.grid.clone());
-            item = Item::custom(names::SNAP_TO_GRID, lead + compact_combo, move |ui| {
-                snap_combo(ui, value, compact_combo, false, squares_now, &t1)
+    if tool == AreaTool::Select {
+        let (value, tip) = (&snap, &snap_tips.grid);
+        let grid_control = move |ui: &mut Ui| snap_combo(ui, value, snap_width, squares_now, tip);
+        let grid = Item::custom(names::SNAP_TO_GRID, lead + snap_width, grid_control)
+            .more(lead + snap_width, move |ui| {
+                ui.horizontal(grid_control);
             })
-            .more(full, move |ui| {
-                ui.horizontal(|ui| snap_combo(ui, value, snap_width, true, squares_now, &t2));
-            });
-        }
-        h = h.left(item);
-    }
-    if tool == AreaTool::Select && shown(names::SNAP_TO_ANGLE) {
-        let value = &turn;
-        let full = lead + turn_width;
-        let (t1, t2, t3) =
-            (snap_tips.angle.clone(), snap_tips.angle.clone(), snap_tips.angle.clone());
-        let mut item = Item::custom(names::SNAP_TO_ANGLE, full, move |ui| {
-            turn_combo(ui, value, turn_width, true, &t1)
-        })
-        .compact(lead + compact_combo, move |ui| turn_combo(ui, value, compact_combo, false, &t2))
-        .more(full, move |ui| {
-            ui.horizontal(|ui| turn_combo(ui, value, turn_width, true, &t3));
-        });
-        if !yields.value_text {
-            let (t1, t2) = (snap_tips.angle.clone(), snap_tips.angle.clone());
-            item = Item::custom(names::SNAP_TO_ANGLE, lead + compact_combo, move |ui| {
-                turn_combo(ui, value, compact_combo, false, &t1)
+            .primary();
+        h = h.left(if shown(names::SNAP_TO_GRID) { grid } else { grid.in_more() });
+        let (value, tip) = (&turn, &snap_tips.angle);
+        let angle_control = move |ui: &mut Ui| turn_combo(ui, value, turn_width, tip);
+        let angle = Item::custom(names::SNAP_TO_ANGLE, lead + turn_width, angle_control)
+            .more(lead + turn_width, move |ui| {
+                ui.horizontal(angle_control);
             })
-            .more(full, move |ui| {
-                ui.horizontal(|ui| turn_combo(ui, value, turn_width, true, &t2));
-            });
-        }
-        h = h.left(item);
+            .primary();
+        h = h.left(if shown(names::SNAP_TO_ANGLE) { angle } else { angle.in_more() });
     }
-    // (One joined group, as the boards draw them.)
-    let mut placing = Vec::new();
-    if shown(names::TOGETHER) {
-        let tip = keyed(
-            Toggle::Together,
-            "Together: turn several selected objects about their middle as one. Off, each turns \
+    {
+        let mut placing = Vec::new();
+        let mut placing_menu = Popover::new(PLACING).title(Some(crate::icons::TOGETHER), PLACING);
+        let mut has_placing = false;
+        if shown(names::TOGETHER) {
+            let tip = keyed(
+                Toggle::Together,
+                "Together: turn several selected objects about their middle as one. Off, each turns \
              in place.",
-        );
-        let part = Joined::toggle(crate::icons::TOGETHER, names::TOGETHER, &mut together);
-        placing.push(part.tip(tip));
-    }
-    if shown(names::ONTO_OBJECTS) {
-        let tip = keyed(
-            Toggle::OntoObjects,
-            "Onto Objects: put what is placed, or dragged with Stick to Ground, on the placeable \
+            );
+            has_placing = true;
+            if !layout.toggles {
+                placing_menu =
+                    placing_menu.check(PopCheck::new(&mut together, names::TOGETHER).tip(tip));
+            } else {
+                let part = Joined::toggle(crate::icons::TOGETHER, names::TOGETHER, &mut together);
+                placing.push(part.tip(tip));
+            }
+        }
+        if shown(names::ONTO_OBJECTS) {
+            let tip = keyed(
+                Toggle::OntoObjects,
+                "Onto Objects: put what is placed, or dragged with Stick to Ground, on the placeable \
              or door under it",
-        );
-        let part = Joined::toggle(crate::icons::ONTO_OBJECTS, names::ONTO_OBJECTS, &mut onto);
-        placing.push(part.tip(tip));
-    }
-    if shown(names::STICK_TO_GROUND) {
-        let tip = keyed(
-            Toggle::StickToGround,
-            "Stick to Ground: a drag sets placeables, doors, items and stores on the floor under \
+            );
+            has_placing = true;
+            if !layout.toggles {
+                placing_menu =
+                    placing_menu.check(PopCheck::new(&mut onto, names::ONTO_OBJECTS).tip(tip));
+            } else {
+                let part =
+                    Joined::toggle(crate::icons::ONTO_OBJECTS, names::ONTO_OBJECTS, &mut onto);
+                placing.push(part.tip(tip));
+            }
+        }
+        if shown(names::STICK_TO_GROUND) {
+            let tip = keyed(
+                Toggle::StickToGround,
+                "Stick to Ground: a drag sets placeables, doors, items and stores on the floor under \
              them, and Space held during a drag flips it",
-        );
-        let icon = crate::icons::STICK_TO_GROUND;
-        let part = Joined::toggle(icon, names::STICK_TO_GROUND, &mut stick);
-        placing.push(part.tip(tip));
+            );
+            let icon = crate::icons::STICK_TO_GROUND;
+            has_placing = true;
+            if !layout.toggles {
+                placing_menu =
+                    placing_menu.check(PopCheck::new(&mut stick, names::STICK_TO_GROUND).tip(tip));
+            } else {
+                let part = Joined::toggle(icon, names::STICK_TO_GROUND, &mut stick);
+                placing.push(part.tip(tip));
+            }
+        }
+        if has_placing && tool == AreaTool::Select {
+            if !layout.toggles {
+                let item = Item::popover(Some(crate::icons::TOGETHER), placing_menu)
+                    .icon_only()
+                    .tip("Placing options");
+                h = h.left(if !layout.placing { item.in_more() } else { item });
+            } else {
+                h = h.left(Item::joined(PLACING, placing));
+            }
+        }
     }
-    if !placing.is_empty() && tool == AreaTool::Select {
-        let item = Item::joined(PLACING, placing);
-        h = h.left(if yields.into_more { item.in_more() } else { item });
-    }
-
-    // The right group: the view, whatever the tool (TB-1). Show first.
     static KIND_NAMES: std::sync::OnceLock<[String; 9]> = std::sync::OnceLock::new();
     let kind_names = KIND_NAMES.get_or_init(|| ObjectKind::ALL.map(names::kind_name));
     let start_tip = keyed(Toggle::ShowStart, START_TIP);
-    if compact || tool != AreaTool::Select {
+    let mut direct_show = show;
+    let mut direct_start = show_start;
+    {
         let count = show.iter().filter(|s| **s).count() + usize::from(show_start);
         let mut pop = Popover::new(SHOW).title(Some(Icon::Eye), "Show");
         let mut any = false;
@@ -676,46 +642,46 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         if any || all || none {
             let tip =
                 format!("Show: which kinds of placed objects the view draws, {count} of 10 shown");
-            let item = Item::popover(Some(Icon::Eye), pop).words_icon(true);
-            let item = item.count(format!("{count} of 10")).tip(tip);
-            // (Its icon first where the row is short, and never into More.)
-            h = h.right(item.yields(Yield::Icon).gives_way_first());
+            let item = Item::popover(Some(Icon::Eye), pop).words_icon(true).tip(tip);
+            let item = if layout.show_words {
+                item.count(format!("{count}/10"))
+            } else if layout.count {
+                item.shown_words(format!("{count}/10"))
+            } else {
+                item.icon_only()
+            };
+            h = h.right(item.yields(Yield::Never));
         }
-    } else {
+    }
+    if layout.visibility {
         let mut parts = Vec::new();
-        for ((on, kind), name) in show.iter_mut().zip(ObjectKind::ALL).zip(kind_names.iter()) {
+        for ((on, kind), name) in direct_show.iter_mut().zip(ObjectKind::ALL).zip(kind_names.iter())
+        {
             if shown(name) {
                 let part = Joined::toggle(crate::icons::object(kind), name.as_str(), on);
                 parts.push(part.tip(keyed(Toggle::Show(kind), name)));
             }
         }
         if shown(names::SHOW_START) {
-            let part = Joined::toggle(crate::icons::START, names::SHOW_START, &mut show_start);
+            let part = Joined::toggle(crate::icons::START, names::SHOW_START, &mut direct_start);
             parts.push(part.tip(start_tip.as_str()));
         }
         if !parts.is_empty() {
-            h = h.right(Item::joined(SHOW, parts));
-        }
-        let (all, none) = (shown(names::SHOW_ALL), shown(names::SHOW_NONE));
-        if all || none {
-            let pick = &all_or_none;
-            let tips = (keyed(Toggle::ShowAll, ALL_TIP), keyed(Toggle::ShowNone, NONE_TIP));
-            let more_tips = tips.clone();
-            let item = Item::custom(ALL_OR_NONE, ARROW_WIDTH, move |ui| {
-                all_or_none_arrow(ui, all, none, pick, &tips);
-            })
-            .more(120.0, move |ui| all_or_none_rows(ui, all, none, pick, &more_tips));
-            h = h.right(item);
+            h = h.right(Item::joined("Visibility shortcuts", parts).yields(Yield::Never));
         }
     }
     if shown(names::DAY_AND_NIGHT) {
         if compact {
             let tip =
                 keyed(Toggle::DayAndNight, "Day and Night: show the area at night (off: by day)");
-            let item = Item::toggle(Some(crate::icons::NIGHT), names::DAY_AND_NIGHT, &mut moon)
-                .icon_only()
-                .tip(tip);
-            h = h.right(item);
+            let item = Item::toggle(
+                Some(if moon { crate::icons::NIGHT } else { Icon::Sun }),
+                names::DAY_AND_NIGHT,
+                &mut moon,
+            )
+            .icon_only()
+            .tip(tip);
+            h = h.right(layout.place(item, layout.time));
         } else {
             let value = &night;
             let seg = move |ui: &mut Ui| {
@@ -726,81 +692,90 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             };
             let item =
                 Item::custom(names::DAY_AND_NIGHT, day_night_width, seg).more(day_night_width, seg);
-            h = h.right(item);
+            h = h.right(item.yields(Yield::Never));
         }
     }
-    // (On the wide row, an arrow joined to its switch hangs what the row
-    // does not show: the kinds of shadows and their quality, Player's
-    // Light and Fade Geometry; the owner's ruling 1A and 2A.)
+    let mut direct_fog = fog;
     let mut lighting = Popover::new("Lighting")
         .title(Some(crate::icons::LIGHTING), "Lighting")
         .rows_follow_switch(false)
         .unfolded_arrow(LIGHTING_ARROW_TIP);
-    let mut lighting_rows = 0;
+    let tip = keyed(Toggle::UseAreaLighting, "Use Area Lighting: turn off for even lighting");
+    let lighting_on = lit;
     if shown(names::USE_AREA_LIGHTING) {
-        let tip = keyed(
-            Toggle::UseAreaLighting,
-            "Use Area Lighting: light the view as the game lights the area. Off, lit evenly.",
-        );
-        lighting = lighting.switch(&mut lit, USE_LIGHTING).switch_words("Lighting").switch_tip(tip);
-        lighting_rows += 1;
-    }
-    if shown(names::SHADOWS) {
-        let creatures_on = kinds.creatures;
-        let shadows_tip = keyed(Toggle::Shadows, SHADOWS_TIP);
-        // (On the wide row, a split button of its own as Lighting is, which
-        // hangs these rows itself: not under Lighting's arrow too. BR91.)
-        let shadow_width = {
-            let (mut on, mut k, q) = (kinds.any(), kinds, Cell::new(quality.get()));
-            shadows_popover(&mut on, &mut k, &q, &shadows_tip).unfolded_width(ui)
-        };
-        let (unfolded, before, q) = (&unfolded_kinds, &shadows_before, &quality);
-        lighting = lighting
-            .heading("Shadows")
-            .hung_only()
-            .check(PopCheck::new(&mut kinds.sun, "Sun and Moon Shadows").tip(SUN_TIP))
-            .hung_only()
-            .check(PopCheck::new(&mut kinds.creatures, "Creature Shadows").tip(CREATURES_TIP))
-            .hung_only()
-            .check(
-                PopCheck::new(&mut kinds.lights, "Light Shadows")
-                    .sub()
-                    .enabled(creatures_on)
-                    .tip(if creatures_on { LIGHTS_TIP } else { LIGHTS_OFF_TIP }),
-            )
-            .hung_only()
-            .custom(move |ui| quality_row(ui, q))
-            .hung_only()
-            .unfolded_only(names::SHADOWS, shadow_width, move |ui| {
-                shadows_split(ui, unfolded, before, q, &shadows_tip);
-            });
-        lighting_rows += 1;
+        lighting = lighting.switch(&mut lit, USE_LIGHTING).switch_tip(tip);
+        if layout.named {
+            lighting = lighting.switch_words("Lighting");
+        }
     }
     if shown(names::FOG) {
-        let row = PopCheck::new(&mut fog, names::FOG).icon(crate::icons::FOG).unfolded_words(true);
         lighting = lighting
-            .separator()
-            .folded_only()
-            .check(row.tip(keyed(Toggle::Fog, "Draw the area's fog")));
-        lighting_rows += 1;
+            .check(
+                PopCheck::new(&mut fog, names::FOG)
+                    .icon(crate::icons::FOG)
+                    .tip(keyed(Toggle::Fog, "Draw the area's fog")),
+            )
+            .folded_only();
     }
     if shown(names::PLAYERS_LIGHT) {
-        let row = PopCheck::new(&mut player_light, names::PLAYERS_LIGHT)
-            .icon(crate::icons::PLAYER_LIGHT)
-            .tip(keyed(Toggle::PlayersLight, PLAYER_LIGHT_TIP));
-        lighting = lighting.check(row).folded_only();
-        lighting_rows += 1;
+        lighting = lighting
+            .check(
+                PopCheck::new(&mut player_light, names::PLAYERS_LIGHT)
+                    .icon(crate::icons::PLAYER_LIGHT)
+                    .tip(keyed(Toggle::PlayersLight, PLAYER_LIGHT_TIP)),
+            )
+            .folded_only();
     }
+    if shown(names::USE_AREA_LIGHTING) || shown(names::FOG) || shown(names::PLAYERS_LIGHT) {
+        h = h.right(layout.split(Icon::Light, lighting, layout.light, false));
+    } else {
+        drop(lighting);
+    }
+    if layout.extras && shown(names::FOG) {
+        h = h.right(
+            Item::toggle(Some(crate::icons::FOG), names::FOG, &mut direct_fog)
+                .icon_only()
+                .tip(keyed(Toggle::Fog, "Fog: draw the area's fog"))
+                .yields(Yield::Never),
+        );
+    }
+    let shadow_was = kinds.any();
+    let mut shadow_on = shadow_was;
+    let reason = shadow_limit(view, lighting_on, night.get(), kinds);
+    let mut shadows =
+        shadows_popover(&mut shadow_on, &mut kinds, &quality, &keyed(Toggle::Shadows, SHADOWS_TIP));
+    if layout.named {
+        shadows = shadows.switch_words(names::SHADOWS);
+    }
+    if let Some(why) = reason {
+        shadows = shadows
+            .custom(move |ui| {
+                ui.add(egui::Label::new(why).wrap());
+            })
+            .folded_only();
+    }
+    h = h.right(layout.split(
+        crate::icons::SHADOWS,
+        shadows,
+        layout.light && shown(names::SHADOWS),
+        reason.is_some(),
+    ));
+    let mut scene_pop = Popover::new("Scene").title(Some(Icon::Frame), "Scene");
+    let mut has_scene = false;
     if shown(names::FADE_GEOMETRY) {
         let value = &fade;
-        lighting = lighting
+        scene_pop = scene_pop
             .custom(move |ui| {
                 ui.label(names::FADE_GEOMETRY);
                 fade_combo(ui, value, fade_width);
             })
-            .folded_only();
-        lighting_rows += 1;
+            .separator();
+        has_scene = true;
     }
+    let mut scene_keys = [animated, grass, tile_border, sky, shaders];
+    let mut overlay_keys = [minimap, align_guides, traps];
+    let mut ranges_key = sound_ranges;
+    let mut audio_keys = [placed, ambient, music];
     let scene = [
         (Toggle::Animations, crate::icons::ANIMATIONS, &mut animated, ANIMATIONS_TIP),
         (Toggle::Grass, crate::icons::GRASS, &mut grass, GRASS_TIP),
@@ -808,40 +783,45 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         (Toggle::Sky, crate::icons::SKY, &mut sky, sky_tip),
         (Toggle::Shaders, crate::icons::SHADERS, &mut shaders, SHADERS_TIP),
     ];
-    let mut first = true;
-    for (toggle, icon, value, tip) in scene {
+    let mut shortcuts = Vec::new();
+    for ((toggle, icon, value, tip), direct) in scene.into_iter().zip(&mut scene_keys) {
         let name = toggle.name();
-        if !shown(&name) {
-            continue;
+        if shown(&name) {
+            if layout.extras {
+                shortcuts
+                    .push(Joined::toggle(icon, name.as_ref(), direct).tip(keyed(toggle, tip.1)));
+            }
+            scene_pop = scene_pop.check(
+                PopCheck::new(value, name.into_owned()).icon(icon).tip(keyed(toggle, tip.0)),
+            );
+            has_scene = true;
         }
-        if first {
-            lighting = lighting.separator().folded_only();
-            first = false;
-        }
-        let row = PopCheck::new(value, name.into_owned()).icon(icon).tip(keyed(toggle, tip.0));
-        lighting = lighting.check(row.unfolded_tip(keyed(toggle, tip.1)));
-        lighting_rows += 1;
     }
-    if lighting_rows > 0 {
-        let tips = ("Lighting", "the area's lighting, shadows, fog, and how the scene is drawn");
-        h = h.right(pop_item(form, Icon::Light, lighting, tips));
+    if has_scene {
+        h = h.right(layout.menu(
+            Icon::Frame,
+            scene_pop,
+            layout.scene,
+            layout.scene_words,
+            "Scene: fade geometry and choose what to draw",
+        ));
     } else {
-        drop(lighting);
+        drop(scene_pop);
     }
-    // (On the wide row, the switch and an arrow joined to it, then the five
-    // overlays as one joined group of icons; the arrow hangs Subdivide,
-    // which Grid's held menu also has: the owner's ruling 3A, 4A and 5A.
-    // Walkmesh is a button of its own after them again: BR91.)
+    h = shortcuts_on(h, "Scene shortcuts", shortcuts);
+    let overlays_on = overlays;
     let mut overlays_pop = Popover::new("Overlays")
         .title(Some(Icon::Overlays), "Overlays")
         .switch(&mut overlays, SHOW_OVERLAYS)
         .switch_tip(keyed(Toggle::ShowOverlays, OVERLAYS_TIP))
         .unfolded_arrow(OVERLAYS_ARROW_TIP)
         .join_unfolded();
-    let mut overlay_rows = 0;
+    if layout.overlay_words {
+        overlays_pop = overlays_pop.switch_words("Overlays");
+    }
+    let mut shortcuts = Vec::new();
     if shown(names::GRID) {
-        let (unfolded, sq, own, asked) = (&unfolded_grid, &squares, &own_menu, &held_asked);
-        let grid_tip = keyed(Toggle::Grid, GRID_TIP);
+        let sq = &squares;
         overlays_pop = overlays_pop
             .check(
                 PopCheck::new(&mut grid, names::GRID)
@@ -849,55 +829,77 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             )
             .folded_only()
             .custom(move |ui| subdivide_row(ui, sq, grid_was))
-            .folded_only()
-            .unfolded_only_joined(names::GRID, move |ui, at| {
-                grid_toggle(ui, at, unfolded, sq, own, asked, &grid_tip);
-            });
-        overlay_rows += 1;
+            .folded_only();
+    } else {
+        let sq = &squares;
+        let settings = Popover::new(names::GRID)
+            .check(PopCheck::new(&mut grid, names::GRID))
+            .custom(move |ui| subdivide_row(ui, sq, grid_was));
+        h = h.right(
+            Item::popover(Some(crate::icons::GRID), settings).enabled(overlays_on).in_more(),
+        );
     }
     let icon_rows = [
         (Toggle::Minimap, crate::icons::MINIMAP, &mut minimap, MINIMAP_TIP),
         (Toggle::AlignmentGuides, crate::icons::ALIGN_GUIDES, &mut align_guides, GUIDES_TIP),
         (Toggle::Traps, crate::icons::TRAPS, &mut traps, TRAPS_TIP),
     ];
-    for (toggle, icon, value, (tip, icon_tip)) in icon_rows {
+    for ((toggle, icon, value, (tip, icon_tip)), direct) in
+        icon_rows.into_iter().zip(&mut overlay_keys)
+    {
         let name = toggle.name();
         if shown(&name) {
-            let row = PopCheck::new(value, name.into_owned()).unfolded_icon(icon);
-            let row = row.tip(keyed(toggle, tip));
-            overlays_pop = overlays_pop.check(row.unfolded_tip(keyed(toggle, icon_tip)));
-            overlay_rows += 1;
+            if layout.extras {
+                shortcuts.push(
+                    Joined::toggle(icon, name.as_ref(), direct)
+                        .enabled(overlays_on)
+                        .tip(keyed(toggle, icon_tip)),
+                );
+            }
+            let row = PopCheck::new(value, name.into_owned()).tip(keyed(toggle, tip));
+            overlays_pop = overlays_pop.check(row).folded_only();
         }
     }
     if shown(names::SOUND_RANGES) {
         let (tip, icon_tip) = RANGES_TIP;
         let row = PopCheck::new(&mut sound_ranges, names::SOUND_RANGES)
-            .unfolded_icon(crate::icons::SOUND_RANGES)
-            .tip(keyed(Toggle::SoundRanges, tip))
-            .unfolded_tip(keyed(Toggle::SoundRanges, icon_tip));
-        overlays_pop = overlays_pop.separator().folded_only().check(row);
-        overlay_rows += 1;
+            .tip(keyed(Toggle::SoundRanges, tip));
+        overlays_pop = overlays_pop.separator().folded_only().check(row).folded_only();
+        if layout.extras {
+            shortcuts.push(
+                Joined::toggle(crate::icons::SOUND_RANGES, names::SOUND_RANGES, &mut ranges_key)
+                    .enabled(overlays_on)
+                    .tip(keyed(Toggle::SoundRanges, icon_tip)),
+            );
+        }
     }
-    // (While the switch is off, the item stays whatever its rows hidden:
-    // it is the one way to turn the overlays back on.)
-    if overlay_rows > 0 || !overlays_were {
-        let tips = ("Overlays", "the grid, minimap, guides, traps, and sound ranges");
-        h = h.right(pop_item(form, Icon::Overlays, overlays_pop, tips));
+    if !overlays_on
+        || [names::GRID, names::MINIMAP, names::ALIGNMENT_GUIDES, names::TRAPS, names::SOUND_RANGES]
+            .into_iter()
+            .any(shown)
+    {
+        h = h.right(layout.split(Icon::Overlays, overlays_pop, layout.overlays, false));
     } else {
         drop(overlays_pop);
     }
-    // (Walkmesh, a button of its own again (the owner's request BR91), as
-    // Lighting is: its switch shows the walkmeshes chosen last or hides
-    // them, its arrow (its button where it does not unfold) the two to
-    // choose from. Drawn whatever the Overlays switch.)
+    if layout.grid && shown(names::GRID) {
+        let (unfolded, sq, own, asked) = (&unfolded_grid, &squares, &own_menu, &held_asked);
+        let grid_tip = keyed(Toggle::Grid, GRID_TIP);
+        h = h.right(Item::custom(names::GRID, metrics::ICON_BUTTON, move |ui| {
+            ui.add_enabled_ui(overlays_on, |ui| {
+                grid_toggle(ui, JoinedAt::ALONE, unfolded, sq, own, asked, &grid_tip)
+            });
+        }));
+    }
+    h = shortcuts_on(h, "Overlay shortcuts", shortcuts);
     let walks_on_was = ground_walk || object_walk;
     let mut walks_on = walks_on_was;
-    if shown(names::WALKMESH) {
+    {
         let ground = PopCheck::new(&mut ground_walk, "Ground Walkmesh")
             .tip(keyed(Toggle::GroundWalkmesh, GROUND_TIP));
         let objects = PopCheck::new(&mut object_walk, "Object Walkmeshes")
             .tip(keyed(Toggle::ObjectWalkmeshes, OBJECTS_TIP));
-        let walk_pop = Popover::new(names::WALKMESH)
+        let mut walk_pop = Popover::new(names::WALKMESH)
             .title(Some(crate::icons::WALKMESH), names::WALKMESH)
             .rows_follow_switch(false)
             .switch(&mut walks_on, SHOW_WALKMESH)
@@ -907,8 +909,15 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             .folded_only()
             .check(objects)
             .folded_only();
-        let tips = ("Walkmesh", "where creatures can walk, and where objects keep them out");
-        h = h.right(pop_item(form, crate::icons::WALKMESH, walk_pop, tips));
+        if layout.overlay_words {
+            walk_pop = walk_pop.switch_words(names::WALKMESH);
+        }
+        h = h.right(layout.split(
+            crate::icons::WALKMESH,
+            walk_pop,
+            layout.walk && shown(names::WALKMESH),
+            false,
+        ));
     }
     let mut audio = Popover::new("Audio").title(Some(Icon::Speaker), "Audio");
     let mut audio_rows = 0;
@@ -923,9 +932,16 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         ),
         (Toggle::PlayAmbientMusic, "Ambient Music", crate::icons::MUSIC, &mut music, MUSIC_TIP),
     ];
-    for (toggle, words, icon, value, (tip, icon_tip)) in audio_list {
+    let mut shortcuts = Vec::new();
+    for ((toggle, words, icon, value, (tip, icon_tip)), direct) in
+        audio_list.into_iter().zip(&mut audio_keys)
+    {
         let name = toggle.name();
         if shown(&name) {
+            if layout.extras {
+                shortcuts
+                    .push(Joined::toggle(icon, name.as_ref(), direct).tip(keyed(toggle, icon_tip)));
+            }
             let row = PopCheck::new(value, words).name(name.into_owned()).icon(icon);
             let row = row.tip(keyed(toggle, tip)).unfolded_tip(keyed(toggle, icon_tip));
             audio = audio.check(row);
@@ -933,23 +949,28 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         }
     }
     if audio_rows > 0 {
-        let tips = ("Audio", "play placed sounds, ambient sound, and music");
-        h = h.right(pop_item(form, Icon::Speaker, audio, tips));
+        h = h.right(layout.menu(
+            Icon::Speaker,
+            audio,
+            layout.audio,
+            layout.overlay_words,
+            "Audio: play placed sounds, ambient sound and music",
+        ));
     } else {
         drop(audio);
     }
+    h = shortcuts_on(h, "Audio shortcuts", shortcuts);
     if shown(names::AREA_PROPERTIES) {
-        h = h.right(Item::separator());
-        let item = Item::button(crate::icons::AREA_PROPERTIES, names::AREA_PROPERTIES);
-        let what = "the area's name, size, scripts, and settings";
-        h = h.right(match compact {
-            true => item.icon_only().tip(format!("Area Properties: {what}")),
-            false => item.words_icon(false).tip(capitalized(what)),
-        });
+        let item = Item::button(crate::icons::AREA_PROPERTIES, names::AREA_PROPERTIES)
+            .tip("Area Properties: edit the area's name, size, scripts and settings");
+        h = h.right(layout.place(
+            if layout.properties_words { item.words_icon(false) } else { item.icon_only() },
+            layout.properties,
+        ));
     }
     if let Some((count, tip)) = &warning {
         let words = count.to_string();
-        let width = metrics::ICON + LEAD_GAP + text_width(ui, &words) + 2.0 * LEAD_GAP;
+        let width = warning_width;
         let (count, tip) = (*count, tip.as_str());
         let item = Item::custom(WARNINGS, width.ceil(), move |ui| warning_mark(ui, &words, tip))
             .more(200.0, move |ui| {
@@ -961,7 +982,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
                 let r = ui.colored_label(t.warn, what).on_hover_text(tip);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, WARNINGS));
             });
-        h = h.right(item);
+        h = h.right(layout.place(item, pane >= 390.0));
     }
     if shown(names::TO_SCRATCH) {
         let scratch_tip = crate::transfer::scratch_tip(
@@ -978,7 +999,39 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             .tip("Keep the selected objects as a group, to place again in any module");
         h = h.right(item.in_more());
     }
+    h = h.right(Item::button(Icon::Settings, header_menu::CUSTOMIZE).in_more());
     let out = h.show(ui);
+    // A shortcut and its menu share one setting. Only a direct click
+    // writes the shortcut copy back, so a menu change always survives.
+    for (i, name) in kind_names.iter().enumerate() {
+        if out.clicked(name) {
+            show[i] = direct_show[i];
+        }
+    }
+    if out.clicked(names::FOG) {
+        fog = direct_fog;
+    }
+    if out.clicked(names::SHOW_START) {
+        show_start = direct_start;
+    }
+    for (toggle, value) in [
+        (Toggle::Animations, &mut animated),
+        (Toggle::Grass, &mut grass),
+        (Toggle::TileBorder, &mut tile_border),
+        (Toggle::Sky, &mut sky),
+        (Toggle::Shaders, &mut shaders),
+        (Toggle::Minimap, &mut minimap),
+        (Toggle::AlignmentGuides, &mut align_guides),
+        (Toggle::Traps, &mut traps),
+        (Toggle::SoundRanges, &mut sound_ranges),
+        (Toggle::PlayPlacedSounds, &mut placed),
+        (Toggle::PlayAmbientSound, &mut ambient),
+        (Toggle::PlayAmbientMusic, &mut music),
+    ] {
+        if out.clicked(&toggle.name()) {
+            *value = !*value;
+        }
+    }
 
     // Its right-click menu (TB-3): the menu of the control under the
     // pointer, as it was at the click (the menu stays while the pointer
@@ -995,7 +1048,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         ui.data_mut(|d| d.insert_temp(latched, Some(name)));
         at
     });
-    let mut asked = held_asked.get();
+    let mut asked =
+        held_asked.get().or(out.clicked(header_menu::CUSTOMIZE).then_some(Ask::Customize));
     if !own_menu.get() {
         let name: Option<String> = ui.data(|d| d.get_temp(latched)).flatten();
         let control = name.as_deref().and_then(header_menu::control_of);
@@ -1036,7 +1090,9 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         view.lit = lit;
         app.settings.unlit_areas = !lit;
     }
-    let kinds = if kinds != kinds_were { kinds } else { unfolded_kinds.get() };
+    if shadow_on != shadow_was {
+        kinds = kinds.toggled(&shadows_before);
+    }
     (view.shadows, view.creature_shadows, view.light_shadows) =
         (kinds.sun, kinds.creatures, kinds.lights);
     // (Each kept setting written only where this view changed it: two
@@ -1170,12 +1226,6 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     }
 }
 
-/// `words` with its first letter a capital.
-fn capitalized(words: &str) -> String {
-    let mut c = words.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-}
-
 /// A snap's settings in its right-click menu's Edit group: whether it
 /// snaps (`value.1`), and its step among `steps` (`value.0`), each shown
 /// by `text`.
@@ -1280,23 +1330,52 @@ fn tiles_items<'a>(
     paste: bool,
     tips: &'a TilesTips,
     tile_properties: &'a mut bool,
+    named: bool,
+    full: bool,
 ) -> EditorHeader<'a> {
     let none = "Select tiles first";
     let tip = |t: &str| if has { t.to_string() } else { format!("{t}. {none}.") };
     let refine = Item::button(crate::icons::REFINE, REFINE).icon_only().enabled(has);
-    let appearance = Item::joined(
-        APPEARANCE,
-        vec![
+    let appearance = Item::joined(APPEARANCE, {
+        let mut parts = vec![
             Joined::button(crate::icons::PREVIOUS_APPEARANCE, PREVIOUS).tip(tip(&tips.previous)),
-            Joined::words(APPEARANCE),
-            Joined::button(crate::icons::NEXT_APPEARANCE, NEXT).tip(tip(&tips.next)),
-        ],
-    )
+        ];
+        if named {
+            parts.push(Joined::words(APPEARANCE));
+        }
+        parts.push(Joined::button(crate::icons::NEXT_APPEARANCE, NEXT).tip(tip(&tips.next)));
+        parts
+    })
     .enabled(has);
     let rotate = Item::button(Icon::Rotate, ROTATE)
         .shown_words("Rotate")
         .enabled(has)
         .tip(tip(&tips.rotate));
+    if !full {
+        let mut menu = Popover::new("Tiles").title(Some(Icon::Cut), "Tiles");
+        for (name, enabled, why) in [
+            (CUT, has, tip(&tips.cut)),
+            (COPY, has, tip(&tips.copy)),
+            (
+                PASTE,
+                paste,
+                if paste {
+                    tips.paste.clone()
+                } else {
+                    format!("{}. Copy tiles of this tileset first.", tips.paste)
+                },
+            ),
+            (DELETE, has, tip(&tips.delete)),
+        ] {
+            menu = menu.action(PopAction::new(name).enabled(enabled).tip(why));
+        }
+        menu = menu.check(PopCheck::new(tile_properties, TILE_PROPERTIES));
+        return h
+            .left(refine.tip(tip(&tips.refine)))
+            .left(appearance)
+            .left(rotate.icon_only())
+            .left(Item::popover(Some(Icon::Cut), menu).tip("Tile commands and Tile Properties"));
+    }
     let clipboard = Item::joined(
         TILE_CLIPBOARD,
         vec![
@@ -1437,79 +1516,172 @@ const RANGES_TIP: (&str, &str) = (
 );
 /// The wide row's arrows and the Overlays switch's icon (the proposal's
 /// section 5.2).
-const LIGHTING_ARROW_TIP: &str = "More lighting: Player's Light and Fade Geometry";
-const OVERLAYS_ARROW_TIP: &str = "Overlay settings: the grid's squares";
+const LIGHTING_ARROW_TIP: &str = "Lighting settings: Fog and Player's Light";
+const OVERLAYS_ARROW_TIP: &str = "Overlay settings: grid, minimap, guides, traps and sound ranges";
 const OVERLAYS_TIP: &str = "Overlays: show or hide every overlay at once";
 const GRID_TIP: &str = "Grid: show the tile grid. Hold or right-click to subdivide it.";
 const WALKMESH_TIP: &str = "Walkmesh: show the walkmeshes chosen last, or hide them";
 const WALKMESH_ARROW_TIP: &str = "Which walkmeshes: the ground's and the objects'";
 
-/// A popover's item: its icon and chevron in the compact header, its
-/// words in the full one, and its rows unfolded into the row where it has
-/// room in the wide layout.
-/// Its tip names it first where its icon stands alone (`tips`: its name,
-/// and what it holds).
-fn pop_item<'a>(form: PopForm, icon: Icon, pop: Popover<'a>, tips: (&str, &str)) -> Item<'a> {
-    let (name, what) = tips;
-    let item = Item::popover(Some(icon), pop);
-    match form {
-        PopForm::Compact => item.icon_only().tip(format!("{name}: {what}")),
-        PopForm::Words => item.tip(capitalized(what)),
-        PopForm::Unfolds => item.unfolds().tip(capitalized(what)),
+/// The view has the same budget no matter which tool is active. The
+/// numbers are usable pane widths in points, after the warning badge.
+/// Reserve both measured snap pairs before adding view shortcuts.
+struct Layout {
+    placing: bool,
+    toggles: bool,
+    full: bool,
+    brush_width: f32,
+    tool: bool,
+    walk: bool,
+    light: bool,
+    count: bool,
+    time: bool,
+    overlays: bool,
+    scene: bool,
+    audio: bool,
+    properties: bool,
+    named: bool,
+    scene_words: bool,
+    grid: bool,
+    show_words: bool,
+    time_words: bool,
+    overlay_words: bool,
+    properties_words: bool,
+    visibility: bool,
+    extras: bool,
+}
+
+impl Layout {
+    fn new(ui: &Ui, width: f32, snaps: f32, days: f32) -> Self {
+        use mg_uikit::header::{HEADER_GAP, HEADER_PADDING};
+        let gap = HEADER_GAP;
+        use mg_uikit::popover::JOIN_SEAM;
+        let icon = metrics::ICON_BUTTON;
+        let menu = |icon, words| KitButton::new(icon, words).opens(false).width(ui);
+        let menu_icon =
+            KitButton::new(Some(Icon::Eye), SHOW).icon_only(true).opens(false).width(ui);
+        let split = 2.0 * icon + JOIN_SEAM;
+        let label = |name| KitButton::new(Some(Icon::Light), name).width(ui) - icon;
+        // Charge each upgrade even if it cannot fit yet. This gives a
+        // monotone series of layouts, independent of the current tool,
+        // visibility count, toggle states and customized shortcuts.
+        let mut needed = 2.0 * HEADER_PADDING + snaps + menu_icon + icon + 3.0 * gap;
+        let mut add = |amount: f32| {
+            needed += amount;
+            width >= needed
+        };
+        let walk = add(split + gap);
+        let light = add(2.0 * (split + gap));
+        let count_width = menu(Some(Icon::Eye), "10/10");
+        let count = add(count_width - menu_icon);
+        let time = add(icon + gap);
+        let overlays = add(split + gap);
+        let placing = add(menu_icon + gap);
+        let toggles = add(3.0 * icon + 2.0 * JOIN_SEAM - menu_icon);
+        let scene = add(menu_icon + gap);
+        let audio = add(menu_icon + gap);
+        let properties = add(icon + gap);
+        let tool = add(tool_mark_width(ui, tool_name(AreaTool::Select).1) + gap);
+        let named = add(label("Lighting") + label("Shadows"));
+        let scene_words = add(menu(Some(Icon::Frame), "Scene") - menu_icon);
+        let grid = add(icon + gap);
+        let show_words =
+            add(KitButton::new(Some(Icon::Eye), SHOW).count("10/10").opens(false).width(ui)
+                - count_width);
+        // Make room for the longest tool (Scatter with both fields)
+        // before allowing the last group of labels and shortcuts.
+        let scatter = tool_mark_width(ui, tool_name(AreaTool::Paint).1)
+            + gap
+            + crate::paint_mode::scatter_width(ui);
+        let select = tool_mark_width(ui, tool_name(AreaTool::Select).1)
+            + snaps
+            + 3.0 * icon
+            + 2.0 * JOIN_SEAM
+            + 2.0 * gap;
+        let full = add((scatter - select).max(0.0));
+        let time_words = add(days - icon);
+        let overlay_words =
+            add(label("Overlays") + label("Walkmesh") + menu(Some(Icon::Speaker), "Audio")
+                - menu_icon);
+        let properties_words = add(KitButton::new(None, names::AREA_PROPERTIES).width(ui) - icon);
+        let visibility = add(10.0 * (icon + JOIN_SEAM) + gap);
+        let extras = add(13.0 * (icon + JOIN_SEAM) + 4.0 * gap);
+        let brush_width = snaps
+            + if toggles {
+                3.0 * icon + 2.0 * JOIN_SEAM + gap
+            } else if placing {
+                menu_icon + gap
+            } else {
+                0.0
+            };
+        Self {
+            placing,
+            toggles,
+            full,
+            brush_width,
+            tool,
+            walk,
+            light,
+            count,
+            time,
+            overlays,
+            scene,
+            audio,
+            properties,
+            named,
+            scene_words,
+            grid,
+            show_words,
+            time_words,
+            overlay_words,
+            properties_words,
+            visibility,
+            extras,
+        }
+    }
+
+    fn place<'a>(&self, item: Item<'a>, direct: bool) -> Item<'a> {
+        if direct { item.yields(Yield::Never) } else { item.in_more() }
+    }
+
+    fn split<'a>(&self, icon: Icon, pop: Popover<'a>, direct: bool, suspended: bool) -> Item<'a> {
+        self.place(Item::popover(Some(icon), pop.marked_switch(suspended)).unfolds(), direct)
+    }
+
+    fn menu<'a>(
+        &self,
+        icon: Icon,
+        pop: Popover<'a>,
+        direct: bool,
+        words: bool,
+        tip: &str,
+    ) -> Item<'a> {
+        let item = Item::popover(Some(icon), pop).words_icon(true).tip(tip);
+        self.place(if words { item } else { item.icon_only() }, direct)
     }
 }
 
-/// How the header's popovers stand: icons (compact), their words, or
-/// unfolded into the row where it has room (the wide layout, a window
-/// from 2560: section 5.3; the Main board's row at 1600 keeps them as
-/// buttons whatever room it has).
-#[derive(Clone, Copy)]
-enum PopForm {
-    Compact,
-    Words,
-    Unfolds,
+fn shortcuts_on<'a>(h: EditorHeader<'a>, name: &str, keys: Vec<Joined<'a>>) -> EditorHeader<'a> {
+    if keys.is_empty() { h } else { h.right(Item::joined(name, keys).yields(Yield::Never)) }
 }
 
-/// The arrow after the Show toggles (the Main board's "Show all or
-/// none"): a menu of All and None (those not hidden), whichever is
-/// chosen set in `pick`.
-fn all_or_none_arrow(
-    ui: &mut Ui,
-    all: bool,
-    none: bool,
-    pick: &Cell<Option<bool>>,
-    tips: &(String, String),
-) {
-    let t = mg_uikit::tokens(ui.ctx());
-    let size = vec2(ARROW_WIDTH, metrics::CONTROL_HEIGHT);
-    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
-    let enabled = ui.is_enabled();
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, ALL_OR_NONE));
-    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
-    let fill = if r.hovered() || open { t.raised_hover } else { t.raised };
-    let corners = egui::CornerRadius { nw: 0, sw: 0, ne: metrics::RADIUS, se: metrics::RADIUS };
-    ui.painter().rect_filled(rect, corners, fill);
-    mg_uikit::controls::paint_chevron(ui.painter(), rect.center(), 1.0, t.text_2);
-    let r = r.on_hover_text("Show All or Show None");
-    egui::Popup::menu(&r).style(mg_uikit::menu_style).show_menu(|ui| {
-        all_or_none_rows(ui, all, none, pick, tips);
-    });
-}
-
-/// All and None as rows (the arrow's menu; in More).
-fn all_or_none_rows(
-    ui: &mut Ui,
-    all: bool,
-    none: bool,
-    pick: &Cell<Option<bool>>,
-    tips: &(String, String),
-) {
-    if all && ui.button(names::SHOW_ALL).on_hover_text(&tips.0).clicked() {
-        pick.set(Some(true));
+/// Describe requested shadows without changing the user's choices.
+fn shadow_limit(view: &AreaView, lit: bool, night: bool, kinds: Shadows) -> Option<&'static str> {
+    if !lit {
+        return Some("Area lighting is off. Your shadow settings are saved.");
     }
-    if none && ui.button(names::SHOW_NONE).on_hover_text(&tips.1).clicked() {
-        pick.set(Some(false));
+    let lighting = &view.model.as_ref()?.lighting;
+    if lighting.shadow_opacity == 0 {
+        return Some("Shadow opacity is zero in this area.");
     }
+    if !lighting.sky(night).shadows
+        && !mg_area::View::light_shadows_cast(kinds.creatures, kinds.lights)
+    {
+        return Some(
+            "This time of day has no sky shadows. Enable Creature Shadows and Light Shadows for nearby lights.",
+        );
+    }
+    None
 }
 
 /// What could not be read for the view (Part 2, decision 8): the count
@@ -1595,7 +1767,6 @@ fn shadows_popover<'a>(
         .title(Some(crate::icons::SHADOWS), names::SHADOWS)
         .rows_follow_switch(false)
         .switch(on, SHOW_SHADOWS)
-        .switch_words(names::SHADOWS)
         .switch_tip(tip)
         .unfolded_arrow(SHADOWS_ARROW_TIP)
         .check(PopCheck::new(sun, "Sun and Moon Shadows").tip(SUN_TIP))
@@ -1608,27 +1779,6 @@ fn shadows_popover<'a>(
         .folded_only()
 }
 
-/// The unfolded row's Shadows (WideArea): a split button as Lighting's.
-/// A click on the switch turns every kind off, or on again as they were
-/// (all at first); the arrow hangs the kinds and their quality.
-fn shadows_split(
-    ui: &mut Ui,
-    kinds: &Cell<Shadows>,
-    before: &Cell<Option<[bool; 3]>>,
-    quality: &Cell<crate::settings::ShadowQuality>,
-    tip: &str,
-) {
-    let mut k = kinds.get();
-    let was = k.any();
-    let mut on = was;
-    shadows_popover(&mut on, &mut k, quality, tip).show_unfolded(ui);
-    if on != was {
-        k = kinds.get().toggled(before);
-    }
-    kinds.set(k);
-}
-
-/// Overlays › Subdivide's tooltip.
 const SUBDIVIDE_TIP: &str = "Divide each tile of the grid into smaller squares";
 const SUBDIVIDE_OFF_TIP: &str = "Check Grid first: Subdivide divides its tiles";
 

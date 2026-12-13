@@ -587,7 +587,10 @@ fn area_viewer_paints_placeables() {
     }
     h.run_steps(2);
     h.get_by_label_contains("Painting 2 placeables");
-    h.get_by_label("Density");
+    // Reach Density in Brush when the pane cannot hold the inline field.
+    area_tool(&mut h, "Density");
+    close_area_popover(&mut h);
+    assert!(h.state().paint, "closing Brush keeps Paint active");
 
     // A stroke: pressed at 12, 15 and dragged 8 m east, then let go.
     let from = screen(&h, area, Vec3::new(12.0, 15.0, 0.0));
@@ -6332,8 +6335,7 @@ fn the_minimap_shows_the_area_and_a_click_on_it_looks_there() {
 /// what is used): Options › Area › Header, kept in the settings, where
 /// every control is listed and ticked back; a right click on the header's
 /// Fog leads there by Customize Header…. A hidden control is gone from the
-/// row, from its popover and from the wide row's unfolded popovers;
-/// Walkmesh, a button of its own (BR91), with both its walkmeshes.
+/// row and the original popover. More retains settings for hidden faces.
 #[test]
 fn the_area_header_s_controls_can_be_hidden() {
     let Some((mut h, _)) = area_harness("toolbar-hidden") else { return };
@@ -6359,15 +6361,26 @@ fn the_area_header_s_controls_can_be_hidden() {
         assert!(area_tool_shown(&h, gone).is_none(), "{gone} hidden in the popover");
     }
     close_area_popover(&mut h);
-    assert!(!in_header(&h, "Walkmesh"), "the Walkmesh button hidden");
+    h.get_by_label(AREA_HEADER).get_by_label("More").click();
+    h.run_steps(4);
+    let more = h.get_by_label("More in Area header");
+    for name in ["Subdivide grid", "Ground Walkmesh", "Object Walkmeshes"] {
+        more.get_by_label(name);
+    }
+    close_area_popover(&mut h);
     // (And from the wide row, where Overlays unfolds into it.)
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
     let places = mg_uikit::header::places(&h.ctx, AREA_HEADER);
     let overlays = places.iter().find(|(n, _)| n == "Overlays").map(|(_, p)| *p);
     assert_eq!(overlays, Some(mg_uikit::header::Place::Unfolded), "{places:?}");
-    for gone in ["Grid", "Walkmesh", "Day and Night"] {
-        assert!(!places.iter().any(|(n, _)| n == gone), "{gone} unfolded: {places:?}");
+    assert!(!in_header(&h, "Day and Night"));
+    for gone in ["Grid", "Walkmesh"] {
+        assert!(
+            places.iter().any(|(n, place)| n == gone && *place == mg_uikit::header::Place::More),
+            "{gone}: {places:?}"
+        );
+        assert!(h.get_by_label(AREA_HEADER).query_by_label(gone).is_none());
     }
     assert!(places.iter().any(|(n, _)| n == "Minimap"), "the rest stays: {places:?}");
     // Customize Header… (a control's right-click menu): Options, where
@@ -7260,8 +7273,7 @@ fn the_area_s_shadow_settings_show_at_once_and_the_switch_hides_them() {
     assert!(h.state().settings.no_shadows);
 }
 
-/// The wide header's Shadows split button (the Lighting popover unfolded
-/// into the row, WideArea; as Lighting's since BR91): its arrow hangs the
+/// The Shadows split button's arrow opens the
 /// kinds to choose under a Shadows title, its checkboxes choose them, kept
 /// in the settings for the views opened after; a click on its switch
 /// turns them all off and on again as they were.
@@ -7310,7 +7322,7 @@ fn unfolded_header(h: &mut Harness<'_, Moonglow>) {
     assert_eq!(lighting, Some(mg_uikit::header::Place::Unfolded), "{places:?}");
 }
 
-/// With Creature shadows unticked, the Lighting popover's Light shadows
+/// With Creature shadows unticked, the Shadows menu's Light Shadows
 /// is grayed out, its tooltip saying why, and keeps its tick (in the view
 /// and the settings); ticking Creature shadows again brings it back as it
 /// was (the review's R4, the owner's decision: the game's lights' shadows
@@ -7368,11 +7380,11 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
 }
 
 /// The shadows' quality: Fast (the shadow map) unless chosen; High in the
-/// Lighting popover (as in Options › Area) is kept in the settings, and
+/// Shadows menu (as in Options › Area) is kept in the settings, and
 /// the view is drawn again with the stencil volumes; Fast again, with
 /// the map.
 #[test]
-fn the_shadows_quality_is_chosen_in_the_lighting_popover() {
+fn the_shadows_quality_is_chosen_in_the_shadows_menu() {
     use mg_ui::settings::ShadowQuality;
     let Some((mut h, _area)) = area_harness("shadow-quality") else { return };
     let volumes = |h: &Harness<'_, Moonglow>| {
