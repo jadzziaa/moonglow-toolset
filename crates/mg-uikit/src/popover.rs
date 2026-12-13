@@ -517,6 +517,8 @@ pub struct Popover<'a> {
     switch: Option<(&'a mut bool, String)>,
     switch_words: Option<String>,
     switch_tip: Option<String>,
+    // A marked split has a full button-sized arrow and an underline when selected.
+    marked: Option<bool>,
     rows_follow_switch: bool,
     rows: Vec<Row<'a>>,
     /// The rows (by their place) shown only where it is not unfolded.
@@ -525,7 +527,7 @@ pub struct Popover<'a> {
     /// ([`Popover::hung_only`]).
     unarrowed: Vec<usize>,
     /// Unfolded, the arrow's tooltip ([`Popover::unfolded_arrow`]).
-    arrow: Option<String>,
+    arrow: Option<Box<str>>,
     /// Unfolded, its icon toggles stand joined ([`Popover::join_unfolded`]).
     join_unfolded: bool,
     hang: Hang,
@@ -543,6 +545,7 @@ impl<'a> Popover<'a> {
             switch: None,
             switch_words: None,
             switch_tip: None,
+            marked: None,
             rows_follow_switch: true,
             rows: Vec::new(),
             folded: Vec::new(),
@@ -606,6 +609,17 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// Give the switch a square settings target and mark its active face.
+    /// A suspended effect keeps its selection with a subdued mark.
+    pub fn marked_switch(mut self, suspended: bool) -> Self {
+        self.marked = Some(suspended);
+        self
+    }
+
+    fn arrow_width(&self) -> f32 {
+        if self.marked.is_some() { metrics::ICON_BUTTON } else { ARROW_WIDTH }
+    }
+
     /// Unfolded into a header, an arrow joined to its switch
     /// (`[L Lighting|v]`) hangs the rows that the row does not show (those
     /// marked [`Popover::folded_only`], but for one that stands for a
@@ -616,7 +630,7 @@ impl<'a> Popover<'a> {
     /// on Escape as a header's popover does. Where every such row is
     /// hidden, there is no arrow.
     pub fn unfolded_arrow(mut self, tip: impl Into<String>) -> Self {
-        self.arrow = Some(tip.into());
+        self.arrow = Some(tip.into().into_boxed_str());
         self
     }
 
@@ -884,8 +898,8 @@ impl<'a> Popover<'a> {
     fn lone_arrow(&self, open: bool) -> KitButton {
         let icon = self.title.as_ref().and_then(|(i, _)| *i).unwrap_or(Icon::MoreHorizontal);
         let mut b = KitButton::new(Some(icon), self.name.as_str()).icon_only(true).opens(open);
-        if let Some(tip) = &self.arrow {
-            b = b.tip(tip.as_str());
+        if let Some(tip) = self.arrow.as_deref() {
+            b = b.tip(tip);
         }
         b.enabled(self.enabled)
     }
@@ -901,7 +915,7 @@ impl<'a> Popover<'a> {
                 let b = switch_toggle(*icon, name, self.switch_words.as_deref(), **on);
                 let mut width = b.enabled(self.enabled).width(ui);
                 if arrow {
-                    width += JOIN_SEAM + ARROW_WIDTH;
+                    width += JOIN_SEAM + self.arrow_width();
                 }
                 parts.push(part(PartKind::Switch, width));
             }
@@ -1004,6 +1018,8 @@ impl<'a> Popover<'a> {
         let parts = self.unfolded_parts(ui);
         let arrow_rows = self.arrow_rows();
         let has_arrow = !arrow_rows.is_empty();
+        let arrow_width = self.arrow_width();
+        let marked = self.marked;
         let lone_arrow = self.lone_arrow(open);
         let enabled = self.rows_enabled();
         let whole = self.enabled;
@@ -1035,8 +1051,13 @@ impl<'a> Popover<'a> {
                 match part.kind {
                     PartKind::Switch => {
                         let Some((on, switch_name)) = switch.take() else { continue };
-                        let mut b = switch_toggle(icon, &switch_name, switch_words.as_deref(), *on)
-                            .enabled(whole);
+                        let mut b = switch_toggle(
+                            icon,
+                            &switch_name,
+                            switch_words.as_deref(),
+                            *on && marked != Some(true),
+                        )
+                        .enabled(whole);
                         if let Some(tip) = &switch_tip {
                             b = b.tip(tip.as_str());
                         }
@@ -1044,6 +1065,22 @@ impl<'a> Popover<'a> {
                             b = b.joined(true, false);
                         }
                         let r = ui.add(b);
+                        if let Some(suspended) = marked
+                            && *on
+                        {
+                            let t = ui.tokens();
+                            let color = if suspended { t.text_3 } else { t.on_fill };
+                            ui.painter().hline(
+                                r.rect.shrink(5.0).x_range(),
+                                r.rect.bottom() - 2.0,
+                                egui::Stroke::new(1.5, color),
+                            );
+                            if suspended {
+                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                    n.set_toggled(egui::accesskit::Toggled::True)
+                                });
+                            }
+                        }
                         out.parts.push((switch_name.clone(), r.rect));
                         if r.clicked() {
                             *on = !*on;
@@ -1051,7 +1088,7 @@ impl<'a> Popover<'a> {
                         }
                         if has_arrow {
                             ui.add_space(JOIN_SEAM);
-                            arrow = Some(arrow_segment(ui, &name, &tip, open, whole));
+                            arrow = Some(arrow_button(ui, &name, &tip, open, whole, arrow_width));
                         }
                     }
                     PartKind::Arrow => arrow = Some(ui.add(lone_arrow.clone())),
@@ -1413,9 +1450,20 @@ fn part_ui(ui: &mut Ui, width: f32, enabled: bool, add: impl FnOnce(&mut Ui)) ->
 /// `name`, what it opens, which says whether that is expanded; `tip` its
 /// tooltip. An unfolded popover's ([`Popover::unfolded_arrow`]).
 pub fn arrow_segment(ui: &mut Ui, name: &str, tip: &str, open: bool, enabled: bool) -> Response {
+    arrow_button(ui, name, tip, open, enabled, ARROW_WIDTH)
+}
+
+fn arrow_button(
+    ui: &mut Ui,
+    name: &str,
+    tip: &str,
+    open: bool,
+    enabled: bool,
+    width: f32,
+) -> Response {
     let t = ui.tokens();
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, r) = ui.allocate_exact_size(vec2(ARROW_WIDTH, metrics::CONTROL_HEIGHT), sense);
+    let (rect, r) = ui.allocate_exact_size(vec2(width, metrics::CONTROL_HEIGHT), sense);
     let enabled = enabled && ui.is_enabled();
     r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     ui.ctx().accesskit_node_builder(r.id, |node| node.set_expanded(open));

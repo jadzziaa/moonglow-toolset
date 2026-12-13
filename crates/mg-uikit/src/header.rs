@@ -862,6 +862,7 @@ pub struct EditorHeader<'a> {
     name: String,
     items: Vec<(Side, Item<'a>)>,
     more_words: bool,
+    restore_focus: bool,
     more_after: Option<String>,
     more_tip: Option<String>,
     end_separator: bool,
@@ -903,11 +904,18 @@ impl<'a> EditorHeader<'a> {
             name: name.into(),
             items: Vec::new(),
             more_words: false,
+            restore_focus: false,
             more_after: None,
             more_tip: None,
             end_separator: true,
             set_open: None,
         }
+    }
+
+    /// Return focus to the button or arrow when Escape closes its popover.
+    pub fn restore_focus_on_escape(mut self) -> Self {
+        self.restore_focus = true;
+        self
     }
 
     /// The More button's tooltip (none by default: its name).
@@ -1059,7 +1067,7 @@ impl<'a> EditorHeader<'a> {
             if self.items[i].1.first_to_go {
                 continue;
             }
-            if forms[i] == Place::Unfolded {
+            if forms[i] == Place::Unfolded && self.items[i].1.yields != Yield::Never {
                 let to = if widths[i][1].is_some() { Place::Row } else { Place::Icon };
                 steps.push((i, to));
             }
@@ -1567,6 +1575,14 @@ impl<'a> EditorHeader<'a> {
             out_clicked.extend(p.clicked);
             popover_rect = p.rect;
             if !is_open {
+                // A nested popup handles its own Escape first. Only return
+                // focus when the header's popover itself has closed.
+                if self.restore_focus
+                    && ui.input(|i| i.key_pressed(egui::Key::Escape))
+                    && let Some((_, opener)) = responses.iter().find(|(n, _)| n == &name)
+                {
+                    opener.request_focus();
+                }
                 open = None;
             }
         } else if open.is_some() {
