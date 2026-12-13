@@ -2977,6 +2977,7 @@ impl Moonglow {
             }
             tabs::prepare(self, ui.ctx());
             self.desktop_frame(ui.ctx());
+            self.update_area_target();
             self.keys_tab = self.front_tab().or_else(|| self.active_editor().cloned());
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
             // A window's frame without a margin: egui_dock makes a collapsed
@@ -3178,6 +3179,11 @@ impl Moonglow {
         // them this frame: set now, on the lines they were made on.)
         dialog_view::flush_panels(self);
         if !self.actions.is_empty() || !self.closing_cancels.is_empty() {
+            // A command from the main menu can precede the losing
+            // field's commit in a child drawn later in this pass.
+            if self.has_desktop() && self.actions.iter().any(desktop::project_action) {
+                self.actions.sort_by_key(desktop::project_action);
+            }
             self.run_actions();
             // Show the result now, not at the next input event.
             ui.ctx().request_repaint();

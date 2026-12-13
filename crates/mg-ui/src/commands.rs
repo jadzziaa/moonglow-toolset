@@ -1126,6 +1126,15 @@ impl Id {
                 crate::script_view::undo(app, ctx, key, self == Id::Redo);
                 return;
             }
+            // A desktop grid's keyboard and pointer belong to its host.
+            // Resolve them before the root draws with its own input.
+            Id::Undo | Id::Redo
+                if app.desktop.drawing
+                    && !app.tools.history_only
+                    && app.local_undo(self == Id::Redo) =>
+            {
+                return;
+            }
             Id::Undo => Action::Undo,
             Id::Redo => Action::Redo,
             Id::ModuleProperties => Action::OpenTab(Tab::ModuleProperties),

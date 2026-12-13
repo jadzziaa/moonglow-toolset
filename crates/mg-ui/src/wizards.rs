@@ -357,6 +357,15 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         app.wizard = None;
     }
 
+    if !app.desktop.project_drawn {
+        project_question(app, ctx.clone());
+    }
+    crate::module_folder::ui(app, &ctx);
+}
+
+/// A compositor may leave the main window minimized. In that case the
+/// focused editor draws the very same question, with all three answers.
+pub(crate) fn project_question(app: &mut Moonglow, ctx: egui::Context) {
     if app.closing {
         let mut open = true;
         let mut answer = None;
@@ -437,5 +446,4 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             app.module_failed = None;
         }
     }
-    crate::module_folder::ui(app, &ctx);
 }

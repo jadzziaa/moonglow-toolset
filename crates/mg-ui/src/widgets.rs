@@ -2870,6 +2870,9 @@ pub(crate) fn drag_number_shown<T: egui::emath::Numeric>(
     let held: Option<f64> = ui.data(|d| d.get_temp(id));
     let mut v = held.map_or(current, T::from_f64);
     let r = ui.add(make(egui::DragValue::new(&mut v).clamp_existing_to_range(false)));
+    if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+        leaves_at_a_press(ui.ctx(), &r);
+    }
     if r.dragged() {
         ui.data_mut(|d| d.insert_temp(id, v.to_f64()));
     } else if held.is_some() {

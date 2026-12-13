@@ -576,6 +576,28 @@ impl Moonglow {
     /// module's Save: the lines behind `dialog.tlk`, those typed in other
     /// editors).
     pub(crate) fn may_close_side(&mut self, tab: &Tab) -> bool {
+        // A table's Save writes into its parent, which may be clean
+        // until that very answer. Recheck the archive only afterwards.
+        if let Tab::Hak(id) = tab
+            && self.desktop_of(tab).is_some()
+        {
+            let mut pending = false;
+            for table in &self.tables {
+                if table.home != table_view::Home::Hak(*id) || !table.has_unsaved() {
+                    continue;
+                }
+                let child = Tab::Table(table.id);
+                if !self.side_closing.contains(&child) {
+                    self.side_closing.push_back(child);
+                }
+                pending = true;
+            }
+            if pending {
+                self.side_closing.retain(|t| t != tab);
+                self.side_closing.push_back(tab.clone());
+                return false;
+            }
+        }
         if *tab == Tab::TalkTable {
             if !self.talk_asks() {
                 return true;

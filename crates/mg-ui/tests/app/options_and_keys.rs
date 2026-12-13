@@ -353,7 +353,13 @@ fn the_command_palette_finds_a_command_and_runs_it() {
     command_palette(&mut h, "editor");
     assert_eq!(
         quick_open_rows(&h),
-        ["Split Editor", "Script Editor", "Faction Editor", "Journal Editor"]
+        [
+            "Split Editor",
+            "Script Editor",
+            "Faction Editor",
+            "Journal Editor",
+            "Bring All Editors Back"
+        ]
     );
     h.key_press(egui::Key::ArrowDown);
     settle(&mut h);

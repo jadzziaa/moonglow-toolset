@@ -33,6 +33,11 @@ pub(crate) struct Desktop {
     back: Option<ViewportId>,
     pub focus: Option<ViewportId>,
     pub drawing: bool,
+    pub area_target: Option<mg_core::ResRef>,
+    project_prompt: bool,
+    pub project_drawn: bool,
+    project_host: Option<ViewportId>,
+    inputs: std::collections::HashMap<ViewportId, EditorInput>,
     local: Option<ViewportId>,
     pub dialogs_drawn: bool,
     pub closing_drawn: bool,
@@ -40,6 +45,23 @@ pub(crate) struct Desktop {
     prompted: Option<ViewportId>,
     return_focus: Option<ViewportId>,
     before_question: Option<(ViewportId, egui::Id)>,
+}
+
+/// Input recorded during drawing is used by shortcuts in the next pass.
+/// A different viewport can draw in between, even when it has no focus.
+#[derive(Default)]
+struct EditorInput {
+    typed: Option<egui::Id>,
+    grid: Option<Tab>,
+    pointer: Option<Tab>,
+}
+
+impl EditorInput {
+    fn exchange(&mut self, app: &mut Moonglow) {
+        std::mem::swap(&mut self.typed, &mut app.text_typed);
+        std::mem::swap(&mut self.grid, &mut app.undo_keys);
+        std::mem::swap(&mut self.pointer, &mut app.undo_under_pointer);
+    }
 }
 
 #[derive(Clone)]
@@ -229,6 +251,22 @@ impl Window {
             return;
         }
         let s = self.surface;
+        // A source can be opened or resized while detached. Use the old
+        // division only when the source traveled apart from its design.
+        let mut sources: Vec<_> = dock
+            .iter_all_tabs()
+            .filter(|(p, _)| p.surface == s)
+            .filter_map(|(_, t)| SourcePane::of(dock, t))
+            .collect();
+        if let Home::Group { sources: old, .. } = &self.home {
+            for pane in old {
+                if dock.find_tab(&Tab::Nui(pane.key)).is_some_and(|p| p.surface != s)
+                    && dock.find_tab(&Tab::NuiSource(pane.key)).is_some_and(|p| p.surface == s)
+                {
+                    sources.push(pane.clone());
+                }
+            }
+        }
         let Some(front) = active(dock, s) else { return };
         dock.get_window_state_mut(s).unwrap().desktop = None;
         match &self.home {
@@ -273,13 +311,32 @@ impl Window {
                 }
             }
         }
-        if let Home::Group { sources, .. } = &self.home {
-            for source in sources {
-                source.split(dock);
-            }
+        for source in sources {
+            source.split(dock);
         }
         activate(dock, &front);
     }
+}
+
+pub(crate) fn project_action(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Save
+            | Action::SaveAsDialog
+            | Action::SaveAsProjectDialog
+            | Action::SaveThen(_)
+            | Action::Close
+            | Action::CloseWindow
+            | Action::Quit
+            | Action::NewModuleDialog
+            | Action::OpenModuleDialog
+            | Action::OpenFolderDialog
+            | Action::OpenModule(_)
+            | Action::Recover(_)
+            | Action::RestartGraphics(_)
+            | Action::RestartToUpdate
+            | Action::ProjectCommand(_)
+    )
 }
 
 impl Moonglow {
@@ -364,7 +421,22 @@ impl Moonglow {
         self.desktop_of(self.side_closing.front()?)
     }
 
+    pub(crate) fn update_area_target(&mut self) {
+        self.desktop.area_target = if self.has_desktop() {
+            match self.active_editor() {
+                Some(Tab::Area(area)) => Some(*area),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(area) = self.desktop.area_target {
+            self.palette.area = Some(area);
+        }
+    }
+
     pub(crate) fn desktop_input(&mut self, ui: &mut Ui) {
+        self.update_area_target();
         let owner = self.closing_host().or(self.desktop.local);
         let blocked = owner.is_some();
         self.desktop.input_blocked = blocked;
@@ -379,6 +451,23 @@ impl Moonglow {
 
     pub(crate) fn desktop_frame(&mut self, ctx: &Context) {
         self.desktop.closing_drawn = false;
+        self.desktop.project_drawn = false;
+        self.desktop.inputs.retain(|id, _| {
+            self.desktop.windows.iter().any(|w| w.id == *id && w.valid(&self.dock))
+        });
+        let asking = self.has_desktop()
+            && (self.confirm_discard.is_some() || self.closing || self.side_then.is_some());
+        if asking && !self.desktop.project_prompt {
+            ctx.send_viewport_cmd(Cmd::Visible(true));
+            ctx.send_viewport_cmd(Cmd::Minimized(false));
+            ctx.send_viewport_cmd(Cmd::Focus);
+            self.desktop.return_focus = self.front_tab().and_then(|t| self.desktop_of(&t));
+        }
+        self.desktop.project_prompt = asking;
+        // A compositor may deny activation. Leave a way to reach or
+        // cancel a project question from the child that still has focus.
+        self.desktop.project_host =
+            if asking && !ctx.input(|i| i.focused) { self.desktop.return_focus } else { None };
         let prompt = self.closing_host();
         if prompt != self.desktop.prompted {
             self.desktop.prompted = prompt;
@@ -392,7 +481,8 @@ impl Moonglow {
         if !self.desktop.windows.iter().any(|w| Some(w.id) == self.desktop.local) {
             self.desktop.local = None;
         }
-        if self.side_closing.is_empty()
+        if !asking
+            && self.side_closing.is_empty()
             && !widgets::dialog_open(ctx)
             && let Some(id) = self.desktop.return_focus.take()
         {
@@ -439,7 +529,8 @@ impl Moonglow {
             .then(|| Arc::new(AtomicBool::new(false)));
         let mut entered = false;
         let mut accepted = false;
-        let blocked = self.busy()
+        let blocked = self.desktop.project_prompt
+            || self.busy()
             || !self.side_closing.is_empty()
             || widgets::dialog_open(ctx)
             || self.desktop.local.is_some_and(|owner| owner != id);
@@ -523,14 +614,16 @@ impl Moonglow {
         }
         widgets::dialogs_begin(&ctx);
         let question = self.closing_host() == Some(w.id);
-        if question && self.desktop.before_question.is_none() {
+        let returning = self.desktop.project_prompt && self.desktop.return_focus == Some(w.id);
+        if (question || returning) && self.desktop.before_question.is_none() {
             let focus = ctx.memory(|m| m.focused()).or_else(|| match active(&self.dock, s)? {
                 Tab::Script(key) => Some(crate::script_view::editor_id(key)),
                 _ => None,
             });
             self.desktop.before_question = focus.map(|id| (w.id, id));
         }
-        if blocked && !question {
+        let fallback = self.desktop.project_host == Some(w.id) && focused;
+        if blocked && !question && !fallback {
             ui.input_mut(|i| i.events.clear());
             ui.disable();
             if focused {
@@ -540,12 +633,17 @@ impl Moonglow {
                 );
             }
         }
+        let mut input = self.desktop.inputs.remove(&w.id).unwrap_or_default();
+        input.exchange(self);
+        let bars = std::mem::replace(&mut self.pointer_on_bars, false);
+        let pressed = self.pressed_side_tab.take();
         let front = active(&self.dock, s);
         if focused
             && !blocked
             && let Some(t) = &front
         {
             activate(&mut self.dock, t);
+            self.update_area_target();
         }
         let keys = std::mem::replace(&mut self.keys_tab, front);
         self.desktop.drawing = true;
@@ -562,6 +660,14 @@ impl Moonglow {
             widgets::plain_pastes(&ctx);
             crate::script_view::undo_target(self, &ctx);
             self.shortcuts(ui);
+        }
+        self.undo_keys = None;
+        self.undo_under_pointer = None;
+        if !focused
+            || self.actions.iter().any(project_action)
+            || ui.input(|i| i.viewport().close_requested())
+        {
+            widgets::leave_text(&ctx);
         }
         let buttons = std::mem::take(&mut self.tab_buttons);
         let rects = std::mem::take(&mut self.tab_rects);
@@ -581,9 +687,24 @@ impl Moonglow {
         self.tab_buttons = buttons;
         self.tab_rects = rects;
         self.dragged_tab = dragged;
+        if focused && !blocked {
+            self.note_worked(&ctx);
+        }
+        self.pressed_side_tab = pressed;
+        self.pointer_on_bars = bars;
+        input.exchange(self);
+        self.desktop.inputs.insert(w.id, input);
         self.keys_tab = keys;
         self.desktop.input_blocked = was;
         self.desktop.drawing = false;
+        if fallback {
+            self.desktop.project_drawn = true;
+            crate::wizards::project_question(self, ctx.clone());
+            if self.side_then.is_some() {
+                self.desktop.closing_drawn = true;
+                crate::side_doc::closing_window(self, &ctx);
+            }
+        }
         if question && !self.desktop.closing_drawn {
             self.desktop.closing_drawn = true;
             crate::side_doc::closing_window(self, &ctx);
@@ -601,10 +722,12 @@ impl Moonglow {
             widgets::text_menus_end(&ctx);
         }
         widgets::dialogs_end(&ctx);
-        if question
-            && self.closing_host() != Some(w.id)
-            && let Some((owner, widget)) = self.desktop.before_question.take()
-            && owner == w.id
+        if self.closing_host() != Some(w.id)
+            && self.confirm_discard.is_none()
+            && !self.closing
+            && self.side_then.is_none()
+            && let Some((_, widget)) =
+                self.desktop.before_question.take_if(|(owner, _)| *owner == w.id)
             && self.side_closing.is_empty()
             && w.valid(&self.dock)
         {
@@ -838,5 +961,37 @@ mod tests {
         let bytes = Hak::open(&path).unwrap().data(key).unwrap();
         let saved = mg_2da::TwoDa::parse(&bytes, mg_core::Codepage::default()).unwrap();
         assert_eq!(saved.get(0, "Cost"), Some("9"));
+    }
+
+    #[test]
+    fn a_source_opened_while_detached_keeps_its_live_split_on_return() {
+        let key = ResKey::parse("editor", ResType::JUI).unwrap();
+        let design = Tab::Nui(key);
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.dock = DockState::new(vec![Tab::Manual, design.clone()]);
+        let w = Window::take(&mut app.dock, ViewportId::from_hash_of("design"), &design, false)
+            .unwrap();
+        let s = w.surface;
+        app.desktop.windows.push(w);
+        app.run(Action::NuiSource(key, true));
+        let Node::Horizontal(columns) = &mut app.dock[s][NodeIndex::root()] else {
+            panic!("source not split")
+        };
+        columns.fraction = 0.67;
+        let check = |dock: &DockState<Tab>| {
+            let tree = dock.main_surface();
+            assert!(matches!(&tree[NodeIndex::root()], Node::Horizontal(n) if n.fraction == 0.67));
+            assert_eq!(
+                dock.find_tab(&design).unwrap().node,
+                dock.find_tab(&Tab::Manual).unwrap().node
+            );
+            assert_ne!(
+                dock.find_tab(&design).unwrap().node,
+                dock.find_tab(&Tab::NuiSource(key)).unwrap().node
+            );
+        };
+        check(&app.in_app_dock());
+        app.bring_back(&Context::default());
+        check(&app.dock);
     }
 }

@@ -143,6 +143,14 @@ fn a_detached_designer_and_source_reopen_split_beside_another_tab() {
         );
         app.move_to_desktop(design.clone(), false);
         frame(&mut app, &ctx, 1.);
+        let surface = app.dock.find_tab(&source).unwrap().surface;
+        let egui_dock::Node::Horizontal(split) =
+            &mut app.dock[surface][egui_dock::NodeIndex::root()]
+        else {
+            panic!("missing original split")
+        };
+        assert!((split.fraction - 0.43).abs() < 0.01);
+        split.fraction = 0.61;
         let check = |app: &Moonglow, main: bool| {
             let a = app.dock.find_tab(&design).unwrap();
             let b = app.dock.find_tab(&source).unwrap();
@@ -154,7 +162,7 @@ fn a_detached_designer_and_source_reopen_split_beside_another_tab() {
             else {
                 panic!("missing source split")
             };
-            assert!((split.fraction - 0.43).abs() < 0.01, "share {}", split.fraction);
+            assert!((split.fraction - 0.61).abs() < 0.01, "share {}", split.fraction);
         };
         check(&app, false);
         app.run(Action::Close);
@@ -212,6 +220,357 @@ fn the_last_area_keeps_its_target_and_leaves_a_placeholder_until_return() {
         assert!(app.dock.find_tab(&area).unwrap().surface.is_main());
         assert!(app.dock.find_tab(&Tab::NoArea).is_none());
         assert_eq!(app.active_editor(), Some(&area));
+    })
+    .join()
+    .unwrap();
+}
+
+/// Real child frames with independently controlled input. Root frames
+/// deliberately have no keyboard events.
+#[derive(Default)]
+struct Child {
+    focus: Option<egui::Id>,
+    grid: Option<u32>,
+    events: Vec<egui::Event>,
+    away: bool,
+    close: bool,
+}
+
+impl Child {
+    fn key(&mut self, key: egui::Key, modifiers: egui::Modifiers) {
+        for pressed in [true, false] {
+            self.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+        }
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        self.events.push(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            self.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+    }
+}
+
+fn controlled() -> (Context, std::rc::Rc<std::cell::RefCell<Child>>) {
+    let ctx = Context::default();
+    ctx.set_embed_viewports(false);
+    let controls = std::rc::Rc::new(std::cell::RefCell::new(Child::default()));
+    let child = controls.clone();
+    Context::set_immediate_viewport_renderer(move |ctx, mut view| {
+        let id = view.ids.this;
+        let mut c = child.borrow_mut();
+        let mut input = RawInput {
+            viewport_id: id,
+            focused: !c.away,
+            events: std::mem::take(&mut c.events),
+            time: Some(ctx.input(|i| i.time)),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100., 800.))),
+            ..Default::default()
+        };
+        let mut viewport = egui::ViewportInfo { focused: Some(!c.away), ..Default::default() };
+        if std::mem::take(&mut c.close) {
+            viewport.events.push(egui::ViewportEvent::Close);
+        }
+        input.viewports.insert(id, viewport);
+        ctx.run_ui(input, |ui| {
+            if let Some(field) = c.focus.take() {
+                ui.memory_mut(|m| m.request_focus(field));
+            }
+            if let Some(grid) = c.grid.take() {
+                mg_ui::table_view::take_keys(ctx, grid);
+            }
+            (view.viewport_ui_cb)(ui);
+        })
+        .textures_delta
+        .clear();
+    });
+    (ctx, controls)
+}
+
+#[test]
+fn main_save_and_close_include_a_held_desktop_tag_once() {
+    std::thread::spawn(|| {
+        let dir = mg_testkit::scratch_dir("desktop-held-tag");
+        let path = sample_module(&dir);
+        let key = ResKey::parse("sign", ResType::UTW).unwrap();
+        let mut module = Module::open(&path).unwrap();
+        let mut sign = Gff::new(*b"UTW ");
+        sign.root.set("Tag", mg_gff::Value::String(b"BEFORE".to_vec()));
+        module.set(key, sign.to_bytes().unwrap());
+        module.save().unwrap();
+        let mut app = app_with(Vec::new());
+        app.open_module(&path);
+        let (ctx, c) = controlled();
+        app.run(Action::OpenTab(Tab::Blueprint(key)));
+        app.move_to_desktop(Tab::Blueprint(key), false);
+        frame(&mut app, &ctx, 0.);
+        frame(&mut app, &ctx, 1.);
+        let type_tag = |app: &mut Moonglow, time: f64, text: &str| {
+            c.borrow_mut().focus = Some(egui::Id::unique((
+                "blueprint",
+                key,
+                &mg_edit::GffPath::root(),
+                "Tag",
+                "window",
+            )));
+            frame(app, &ctx, time);
+            c.borrow_mut().key(egui::Key::A, egui::Modifiers::COMMAND);
+            c.borrow_mut().events.push(egui::Event::Text(text.into()));
+            frame(app, &ctx, time + 0.1);
+        };
+        type_tag(&mut app, 2., "SAVED");
+        app.actions.push(Action::Save);
+        frame(&mut app, &ctx, 3.);
+        let mut disk = mg_edit::Workspace::new(Module::open(&path).unwrap());
+        assert_eq!(disk.doc(&key).unwrap().root.string("Tag").unwrap(), b"SAVED");
+        let depth = app.ws.as_ref().unwrap().undo_depth();
+        type_tag(&mut app, 4., "CANCEL");
+        app.actions.push(Action::Close);
+        frame(&mut app, &ctx, 5.);
+        assert_eq!(app.confirm_discard, Some(Action::Close));
+        c.borrow_mut().away = true;
+        frame(&mut app, &ctx, 5.1);
+        let mut root = Child::default();
+        root.key(egui::Key::Escape, egui::Modifiers::NONE);
+        let input = RawInput { time: Some(5.2), events: root.events, ..Default::default() };
+        ctx.run_ui(input, |ui| app.ui(ui)).textures_delta.clear();
+        assert!(app.confirm_discard.is_none());
+        let ws = app.ws.as_mut().unwrap();
+        assert_eq!(ws.undo_depth(), depth + 1);
+        assert_eq!(ws.doc(&key).unwrap().root.string("Tag").unwrap(), b"CANCEL");
+        ws.undo().unwrap();
+        assert_eq!(ws.doc(&key).unwrap().root.string("Tag").unwrap(), b"SAVED");
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn undo_in_a_desktop_field_or_grid_leaves_module_edits_alone() {
+    for grid in [false, true] {
+        std::thread::spawn(move || {
+            let dir = mg_testkit::scratch_dir(if grid { "desktop-grid" } else { "desktop-field" });
+            let mut app = app_with(Vec::new());
+            app.open_module(&sample_module(&dir));
+            let key = ResKey::parse("changed", ResType::TXT).unwrap();
+            app.run(Action::Apply(mg_edit::Command::new(
+                "Marked",
+                vec![mg_edit::Edit::SetResource { key, data: Some(b"keep".to_vec()) }],
+            )));
+            let (ctx, c) = controlled();
+            let tab = if grid {
+                let file = dir.join("prices.2da");
+                std::fs::write(&file, SMALL_TABLE).unwrap();
+                Tab::Table(mg_ui::table_view::open_path(&mut app, &file).unwrap())
+            } else {
+                Tab::References
+            };
+            app.run(Action::OpenTab(tab.clone()));
+            app.move_to_desktop(tab.clone(), false);
+            frame(&mut app, &ctx, 0.);
+            frame(&mut app, &ctx, 1.);
+            if let Tab::Table(id) = tab {
+                app.tables[0].edit.set(0, 1, Some("9".into())).unwrap();
+                c.borrow_mut().grid = Some(id);
+            } else {
+                c.borrow_mut().click(egui::pos2(205., 46.));
+            }
+            frame(&mut app, &ctx, 2.);
+            if !grid {
+                c.borrow_mut().events.push(egui::Event::Text("needle".into()));
+                frame(&mut app, &ctx, 3.);
+                assert_eq!(app.references.input, "needle");
+            }
+            frame(&mut app, &ctx, 4.);
+            c.borrow_mut().key(egui::Key::Z, egui::Modifiers::COMMAND);
+            frame(&mut app, &ctx, 5.);
+            assert!(app.ws.as_ref().unwrap().module.contains(&key), "grid={grid}");
+            if grid {
+                assert!(!app.tables[0].edit.is_dirty());
+            } else {
+                assert!(app.references.input.is_empty());
+            }
+        })
+        .join()
+        .unwrap();
+    }
+}
+
+#[test]
+fn close_of_a_native_group_keeps_the_archive_through_the_table_question() {
+    std::thread::spawn(|| {
+        use mg_module::hak_edit::{Hak, Source};
+        let dir = mg_testkit::scratch_dir("desktop-group-close");
+        let path = dir.join("items.hak");
+        let key = ResKey::parse("prices", ResType::TWODA).unwrap();
+        let mut hak = Hak::new();
+        hak.add_sources(vec![(key, Source::Bytes(SMALL_TABLE.to_vec().into()))]).unwrap();
+        hak.save(Some(&path)).unwrap();
+        let (ctx, c) = controlled();
+        let mut app = app_with(Vec::new());
+        let parent = mg_ui::hak_view::open_at(&mut app, &path).unwrap();
+        let table = mg_ui::table_view::open_in_hak(&mut app, parent, key).unwrap();
+        frame(&mut app, &ctx, 0.);
+        let archive = Tab::Hak(parent);
+        app.dock = egui_dock::DockState::new(vec![archive.clone(), Tab::Table(table)]);
+        app.move_to_desktop(archive, true);
+        frame(&mut app, &ctx, 1.);
+        app.tables[0].edit.set(0, 1, Some("9".into())).unwrap();
+        let mut time = 1.;
+        let mut step = |app: &mut Moonglow| {
+            time += 0.1;
+            frame(app, &ctx, time);
+        };
+        for cancel in [true, false] {
+            c.borrow_mut().close = true;
+            step(&mut app);
+            step(&mut app);
+            assert_eq!(app.haks.len(), 1, "the table still has its parent");
+            assert!(app.tables[0].edit.is_dirty());
+            c.borrow_mut().key(
+                if cancel { egui::Key::Escape } else { egui::Key::Enter },
+                egui::Modifiers::NONE,
+            );
+            step(&mut app);
+            step(&mut app);
+            if cancel {
+                assert!(app.tables[0].edit.is_dirty());
+                assert!(!app.haks[0].hak.is_dirty());
+            }
+        }
+        assert!(app.tables.is_empty());
+        assert!(app.haks[0].hak.is_dirty());
+        app.haks[0].hak.path = Some(path.join("bad.hak"));
+        c.borrow_mut().key(egui::Key::Enter, egui::Modifiers::NONE);
+        step(&mut app);
+        step(&mut app);
+        assert!(app.haks[0].hak.is_dirty());
+        assert!(app.log.entries.iter().any(|(_, m)| m.contains("Could not save the hak")));
+        app.haks[0].hak.path = Some(path.clone());
+        c.borrow_mut().key(egui::Key::Enter, egui::Modifiers::NONE);
+        step(&mut app);
+        step(&mut app);
+        assert!(app.haks.is_empty());
+        let bytes = Hak::open(&path).unwrap().data(key).unwrap();
+        let saved = mg_2da::TwoDa::parse(&bytes, mg_core::Codepage::default()).unwrap();
+        assert_eq!(saved.get(0, "Cost"), Some("9"));
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn rotate_targets_the_focused_area_despite_the_other_area_drawing_last() {
+    std::thread::spawn(|| {
+        let dir = mg_testkit::scratch_dir("desktop-two-areas");
+        let path = sample_module(&dir);
+        let mut module = Module::open(&path).unwrap();
+        let a = ResKey::parse("start", ResType::ARE).unwrap();
+        let b = ResKey::parse("second", ResType::ARE).unwrap();
+        for area in [a, b] {
+            let mut doc = Gff::new(*b"ARE ");
+            doc.root.set("Width", mg_gff::Value::Int(2));
+            doc.root.set("Height", mg_gff::Value::Int(3));
+            module.set(area, doc.to_bytes().unwrap());
+            module.set(
+                ResKey::new(area.resref, ResType::GIT),
+                Gff::new(*b"GIT ").to_bytes().unwrap(),
+            );
+        }
+        module.save().unwrap();
+        let mut app = app_with(Vec::new());
+        app.settings.key_bindings.insert("rotate-area".into(), vec!["F9".into()]);
+        app.open_module(&path);
+        let (ctx, c) = controlled();
+        frame(&mut app, &ctx, 0.);
+        let first = Tab::Area(a.resref);
+        let second = Tab::Area(b.resref);
+        app.dock = egui_dock::DockState::new(vec![first.clone(), second.clone()]);
+        app.move_to_desktop(first.clone(), false);
+        frame(&mut app, &ctx, 1.);
+        frame(&mut app, &ctx, 2.);
+        for (i, area) in [a, b].into_iter().enumerate() {
+            app.area_views.get_mut(&area.resref).unwrap().selection =
+                vec![(mg_area::ObjectKind::Placeable, i)];
+        }
+        frame(&mut app, &ctx, 3.);
+        assert_eq!(app.active_editor(), Some(&first));
+        assert_eq!(app.palette.area, Some(a.resref));
+        c.borrow_mut().key(egui::Key::F9, egui::Modifiers::NONE);
+        frame(&mut app, &ctx, 4.);
+        assert_eq!(app.rotate_area.as_ref().unwrap().area, a.resref);
+        frame(&mut app, &ctx, 4.1);
+        c.borrow_mut().key(egui::Key::Enter, egui::Modifiers::NONE);
+        frame(&mut app, &ctx, 4.2);
+        let ws = app.ws.as_mut().unwrap();
+        assert_eq!(ws.doc(&a).unwrap().root.integer("Width"), Some(3));
+        assert_eq!(ws.doc(&b).unwrap().root.integer("Width"), Some(2));
+        c.borrow_mut().away = true;
+        app.run(Action::OpenTab(second.clone()));
+        frame(&mut app, &ctx, 5.);
+        assert_eq!(app.active_editor(), Some(&second));
+        assert_eq!(app.palette.area, Some(b.resref));
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn an_exit_question_can_be_canceled_if_the_main_window_stays_minimized() {
+    std::thread::spawn(|| {
+        let dir = mg_testkit::scratch_dir("desktop-minimized-exit");
+        let mut app = app_with(Vec::new());
+        app.open_module(&sample_module(&dir));
+        let key = ResKey::parse("hello", ResType::NSS).unwrap();
+        let tab = Tab::Script(key);
+        let (ctx, c) = controlled();
+        app.run(Action::OpenTab(tab.clone()));
+        app.move_to_desktop(tab, false);
+        frame(&mut app, &ctx, 0.);
+        frame(&mut app, &ctx, 1.);
+        c.borrow_mut().focus = Some(egui::Id::unique(("script", key)));
+        frame(&mut app, &ctx, 2.);
+        c.borrow_mut().events.push(egui::Event::Text("draft".into()));
+        frame(&mut app, &ctx, 3.);
+        assert!(app.script_text(key).unwrap().contains("draft"));
+        app.actions.push(Action::Quit);
+        frame(&mut app, &ctx, 4.);
+        assert_eq!(app.confirm_discard, Some(Action::Quit));
+        let minimized = |app: &mut Moonglow, time| {
+            let mut input = RawInput { time: Some(time), focused: false, ..Default::default() };
+            input.viewports.insert(
+                ViewportId::ROOT,
+                egui::ViewportInfo {
+                    focused: Some(false),
+                    minimized: Some(true),
+                    ..Default::default()
+                },
+            );
+            let mut out = ctx.run_ui(input, |ui| app.ui(ui));
+            out.textures_delta.clear();
+            out.viewport_output.remove(&ViewportId::ROOT).unwrap().commands
+        };
+        let commands = minimized(&mut app, 4.1);
+        assert!(commands.contains(&egui::ViewportCommand::Minimized(false)));
+        assert!(commands.contains(&egui::ViewportCommand::Focus));
+        c.borrow_mut().key(egui::Key::Escape, egui::Modifiers::NONE);
+        minimized(&mut app, 4.2);
+        assert!(app.confirm_discard.is_none());
+        minimized(&mut app, 4.3);
+        c.borrow_mut().events.push(egui::Event::Text("again".into()));
+        minimized(&mut app, 4.4);
+        assert!(app.script_text(key).unwrap().contains("draftagain"));
     })
     .join()
     .unwrap();

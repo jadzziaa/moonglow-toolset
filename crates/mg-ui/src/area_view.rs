@@ -4399,7 +4399,12 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
             },
         );
     }
-    app.palette.area = Some(area);
+    // Desktop and in-app areas can be visible at once. The shared
+    // commands and listener follow the same area as the Outliner.
+    let targeted = app.desktop.area_target.is_none_or(|a| a == area);
+    if targeted {
+        app.palette.area = Some(area);
+    }
     snapping(app, ui.ctx(), &mut view);
     view.turn_together = app.settings.turn_together;
     view.onto_objects = app.settings.place_onto_objects;
@@ -4532,7 +4537,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
     }
     set_window(app, ui, &mut view);
     // Its sounds are heard from where the view looks (Options › Sounds).
-    if let Some(o) = &view.orbit {
+    if targeted && let Some(o) = &view.orbit {
         app.heard = Some((area, o.target, view.night));
     }
     // (Read while the view is out of the map, being drawn: whether the
