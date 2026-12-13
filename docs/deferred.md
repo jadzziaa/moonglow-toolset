@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-13T01:24:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T15:20:49Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -60,8 +60,8 @@ Size: S (an hour or two), M (a day or so), L (several days).
   on a copy of nwnsc: none is on the development machine) (from
   builders' reports after 1.14.1)
 
-- **`steps_by_the_engine`'s walker `miss` answered otherwise once**
-  (`engine_walk_query.rs`): seen once in 117 runs, cause not shown. On
+- **Two walkers in `steps_by_the_engine` have each taken a different
+  path once** (`engine_walk_query.rs`). The first was `miss`. On
   2026-11-30, in a whole suite on 3de409fa at a load of about 15, it
   ended at (57.600, 24.900), where the other 116 ended at (57.400,
   26.000) and the test's bound is 26; by its log it went there from its
@@ -73,12 +73,24 @@ Size: S (an hour or two), M (a day or so), L (several days).
   normal. So load and many servers at once did not bring it out, and what
   the server was given did not differ. A walker's failure now prints its
   path with x and y, and the server's log is kept beside the scratch
-  folder, its path printed. **At the next failure**, before any run of the
+  folder, its path printed.
+
+  On 2026-12-13, during a release corpus run alongside the workspace
+  tests, `step_001` started at X 45.800 and veered to 45.670 in the first
+  half second. It stopped at (45.400, 23.300) by sample 4 and stayed
+  there through sample 40. All seven other walkers, including `miss`,
+  reached their usual endpoints. Three repeats with the same test binary
+  kept X 45.800 and reached Y 24.000. The saved module, walkmesh, probe
+  source and compiled probe matched the repeats byte for byte. We have
+  no load reading for this failure. The two observations do not establish
+  a common cause.
+
+  **At the next failure**, before any run of the
   test empties the folder: copy `engine_walk_query_steps` whole (the
   module, the probe, the `.wok`, `user/`) and the kept log, and note the
   commit, the load and what else ran. No limit or assertion was changed.
-  Deferred: waiting on a second failure, as there is nothing left to tell
-  its causes apart by.
+  Further diagnosis needs a repeatable trigger or a difference in the
+  saved inputs or server logs.
 - **GPU slot inheritance (`mg lock hold gpu`):** half built. A test's
   GPU hold now tells a child it waits on that its slot is held
   (`Hold::tell`: `gpu` in that command's `MOONGLOW_LOCKS_HELD`), and a
@@ -865,13 +877,21 @@ Nothing open.
   tree:** the area view's menu of the same object has it, and the
   tree's row and the Outliner's have not. (S, beyond what was asked: a
   new row; the context menu rework of 2026-12-08)
-- **An editor in a window of the system's own** (GitHub issue 46, open:
-  the script editor on a second monitor, beside the toolset). Any editor
-  opens as a movable window with Options › General › Open editors › As
-  Floating Windows, but those windows stay inside Moonglow's. Real
-  separate windows were answered on 2026-11-25 as a larger piece of
-  work, the issue staying open for it. (L, beyond what was asked so far:
-  the owner's word starts it) (GitHub issue 46)
+- **Desktop windows on physical monitors** (GitHub issue 46).
+  [Move to Desktop Window](manual/02-main-window.md#moving-an-editor-to-another-monitor)
+  lets a builder move an editor or group by the system title bar.
+  Tests with two virtual Linux displays covered XWayland and Wayland.
+  Windows, macOS and physical displays still need checks of focus,
+  prompts with the main window minimized, system file dialogs, mixed
+  display scales, sleep and unplugging a monitor. These checks need
+  access to the corresponding desktops.
+- **Dragging a tab straight to another monitor** (GitHub issue 46).
+  Today a tab drag rearranges the editors inside Moonglow. Passing a
+  held drag to a new system window worked inconsistently on XWayland.
+  Wayland supplies no global window position for finding a drop target.
+  A single gesture for moving out and docking back is a separate
+  interaction that needs reliable capture, cancellation and drop targets.
+  It goes beyond the desktop window commands.
 - **The menus by the keyboard** (GitHub issue 9), on egui's own menus:
   Alt alone or F10 opens the first menu and closes them (over an area's
   view F10 is Select Tiles', as in Aurora), Left and Right
