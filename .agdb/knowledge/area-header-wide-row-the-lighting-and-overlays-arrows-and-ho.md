@@ -3,7 +3,7 @@ type: Gotcha
 title: "Area header wide row: the Lighting and Overlays arrows, and how tests reach them"
 description: "How the wide area header's arrows (Popover::unfolded_arrow) choose their rows, why the header opens them as its own popover, and what the test helpers do with a node named like its popover."
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.2.0, at: 2026-12-06T16:23:55Z }
 touches: ["crates/mg-uikit/src/popover.rs:arrow_rows", crates/mg-uikit/src/header.rs, crates/mg-ui/src/area_view/header.rs, "crates/mg-ui/tests/app/common.rs:open_area_tool", "crates/mg-ui/tests/app/common.rs:header_holds_nth"]
 asks:

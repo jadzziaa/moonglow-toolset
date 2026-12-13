@@ -3,10 +3,16 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T04:04:14Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T13:36:04Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: area-row
+    resource: crates/mg-ui/src/area_view/header.rs
+    title: Area header layout and controls
+  - id: brush
+    resource: crates/mg-ui/src/paint_mode.rs
+    title: Paint mode and Brush controls
   - id: dragging
     resource: "crates/mg-ui/src/area_view.rs, Drag::Move and AreaView::moved_by"
   - id: edge-tests
@@ -43,9 +49,8 @@ view holds one kind of control:
 
 - The [tool shelf](#the-tool-shelf-and-the-compass), at the left of the
   view, holds the tools. A tool sets what a click in the view does.
-- The left group of the header starts with the name of the tool in hand
-  (for example, "Select Objects"). After the name come the settings that
-  this tool reads, and only those:
+- The left group holds the current tool's settings. When there is room,
+  its name appears first.
   - **Select Objects**: **Snap to Grid**, **Snap to Angle**, and the
     **Placing** group (**Together**, **Onto Objects**, and **Stick to
     Ground**).
@@ -55,81 +60,34 @@ view holds one kind of control:
   - **Ruler**: **Copy Measure** and **Clear** ([The Ruler](#the-ruler)).
   - **Terrain**: the brush in hand and **Eraser** ([Painting
     terrain](#painting-terrain)).
-- The right group of the header holds what the view shows and how it
-  looks. It starts with **Show**, for every tool. Then come **Day and
-  Night**, the **Lighting** and **Overlays** popovers, **Walkmesh**, the
-  **Audio** popover, **Area Properties**, and **…** (More).
-- The compass, at the top right of the view, holds the camera's
-  buttons.
+- The right group stays in place when you change tools. It starts with
+  **Show**, followed by **Day and Night**, **Lighting**, **Shadows**,
+  **Scene**, **Overlays**, **Grid**, **Walkmesh**, **Audio**,
+  **Area Properties**, and **…** (More).
+- The compass at the top right of the view holds the camera buttons.
 
-The header never wraps. If the editor is narrow, the header gives way,
-one step at a time. Every control stays on the row, as an icon (its name
-is in its tip) or in More:
+The header stays on one row. The room in the area pane determines what
+fits. Look in **More** for controls that have moved off the row, **To
+Scratch**, **Save as Prefab…** when several objects are selected, and
+**Customize Header…**. A warning badge gives details when you pause
+over it.
 
-- First, the name of the tool in hand goes. The tool's button on the
-  shelf stays lit.
-- If the editor is under 990 points wide, the header goes compact. With
-  the docks at their first widths, this is a window under about 1300
-  points, or under about 1600 points while the Left Dock stands open
-  beside the editor. In the compact header:
-  - The ten Show toggles become one **Show** popover. Its button says
-    how many kinds are shown ("Show 5 of 10"), with the count in gray.
-  - **Day and Night** becomes one moon toggle.
-  - Lighting, Overlays, Walkmesh, Audio, and Area Properties become
-    icons.
-- When a tool other than Select Objects is in hand, **Show** is always
-  one popover button, so that the tool's settings have room. Show never
-  goes into More.
-- Under 550 points, **Snap to Grid** and **Snap to Angle** show only
-  their button and the arrow of their list. Their value is in their
-  list.
-- Under 490 points, **Together**, **Onto Objects**, and **Stick to
-  Ground** move into More.
-- On a wide screen (a window from 2560 points wide), the popovers unfold
-  into the row where it has room. They unfold from the left, and only
-  those that fit unfold. An area editor about 1410 points wide has room
-  for all four (Lighting, Overlays, Walkmesh, and Audio). Thus in a
-  window 2560 points wide, all four unfold. They stay unfolded when you select an object and the Right
-  Dock shows two columns. In the unfolded row:
-  - **Day** and **Night** are side by side.
-  - **Use Area Lighting**, **Shadows**, and **Fog** show with their
-    words. Use Area Lighting shows the word "Lighting", the name of its
-    popover. Its tip gives its full name.
-  - An arrow is attached to the right side of **Use Area Lighting**.
-    Click the arrow to open the Lighting controls that are not on the
-    row: **Player's Light** and **Fade Geometry**.
-  - **Shadows** is the same kind of control as Lighting: a switch with
-    an arrow attached to its right side. Click the switch to turn the
-    shadows off or on. Click the arrow to open the **Shadows** popover:
-    the kinds of shadows and their quality.
-  - Animations, Grass, Tile Border, Sky, Shaders, and the three Audio
-    switches are icon toggles.
-  - The Overlays switch (**Show Overlays**) is an icon, with an arrow
-    attached to its right side. Click the arrow to open **Subdivide**.
-  - After the arrow, the five overlays are one group of icons, in this
-    order: **Grid**, **Minimap**, **Alignment Guides**, **Traps**, and
-    **Sound Ranges**. Put the pointer on an icon to see its name and
-    what it does.
-  - Hold **Grid** to choose its squares. Its right-click menu has the
-    same rows.
-  - **Walkmesh** is an icon switch with an arrow attached to its right
-    side. Click the switch to show or hide the walkmeshes. Click the
-    arrow to choose them: **Ground Walkmesh** and **Object Walkmeshes**.
-  - If the row becomes too short (for example, when you make a dock
-    wider), the popovers fold back into their buttons from the right end
-    of the row: first Audio, then Walkmesh, then Overlays, then
-    Lighting.
-  - If you hide the Use Area Lighting switch, the arrow is an icon with
-    a chevron. If you hide all the controls that an arrow holds, the
-    arrow does not show.
+With Select Objects, click the magnet or the turning arrow to switch
+snapping on or off. Click the value beside it to change the step.
+The two values stay visible even in a narrow pane. In a very small
+split, look in **More**. **Placing** groups the three placement
+switches until there is room to show them side by side.
 
-A popover opens under its button. It stays open while you check its
-rows. To close it, click outside it, click its button again, or press
-**Escape**. That Escape does nothing else: what you hold in the view
-stays in hand, and Moonglow does not press the Cancel of a window. The
-arrows of the wide row open and close in the same way. To open an
-arrow with the keyboard, move the focus to it with **Tab** and press
-**Enter**.
+**Lighting**, **Shadows**, **Overlays**, and **Walkmesh** each have two
+targets. Click the main button to switch the effect on or off. Click
+the arrow to change its settings. An underline marks an active switch.
+**Show**, **Scene**, and **Audio** open menus. A wide pane adds shortcuts
+beside the menus. You can still use the same menus.
+
+**Tab** reaches each button and arrow separately. Press **Enter** or
+**Space** to use the target with focus. Press **Escape** to close the
+innermost list or menu first. You can also click outside a menu to
+close it.
 
 Every control has one name. The name is the same on the row, in a
 popover, in its tip, in Quick Open, and in Options. A tip starts with
@@ -146,10 +104,8 @@ as the other menus of Moonglow:
   **Grid** has its squares, and the menu of **Snap to Grid** has its
   steps.
 - **Hide** and the name of the control (for example, **Hide Grid**).
-  Moonglow then hides the control from the row, from its popover, and
-  from the wide row alike. If you hide **Walkmesh**, Moonglow hides
-  its button with both walkmeshes. If you hide **Shadows**, Moonglow
-  hides its switch, its arrow, and the kinds of shadows.
+  The button leaves the row. You can still change hidden snap steps,
+  grid subdivisions, shadow settings and walkmesh choices in **More**.
 - **Customize Header…**: opens **Tools › Options › Area** at its
   **Header** section.
 
@@ -157,16 +113,17 @@ Right-click the header where it has no control to get **Show Every
 Control** (when a control is hidden) and **Customize Header…**.
 
 **Tools › Options › Area › Header** lists every control under headings,
-in the order of the row: Tools, Placing, Show, View, Lighting, Overlays,
+in the order of the row: Tools, Placing, Show, View, Lighting, Scene, Overlays,
 Audio, Area, and Camera. Uncheck a control to hide it. **Show Every
 Control** puts back all of them. A hidden control is still a command:
 its key and Quick Open still work.
 
 ### The header's commands
 
-Every toggle of the header is a command: each Show toggle, Day and
-Night, each Lighting, Overlays, and Audio toggle, Snap to Grid, Snap to
-Angle, Together, Onto Objects, Stick to Ground, and Tile Properties.
+You can assign keys to the Show commands, Day and Night, the Lighting,
+Scene, Overlays and Audio switches, the two walkmesh choices, Snap to
+Grid, Snap to Angle, Together, Onto Objects, Stick to Ground, and Tile
+Properties.
 
 - At first, these commands have no key. To give one a key, use **Tools
   › Options › Keyboard**.
@@ -215,12 +172,11 @@ or a job's window is in front, because that window takes the keys.
 ### Show
 
 - **Show Creatures, Show Doors, … Show Waypoints, Show Start
-  Location** (the icons at the start of the right group; in the compact
-  header, or with a tool other than Select Objects in hand, the **Show**
-  popover): these show or hide each kind of object and the start
-  location marker.
-  - **Show All** and **Show None** are on the arrow after the icons. In
-    the Show popover, they are the last rows.
+  Location** in **Show** control which objects and start marker you see.
+  Look for the eye icon in a narrow pane. As the pane widens, the
+  button shows how many of the ten are visible, then adds the word
+  **Show**. On a wide row, each kind has a shortcut beside the menu.
+  - **All** and **None** are the last rows of **Show**.
   - What you hide is hidden in every area view, as in Aurora. This
     includes the other open area views and those you open later.
   - It stays hidden until you close Moonglow. The next time Moonglow
@@ -290,15 +246,14 @@ These controls show while Select Objects is in hand.
 
 ### Day and Night
 
-- **Day** | **Night** (in the compact header, one moon toggle, **Day
-  and Night**): these show the area by day or at night.
+- **Day** and **Night** preview the area at either time. In less room
+  one button shows the current time as a sun or moon. Click to switch.
 
 ### Lighting
 
-The **Lighting** popover has the area's lighting switch at the top.
-Under it are the shadows, the fog, and how the scene is drawn.
+Open the **Lighting** arrow for **Fog** and **Player's Light**.
 
-- **Use Area Lighting** (the switch at the top of the Lighting popover):
+- **Use Area Lighting** switches on
   the area's lighting. Moonglow lights the area as the game lights it,
   with these lights:
   - the sun or moon colors of Area Properties;
@@ -325,15 +280,11 @@ Under it are the shadows, the fog, and how the scene is drawn.
   If you switch it off, everything is lit evenly, whatever the area's
   colors and lights are. Use this to work in a dark area. Areas that you
   open later open with the switch as you left it.
-- **Shadows**: the shadows that the game draws, where the area has them
-  (Area Properties' **Shadows**, sun and moon, and its **Shadow
-  Opacity**). With them, you can set the opacity by eye. The popover has
-  a check box for each kind and a choice of quality. In the wide row,
-  **Shadows** is a switch with an arrow, as Lighting is. A click on the
-  switch turns all of them off, and another click turns them on again
-  as they were. Moonglow remembers what they were for the areas that you
-  open after. A click on the arrow opens the **Shadows** popover, with
-  the kinds to choose from and their quality.
+- **Shadows** has its own switch. Click to suspend all chosen kinds,
+  then click again to restore them. Open its arrow for the kinds and
+  quality. A subdued mark means the settings are saved but the effect
+  cannot show. Check **Lighting**, the area's sun and moon settings for
+  the time shown, and **Shadow Opacity** in Area Properties.
   - **Sun and Moon Shadows**: by day the sun's shadows, and at night the
     moon's.
     - They fall away from the sun, to the south-west. The game's sun
@@ -420,8 +371,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
 - **Player's Light**: in a dim area, the light that the game's player
   carries. Moonglow gives it to the module's start location. Thus the
   area looks about the start as it looks to a player who arrives there.
-  - In the wide row, it is not on the row. Click the arrow at the right
-    side of **Lighting** to find it.
+  - Open the **Lighting** arrow to find it.
   - In the game, every player carries a vision light. In a dim area, it
     is much of the light there is. In a dark area, it is nearly all of
     it.
@@ -448,12 +398,16 @@ Under it are the shadows, the fog, and how the scene is drawn.
   - With **Lighting** off, there is no player's light.
   - It is off by default. It applies in every area view, and it stays as
     you leave it.
-- **Fade Geometry**: draws the tiles without the parts that fade in the
+
+### Scene
+
+Open **Scene** for the following settings.
+
+- **Fade Geometry** draws the tiles without the parts that fade in the
   game to show a character behind them: roofs, upper walls, and trees'
   crowns. The black caps and strips under and beside these parts stay,
   as in Aurora. Use it to see and place what is under them. It is
-  Aurora's Environment › Fade Geometry. In the wide row, it is not on
-  the row: click the arrow at the right side of **Lighting** to find it.
+  Aurora's Environment › Fade Geometry.
   The choices are:
   - **Never**;
   - **Object Mode Only**: while you work on objects. This is not while
@@ -636,11 +590,11 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
 The **Overlays** popover holds what is drawn over the area.
 
-- Its switch at the top (**Show Overlays**) hides all five at once. Each
+- Click **Show Overlays** to hide all five at once. Each
   overlay keeps its check as you set it, and its row is grayed. When you
   switch it on, it shows them again as they were.
 - The switch stays as you leave it, for the areas that you open after.
-- While the switch is off, the Overlays button stays on the header, even
+- While the switch is off, you can reach Overlays on the row or in More, even
   if all its rows are hidden (with the header's right-click menu). Thus
   you can turn it on again.
 
@@ -752,8 +706,7 @@ shows where creatures can walk. The Overlays switch does not hide it.
   shown. If none is shown, a click shows the walkmeshes that you chose
   last (the ground's at first). Each time you leave at least one
   walkmesh on, that is your choice.
-- Its popover (the button, or in the wide row the arrow at the right
-  side of the switch) has the switch and two check boxes:
+- Open the arrow beside **Walkmesh** for two check boxes.
   - **Ground Walkmesh** shows the ground's walkmesh over the area
     (Aurora's Render AABB Nodes). Walkable faces are green, and the
     others are red.
@@ -2510,26 +2463,24 @@ Escape or a right-click turns Paint off. There is one exception: while a
 paste or an outline drawn anew is in hand, Escape or a right-click drops
 that first, and Paint stays on.
 
-While Paint is on, its settings take the left group of the header. The
-Show toggles, Snap, Turn, Together, Onto Objects, and Stick to Ground
-come back with Select Objects. Meanwhile, the Show popover, with Start, All, and None,
-is in More. The eyes of the Outliner also show and hide the kinds. The
-settings of Paint are these:
+While Paint is on, its settings take the left group of the header.
+**Show** stays on the right. The Outliner eyes also show and hide each
+kind of object.
 
-- **Scatter**, **Row**, **Fill**, and **Erase**, side by side.
-- **Radius** and **Density**, where the mode takes them. Scatter takes
-  both. Erase takes the radius only.
+- Choose **Scatter**, **Row**, **Fill**, or **Erase**. In a narrow pane,
+  the button with the current mode opens the list.
+- Scatter takes **Radius** and **Density**. Erase takes **Radius**.
+  Look at the top of **Brush** for fields that do not fit beside the mode.
 - The **Brush** popover, with the rest:
-  - **Count all**, **Spacing** and **By size**, **Flow**, **Turn**, and
+  - **Count all**, **Spacing** and **By size**, **Flow**, **Turn spread**, and
     **Scale**, in Scatter;
   - **Gap**, in Row and Fill;
   - **Height** and **Lock**, in all modes except Erase;
-  - the **Snap to Grid** and **Snap to Angle** of the header, under "Placing, as with the
-    Select tool".
+  - the **Snap to Grid** and **Snap to Angle** of the header, under **Placement Snapping**. These steps are separate from the random
+    variation in facing set by **Turn spread**.
 
-The title of the popover says the mode. If the header has no room, the
-settings go into More with the rest. Moonglow keeps the settings for the
-next time.
+The title of the popover says the mode. In a very small split, look in
+**More** for **Brush**. Moonglow keeps the settings for next time.
 
 - **Scatter** paints in a green circle on the ground. Press to lay a dab.
   Drag to continue to lay dabs. If you hold the button still, the brush
@@ -2550,7 +2501,7 @@ next time.
 - **Flow** is how much of the missing part of the circle each dab adds.
   At 100%, a click fills the circle at once. At lower values, the circle
   fills as you go over it.
-- **Turn**: Each placeable faces the way that **Q** and **E** turned the
+- **Turn spread**: Each placeable faces the way that **Q** and **E** turned the
   brush, plus or minus half this value. 360°, the default, gives any
   direction at all. 0° makes all face alike. When **Snap to Angle** is on,
   facings snap to the angle in its list.
@@ -2979,10 +2930,9 @@ a tile brush in hand, on the ground where no object is, as in Aurora.
 No menu opens then. Ctrl+C and Ctrl+V copy and paste tiles.
 
 While Select Tiles is the tool in hand, the left group of the
-**header** holds its commands. They take the place of the Show toggles,
-Snap, Turn, Together, Onto Objects, and Stick to Ground of the Select
-tool. The Show
-toggles wait in **More**. The commands are these:
+**header** holds its commands. **Show** stays in place. In a narrow
+pane, open **Tiles** for the clipboard commands, Delete and Tile
+Properties. The commands are these:
 
 - **Refine Tile** (the sparkles; T).
 - **‹ Appearance ›** (Previous Tile Appearance and Next Tile Appearance;
@@ -2997,8 +2947,8 @@ toggles wait in **More**. The commands are these:
 
 These commands act on the selected tiles, as the items of the tile menu
 and the keys do. Each is one step to undo. They are grayed when no tile
-is selected. As the header gets narrower, they lose their words first.
-Then they move into More, as the other controls of the header do. The
+is selected. In a very small split, look in **More** for any commands
+that no longer fit on the header. The
 tools of the Tiles palette stay there too, as brushes to click tiles
 without selecting them.
 

@@ -4,9 +4,15 @@ title: 'The area toolbar: Lighting and Overlays consolidated'
 description: The owner's request on 5.19.0 to recover room on the area header's wide row - Player's light into a Lighting dropdown, and the overlays an icon-only group like the Show toggles - with the header measured at 1280 to 3440 (what it holds, what it needs, what folds), the options for each choice with a recommendation, the room each saves, what the kit and the tests must change, eight questions, and the owner's ruling of 2026-12-06 (every recommendation, 1A to 8A), built and measured - the wide row needs 1405 px in place of 2066 and is whole at 2560 with an object selected (65 px to spare).
 tags: [proposal, ui, area-view, header, toolbar, overlays, lighting]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T13:36:04Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
+  - id: area-row
+    resource: crates/mg-ui/src/area_view/header.rs
+    title: Area header layout and controls
+  - id: brush
+    resource: crates/mg-ui/src/paint_mode.rs
+    title: Paint mode and Brush controls
   - id: request
     resource: human:august (relayed by the orchestrating session, 2026-12-06)
     title: '''Player''s light'' could be consolidated in a drop down for Lighting so to recover some toolbar space. Overlays could also be consolidated into an icon-only group similar to ''Show Creatures'', ''Show Doors'', etc.'
@@ -40,6 +46,17 @@ sources:
 ---
 
 # The area toolbar: Lighting and Overlays consolidated
+
+> **December 13, 2026 · BR106, option A.** The [area header](manual/04-areas.md#the-header)
+> still uses one row. Pane width now determines the view controls for
+> every tool. The snap steps stay visible before Show gains shortcuts.
+> Lighting, Shadows, Overlays and Walkmesh have separate switches and
+> settings arrows wherever they appear on the row. Scene starts with
+> Fade Geometry and holds the drawing options. The previous automatic
+> unfolding rules and width measurements below describe the earlier
+> design. The independent Walkmesh choice and remembered shadow kinds
+> from BR91 still apply.
+
 
 ## 1. The request
 

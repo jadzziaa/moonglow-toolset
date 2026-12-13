@@ -4,9 +4,15 @@ title: 'The area view toolbar: one model for new and returning builders'
 description: A proposal, now built (the owner ruled TB-1 to TB-8 all A on 2026-12-08; section 11 records the details the build chose, and the request BR91 that gave Walkmesh its own button again and Shadows a split button as Lighting's), to rework the area view's toolbar (the tool shelf, the header, the compass, and the list that hides controls) in the spirit of the context menu model - each place holds one kind of thing, each control has one name, a right-click on a control is that control's menu, and properties come last - with what a new builder and a returning Aurora builder meet today, the row at each width, the names and tooltips to change, and eight rulings for the owner (TB-1 to TB-8), each with a recommendation.
 tags: [proposal, ui, area-view, header, toolbar, tool-shelf, compass, discoverability]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:03Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T13:36:04Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
+  - id: area-row
+    resource: crates/mg-ui/src/area_view/header.rs
+    title: Area header layout and controls
+  - id: brush
+    resource: crates/mg-ui/src/paint_mode.rs
+    title: Paint mode and Brush controls
   - id: request
     resource: human:august (relayed by the orchestrating session, 2026-12-08)
     title: '"rework the list items for all Moonglow Toolset context menus for consistency and consolidation, and propose a similar reworked design for the area view toolbar, to improve the UI/UX for new and returning users"'
@@ -31,6 +37,17 @@ sources:
 ---
 
 # The area view toolbar: one model for new and returning builders
+
+> **December 13, 2026 · BR106, option A.** The [area header](manual/04-areas.md#the-header)
+> still uses one row. Pane width now determines the view controls for
+> every tool. The snap steps stay visible before Show gains shortcuts.
+> Lighting, Shadows, Overlays and Walkmesh have separate switches and
+> settings arrows wherever they appear on the row. Scene starts with
+> Fade Geometry and holds the drawing options. The previous automatic
+> unfolding rules and width measurements below describe the earlier
+> design. The independent Walkmesh choice and remembered shadow kinds
+> from BR91 still apply.
+
 
 ## 1. The request
 

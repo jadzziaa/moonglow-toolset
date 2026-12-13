@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+* **Changed** the [area header](manual/04-areas.md#the-header) to keep both snap steps visible in narrow panes and view controls in place across tools. Use the arrows beside Lighting, Shadows, Overlays and Walkmesh for settings. Scene groups Fade Geometry and drawing options. See the [toolbar design](area-toolbar-rework-proposal.md) (BR106).
+
 * **Added** **Show Other Groups** under the closed Areas header when the other [Module tree](manual/02-main-window.md) groups are hidden (BR105 A). It restores the previous height and keeps Areas closed, even with a filter.
 
 * **Fixed** the [Module tree](manual/02-main-window.md) divider losing a drag when Areas was closed (BR105 A, reported by a builder). The bar shows the row count and keeps the height where you release it.
