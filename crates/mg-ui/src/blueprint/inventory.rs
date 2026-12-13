@@ -996,7 +996,7 @@ pub(super) fn item_list(
         // stacked at least about five rows.)
         .min_scrolled_height(least)
         .auto_shrink([false, true])
-        .show_nested(ui, |ui| {
+        .show_nested_in_column(ui, |ui| {
             // (Room to drop on, in an empty list too.)
             ui.set_min_height(48.0);
             // (Rows that meet: each as tall as its icon, at least a row.)
@@ -1662,30 +1662,46 @@ mod tests {
     /// and scrolled to its end the list's foot is inside it, not cut.
     #[test]
     fn a_short_column_scrolls_to_its_list_s_foot() {
+        for kind in [mg_core::ResType::UTC, mg_core::ResType::UTM, mg_core::ResType::UTP] {
+            check_short_column(kind);
+        }
+    }
+
+    fn check_short_column(kind: mg_core::ResType) {
+        use egui_kittest::kittest::Queryable as _;
         use std::cell::Cell;
         use std::rc::Rc;
+        let backpack = kind == mg_core::ResType::UTC;
+        let key = ResKey::parse("held", kind).unwrap();
+        let items = vec![item(&[]); 20];
         let seen = Rc::new(Cell::new((egui::Rect::NOTHING, egui::Rect::NOTHING)));
         let kept = seen.clone();
-        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 300.0)).build_ui(
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 350.0)).build_ui(
             move |ui| {
                 let top = ui.cursor().top();
                 palette_columns(
                     ui,
                     egui::Id::unique("short"),
                     (PALETTE_COLUMN, 320.0),
-                    false,
+                    backpack,
                     |ui, col| {
                         if col == 0 {
                             return;
                         }
                         ui.label("over the list");
                         ui.add_space(150.0);
-                        let foot = column_foot(ui).expect("the column's foot");
-                        let height = (foot - ui.cursor().top()).max(120.0);
-                        let (list, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), height),
-                            egui::Sense::hover(),
-                        );
+                        let start = ui.cursor().min;
+                        let look = ItemLook {
+                            row: &mut |i, _| (Vec::new(), format!("Item {i}")),
+                            infinite: kind == mg_core::ResType::UTM,
+                            selected: &[],
+                            also: &[],
+                            equip: backpack,
+                            copied: 0,
+                            palette: &HashMap::new(),
+                        };
+                        item_list(ui, key, &GffPath::root(), &items, look);
+                        let list = egui::Rect::from_min_max(start, ui.min_rect().max);
                         let column = egui::Rect::from_min_max(
                             egui::pos2(list.left(), top),
                             egui::pos2(list.right(), ui.clip_rect().bottom()),
@@ -1696,9 +1712,11 @@ mod tests {
             },
         );
         h.run();
-        // (Over the rows above the list, inside the column's view.)
-        let (_, column) = seen.get();
-        h.hover_at(column.left_top() + egui::vec2(20.0, 60.0));
+        // Wheel over the items themselves, without moving to the header.
+        let (list, column) = seen.get();
+        let at = list.left_top() + egui::vec2(20.0, 46.0);
+        assert!(column.contains(at), "{at:?} in {column:?}");
+        h.hover_at(at);
         for _ in 0..20 {
             h.event(egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
@@ -1709,12 +1727,13 @@ mod tests {
             });
             h.run_steps(2);
         }
-        h.run_steps(10);
+        h.run();
         let (list, column) = seen.get();
         assert!(list.height() >= 120.0, "the list keeps its least height: {list:?}");
         assert!(
             list.bottom() <= column.bottom() + 0.5,
-            "scrolled to its end, the list's foot {list:?} is in the column {column:?}"
+            "{kind:?} scrolled to its end, the list's foot {list:?} is in the column {column:?}"
         );
+        assert!(h.query_all_by_label("Item 19").any(|n| column.contains_rect(n.rect())));
     }
 }

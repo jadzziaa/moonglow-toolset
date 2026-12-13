@@ -187,6 +187,15 @@ pub trait NestedScroll {
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::scroll_area::ScrollAreaOutput<R>;
 
+    /// A vertical list inside a scrolling column. At the list's limit,
+    /// let the column reveal the clipped edge in the wheel's direction.
+    /// Once that edge is visible, keep the wheel as in [`Self::show_nested`].
+    fn show_nested_in_column<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
+
     /// [`NestedScroll::show_nested`] for an area that scrolls both ways
     /// (`ScrollArea::both`): it keeps the wheel on both axes.
     fn show_nested_both<R>(
@@ -214,6 +223,25 @@ impl NestedScroll for egui::ScrollArea {
         let area = self.clone();
         let out = self.show(ui, add);
         keep_wheel_of(&area, ui, &out, egui::Vec2b::new(false, true));
+        out
+    }
+
+    fn show_nested_in_column<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let area = self.clone();
+        let out = self.show(ui, add);
+        // egui consumes the wheel while the list can move. Only the
+        // remaining delta can reach the column that clips the list.
+        let clip = ui.clip_rect();
+        let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+        let reveal = (wheel < 0.0 && out.inner_rect.bottom() > clip.bottom() + 0.5)
+            || (wheel > 0.0 && out.inner_rect.top() < clip.top() - 0.5);
+        if !reveal {
+            keep_wheel_of(&area, ui, &out, egui::Vec2b::new(false, true));
+        }
         out
     }
 
@@ -498,6 +526,7 @@ mod tests {
     #[derive(Clone, Copy)]
     enum Inner {
         Plain,
+        Column,
         /// Drawn in a disabled `Ui`: it does not scroll.
         Disabled,
         /// Its `scroll_source` leaves the mouse wheel off.
@@ -521,11 +550,15 @@ mod tests {
                     }
                     let inner = ui
                         .add_enabled_ui(!matches!(how, Inner::Disabled), |ui| {
-                            area.show_nested(ui, |ui| {
+                            let draw = |ui: &mut egui::Ui| {
                                 for i in 0..rows {
                                     ui.label(format!("row {i}"));
                                 }
-                            })
+                            };
+                            match how {
+                                Inner::Column => area.show_nested_in_column(ui, draw),
+                                _ => area.show_nested(ui, draw),
+                            }
                         })
                         .inner;
                     for i in 0..40 {
@@ -557,9 +590,11 @@ mod tests {
     /// the scroll round it stays where it was.
     #[test]
     fn an_inner_scroll_keeps_the_wheel_at_its_end() {
-        let (outer, inner) = wheel_over_inner(40);
-        assert!(inner > 100.0, "the inner list scrolled: {inner}");
-        assert_eq!(outer, 0.0, "the outer one did not move");
+        for how in [Inner::Plain, Inner::Column] {
+            let (outer, inner) = wheel_over(40, how);
+            assert!(inner > 100.0, "the inner list scrolled: {inner}");
+            assert_eq!(outer, 0.0, "the outer one did not move");
+        }
     }
 
     /// A list whose rows all fit has nothing to scroll: the wheel over it

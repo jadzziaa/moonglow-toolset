@@ -3,7 +3,12 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T21:48:18Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T01:49:31Z }
+status: stable
+stale_after: 2027-03-13T00:00:00Z
+sources:
+  - id: inventory
+    resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list"
 ---
 
 # Blueprints
@@ -1071,8 +1076,8 @@ window of its own, as **Tools › Options › General › Open editors** says
   rest to the pages.
 - The pages stand one after another on one scroll. Each is under a bar
   with its name. Thus the wheel goes from one page into the next.
-- The wheel over a list inside a page (the inventory's contents, the
-  palette, Skills, Feats, Spells, Variables) scrolls only the list, also
+- The wheel over a list inside a page (the palette, Skills, Feats,
+  Spells, Variables) scrolls only the list, also
   at the end of the list. Over the rest of the page, over its bar, or
   over a list whose rows all fit, the wheel scrolls the pages.
 - To bring a page's bar to the top, click the page on the rail (or press
@@ -1143,8 +1148,11 @@ item palette at its left and what it holds beside it.
 - Each column is as tall as the view, less a strip under it, and
   scrolls inside.
 - When you open a palette category, nothing beside it moves.
-- The wheel over a column scrolls that column until its end. Over the
-  strip under them (the next page's bar), the wheel scrolls the pages.
+- The wheel over a column scrolls that column. If you can see only
+  part of the last item in the Backpack, a chest or a store, keep
+  scrolling over the items to bring the whole row into view.
+- To scroll the pages, move the pointer to the strip under the columns
+  (the next page's bar) and turn the wheel.
 - A page under 596 points wide (a window opened beside the area under
   about 660) stacks the columns. The palette is over the contents, and
   its tree is no more than two fifths of the view. The contents show

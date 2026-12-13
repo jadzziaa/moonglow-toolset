@@ -4098,6 +4098,61 @@ fn creature_inventory_options() {
     shoot(&mut h, &dir, "creature-inventory-options-selected");
 }
 
+/// A short view with a full backpack. Wheel down directly over the potions.
+#[test]
+#[ignore]
+fn backpack_scroll() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let name = "nw_bandit001";
+    let key = ResKey::parse(name, ResType::UTC).unwrap();
+    let mut h = pictured_blueprint(
+        &root,
+        &dir,
+        (name, ResType::UTC),
+        "Inventory",
+        egui::vec2(850.0, 1200.0),
+    );
+    h.state_mut().settings.no_inventory_warning = true;
+    let items = (0..7)
+        .map(|i| {
+            let mut s = mg_gff::Struct::new(i);
+            let r = if i == 6 { "nw_it_torch001" } else { "nw_it_mpotion001" };
+            s.set("InventoryRes", mg_gff::Value::resref(mg_core::ResRef::from_str(r).unwrap()));
+            s
+        })
+        .collect();
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
+        "Fill backpack",
+        vec![mg_edit::Edit::SetField {
+            key,
+            path: GffPath::root(),
+            label: "ItemList".into(),
+            value: Some(mg_gff::Value::List(items)),
+        }],
+    )));
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::ToggleMaximize(mg_ui::Tab::Blueprint(key)));
+    settle(&mut h);
+    let at = h.get_by_label("Backpack").rect().left_bottom() + egui::vec2(100.0, 64.0);
+    h.hover_at(at);
+    settle(&mut h);
+    for _ in 0..3 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -1000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        settle(&mut h);
+    }
+    h.hover_at(egui::pos2(30.0, 30.0));
+    settle(&mut h);
+    shoot(&mut h, &dir, "backpack-end");
+}
+
 /// Several items carried at once: a creature's armor, sword and a potion
 /// of its backpack selected (Ctrl) and dragged, the count beside the
 /// pointer (`inventory-several-dragged.png`); a chest's rows selected

@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **Fixed** scrolling to the last item in a creature's Backpack, a placeable or a store (BR102, reported by a builder). When the column cuts off the last row, continuing to scroll over the items reveals it. See [Blueprints](manual/05-blueprints.md).
+
 * **Fix**: **A custom pair's declared uniform is zero where an MTR leaves it unset, once another MTR sets it on that pair, as in the client** (mg-render; item 6's paper D Q2, the owner's rule A; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs); closes the entry of [deferred](deferred.md) "A custom shader's uniform an MTR leaves unset, where another MTR sets it on that program, keeps its GLSL initializer in Moonglow").
   * **Now**: `GameShaders` keeps the parameter names each custom pair's MTRs set (`note_set`, from `Renderer::slots`). A uniform declared with a value (`Key::ParamOr`) that is one of them reads as an MTR parameter alone, zero where unset; the others keep their declared values. Every mesh's slots of a model new to the renderer are made before the frame's draws, so the order of draws doesn't matter.
   * **Before and after**: in `item6q`'s cards, SF0 and SV0 go from the initializer to zero, as the client read them. LF0 and LV0 keep the initializer. The builder's bodies differ by 5 pixels. No program in the game's files or TDoD's haks is changed.

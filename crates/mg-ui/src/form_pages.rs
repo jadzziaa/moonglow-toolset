@@ -274,6 +274,7 @@ mod tests {
         let shows = [
             (".show_rows_nested(", true),
             (".show_nested(", true),
+            (".show_nested_in_column(", true),
             (".show_nested_both(", true),
             (".show(", false),
             (".show_rows(", false),
@@ -359,7 +360,9 @@ mod tests {
         let name =
             text[..open].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or("");
         match name {
-            "show_nested" | "show_nested_both" | "show_rows_nested" => Some(true),
+            "show_nested" | "show_nested_in_column" | "show_nested_both" | "show_rows_nested" => {
+                Some(true)
+            }
             "show_rows" => Some(false),
             _ => {
                 let (_, body) = fns.iter().find(|(n, _)| n == name)?;
