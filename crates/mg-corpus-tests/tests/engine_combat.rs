@@ -75,6 +75,7 @@ const HEAD: u32 = 0x1;
 const CHEST: u32 = 0x2;
 const BOOTS: u32 = 0x4;
 const ARMS: u32 = 0x8;
+#[cfg(target_os = "linux")]
 const RIGHT: u32 = 0x10;
 const LEFT: u32 = 0x20;
 const CLOAK: u32 = 0x40;
@@ -412,6 +413,7 @@ fn class_probes(game: &GameData) -> Vec<Probe> {
 }
 
 /// The probes of the attack bonus and attacks (NWNX's).
+#[cfg(target_os = "linux")]
 fn attack_probes(game: &GameData) -> Vec<Probe> {
     let focus = game.table("baseitems").unwrap().get_int(1, "WeaponFocusFeat").unwrap() as u16;
     let f = |name: &str| {
