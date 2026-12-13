@@ -2,6 +2,11 @@
 
 ## 2026-12-12
 
+* **Fix**: **A custom pair's declared uniform is zero where an MTR leaves it unset, once another MTR sets it on that pair, as in the client** (mg-render; item 6's paper D Q2, the owner's rule A; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs); closes the entry of [deferred](deferred.md) "A custom shader's uniform an MTR leaves unset, where another MTR sets it on that program, keeps its GLSL initializer in Moonglow").
+  * **Now**: `GameShaders` keeps the parameter names each custom pair's MTRs set (`note_set`, from `Renderer::slots`). A uniform declared with a value (`Key::ParamOr`) that is one of them reads as an MTR parameter alone, zero where unset; the others keep their declared values. Every mesh's slots of a model new to the renderer are made before the frame's draws, so the order of draws doesn't matter.
+  * **Before and after**: in `item6q`'s cards, SF0 and SV0 go from the initializer to zero, as the client read them. LF0 and LV0 keep the initializer. The builder's bodies differ by 5 pixels. No program in the game's files or TDoD's haks is changed.
+  * Tests: mg-render `a_declared_uniform_an_mtr_sets_on_its_programs_is_zero_where_unset`; mg-corpus-tests `--test client_render item6q_moonglow` (Moonglow held to the client's readings; the start's gate stays as registered).
+
 * **Read**: **A custom shader's unset uniform keeps its initializer only while no MTR sets it on that program** (item 6's paper D Q2, `client_render`'s `item6q`; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs)). The first start was void: the builder's player row moved the camera. In the second, unset float and vec4 uniforms on lone programs read the initializer (1.013, 1.004), and on programs a sibling MTR sets they read 0. Moonglow is unchanged and waits on the owner's ruling ([deferred](deferred.md)).
 
 * **Stopped**: **Item 6's paper A (a stock tile's buckets at night) stopped at its Moonglow gate** (mg-corpus-tests `client_render`'s `item6a`; [deferred](deferred.md) "A stock tile's buckets at night"). No client start was made. The gate failed at W: B0's doctored picture was 11.20 % and 5.04 % unlike itself, against 5 %. `item6a_moonglow` is ignored with its reason. `mg_render::TileBucket`, the hypotheses as a hidden renderer switch, stays (`Today` by default).

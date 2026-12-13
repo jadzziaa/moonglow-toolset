@@ -19,7 +19,7 @@ author: August
   - Lone programs (no MTR sets the uniform): float 1.013, vec4 1.004, the initializer.
   - Shared programs (a sibling MTR sets 0.8): 0.000, not the sibling's value.
   - Draw order was not read.
-  - Moonglow keeps the initializer always (Key::ParamOr). The owner rules whether to change it.
+  - Moonglow now does the same (the owner's rule A): GameShaders::note_set keeps each custom pair's MTR parameter names from Renderer::slots, and set_by_mtrs turns a declared uniform (Key::ParamOr) in that set into Key::Param. Every mesh's slots of a model new to the renderer are made before the frame's draws, so a one-frame picture doesn't depend on draw order. Registering at draw time failed: SV0 was drawn before SV1 and kept the initializer.
 - Start 1 was void.
   - The builder's appearance.2da row 1 is the client's default player (the elf). It set HEIGHT 2 against the game's 1.75 (and HEAD_NAME j_kao).
   - The client's camera follows the player's height, so both views came out closer.

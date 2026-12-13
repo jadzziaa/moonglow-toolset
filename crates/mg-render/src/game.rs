@@ -786,6 +786,21 @@ pub(crate) fn fill(plan: &Plan, f: &FrameValues, d: &DrawValues<'_>, out: &mut [
 }
 
 /// Fills the members of a block's `members` for a draw.
+/// `members` with each uniform declared with a value that an MTR has set
+/// on these programs (`set`) read as an MTR parameter alone: zero where
+/// this draw's MTR doesn't set it ([`GameShaders::set_on`]).
+fn set_by_mtrs(members: &[(Member, Key)], set: &[String]) -> Vec<(Member, Key)> {
+    members
+        .iter()
+        .map(|(m, k)| match k {
+            Key::ParamOr(name, _) if set.iter().any(|s| s.eq_ignore_ascii_case(name)) => {
+                (m.clone(), Key::Param(name.clone()))
+            }
+            _ => (m.clone(), k.clone()),
+        })
+        .collect()
+}
+
 fn fill_members(members: &[(Member, Key)], f: &FrameValues, d: &DrawValues<'_>, out: &mut [u8]) {
     let mut mv = None;
     for (m, key) in members {
@@ -1364,6 +1379,9 @@ pub(crate) struct GamePipeline {
     /// Its values' number: the same for every pipeline of the same
     /// programs (a see-through mesh's two parts share their values).
     values: u32,
+    /// Its programs' names, where some uniform of theirs is declared with
+    /// a value ([`Key::ParamOr`]): what [`GameShaders::set_on`] is kept by.
+    declared: Option<(String, String)>,
     pipeline: wgpu::RenderPipeline,
     /// The layouts of the vertex program's textures and frame block, the
     /// fragment program's, the draws' values and the bones (bound as
@@ -1815,6 +1833,12 @@ pub(crate) struct GameShaders {
     /// What each material decides of a draw's values, by pipeline's
     /// values, stage, material and MTR parameters.
     templates: Fast<(u32, usize, u32, usize), Vec<u8>>,
+    /// The MTR parameter names the materials read so far set on each
+    /// custom pair ([`GameShaders::note_set`]). A uniform its programs
+    /// declare with a value holds it until an MTR sets it on them, and
+    /// from then on is zero where a draw's MTR doesn't, as in the client
+    /// (`client_render`'s `item6q`, 12 December 2026).
+    set_on: HashMap<(String, String), Vec<String>>,
     data: wgpu::Buffer,
     /// The order of draws: each instance's places (the vertex program's
     /// draw, the fragment program's, their lights).
@@ -2520,6 +2544,7 @@ impl GameShaders {
             value_ids: HashMap::new(),
             light_places: Vec::new(),
             templates: Fast::default(),
+            set_on: HashMap::new(),
             data: storage_buffer(gpu, "game draws' values", 1 << 16),
             order: Vec::new(),
             order_buffer: storage_buffer(gpu, "game draws' order", 1 << 12),
@@ -2863,10 +2888,17 @@ impl GameShaders {
                         *next_values_id += 1;
                         *next_values_id
                     });
+                let declared = b
+                    .stages
+                    .iter()
+                    .filter_map(|s| s.draw.as_ref())
+                    .any(|p| p.material.iter().any(|(_, k)| matches!(k, Key::ParamOr(..))))
+                    .then(|| (key.key.vs.to_ascii_lowercase(), key.key.fs.to_ascii_lowercase()));
                 Some(Arc::new(GamePipeline {
                     id: self.next_id,
                     content: key.key.content(),
                     values,
+                    declared,
                     pipeline: b.pipeline,
                     layouts: b.layouts,
                     stages: b.stages,
@@ -2911,6 +2943,24 @@ impl GameShaders {
         self.order.clear();
     }
 
+    /// Notes the parameters a material's MTR sets on its custom pair
+    /// (`pair`, the programs' names): a uniform they declare with a value
+    /// is zero from then on where an MTR doesn't set it ([`Self::set_on`]).
+    /// A name new to the pair makes the materials' values again.
+    pub(crate) fn note_set(&mut self, pair: &(String, String), params: &[(String, MtrParam)]) {
+        let names = self.set_on.entry(pair.clone()).or_default();
+        let mut fresh = false;
+        for (n, _) in params {
+            if !names.iter().any(|k| k.eq_ignore_ascii_case(n)) {
+                names.push(n.clone());
+                fresh = true;
+            }
+        }
+        if fresh {
+            self.templates.clear();
+        }
+    }
+
     /// Writes a draw's values (and its pipeline's frame blocks, the first
     /// time the frame draws with it); the draw to make of it.
     pub(crate) fn push<'a>(
@@ -2930,6 +2980,7 @@ impl GameShaders {
             self.light_places.resize_with(at + 1, Default::default);
         }
         let mut places = [0u32; 4];
+        let set = pipeline.declared.as_ref().and_then(|k| self.set_on.get(k));
         for (stage, plan) in pipeline.stages.iter().enumerate() {
             if let Some(p) = &plan.draw {
                 // (What the material decides, from its template: made the
@@ -2937,7 +2988,10 @@ impl GameShaders {
                 let key = (id, stage, d.material, d.params.as_ptr() as usize);
                 let template = self.templates.entry(key).or_insert_with(|| {
                     let mut t = vec![0; p.size as usize];
-                    fill_members(&p.material, f, d, &mut t);
+                    match set {
+                        Some(set) => fill_members(&set_by_mtrs(&p.material, set), f, d, &mut t),
+                        None => fill_members(&p.material, f, d, &mut t),
+                    }
                     t
                 });
                 let r = &mut self.regions[at][stage];
@@ -4500,6 +4554,59 @@ void main ()
         let mut bare = vec![0u8; plan.size as usize];
         fill(&Plan::new(block), &FrameValues::default().derive(), &d, &mut bare);
         assert_eq!(f32_at(&bare, m("rowHair")), 0.0);
+    }
+
+    /// Once an MTR sets a declared uniform on its programs, a draw whose
+    /// MTR doesn't set it reads zero, and the uniforms no MTR sets keep
+    /// their declared values, as the client draws them (`client_render`'s
+    /// `item6q`, 12 December 2026: unset on a lone program, the value; on
+    /// one a sibling MTR sets, 0). The names are taken in any case.
+    #[test]
+    fn a_declared_uniform_an_mtr_sets_on_its_programs_is_zero_where_unset() {
+        let fs = r#"
+#define SHADER_TYPE 2
+uniform float MgGain = 0.4;
+uniform vec4 MgTint = vec4(0.4, 0.4, 0.4, 1.0);
+void main ()
+{
+    gl_FragColor = MgTint * MgGain;
+}
+"#;
+        let src: BTreeMap<String, String> = [("fs_set".to_string(), fs.to_string())].into();
+        let p = mg_shader::compile("fs_set", Stage::Fragment, &Preamble::default(), &src).unwrap();
+        let block = &p.reflection.uniforms[0];
+        let plan = Plan::declared(block, &p.defaults);
+        let m = |name: &str| block.member(name).unwrap_or_else(|| panic!("{name}")).offset;
+        let unset = DrawValues::default();
+        // (A sibling's MTR set `mggain` on these programs, not `MgTint`.)
+        let set = vec!["mggain".to_string()];
+        let mut out = vec![0u8; plan.size as usize];
+        fill_members(
+            &set_by_mtrs(&plan.material, &set),
+            &FrameValues::default().derive(),
+            &unset,
+            &mut out,
+        );
+        assert_eq!(f32_at(&out, m("MgGain")), 0.0, "set on the programs, unset here: zero");
+        assert_eq!(f32_at(&out, m("MgTint")), 0.4, "set by no MTR: the declared value");
+        // (A draw that sets it reads its own.)
+        let params = vec![("MgGain".to_string(), MtrParam::Float(vec![0.8]))];
+        let own = DrawValues { params: &params, ..Default::default() };
+        fill_members(
+            &set_by_mtrs(&plan.material, &set),
+            &FrameValues::default().derive(),
+            &own,
+            &mut out,
+        );
+        assert_eq!(f32_at(&out, m("MgGain")), 0.8);
+        // (Before any MTR sets it: the declared value.)
+        fill_members(
+            &set_by_mtrs(&plan.material, &[]),
+            &FrameValues::default().derive(),
+            &unset,
+            &mut out,
+        );
+        assert_eq!(f32_at(&out, m("MgGain")), 0.4);
     }
 
     /// The renderer's end of the shader worker waits for the worker as it

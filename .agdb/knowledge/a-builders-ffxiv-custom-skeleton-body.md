@@ -18,7 +18,7 @@ asks:
 ## Decided
 - A body part vs a held item is Part::item (creature.rs sets it for helmets, cloaks, weapons), not the node name: capart.2da may hang parts from any bone (j_sebo_a). compose.rs place_unguarded.
 - Renderer SLOTS = 11 (texture0..texture10, the MTR's range per nwn.wiki); texUnit11+ is white.
-- GLSL uniform initializers (uniform float x = 0.5;) are read from the assembled text (mg_shader::uniform_defaults, Program::defaults) and used as Key::ParamOr when the MTR has no parameter of that name. The client keeps them only while no MTR sets the uniform on that program (item6q, 2026-12-12); on these bodies it makes no visible difference. Stock material shaders have none (only fsfb* post-process ones).
+- GLSL uniform initializers (uniform float x = 0.5;) are read from the assembled text (mg_shader::uniform_defaults, Program::defaults) and used as Key::ParamOr when the MTR has no parameter of that name. The client keeps them only while no MTR sets the uniform on that program (item6q, 2026-12-12), and so does Moonglow since (GameShaders::note_set); on these bodies it makes no visible difference (5 px). Stock material shaders have none (only fsfb* post-process ones).
 - animations_scaled walks the whole supermodel chain, a seen-name set stopping loops, SUPERMODEL_CHAIN_LIMIT 256; files.rs Gatherer likewise.
 ## Tried and ruled out
 - The idle animation lookup through a deep chain was not the cause: pause1 at link 2 bound fine by part number.

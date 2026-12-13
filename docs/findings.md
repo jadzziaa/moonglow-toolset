@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T19:15:32Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-13T01:24:25Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2774,9 +2774,14 @@ and zeroed 0 pixels apart, so they decide nothing).
 Moonglow: `Renderer::slots` drops `Specularity` and `Roughness` for a
 material drawn by the game's programs, hinted or not (the owner's
 ruling), and keeps them for a custom pair, so its picture of the paper
-reads as the client's. A custom pair's unset uniform still takes
-its initializer: [deferred](deferred.md#models-and-textures), waiting on
-a count of the programs it changes.
+reads as the client's. A uniform a custom pair declares with a value
+holds it until a material's MTR sets it on that pair, and is zero from
+then on where an MTR doesn't (`GameShaders::note_set`, the owner's rule
+of 12 December 2026). Every material of a model new to the renderer is
+read before the frame's draws are written, so a scene's draws agree in
+any order. Moonglow's picture of `item6q` now reads as the client's:
+LF0 and LV0 the initializer, SF0 and SV0 zero. The builder's bodies
+are unchanged (5 pixels).
 
 ### Blank lines among a text skin's weights
 

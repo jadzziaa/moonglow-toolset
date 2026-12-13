@@ -1161,6 +1161,10 @@ struct Cache {
     /// The PLTs' palettes, kept while the textures are.
     palettes: Arc<crate::Palettes>,
     slots: HashMap<SlotKey, Arc<Slots>>,
+    /// The models whose meshes' slots have been made, so their MTRs'
+    /// parameters on custom pairs are known before a frame's draws
+    /// ([`crate::game::GameShaders::note_set`]).
+    models_read: std::collections::HashSet<u64>,
     /// The materials, by their places among the renderer's groups
     /// ([`Renderer::groups`]).
     materials: HashMap<MaterialKey, u32>,
@@ -3170,6 +3174,9 @@ impl Renderer {
                 *name = None;
             }
         }
+        if let Some(pair) = &out.custom {
+            self.game.note_set(pair, &out.params);
+        }
         let out = Arc::new(out);
         self.cache.slots.insert(key, out.clone());
         out
@@ -4104,6 +4111,16 @@ impl Renderer {
         let (mut hidden, mut waiting) = (0, 0);
         if let Some(list) = &mut self.game_programs {
             list.clear();
+        }
+        // (Every mesh's slots of a model new to the renderer made first:
+        // what its MTRs set on a custom pair is then known before any of
+        // the frame's draws is written, whatever their order.)
+        for inst in sky.iter().chain(fade.iter().map(|(s, _)| s)).chain(&scene.instances) {
+            if self.cache.models_read.insert(inst.model.id) {
+                for mesh in &inst.model.meshes {
+                    let _ = self.slots(assets, &mesh.material);
+                }
+            }
         }
         // (instance, sky, sky fade colour)
         let all = sky

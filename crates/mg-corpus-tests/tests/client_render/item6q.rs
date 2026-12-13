@@ -31,8 +31,9 @@
 //! - `item6q_self_test`, `item6q_register`: no client, no GPU.
 //! - `item6q_module`: builds the module and checks it, no client.
 //! - `item6q_moonglow`: Moonglow's pictures (a GPU), as built and zeroed,
-//!   checked against what is registered for them ([`AS_BUILT`],
-//!   [`ZEROED`]): `target/test-output/client_reading_item6q_moonglow/`.
+//!   checked as built against the client's readings ([`AS_CLIENT`]; the
+//!   start's registered gate was [`AS_BUILT`]) and zeroed against
+//!   [`ZEROED`]: `target/test-output/client_reading_item6q_moonglow/`.
 //! - `item6q_batch` (ignored): the client's start, only with
 //!   `MG_ITEM6Q_GO` ([`GO`]) and `MOONGLOW_TEST_OUTPUT`.
 //! - `item6q_judge` (ignored): a kept start judged again
@@ -116,6 +117,18 @@ const AS_BUILT: [QRead; 6] = [
 ];
 const ZEROED: [QRead; 6] =
     [QRead::Sibling, QRead::Zero, QRead::Zero, QRead::Zero, QRead::Zero, QRead::Sibling];
+/// What the client read at start 2 (12 December 2026), which Moonglow
+/// draws as built since: the lone cards the initializer, the shared ones
+/// zero. The start's own gate stays [`AS_BUILT`], as registered, so a
+/// further start needs a paper of its own.
+const AS_CLIENT: [QRead; 6] = [
+    QRead::Sibling,
+    QRead::Initializer,
+    QRead::Initializer,
+    QRead::Zero,
+    QRead::Zero,
+    QRead::Sibling,
+];
 
 // View 2.
 /// The builder's files, the bodies (appearance, west or east of the view's
@@ -1030,9 +1043,9 @@ fn moonglow(l: &Layout, built: &Built, tag: &str, to: &Path) -> Option<Moonglow>
 
 /// Moonglow's pictures checked: the markers of every picture, nothing
 /// drawn off the cards, the controls' headroom, each pair as built read
-/// as [`AS_BUILT`] and zeroed as [`ZEROED`]; view 2's mask and readings
+/// as `as_built` says and zeroed as [`ZEROED`]; view 2's mask and readings
 /// reported. The lines of what was found.
-fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
+fn check_moonglow(l: &Layout, m: &Moonglow, as_built: &[QRead; 6]) -> (bool, Vec<String>) {
     let mut ok = true;
     let mut lines = Vec::new();
     let mut pics = vec![("D as built", &m.d, 0), ("D zeroed", &m.d_zeroed, 0)];
@@ -1092,7 +1105,7 @@ fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
             QRead::of(b).word(),
             QRead::of(z).word()
         ));
-        ok &= QRead::of(b) == AS_BUILT[k] && QRead::of(z) == ZEROED[k];
+        ok &= QRead::of(b) == as_built[k] && QRead::of(z) == ZEROED[k];
     }
     match &m.q {
         None => lines.push("Q: skipped (the builder's files are not on this machine)".into()),
@@ -1852,7 +1865,7 @@ fn item6q_moonglow() {
         eprintln!("skipped: no GPU");
         return;
     };
-    let (ok, lines) = check_moonglow(&l, &m);
+    let (ok, lines) = check_moonglow(&l, &m, &AS_CLIENT);
     let text = lines.join("\n");
     std::fs::write(to.join("moonglow.txt"), &text).unwrap();
     eprintln!("{text}\n{}", to.display());
@@ -1888,7 +1901,7 @@ fn item6q_batch() {
     std::fs::write(dir.join("register.txt"), register(&l, Some(&game), Some(&built.zeroed)))
         .unwrap();
     let m = moonglow(&l, &built, "start", &dir).expect("a GPU");
-    let (ok, lines) = check_moonglow(&l, &m);
+    let (ok, lines) = check_moonglow(&l, &m, &AS_BUILT);
     std::fs::write(dir.join("moonglow.txt"), lines.join("\n")).unwrap();
     assert!(ok, "Moonglow's side fails: no start\n{}", lines.join("\n"));
     let mut sums = String::new();

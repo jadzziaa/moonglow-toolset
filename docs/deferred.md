@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T21:48:18Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-13T01:24:25Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -816,16 +816,6 @@ Nothing open.
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 
 ## Models and textures
-
-- **A custom shader's uniform an MTR leaves unset, where another MTR
-  sets it on that program, keeps its GLSL initializer in Moonglow:** the
-  client reads it 0 there, and keeps the initializer only where no MTR
-  sets it ([findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs),
-  `item6q`). Moonglow keeps the initializer always
-  (`mg_shader::uniform_defaults`, `Key::ParamOr`). Counted: no program
-  of the game's files or of TDoD's haks; a builder's FFXIV bodies have
-  such uniforms, and Moonglow's pictures of them are the same either
-  way. Waiting on the owner's ruling on the rule. (S) (December 2026)
 
 - **An image several MTRs name as their `texture0` is read and uploaded
   once for each MTR:** `Renderer`'s texture cache (`Cache::textures`,
