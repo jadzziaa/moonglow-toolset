@@ -3156,6 +3156,7 @@ dependencies = [
 name = "mg-ui"
 version = "0.0.0"
 dependencies = [
+ "eframe",
  "egui",
  "egui-wgpu",
  "egui_commonmark",

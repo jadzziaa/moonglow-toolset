@@ -56,6 +56,7 @@ wgpu.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+eframe.workspace = true
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
 mg-erf.workspace = true
 mg-nwsync = { workspace = true, features = ["fixtures", "http"] }
@@ -101,3 +102,10 @@ test = false
 name = "nui_perf"
 path = "tests/nui_perf.rs"
 test = false
+
+# A real event loop, only on an isolated test display.
+[[test]]
+name = "desktop_windows"
+path = "tests/desktop_windows.rs"
+test = false
+harness = false

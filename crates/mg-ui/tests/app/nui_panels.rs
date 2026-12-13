@@ -3298,3 +3298,59 @@ fn a_kept_variant_window_shows_every_writer_s_change() {
     anew(&mut h, "the window from elsewhere", "Context Label · Oyez");
     assert!(h.query_by_label("Canvas Label · Left!").is_some(), "the variant still edited");
 }
+
+#[test]
+fn moving_a_designer_with_incomplete_source_commits_the_exact_draft_once() {
+    for bindings in [false, true] {
+        std::thread::spawn(move || {
+            let mut h = designer(Mode::Tabs, 1920.);
+            layout_chosen(&mut h, "Split source");
+            let (field, resource) = if bindings {
+                h.get_by_label(nui_names::SOURCE_HEADER)
+                    .get_by_label(nui_names::BINDING_JSON)
+                    .click();
+                settle(&mut h);
+                (nui_names::SETTINGS_TEXT, ResKey::new(key().resref, ResType::TXT))
+            } else {
+                (nui_names::SOURCE_TEXT, key())
+            };
+            h.get_by_label(field).click();
+            settle(&mut h);
+            let ws = h.state().ws.as_ref().unwrap();
+            let before = ws.module.get(&resource).unwrap().to_vec();
+            let depth = ws.undo_depth();
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            h.run();
+            let text = "{\"unfinished\": ";
+            h.get_by_label(field).type_text(text);
+            h.run();
+            assert_eq!(h.state().ws.as_ref().unwrap().undo_depth(), depth);
+            let mut app = std::mem::replace(h.state_mut(), app_with(Vec::new()));
+            drop(h);
+            let ctx = super::desktop::immediate_context();
+            let design = Tab::Nui(key());
+            let source = Tab::NuiSource(key());
+            app.move_to_desktop(design.clone(), false);
+            super::desktop::frame(&mut app, &ctx, 0.);
+            super::desktop::frame(&mut app, &ctx, 1.);
+            let moved = app.dock.find_tab(&design).unwrap().surface;
+            assert!(!moved.is_main());
+            assert_eq!(app.dock.find_tab(&source).unwrap().surface, moved);
+            let ws = app.ws.as_mut().unwrap();
+            assert_eq!(ws.module.get(&resource).unwrap(), text.as_bytes());
+            assert_eq!(ws.undo_depth(), depth + 1);
+            ws.undo().unwrap();
+            assert_eq!(ws.module.get(&resource).unwrap(), before);
+            if bindings {
+                app.run(mg_ui::Action::CloseTab(source.clone()));
+                assert!(app.dock.find_tab(&design).is_some());
+            }
+            app.run(mg_ui::Action::CloseTab(design.clone()));
+            super::desktop::frame(&mut app, &ctx, 2.);
+            assert!(app.dock.find_tab(&source).is_none());
+            assert!(app.dock.find_tab(&design).is_none());
+        })
+        .join()
+        .unwrap();
+    }
+}

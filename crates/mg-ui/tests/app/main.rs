@@ -7,6 +7,7 @@
 //! module of its subject; what several share goes in `common`.
 
 mod common;
+mod desktop;
 // (Moonglow's cache folder the tests' own, set before `main`.)
 #[path = "../support/own_cache.rs"]
 mod own_cache;
