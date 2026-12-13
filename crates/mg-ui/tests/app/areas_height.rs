@@ -745,6 +745,75 @@ fn double_click_line(h: &mut Harness<'_, Moonglow>) {
     settle(h);
 }
 
+fn folded(h: &Harness<'_, Moonglow>) -> bool {
+    h.get_by_label("Module Tree Rows").query_by_label("area_000").is_none()
+}
+
+/// A folded group has no well to draw once the other groups return.
+/// The bar must still take the whole drag, including the release frame.
+#[test]
+fn a_folded_drag_keeps_tracking_until_release() {
+    let size = (1600.0, 756.0);
+    let row = mg_uikit::metrics::ROW_HEIGHT;
+    for (i, steps) in [&[1., 4., 8.][..], &[4., 8.], &[8.], &[1., 4.]].into_iter().enumerate() {
+        let mut h = many(&format!("ui-folded-drag-{i}"), 332, size, None);
+        let room = most_rows(&mut h) + 1.0;
+        double_click_line(&mut h);
+        assert!(!folded(&h) && !others_shown(&h));
+        group(&h, "Areas").click();
+        settle(&mut h);
+        let at = handle(&h).unwrap().center();
+        let up = |n: f32| at - egui::vec2(0., n * row);
+        h.hover_at(at);
+        advance_clock(&mut h, 1.0);
+        press(&h, at, true, egui::Modifiers::NONE);
+        h.step();
+        for &n in steps {
+            h.hover_at(up(n));
+            settle(&mut h);
+            assert!(folded(&h) && others_shown(&h));
+            assert_eq!(h.state().settings.areas_height, AreasHeight::Rows((room - n) as u16));
+        }
+        // Last case: move the last four rows in the same frame as release.
+        h.hover_at(up(8.));
+        press(&h, up(8.), false, egui::Modifiers::NONE);
+        settle(&mut h);
+        assert!(folded(&h) && handle(&h).is_none());
+        h.hover_at(up(12.));
+        settle(&mut h);
+        let want = room - 8.0;
+        assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(want as u16));
+        group(&h, "Areas").click();
+        settle(&mut h);
+        assert_eq!(well_rows(&h), want);
+        let (settings, unread) =
+            mg_ui::Settings::read_fields(&h.state().settings.saved_text()).unwrap();
+        assert!(unread.is_empty());
+        drop(h);
+        let h = many(&format!("ui-folded-restart-{i}"), 332, size, Some(settings));
+        assert_eq!(well_rows(&h), want);
+    }
+}
+
+#[test]
+fn a_folded_drag_back_to_the_bottom_restores_the_previous_height() {
+    let mut h = many("ui-folded-return", 332, (1000.0, 800.0), None);
+    drag_handle(&mut h, -3.);
+    let before = h.state().settings.areas_height;
+    double_click_line(&mut h);
+    group(&h, "Areas").click();
+    settle(&mut h);
+    drag_along(&mut h, &[-1., -8., -3., 0.], |h, n| {
+        assert!(folded(h));
+        assert_eq!(others_shown(h), n < 0.);
+        assert!(handle(h).is_some(), "the grip stays while held at {n}");
+    });
+    assert!(!others_shown(&h));
+    double_click_line(&mut h);
+    assert!(folded(&h) && others_shown(&h) && handle(&h).is_none());
+    assert_eq!(h.state().settings.areas_height, before);
+}
+
 /// El Grillo's report: groups hidden stay hidden as something is typed in
 /// the Filter (much found, little, nothing), and when it is cleared, and
 /// the bar stays where it was. The bar shows

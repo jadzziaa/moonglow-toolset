@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-13
+
+* **Fixed** the [Module tree](manual/02-main-window.md) divider losing a drag when Areas was closed (BR105 A, reported by a builder). The bar shows the row count and keeps the height where you release it.
+
 ## 2026-12-12
 
 * **Added** [Allow dragging outside area](manual/04-areas.md#dragging-outside-the-area) in Tools › Options › Area (BR103, requested by a builder). Turn it on to drag existing placeables beyond the tiles. They keep their heights there. The option is off by default.

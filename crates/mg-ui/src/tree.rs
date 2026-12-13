@@ -1660,19 +1660,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     // would be over it).
     let seen = rows.inner_rect;
     let foot = ui.data(|d| d.get_temp::<WellFoot>(well_foot()));
-    let foot = match shown_hidden(app, ui) {
-        false => foot,
-        // (With the groups hidden, a bar at the panel's foot, whatever the
-        // areas are: closed, few, none. It is the way back.)
-        true => {
-            let row = mg_uikit::row_height(ui);
-            let y = (seen.top() + (view / row).floor() * row).min(seen.bottom() - 3.0);
-            Some(WellFoot { foot: y, ..foot.unwrap_or_default() })
-        }
-    };
-    if let Some(foot) = foot {
-        well_handle(app, ui, foot, seen, (!filter.is_empty(), view));
-    }
+    well_handle(app, ui, foot, seen, (!filter.is_empty(), view));
     crate::palette_view::keys_outline(ui, rows.inner_rect, crate::palette_view::Keys::Tree);
     let pitch = mg_uikit::row_pitch(ui);
     crate::list_keys::keep_page(ui.ctx(), page_id("module-tree"), rows.inner_rect.height(), pitch);
@@ -1773,8 +1761,7 @@ const WELL_HANDLE_ALONE_TIP: &str = "Drag up or double-click to show the other g
 /// [`WELL_LEAST_ROWS`]), down to the tree's foot (the owner's ruling of
 /// 2026-12-01): taller than the fitted well, the groups under it are
 /// pushed down ([`under_the_well`]), and in the last row
-/// ([`WELL_SNAP_ROWS`]) they are hidden. Opened out it is not dragged: no
-/// resize cursor, not lit. A double click, as that drag,
+/// ([`WELL_SNAP_ROWS`]) they are hidden. A double click, as that drag,
 /// hides the groups under the areas ([`Settings::areas_alone`]),
 /// the handle then a bar at the tree's foot, whose double click shows them
 /// again as they were, and a drag up as far as it is dragged. Its right click has the Areas group's heights and
@@ -1789,7 +1776,7 @@ const WELL_HANDLE_ALONE_TIP: &str = "Drag up or double-click to show the other g
 fn well_handle(
     app: &mut Moonglow,
     ui: &mut Ui,
-    foot: WellFoot,
+    foot: Option<WellFoot>,
     view: egui::Rect,
     (filtered, tree): (bool, f32),
 ) {
@@ -1797,10 +1784,16 @@ fn well_handle(
     let row = mg_uikit::row_height(ui);
     let height = app.settings.areas_height;
     let least = WELL_LEAST_ROWS * row;
-    let given = height != AreasHeight::Fit && foot.content > foot.auto + 0.5;
     let id = egui::Id::unique("tree-well-handle");
-    // (Held, kept whatever the well becomes and wherever its foot goes.)
     let held = ui.ctx().dragged_id() == Some(id) || ui.ctx().drag_stopped_id() == Some(id);
+    // A folded group has no well. Keep the bottom bar alive for the
+    // entire gesture, even after the first move brings the groups back.
+    let folded = foot.is_none();
+    if folded && !alone && !held {
+        return;
+    }
+    let foot = foot.unwrap_or_default();
+    let given = height != AreasHeight::Fit && foot.content > foot.auto + 0.5;
     let fits =
         !held && !alone && !foot.tall && (foot.content <= least + 0.5 || !(foot.scrolls || given));
     if fits {
@@ -1810,7 +1803,16 @@ fn well_handle(
             return;
         }
     }
-    let y = foot.foot;
+    // Two rows above the well for Module Properties and Areas.
+    let y = if alone || folded {
+        let rows = match (alone, height) {
+            (false, AreasHeight::Rows(n)) => f32::from(n),
+            _ => well_room(tree, row),
+        };
+        (view.top() + (rows + 2.0) * row).min(view.bottom() - 3.0)
+    } else {
+        foot.foot
+    };
     if !held && !view.y_range().contains(y) {
         return;
     }
@@ -1820,8 +1822,7 @@ fn well_handle(
     }
     // (A press and a drag alone, never the keyboard's Tab: the docks'
     // seams'.)
-    // (Not dragged opened out, the owner's ruling: there is no well to
-    // size. Nor where what the Filter finds fits.)
+    // A short filtered list still takes a double click.
     let fixed = !alone && fits;
     let sense = match fixed {
         true => egui::Sense::CLICK,
@@ -1846,6 +1847,16 @@ fn well_handle(
     painter.rect_filled(line_at, 0.0, line);
     let pill = egui::Rect::from_center_size(egui::pos2(view.center().x, y), egui::vec2(28.0, 4.0));
     painter.rect_filled(pill, 2.0, grip_color);
+    if folded && r.dragged_by(egui::PointerButton::Primary) {
+        let text = match (alone, height) {
+            (false, AreasHeight::Rows(n)) => format!("Areas: {n} rows"),
+            _ => "Open Out".to_owned(),
+        };
+        let badge = mg_uikit::Badge::new(text).kind(mg_uikit::BadgeKind::Accent).tag();
+        let size = egui::vec2(badge.width(ui), mg_uikit::marks::MARK_HEIGHT);
+        let pos = egui::pos2(view.left() + 6.0, (y - size.y - 4.0).max(view.top()));
+        badge.paint(&painter, &t, egui::Rect::from_min_size(pos, size));
+    }
     let tip = match (alone, height) {
         (true, _) => WELL_HANDLE_ALONE_TIP,
         (false, _) if fits => WELL_HANDLE_FITS_TIP,
@@ -1868,7 +1879,7 @@ fn well_handle(
     // them, as fitted.)
     let most = well_most(tree, row);
     let all = (foot.content / row).ceil().max(WELL_LEAST_ROWS);
-    let short = !alone && !foot.tall && foot.content <= foot.auto + 0.5;
+    let short = !folded && !alone && !foot.tall && foot.content <= foot.auto + 0.5;
     let Some(at) = r.interact_pointer_pos() else { return };
     // (By how far the pointer has gone since it was pressed (not since the
     // drag began, a few points on), from the rows shown then: taken from
@@ -1886,7 +1897,8 @@ fn well_handle(
     let start = ui.ctx().data(|d| d.get_temp::<(f32, f32, AreasHeight, bool)>(taken));
     let Some((from, shown, before, was_alone)) = start else { return };
     let rows = shown + ((at.y - from) / row).round();
-    if r.dragged_by(egui::PointerButton::Primary) {
+    if r.dragged_by(egui::PointerButton::Primary) || r.drag_stopped_by(egui::PointerButton::Primary)
+    {
         // (In a panel too low for the least well, down from where it is.)
         let last = if was_alone { most } else { most.max(WELL_LEAST_ROWS) };
         let hide = rows > last;
