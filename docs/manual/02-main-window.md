@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T12:31:51Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T12:34:12Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -731,6 +731,9 @@ you undo the opened-out state:
   A label shows the height you are setting for **Areas** in rows.
   Drag back to the bottom before you let go to hide the other groups
   again. **Areas** stays closed until you open it.
+- To bring back the other groups and keep the previous height, click
+  **Show Other Groups** under **Areas**. This button appears only when
+  **Areas** is closed and the other groups are hidden.
 
 **Show in Module Tree** on the tab of something in one of the hidden
 groups shows the groups again.

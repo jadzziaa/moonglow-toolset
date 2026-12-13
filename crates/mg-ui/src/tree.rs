@@ -1595,7 +1595,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
         ui.data_mut(|d| d.insert_temp(typed_hidden, alone && typed));
     }
     let late = !alone && ui.data_mut(|d| d.remove_temp(typed_hidden).unwrap_or(false));
-    let fold = fold.or((typed || late).then_some(true));
+    let fold = fold.or(typed.then_some(true));
     // (The tree's whole height, for the Areas group's well: a scroll bar
     // across its foot, there or not, leaves the well's rows as they are.)
     let view = ui.available_height();
@@ -1628,7 +1628,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
         // only widening the pane showed long names whole).
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         let left = ui.min_rect().left();
-        tree_rows(app, ui, &filter, fold, view);
+        tree_rows(app, ui, &filter, fold, late, view);
         // (Rows out of sight are not laid out: the widest drawn since the
         // filter changed keeps the width scrolled through, which then
         // doesn't change as rows go by.)
@@ -2567,7 +2567,14 @@ fn past_deleted_resource(was: &[ResKey], now: &[ResKey], gone: ResKey) -> Option
     next.or_else(|| was[..at].iter().rev().find(|k| still.contains(k))).copied()
 }
 
-fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool>, view: f32) {
+fn tree_rows(
+    app: &mut Moonglow,
+    ui: &mut Ui,
+    filter: &Needle,
+    fold: Option<bool>,
+    late: bool,
+    view: f32,
+) {
     follow_selection(app);
     // A group the keys opened or closed (the rows shown, for the keys,
     // once the groups' lists are in hand).
@@ -2861,7 +2868,9 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                     (app.tree_reveal.is_some_and(|(k, _)| types.contains(&k.restype)))
                         .then_some(true)
                         .or(folded.filter(|(g, _)| *g == TreeAt::Group(name)).map(|(_, open)| open))
-                        .or(fold),
+                        .or(fold)
+                        // Only the other groups missed the filter while hidden.
+                        .or((late && *name != "Areas").then_some(true)),
                 )
                 .show(ui, |ui| {
                     // (The Areas group's rows scroll by themselves.)
@@ -3460,6 +3469,13 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                 // rows are cut where it is drawn to.)
                 if header.openness < 1.0 {
                     ui.data_mut(|d| d.remove::<WellFoot>(well_foot()));
+                }
+                if alone && header.fully_closed() {
+                    ui.add_space(4.0);
+                    if ui.button("Show Other Groups").clicked() {
+                        app.settings.set_areas_hidden(false);
+                        ui.ctx().request_repaint();
+                    }
                 }
                 // The object selected was gone to if its area is opened out;
                 // if not (or the areas are folded away), the tree stays as it

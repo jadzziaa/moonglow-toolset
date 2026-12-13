@@ -814,6 +814,68 @@ fn a_folded_drag_back_to_the_bottom_restores_the_previous_height() {
     assert_eq!(h.state().settings.areas_height, before);
 }
 
+const SHOW: &str = "Show Other Groups";
+
+#[test]
+fn show_other_groups_is_only_in_the_empty_panel() {
+    let mut h = many("ui-folded-show", 332, (1000., 800.), None);
+    assert!(h.query_by_label(SHOW).is_none());
+    group(&h, "Areas").click();
+    settle(&mut h);
+    assert!(folded(&h) && others_shown(&h) && h.query_by_label(SHOW).is_none());
+    group(&h, "Areas").click();
+    settle(&mut h);
+    drag_handle(&mut h, -3.);
+    let before = h.state().settings.areas_height;
+    double_click_line(&mut h);
+    assert!(h.query_by_label(SHOW).is_none());
+    group(&h, "Areas").click();
+    settle(&mut h);
+    h.get_by_label(SHOW).click();
+    settle(&mut h);
+    assert!(folded(&h) && others_shown(&h) && h.query_by_label(SHOW).is_none());
+    assert_eq!(h.state().settings.areas_height, before);
+    group(&h, "Areas").click();
+    settle(&mut h);
+    assert_eq!(AreasHeight::Rows(well_rows(&h) as u16), before);
+}
+
+#[test]
+fn show_other_groups_by_keyboard_in_a_narrow_panel() {
+    let settings = mg_ui::Settings { left_dock_width: Some(1), ..Default::default() };
+    let mut h = many("ui-folded-narrow", 332, (1000., 300.), Some(settings));
+    group(&h, "Areas").click();
+    settle(&mut h);
+    let button = h.get_by_label(SHOW);
+    let r = button.rect();
+    assert!(r.top() >= group(&h, "Areas").rect().bottom());
+    assert!(r.bottom() < handle(&h).unwrap().top() && r.right() < handle(&h).unwrap().right());
+    button.focus();
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(folded(&h) && others_shown(&h) && h.query_by_label(SHOW).is_none());
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
+}
+
+#[test]
+fn show_other_groups_keeps_areas_closed_and_shows_filtered_scripts() {
+    let mut h = many("ui-folded-filter", 3, (1000., 800.), Some(mg_ui::Settings::default()));
+    assert!(others_shown(&h));
+    h.state_mut().settings.areas_alone = true;
+    settle(&mut h);
+    type_into_tree_filter(&mut h, "00");
+    settle(&mut h);
+    group(&h, "Areas").click();
+    settle(&mut h);
+    assert!(folded(&h) && !others_shown(&h));
+    h.get_by_label(SHOW).click();
+    settle(&mut h);
+    assert!(folded(&h) && others_shown(&h) && h.query_by_label(SHOW).is_none());
+    assert!(h.get_by_label("Module Tree Rows").query_by_label("script_00").is_some());
+    assert!(h.query_by_label("Clear Filter").is_some());
+}
+
 /// El Grillo's report: groups hidden stay hidden as something is typed in
 /// the Filter (much found, little, nothing), and when it is cleared, and
 /// the bar stays where it was. The bar shows
