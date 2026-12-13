@@ -629,7 +629,7 @@ pub(crate) fn description_id(id: u32) -> egui::Id {
 /// hak in front, the dock folded, the panel closed).
 pub(crate) fn follow_all(app: &mut Moonglow, ctx: &egui::Context) {
     let focused = ctx.memory(|m| m.focused());
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     // (A hak's sound stops with its hak closed, or another module.)
     let module = app.module_path();
     let mut stop = match &app.hak_sound {

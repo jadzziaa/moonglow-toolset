@@ -27,6 +27,7 @@ pub mod color_button;
 pub mod commands;
 pub mod copy_as;
 pub mod creature_wizard;
+mod desktop;
 pub mod dialog_export;
 pub mod dialog_view;
 pub mod dialogs;
@@ -907,6 +908,7 @@ pub struct Moonglow {
     pub game: Option<Arc<GameData>>,
     pub ws: Option<Workspace>,
     pub dock: DockState<Tab>,
+    desktop: desktop::Desktop,
     pub log: Log,
     /// The game's shader programs the log was told couldn't be drawn
     /// (the renderer's [`mg_render::Renderer::game_shader_failures`]): told
@@ -2032,6 +2034,7 @@ impl Moonglow {
             game,
             ws: None,
             dock: DockState::new(vec![Tab::Welcome]),
+            desktop: Default::default(),
             log,
             shader_failures_told: Vec::new(),
             actions: Vec::new(),
@@ -2543,6 +2546,7 @@ impl Moonglow {
         // (A text field's right-click menu: what its row asked, sent to
         // the field as its keys send it, and its keys, before anything
         // reads the events.)
+        self.desktop_input(ui);
         widgets::text_menus_begin(ui.ctx());
         // (Tab is a 2DA grid's with its keys, before any control can take
         // it: M4's U16.)
@@ -2972,6 +2976,7 @@ impl Moonglow {
                 self.restore_window(path.surface);
             }
             tabs::prepare(self, ui.ctx());
+            self.desktop_frame(ui.ctx());
             self.keys_tab = self.front_tab().or_else(|| self.active_editor().cloned());
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
             // A window's frame without a margin: egui_dock makes a collapsed
@@ -3080,18 +3085,13 @@ impl Moonglow {
         blueprint_wizard::ui(self, ui);
         transfer::ui(self, ui);
         dialog_export::ask_window(self, ui.ctx());
-        widgets::ui(self, ui);
-        script_view::windows(self, ui);
-        nui_view::windows(self, ui);
-        dialog_view::windows(self, ui);
-        dialog_view::test_window(self, ui);
+        if !self.desktop.dialogs_drawn {
+            self.editor_dialogs(ui);
+        }
         script_wizard::window(self, ui);
-        area_tools::windows(self, ui);
-        bake_view::save_window(self, ui.ctx());
         shell::draw_late(self, ui);
         // (A Bottom Dock panel drawn before what it shows changed.)
         shell::follow_bottom(self, ui.ctx());
-        area_reshape::windows(self, ui.ctx());
         build_view::window(self, ui.ctx());
         store_wizard::window(self, ui.ctx());
         store_wizard::popup_window(self, ui.ctx());
@@ -3112,12 +3112,14 @@ impl Moonglow {
         palette_categories::new_window(self, ui.ctx());
         bulk::update_window(self, ui.ctx());
         palette_delete::window(self, ui.ctx());
-        side_doc::closing_window(self, ui.ctx());
+        if !self.desktop.closing_drawn {
+            if !self.side_closing.is_empty() && self.has_desktop() && !ui.input(|i| i.focused) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            side_doc::closing_window(self, ui.ctx());
+        }
         table_view::open_table_ui(self, ui.ctx());
-        hak_view::adding_window(self, ui.ctx());
-        model_view::export_window(self, ui.ctx());
-        module_props::attach_window(self, ui.ctx());
-        talk_typed::window(self, ui.ctx());
         nwsync_view::window(self, ui.ctx());
         nwsync_content_view::window(self, ui.ctx());
         levelup_view::window(self, ui.ctx());
@@ -3126,7 +3128,6 @@ impl Moonglow {
         plugins::project_window(self, ui.ctx());
         plugins::settings_window(self, ui.ctx());
         plugins::remove_window(self, ui.ctx());
-        tileset_view::windows(self, ui.ctx());
         jobs::window(self, ui.ctx());
         // (What the Status Bar shows, made once a frame after the editor area
         // and all dialog windows have drawn so dialog closing does not lag by
@@ -3187,6 +3188,24 @@ impl Moonglow {
         widgets::text_menus_end(ui.ctx());
         widgets::dialogs_end(ui.ctx());
         self.focus_was = ui.ctx().memory(|m| m.focused());
+    }
+
+    // Editor-local windows share the launching viewport. Project prompts
+    // and the job queue stay on the main window.
+    fn editor_dialogs(&mut self, ui: &mut egui::Ui) {
+        widgets::ui(self, ui);
+        script_view::windows(self, ui);
+        nui_view::windows(self, ui);
+        dialog_view::windows(self, ui);
+        dialog_view::test_window(self, ui);
+        area_tools::windows(self, ui);
+        bake_view::save_window(self, ui.ctx());
+        area_reshape::windows(self, ui.ctx());
+        hak_view::adding_window(self, ui.ctx());
+        model_view::export_window(self, ui.ctx());
+        module_props::attach_window(self, ui.ctx());
+        talk_typed::window(self, ui.ctx());
+        tileset_view::windows(self, ui.ctx());
     }
 
     /// The debug log's start of a frame: once, the settings and the
@@ -3599,6 +3618,9 @@ impl Moonglow {
         self.tab_places.retain(|t, _| open.contains(t));
         // (Not while one is dragged, or made to fill the pane.)
         for tab in open {
+            if self.desktop_of(&tab).is_some() {
+                continue;
+            }
             let Some(now) = self.place_of(&tab) else { continue };
             let before = self.tab_places.insert(tab.clone(), now);
             if before.is_some_and(|b| b != now) && !self.maximized.contains_key(&tab) {
@@ -3694,6 +3716,12 @@ impl Moonglow {
     /// is drawn: a tab brought to the front is the active editor from the
     /// next frame.
     pub fn active_editor(&self) -> Option<&Tab> {
+        // A native area still owns the main Palette and Outliner. Its
+        // Properties stay in the native host. Other editors bring their
+        // own panes without replacing the editor behind the main docks.
+        if let Some(area) = self.desktop_area() {
+            return Some(area);
+        }
         let main = egui_dock::SurfaceIndex::main();
         let focused = (self.dock.main_surface().focused_leaf())
             .map(|node| egui_dock::NodePath { surface: main, node })
@@ -4056,6 +4084,7 @@ impl Moonglow {
     /// widths, the Bottom Dock closed, its first height kept for when it
     /// is opened.
     pub(crate) fn reset_layout(&mut self, ctx: &egui::Context) {
+        self.bring_back(ctx);
         for id in ["tree", "log", shell::RIGHT_DOCK_ID, shell::MODULE_PANEL_ID] {
             let id = panel_id(ctx, id);
             ctx.data_mut(|d| d.remove::<egui::containers::panel::PanelState>(id));
@@ -4188,7 +4217,7 @@ impl Moonglow {
     pub(crate) fn front_window_tab(&self) -> Option<Tab> {
         let tab = self.front_tab()?;
         let path = self.dock.find_tab(&tab)?;
-        (!path.surface.is_main()).then_some(tab)
+        (!path.surface.is_main() && self.desktop_of(&tab).is_none()).then_some(tab)
     }
 
     /// Next Tab and Previous Tab: the pane's next tab brought to the
@@ -4344,6 +4373,19 @@ impl Moonglow {
             ctx.memory_mut(|m| m.surrender_focus(focused));
         }
         // (A talk table's lines: the tab's, M4's U17.)
+        if self.has_desktop() {
+            let target = match next {
+                Keys::Tree | Keys::Outliner | Keys::Palette | Keys::Log => {
+                    Some(egui::ViewportId::ROOT)
+                }
+                _ => self.front_tab().and_then(|t| self.desktop_of(&t)),
+            };
+            if let Some(id) = target
+                && id != ctx.viewport_id()
+            {
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+            }
+        }
         if next == Keys::Talk
             && let Some(which) =
                 self.tabs_recent.first().and_then(|t| talk_view::Which::of(self, t))
@@ -4514,7 +4556,7 @@ impl Moonglow {
     /// editor area (GitHub issues 11 and 20's last part, settled by the
     /// editor groups of M3's T9: the boards' editor area holds editors
     /// alone, the placeholder only where it has none).
-    fn keep_middle(&mut self) {
+    pub(crate) fn keep_middle(&mut self) {
         if self.ws.is_none() {
             return;
         }
@@ -4878,6 +4920,10 @@ impl Moonglow {
     /// The window `surface` shown again where it was, in front, with the
     /// keys (its chip's click, a resource of it opened again).
     pub(crate) fn restore_window(&mut self, surface: egui_dock::SurfaceIndex) {
+        if let Some(id) = desktop::host(&self.dock, surface) {
+            self.desktop.focus = Some(id);
+            return;
+        }
         let Some(state) = self.dock.get_window_state_mut(surface) else { return };
         if !state.hidden() {
             return;
@@ -4913,7 +4959,11 @@ impl Moonglow {
         let mut out: Vec<(egui_dock::SurfaceIndex, Tab, egui::Rect)> = Vec::new();
         for (path, leaf) in self.dock.iter_leaves() {
             let Some(tab) = leaf.tabs.first() else { continue };
-            if path.surface.is_main() || !leaf.rect.is_positive() || !leaf.rect.is_finite() {
+            if path.surface.is_main()
+                || self.desktop_of(tab).is_some()
+                || !leaf.rect.is_positive()
+                || !leaf.rect.is_finite()
+            {
                 continue;
             }
             match out.iter_mut().find(|(s, ..)| *s == path.surface) {
@@ -6714,6 +6764,7 @@ impl Moonglow {
                 // when the module opened) moves to a window of its own
                 // rather than come to the front over the area.
                 if !tab.docks()
+                    && self.desktop_of(&tab).is_none()
                     && matches!(self.place_for(&tab), Some(Place::Window | Place::Split(..)))
                     && let Some(path) = self.dock.find_tab(&tab)
                     && let Ok(leaf) = self
@@ -6760,6 +6811,7 @@ impl Moonglow {
                             .and_then(|kind| {
                                 self.dock.iter_leaves().find(|(p, leaf)| {
                                     !p.surface.is_main()
+                                        && desktop::host(&self.dock, p.surface).is_none()
                                         && leaf.tabs.iter().any(|t| t.gathers() == Some(kind))
                                 })
                             })
@@ -6807,7 +6859,7 @@ impl Moonglow {
                         self.restore_window(path.surface);
                     }
                     let _ = self.dock.set_active_tab(path);
-                    if path.surface.is_main() {
+                    if path.surface.is_main() || self.desktop_of(&tab).is_some() {
                         let (surface, node) = (path.surface, path.node);
                         self.dock
                             .set_focused_node_and_surface(egui_dock::NodePath { surface, node });

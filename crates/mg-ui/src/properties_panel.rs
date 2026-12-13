@@ -430,7 +430,7 @@ pub(crate) fn panel(
     }
     // (A field typed in here is the panel's: no window drawn after it
     // this frame claims it for its Cancel.)
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if let Some(held) = app.held_text.as_mut().filter(|h| h.window.is_none() && h.drawn == pass) {
         held.panel = true;
     }

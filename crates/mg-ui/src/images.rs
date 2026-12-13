@@ -629,7 +629,7 @@ impl Loader<'_> {
         // (Counted for the frame, as the thumbnails' `shown_now`: the tests
         // of a long portraits table ask that only those in sight and a row
         // ahead are asked for.)
-        let pass = ctx.cumulative_pass_nr();
+        let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
         ctx.data_mut(|d| {
             let n = d.get_temp_mut_or_default::<(u64, usize)>(portraits_asked_id());
             *n = if n.0 == pass { (pass, n.1 + 1) } else { (pass, 1) };

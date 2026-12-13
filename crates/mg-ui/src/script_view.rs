@@ -1216,7 +1216,11 @@ pub(crate) fn undo_target(app: &mut Moonglow, ctx: &egui::Context) {
         // (Or the script the Find or Replace window works on, while that
         // window has the keys: what Replace All just changed is what Undo
         // is for, not the module's last step somewhere else.)
-        app.undo_script = with_keys(app, ctx).or(app.script_tools.find_keys);
+        let native = app.front_tab().and_then(|t| match t {
+            crate::Tab::Script(k) if app.desktop_of(&t).is_some() => Some(k),
+            _ => None,
+        });
+        app.undo_script = native.or_else(|| with_keys(app, ctx)).or(app.script_tools.find_keys);
     }
     app.undo_script = app.undo_script.filter(|k| app.script_open(k));
 }
@@ -2643,7 +2647,7 @@ fn ask_help_forward(app: &mut Moonglow, ctx: &egui::Context, key: ResKey) {
 fn follow_panels(app: &mut Moonglow, ctx: &egui::Context, key: ResKey) {
     let made = app.script_tools.symbols.get(&key).map(|(_, s)| s);
     let shown = app.script_tools.help.as_ref().map(|h| h.name.clone());
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     // (Only where they were drawn this pass, for this script: one not
     // drawn (behind the other's tab, the dock folded) has nothing to
     // catch up, and asking would draw the window again every frame.)

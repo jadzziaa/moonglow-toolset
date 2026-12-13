@@ -2366,7 +2366,7 @@ pub(crate) fn search_forward(app: &mut Moonglow) {
 /// next frame is asked for, once; a panel not drawn asks for nothing (the
 /// endless redraw of M4's U12 review must not come back through them).
 fn follow_panels(app: &Moonglow, ctx: &egui::Context, key: ResKey, view: &DialogView) {
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     let data = view.data_drawn.is_some_and(|(p, was)| p == pass && was != view.selected);
     let bar =
         (view.bar_drawn.get()).is_some_and(|(p, was)| p == pass && was != view.selected.is_some());
@@ -2464,7 +2464,8 @@ pub(crate) fn node_data(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
         return;
     };
     let focus = take_focus(app, keys);
-    view.data_drawn = Some((ui.ctx().cumulative_pass_nr(), view.selected));
+    view.data_drawn =
+        Some((ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT), view.selected));
     let mut actions = Vec::new();
     let scroll = egui::ScrollArea::vertical().id_salt(("dlg-node-data", key)).auto_shrink(false);
     scroll.show(ui, |ui| {

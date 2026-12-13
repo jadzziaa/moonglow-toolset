@@ -177,6 +177,7 @@ pub enum Id {
     /// View › Clear Log: the log emptied.
     ClearLog,
     HidePanels,
+    BringEditorsBack,
     ResetLayout,
     /// View › Interface Size: the whole interface a size larger or
     /// smaller ([`crate::options::UI_SCALES`]), or at 100% again
@@ -295,6 +296,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
                 &[Do(Id::ZoomIn), Do(Id::ZoomOut), Do(Id::ResetZoom), Separator, Item::UiScales],
             ),
             Separator,
+            Do(Id::BringEditorsBack),
             Do(Id::HidePanels),
             Do(Id::ResetLayout),
         ],
@@ -784,6 +786,11 @@ impl Id {
                 "Hide All Panels",
                 "Fold the tree, the palettes and the log away, or bring them back",
             ),
+            Id::BringEditorsBack => (
+                "bring-editors-back",
+                "Bring All Editors Back",
+                "Return desktop windows to the main window",
+            ),
             Id::ResetLayout => (
                 "reset-layout",
                 "Reset Layout",
@@ -916,6 +923,7 @@ impl Id {
             Id::NextPane | Id::PreviousPane => {
                 open || crate::shell::left_holds(app) || crate::shell::right_shown(app).is_some()
             }
+            Id::BringEditorsBack => app.has_desktop(),
             Id::ViewLog | Id::ResetLayout => true,
             Id::ZoomIn => {
                 let up = ui_scale_step(ui_scale(app), true);
@@ -1362,6 +1370,7 @@ impl Id {
                 app.settings.hide_log = !show;
                 return;
             }
+            Id::BringEditorsBack => return app.bring_back(ctx),
             Id::ResetLayout => return app.reset_layout(ctx),
             Id::ZoomIn | Id::ZoomOut => {
                 return set_ui_scale(app, ui_scale_step(ui_scale(app), self == Id::ZoomIn));

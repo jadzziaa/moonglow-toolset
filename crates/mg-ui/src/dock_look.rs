@@ -73,7 +73,9 @@ impl Moonglow {
             self.actions.push(Action::CloseTabs(vec![tab]));
         }
         self.tab_rects = rects;
-        self.split_button(ui);
+        if !self.desktop.drawing {
+            self.split_button(ui);
+        }
     }
 
     /// Split Editor at the right end of the focused group's tab bar (the

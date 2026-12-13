@@ -578,10 +578,11 @@ impl Viewer<'_> {
             && ui.memory(|m| m.focused().is_none())
             && !ui.input(|i| i.pointer.any_down());
         let layer = ui.layer_id();
-        let floating = layer.order == egui::Order::Middle;
+        let native = self.app.desktop.drawing;
+        let floating = !native && layer.order == egui::Order::Middle;
         // (A model's view docked, as a tab of an editor group, is a tab as
         // any: Escape does not close it, ruling R1.)
-        let model = floating
+        let model = (floating || native)
             && matches!(
                 tab,
                 Tab::Model(_)
@@ -597,16 +598,18 @@ impl Viewer<'_> {
         }
         // (The keyboard in a docked tab with OK and Cancel, drawn before
         // the windows: that tab's Escape, not the window's in front.)
-        let front = floating
-            && self.app.escape_docked_seen.is_none()
-            && ui.memory(|m| {
-                // (The last of the windows showing: closed ones keep their
-                // place in the order.)
-                let showing =
-                    |l: &egui::LayerId| l.order == egui::Order::Middle && m.areas().is_visible(l);
-                m.layer_ids().filter(showing).last()
-            }) == Some(layer)
-            && tab.escape_cancels();
+        let front = (native && self.app.keys_tab.as_ref() == Some(tab) && tab.escape_cancels())
+            || floating
+                && self.app.escape_docked_seen.is_none()
+                && ui.memory(|m| {
+                    // (The last of the windows showing: closed ones keep their
+                    // place in the order.)
+                    let showing = |l: &egui::LayerId| {
+                        l.order == egui::Order::Middle && m.areas().is_visible(l)
+                    };
+                    m.layer_ids().filter(showing).last()
+                }) == Some(layer)
+                && tab.escape_cancels();
         // (With a tool in hand in the area, Escape over the area drops the
         // tool and no more; over this window, it closes the window.)
         let tool = ui.ctx().cumulative_pass_nr().saturating_sub(self.app.area_tool_at) <= 1
@@ -625,7 +628,7 @@ impl Viewer<'_> {
         // own) is not its. Seen now, it is taken in the next frame where no
         // window took this one and the key is still there once the editor
         // area is drawn (`Moonglow::escape_docked`).
-        if !floating && tab.escape_cancels() {
+        if !native && !floating && tab.escape_cancels() {
             self.app.cancel_rects_next.push((layer, ui.max_rect()));
             self.foresee_escape(ui, tab, layer, tool || recording);
         }
@@ -658,7 +661,7 @@ impl Viewer<'_> {
                 self.app.window_tabs_next.push((tab.clone(), layer, over));
             }
         }
-        if escape && !floating && !recording && !tool && tab.escape_cancels() {
+        if escape && !native && !floating && !recording && !tool && tab.escape_cancels() {
             let pointer = ui.rect_contains_pointer(ui.max_rect());
             let at = self.app.keyboard_at;
             let in_it = at.is_some_and(|(l, p)| l == Some(layer) && ui.max_rect().contains(p));
@@ -805,6 +808,10 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        // egui_dock starts each body in an independent Ui.
+        if self.app.desktop.input_blocked {
+            ui.disable();
+        }
         // A little room round what a tab shows. (The dock is given no window
         // margin, `Moonglow::ui`, and takes its tabs' from that: without
         // this they sat flush against their pane's edge.)
@@ -831,7 +838,7 @@ impl TabViewer for Viewer<'_> {
         // In a window of its own, the panels its editor brings there, at
         // its right and under it (`shell::window_panes`; docked, they are
         // the main window's docks').
-        let floating = ui.layer_id().order != egui::Order::Background;
+        let floating = self.app.desktop.drawing || ui.layer_id().order != egui::Order::Background;
         // (The window's tab's id, under which `window_panes` keeps its right
         // pane's edge for the seam drawn after the editor, M5's W8.)
         let pane = ui.unique_id();
@@ -952,6 +959,9 @@ impl TabViewer for Viewer<'_> {
                     }
                 }
                 MenuGroup::View => {
+                    if self.app.desktop_menu(ui, tab) {
+                        return;
+                    }
                     // A window of its own fills the main pane, and goes back.
                     // (Not `surface_maximized`: the dock is empty while its
                     // tabs are drawn.)
@@ -1086,7 +1096,10 @@ impl TabViewer for Viewer<'_> {
         }
         // (A docked tab's double click maximizes nothing: by the tabs in
         // windows as the frame began, the dock being empty while they draw.)
-        if response.double_clicked() && self.app.window_tabs_maximized.contains_key(tab) {
+        if !self.app.desktop.drawing
+            && response.double_clicked()
+            && self.app.window_tabs_maximized.contains_key(tab)
+        {
             self.app.actions.push(crate::Action::ToggleMaximize(tab.clone()));
         }
     }
@@ -1132,6 +1145,10 @@ impl TabViewer for Viewer<'_> {
 
     /// A side editor with unsaved changes asks first; a closed one is let
     /// go.
+    fn allowed_in_windows(&self, _tab: &mut Tab) -> bool {
+        !self.app.desktop.drawing
+    }
+
     fn on_close(&mut self, tab: &mut Tab) -> egui_dock::tab_viewer::OnCloseResponse {
         use egui_dock::tab_viewer::OnCloseResponse;
         if self.app.may_close(tab) {

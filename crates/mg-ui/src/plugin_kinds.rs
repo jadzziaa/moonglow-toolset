@@ -517,7 +517,7 @@ impl Moonglow {
         // (So are the pages not drawn for a while: their Properties closed,
         // or showing other objects. One out of sight for a moment keeps
         // what it showed, its render under way stopped.)
-        let pass = ctx.cumulative_pass_nr();
+        let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
         self.plugins.pages_pass = pass;
         self.plugins.pages.retain(|_, page| {
             let shown = page.shown(pass);
@@ -965,4 +965,47 @@ pub(crate) fn shown_ui(
     if let Some(s) = open {
         app.open_selected(&s);
     }
+}
+
+#[test]
+fn pending_panel_survives_a_desktop_move_until_unloaded() {
+    std::thread::spawn(|| {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        let key = ("example.module-overview".to_string(), "overview".to_string());
+        let tab = Tab::PluginPanel { plugin: key.0.clone(), panel: key.1.clone() };
+        app.plugin_dir =
+            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/plugins/examples"));
+        app.load_plugins();
+        app.enable_plugin(&key.0, true);
+        app.dock = egui_dock::DockState::new(vec![tab.clone()]);
+        let (_sender, receiver) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let state = PanelState { running: Some((receiver, stop.clone())), ..Default::default() };
+        app.plugins.panels.insert(key.clone(), state);
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(|ctx, mut view| {
+            let id = view.ids.this;
+            let mut input = egui::RawInput { viewport_id: id, ..Default::default() };
+            input
+                .viewports
+                .insert(id, egui::ViewportInfo { minimized: Some(true), ..Default::default() });
+            ctx.run_ui(input, |ui| (view.viewport_ui_cb)(ui)).textures_delta.clear();
+        });
+        app.move_to_desktop(tab.clone(), false);
+        ctx.run_ui(Default::default(), |ui| app.ui(ui)).textures_delta.clear();
+        assert!(app.desktop_of(&tab).is_some());
+        app.run(Action::OpenTab(tab.clone()));
+        app.panels_frame(&ctx);
+        assert_eq!(app.dock.iter_all_tabs().filter(|(_, t)| **t == tab).count(), 1);
+        assert!(!stop.load(Ordering::Relaxed));
+        assert!(app.plugins.panels[&key].running.is_some());
+        app.enable_plugin(&key.0, false);
+        app.panels_frame(&ctx);
+        assert!(app.dock.find_tab(&tab).is_none());
+        assert!(stop.load(Ordering::Relaxed));
+        assert!(!app.plugins.panels.contains_key(&key));
+    })
+    .join()
+    .unwrap();
 }

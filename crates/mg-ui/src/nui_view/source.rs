@@ -55,7 +55,7 @@ fn set(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State) 
     if state.typed_raw.is_none() && state.typed_config.is_none() {
         return;
     }
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if state.began == Some(pass) && !state.ended {
         return;
     }
@@ -74,7 +74,7 @@ fn set(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State) 
 /// A designer's source group not drawn this frame (closed, behind another
 /// tab, its window folded): what was typed in it set, as a field left.
 pub(super) fn left(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State) {
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if state.source_drawn == Some(pass) {
         return;
     }
@@ -173,7 +173,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         let of = if page == BINDING_JSON { SourceOf::Settings } else { SourceOf::Window };
         switch_to(&mut state, of);
     }
-    state.source_drawn = Some(ctx.cumulative_pass_nr());
+    state.source_drawn = Some(ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT));
     // (A part of the designer: its frame begun or gone on with; its new
     // errors open Checks as the design's do, the design hidden or not.)
     let checked = match begin(&ws.module, &ctx, key, &mut state) {

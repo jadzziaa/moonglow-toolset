@@ -528,7 +528,7 @@ pub(crate) fn panel_drawn(
     targets: &[(ResKey, GffPath)],
 ) {
     note_changes(app, pending, tab, targets, &[]);
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if let Some(held) = app.held_text.as_mut().filter(|h| h.window.is_none() && h.drawn == pass) {
         let (tab, targets) = (tab.clone(), targets.to_vec());
         held.window = Some(HeldIn { tab, targets, kept: Vec::new() });
@@ -1646,7 +1646,7 @@ impl Form<'_> {
         }
         let buf = self.app.buffers.get(&id).cloned();
         let command = buf.as_deref().and_then(|b| make(self, b));
-        let drawn = ui.ctx().cumulative_pass_nr();
+        let drawn = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
         // (Its window says which it is once it is drawn: `window_drawn_but`.)
         let panel = false;
         self.app.held_text =
@@ -1663,7 +1663,7 @@ impl Form<'_> {
             return;
         }
         let action = self.app.buffers.get(&id).and_then(|b| make(b));
-        let drawn = ui.ctx().cumulative_pass_nr();
+        let drawn = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
         let panel = false;
         self.app.held_text =
             Some(HeldText { id, drawn, command: None, action, window: None, typed: false, panel });
@@ -2221,7 +2221,7 @@ impl Form<'_> {
         let pending_id = self.id(label).with("pending");
         // (A drag's color, held: kept from the last frame only. A form no
         // longer drawn while it was held leaves it stale, dropped.)
-        let pass = ui.ctx().cumulative_pass_nr();
+        let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
         let pending: Option<[u8; 3]> = ui
             .data(|d| d.get_temp::<([u8; 3], u64)>(pending_id))
             .filter(|(_, at)| pass.saturating_sub(*at) <= 1)
@@ -3658,7 +3658,7 @@ pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> 
     // while the window is shown: one not drawn in the pass before is of a
     // window closed since.)
     let note_id = window_state_id(app, key, &path, "several-note");
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     let note = ui.data(|d| d.get_temp::<(String, u64)>(note_id));
     match note.filter(|(_, drawn)| several && drawn + 1 >= pass) {
         Some((note, _)) => {
@@ -4256,7 +4256,7 @@ mod tests {
         let tab = Tab::Blueprint(key);
         app.held_text = Some(HeldText {
             id: egui::Id::unique("c"),
-            drawn: ctx.cumulative_pass_nr(),
+            drawn: ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT),
             command: held_sc.command,
             action: None,
             typed: false,

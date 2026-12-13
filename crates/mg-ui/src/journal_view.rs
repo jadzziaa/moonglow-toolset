@@ -1151,7 +1151,8 @@ pub(crate) fn typing_pending(app: &Moonglow) -> bool {
 fn note_number(app: &mut Moonglow, ui: &Ui, rect: egui::Rect) {
     let focused = ui.memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id));
     if focused.is_some_and(|r| rect.contains_rect(r.rect)) {
-        app.journal_view.number_typed = Some(ui.ctx().cumulative_pass_nr());
+        app.journal_view.number_typed =
+            Some(ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT));
     }
 }
 

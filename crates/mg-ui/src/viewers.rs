@@ -697,7 +697,7 @@ pub(crate) fn sound_ui(
 ) -> Option<Pressed> {
     let playing = plays(app, &by, key);
     if playing && let Some(p) = app.viewer_sound.as_mut() {
-        p.pass = ui.ctx().cumulative_pass_nr();
+        p.pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     }
     let (icon, words, tip) = match playing {
         true => (mg_uikit::Icon::Stop, "Stop", "Stop the sound"),
@@ -715,7 +715,7 @@ pub(crate) fn sound_ui(
         } else {
             let sound = crate::audio::Sound { name: key.resref, data: data.clone() };
             app.speaker.play(Channel::Preview, sound, 1.0, false);
-            let pass = ui.ctx().cumulative_pass_nr();
+            let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
             app.viewer_sound = Some(Playing { by, key, pass });
             pressed = Some(Pressed::Play);
         }
@@ -754,7 +754,7 @@ pub(crate) fn sound_ui(
 /// tabs' pictures not drawn for a while let go of.
 pub(crate) fn follow(app: &mut Moonglow, ctx: &egui::Context) {
     app.decodes.shared.stored.store(false, Ordering::Relaxed);
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if let Some(p) = &app.viewer_sound {
         if !app.speaker.playing(Channel::Preview) {
             app.viewer_sound = None;

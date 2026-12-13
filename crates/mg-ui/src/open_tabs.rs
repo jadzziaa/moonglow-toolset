@@ -1213,7 +1213,19 @@ impl Moonglow {
             return;
         }
         let Some(path) = self.tabs_file() else { return };
-        let Ok(text) = serde_json::to_string_pretty(&self.tabs_record()) else { return };
+        // Serialize an in-app projection. The live surfaces keep their
+        // viewport identities and never lend native coordinates to a pane.
+        let record = if self.has_desktop() {
+            let dock = self.in_app_dock();
+            let live = std::mem::replace(&mut self.dock, dock);
+            self.keep_middle();
+            let record = self.tabs_record();
+            self.dock = live;
+            record
+        } else {
+            self.tabs_record()
+        };
+        let Ok(text) = serde_json::to_string_pretty(&record) else { return };
         if self.open_tabs.written.as_deref() == Some(text.as_str()) {
             return;
         }

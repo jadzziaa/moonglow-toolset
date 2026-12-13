@@ -1024,7 +1024,7 @@ fn open_id() -> egui::Id {
 
 /// Notes that the Select Texture window `id` is drawn in this pass.
 fn registered(ui: &Ui, id: egui::Id) {
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     ui.data_mut(|d| {
         let open = d.get_temp_mut_or_default::<Open>(open_id());
         match open.iter_mut().find(|(i, _)| *i == id) {
@@ -1039,7 +1039,7 @@ fn registered(ui: &Ui, id: egui::Id) {
 /// made let go of. They were let go of by its OK and Cancel alone: left
 /// behind, it kept up to [`PICTURES_KEPT`] of them for the session.
 pub(crate) fn let_go_of_unseen(app: &mut crate::Moonglow, ctx: &egui::Context) {
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     let gone: Vec<egui::Id> = ctx.data_mut(|d| {
         let Some(open) = d.get_temp::<Open>(open_id()).filter(|o| !o.is_empty()) else {
             return Vec::new();

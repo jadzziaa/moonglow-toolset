@@ -1030,7 +1030,7 @@ fn quiet_frame(ctx: &egui::Context) -> bool {
 fn settle(ctx: &egui::Context, state: &mut State) {
     let proven = state.settled.take() == Some((state.copies, state.edit_view.clone()));
     let quiet = quiet_frame(ctx) && ctx.data(|d| d.get_temp::<bool>(mutated_id()).is_none());
-    state.proven_in = (proven && quiet).then(|| ctx.cumulative_pass_nr());
+    state.proven_in = (proven && quiet).then(|| ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT));
     if !(proven && quiet) {
         unsettle(state);
     }
@@ -1040,7 +1040,8 @@ fn settle(ctx: &egui::Context, state: &mut State) {
 /// pass: what was kept under it may be taken (a canvas drawn without it,
 /// as tests draw one, keeps nothing from frame to frame).
 fn trusted(ctx: &egui::Context, state: &State) -> Option<u64> {
-    (state.proven_in == Some(ctx.cumulative_pass_nr())).then_some(state.window_gen)
+    (state.proven_in == Some(ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT)))
+        .then_some(state.window_gen)
 }
 
 fn mutated_id() -> egui::Id {
@@ -1078,7 +1079,7 @@ fn begin(
         state.reverted.clear();
         state.typing += 1;
     }
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if state.began == Some(pass) {
         return Ok(checked);
     }
@@ -1133,7 +1134,7 @@ fn begin(
 /// (where the editor began asking: before a Build it asked for). Once a
 /// frame.
 fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, at: Option<usize>) {
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if state.began != Some(pass) || state.ended {
         return;
     }
@@ -1242,7 +1243,7 @@ fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, 
 /// Cancel does not set it back: no window drew it. Called once a frame,
 /// after the editor area is drawn.
 pub(crate) fn follow(app: &mut Moonglow, ctx: &egui::Context) {
-    let pass = ctx.cumulative_pass_nr();
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
     // A source group whose designer is gone goes with it (closed, or a
     // record that kept the source alone: M4's U19).
     if app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::NuiSource(_))) {
@@ -1419,7 +1420,8 @@ fn editor(
     // (Where it floats, what the last Build left is said in its header,
     // as the Floating board says a script's state there: the Status Bar is
     // the main window's docked editor's. M4's U19.)
-    let floating = ui.layer_id().order != egui::Order::Background;
+    let floating = ui.ctx().viewport_id() != egui::ViewportId::ROOT
+        || ui.layer_id().order != egui::Order::Background;
     let built = build_state(app, &name, &state).filter(|_| floating);
     let asked_of = header(ui, &checked, &mut state, built);
     // (Split source chosen opens the source group; another Layout closes

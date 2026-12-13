@@ -1303,6 +1303,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::NextPane
         | Id::PreviousPane
         | Id::ClearLog
+        | Id::BringEditorsBack
         | Id::ResetLayout => false,
     }
 }

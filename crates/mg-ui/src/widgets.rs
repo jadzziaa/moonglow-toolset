@@ -2555,7 +2555,8 @@ mod next_mark_tests {
 /// the keyboard from it at once ([`text_begin`]).
 pub(crate) fn leaves_at_a_press(ctx: &egui::Context, r: &egui::Response) {
     if has_keys(r) {
-        ctx.data_mut(|d| d.insert_temp(press_leaves_id(), (r.id, r.rect)));
+        let id = press_leaves_id().with(ctx.viewport_id());
+        ctx.data_mut(|d| d.insert_temp(id, (r.id, r.rect)));
     }
 }
 
@@ -2564,7 +2565,8 @@ pub(crate) fn leaves_at_a_press(ctx: &egui::Context, r: &egui::Response) {
 /// the frame now drawn (a command that would take it away is run after:
 /// `commands::keys_pressed`).
 pub(crate) fn leave_text(ctx: &egui::Context) -> bool {
-    let held = ctx.data(|d| d.get_temp::<(egui::Id, egui::Rect)>(press_leaves_id()));
+    let viewport = ctx.viewport_id();
+    let held = ctx.data(|d| d.get_temp::<(egui::Id, egui::Rect)>(press_leaves_id().with(viewport)));
     let Some((id, _)) = held.filter(|(id, _)| ctx.memory(|m| m.has_focus(*id))) else {
         return false;
     };
@@ -2583,7 +2585,9 @@ pub(crate) fn text_begin(ctx: &egui::Context) {
     if text_menu_open(ctx) {
         return;
     }
-    let Some((id, rect)) = ctx.data(|d| d.get_temp::<(egui::Id, egui::Rect)>(press_leaves_id()))
+    let viewport = ctx.viewport_id();
+    let Some((id, rect)) =
+        ctx.data(|d| d.get_temp::<(egui::Id, egui::Rect)>(press_leaves_id().with(viewport)))
     else {
         return;
     };
@@ -3314,7 +3318,8 @@ fn dialogs_id() -> egui::Id {
 /// read for [`escape_closes`]. Not while a list or menu is open, which
 /// Escape closes first.
 pub(crate) fn dialogs_begin(ctx: &egui::Context) {
-    let mut d: Dialogs = ctx.data(|x| x.get_temp(dialogs_id())).unwrap_or_default();
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    let mut d: Dialogs = ctx.data(|x| x.get_temp(dialogs)).unwrap_or_default();
     let seen = std::mem::take(&mut d.seen);
     d.open.retain(|l| seen.contains(l));
     for l in seen {
@@ -3349,14 +3354,15 @@ pub(crate) fn dialogs_begin(ctx: &egui::Context) {
         ctx.memory_mut(|m| m.request_focus(last));
     }
     d.focus_before = ctx.memory(|m| m.focused());
-    ctx.data_mut(|x| x.insert_temp(dialogs_id(), d));
+    ctx.data_mut(|x| x.insert_temp(dialogs, d));
 }
 
 /// This frame's Escape was something's in a dialog (it closed the names
 /// a field offers): the dialog stays open.
 pub(crate) fn keep_escape(ctx: &egui::Context) {
+    let dialogs = dialogs_id().with(ctx.viewport_id());
     ctx.data_mut(|x| {
-        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs_id());
+        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs);
         d.escape = false;
         d.leaves_search = false;
         d.clears_search = false;
@@ -3368,16 +3374,17 @@ pub(crate) fn keep_escape(ctx: &egui::Context) {
 /// of the frame is drawn, so a window can't tell then that it was typed
 /// in.)
 pub(crate) fn dialogs_end(ctx: &egui::Context) {
+    let dialogs = dialogs_id().with(ctx.viewport_id());
     let focused = ctx.memory(|m| m.focused());
     ctx.data_mut(|x| {
-        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs_id());
+        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs);
         let searches = std::mem::take(&mut d.searches);
         let typed = focused.and_then(|f| searches.iter().find(|(id, _)| *id == f));
         d.searching = typed.is_some();
         d.searching_text = typed.is_some_and(|(_, text)| *text);
     });
     let field = focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
-    ctx.data_mut(|x| x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).field = field);
+    ctx.data_mut(|x| x.get_temp_mut_or_default::<Dialogs>(dialogs).field = field);
     tab_round_the_dialog(ctx);
 }
 
@@ -3390,7 +3397,8 @@ pub(crate) fn dialogs_end(ctx: &egui::Context) {
 /// control before, out of the dialog: [`dialogs_begin`] takes it back
 /// next frame.)
 fn tab_round_the_dialog(ctx: &egui::Context) {
-    let Some(d) = ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())) else { return };
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    let Some(d) = ctx.data(|x| x.get_temp::<Dialogs>(dialogs)) else { return };
     let Some(layer) = top_dialog(&d) else { return };
     let (tab, back) = ctx.input(|i| {
         let pressed = |shift: bool| {
@@ -3429,9 +3437,7 @@ fn tab_round_the_dialog(ctx: &egui::Context) {
         }
     }
     if back && stops.first() == Some(&before) && stops.len() > 1 {
-        ctx.data_mut(|x| {
-            x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).wrap_back = Some(layer)
-        });
+        ctx.data_mut(|x| x.get_temp_mut_or_default::<Dialogs>(dialogs).wrap_back = Some(layer));
     }
 }
 
@@ -3440,22 +3446,25 @@ fn tab_round_the_dialog(ctx: &egui::Context) {
 /// and neither is a tool section's main action or Cancel, though egui has
 /// let go of the field before the section reads the key.
 pub(crate) fn field_had_keyboard(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.field)
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.field)
 }
 
 /// Whether a search field had the keyboard as the last frame ended: what
 /// is typed now is the search's, before this frame's fields are drawn
 /// ([`crate::blueprint::typing_kept_out`]).
 pub(crate) fn search_has_keyboard(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.searching)
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.searching)
 }
 
 /// A search field (`id`, its text field's) shown this frame, `typed` in or
 /// not: Escape in it is its own ([`escape_left_search`]), and a dialog it
 /// is in stays open while it clears what is typed ([`escape_on`]).
 fn search_field_shown(ctx: &egui::Context, id: egui::Id, typed: bool) {
+    let dialogs = dialogs_id().with(ctx.viewport_id());
     ctx.data_mut(|x| {
-        x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).searches.push((id, typed));
+        x.get_temp_mut_or_default::<Dialogs>(dialogs).searches.push((id, typed));
     });
 }
 
@@ -3464,7 +3473,8 @@ fn search_field_shown(ctx: &egui::Context, id: egui::Id, typed: bool) {
 /// it: a Properties window stays open. In any other field Escape is the
 /// window's Cancel at once, as Aurora's is.
 pub(crate) fn escape_left_search(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.leaves_search)
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.leaves_search)
 }
 
 /// Escape for the dialog on `layer`: true when it was pressed and this is
@@ -3473,8 +3483,9 @@ pub(crate) fn escape_left_search(ctx: &egui::Context) -> bool {
 /// in a search field of it (Open Script's name, a wizard's Find): the next
 /// Escape closes it.
 fn escape_on(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    let dialogs = dialogs_id().with(ctx.viewport_id());
     ctx.data_mut(|x| {
-        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs_id());
+        let d = x.get_temp_mut_or_default::<Dialogs>(dialogs);
         if !d.seen.contains(&layer) {
             d.seen.push(layer);
         }
@@ -3587,8 +3598,9 @@ struct PasteAsked {
 }
 
 /// Where [`PasteAsked`] is kept, and the text that came for it.
-fn paste_ids() -> (egui::Id, egui::Id) {
-    (egui::Id::unique("mg-paste-asked"), egui::Id::unique("mg-paste-came"))
+fn paste_ids(ctx: &egui::Context) -> (egui::Id, egui::Id) {
+    let viewport = ctx.viewport_id();
+    (egui::Id::unique(("mg-paste-asked", viewport)), egui::Id::unique(("mg-paste-came", viewport)))
 }
 
 /// The passes an asked paste is waited for (the backend sends it the next
@@ -3605,9 +3617,10 @@ pub(crate) fn ask_paste(ctx: &egui::Context, id: egui::Id) {
     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
     ctx.request_repaint();
     let pass = ctx.cumulative_pass_nr();
+    let (asked, came) = paste_ids(ctx);
     ctx.data_mut(|d| {
-        d.insert_temp(paste_ids().0, PasteAsked { id, pass });
-        d.remove::<(egui::Id, String, u64)>(paste_ids().1);
+        d.insert_temp(asked, PasteAsked { id, pass });
+        d.remove::<(egui::Id, String, u64)>(came);
     });
 }
 
@@ -3617,7 +3630,7 @@ pub(crate) fn ask_paste(ctx: &egui::Context, id: egui::Id) {
 /// button is pressed, or for [`PASTE_WAIT`] passes: a later Ctrl+V is
 /// then the field's or the editor's, not the button's.
 pub(crate) fn pastes_begin(ctx: &egui::Context) {
-    let (asked_id, came_id) = paste_ids();
+    let (asked_id, came_id) = paste_ids(ctx);
     let Some(asked) = ctx.data(|d| d.get_temp::<PasteAsked>(asked_id)) else { return };
     let now = ctx.cumulative_pass_nr();
     if now <= asked.pass {
@@ -3655,7 +3668,7 @@ pub(crate) fn pastes_begin(ctx: &egui::Context) {
 pub(crate) fn asked_paste(ctx: &egui::Context, id: egui::Id) -> Option<String> {
     // (Where the frame didn't begin with them: a widget's own test.)
     pastes_begin(ctx);
-    let came_id = paste_ids().1;
+    let came_id = paste_ids(ctx).1;
     let came: Option<(egui::Id, String, u64)> = ctx.data(|d| d.get_temp(came_id));
     let (by, text, pass) = came?;
     if by != id && pass + 1 >= ctx.cumulative_pass_nr() {
@@ -3777,17 +3790,20 @@ fn text_paste_id() -> egui::Id {
 }
 
 fn text_menus(ctx: &egui::Context) -> TextMenus {
-    ctx.data(|d| d.get_temp::<TextMenus>(text_menus_id())).unwrap_or_default()
+    let id = text_menus_id().with(ctx.viewport_id());
+    ctx.data(|d| d.get_temp::<TextMenus>(id)).unwrap_or_default()
 }
 
 fn keep_text_menus(ctx: &egui::Context, m: TextMenus) {
-    ctx.data_mut(|d| d.insert_temp(text_menus_id(), m));
+    let id = text_menus_id().with(ctx.viewport_id());
+    ctx.data_mut(|d| d.insert_temp(id, m));
 }
 
 /// Whether a text field's menu is open (a press on it is not a press
 /// elsewhere: [`text_begin`]).
 pub(crate) fn text_menu_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<TextMenus>(text_menus_id())).is_some_and(|m| m.open.is_some())
+    let id = text_menus_id().with(ctx.viewport_id());
+    ctx.data(|d| d.get_temp::<TextMenus>(id)).is_some_and(|m| m.open.is_some())
 }
 
 /// Says that the field `id`'s text can't be changed this frame, though it
@@ -3833,9 +3849,10 @@ pub(crate) fn text_menus_begin(ctx: &egui::Context) {
             TextAction::Undo | TextAction::Redo => None,
         };
         // (A paste still on its way stays pending until the text comes.)
+        let asked = paste_ids(ctx).0;
         let still_asked = action == TextAction::Paste
             && event.is_none()
-            && ctx.data(|d| d.get_temp::<PasteAsked>(paste_ids().0)).is_some();
+            && ctx.data(|d| d.get_temp::<PasteAsked>(asked)).is_some();
         if !still_asked {
             m.pending = None;
         }
@@ -5153,13 +5170,15 @@ pub(crate) fn step_list_fits(ui: &Ui) -> bool {
 /// shown last frame or this one): the keys typed are its own, not those
 /// of the panes under it (the module tree's).
 pub(crate) fn dialog_open(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| !d.open.is_empty())
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| !d.open.is_empty())
 }
 
 /// Whether any dialog drew during the current frame, without the one-frame
 /// `Dialogs.open` lag after a dialog closes.
 pub(crate) fn dialog_drawn(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| !d.seen.is_empty())
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| !d.seen.is_empty())
 }
 
 /// Whether the window on `layer` is a dialog (one that Escape closes or a
@@ -5167,7 +5186,8 @@ pub(crate) fn dialog_drawn(ctx: &egui::Context) -> bool {
 /// may stand under without the strip telling it (About over the line
 /// moved the page).
 pub(crate) fn is_dialog(ctx: &egui::Context, layer: egui::LayerId) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.open.contains(&layer))
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.open.contains(&layer))
 }
 
 /// Whether this frame's Escape closes a popup or a kit popover that was
@@ -5176,7 +5196,8 @@ pub(crate) fn is_dialog(ctx: &egui::Context, layer: egui::LayerId) -> bool {
 /// stays in hand, though the menu has closed by the time the view reads
 /// the key.
 pub(crate) fn escape_closes_a_popup(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.popup)
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.popup)
 }
 
 /// Whether a popup or a kit popover was open as this frame began (any
@@ -5189,7 +5210,8 @@ pub(crate) fn popup_was_open(ctx: &egui::Context) -> bool {
 /// Escape was pressed with no dialog open (for a window of the dock to
 /// close on it).
 pub(crate) fn escape_past_dialogs(ctx: &egui::Context) -> bool {
-    ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())).is_some_and(|d| d.escape && d.open.is_empty())
+    let dialogs = dialogs_id().with(ctx.viewport_id());
+    ctx.data(|x| x.get_temp::<Dialogs>(dialogs)).is_some_and(|d| d.escape && d.open.is_empty())
 }
 
 /// What a "Files Already in…" window was answered.
@@ -5624,11 +5646,12 @@ fn note_press(ctx: &egui::Context, title: &str, words: &str, how: &'static str) 
 /// on top, or, with no modal up, the dialog opened last. (A dialog under a
 /// job's window took its Enter and Escape too.)
 fn in_front(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    let dialogs = dialogs_id().with(ctx.viewport_id());
     match layer.order {
         egui::Order::Middle => {
             !modal_over(ctx, layer)
                 && ctx
-                    .data(|x| x.get_temp::<Dialogs>(dialogs_id()))
+                    .data(|x| x.get_temp::<Dialogs>(dialogs))
                     .is_some_and(|d| d.open.last() == Some(&layer))
         }
         _ => ctx.memory(|m| m.top_modal_layer()) == Some(layer),

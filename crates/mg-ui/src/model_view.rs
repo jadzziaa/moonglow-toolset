@@ -1653,7 +1653,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
     // a frame at two sizes, and both pictures showed the last. The second
     // place shows the picture the first drew, fitted, its drag and wheel
     // turning the one camera: the owner's ruling 19, "one shared preview".)
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if view.shown_in == Some(pass) {
         follow(ui, &mut view);
         app.model_views.insert(key, view);

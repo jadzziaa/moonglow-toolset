@@ -53,7 +53,7 @@ pub(crate) fn begin(app: &mut Moonglow, ui: &mut Ui, name: &str, keys: Keys) {
             focus.request_focus();
         }
     }
-    let pass = ui.ctx().cumulative_pass_nr();
+    let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     let made = app.script_tools.made;
     let t = &mut app.script_tools;
     t.bottom_drawn = Some(match t.bottom_drawn {

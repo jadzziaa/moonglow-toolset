@@ -1453,6 +1453,12 @@ pub(crate) fn layout_kind(app: &Moonglow, tab: &crate::Tab) -> &'static str {
 /// mode of the Open editors switch) brings to the docks ([`brings_of`]):
 /// a floating window's editor never fills the main window's docks.
 pub(crate) fn editor_brings(app: &Moonglow) -> Brings {
+    if let Some(crate::Tab::Area(area)) = app.desktop_area() {
+        let mut panels = brings_of(app, &crate::Tab::NoArea);
+        panels.outliner = true;
+        panels.area = Some(*area);
+        return panels;
+    }
     app.active_editor().map_or_else(Brings::default, |tab| brings_of(app, tab))
 }
 

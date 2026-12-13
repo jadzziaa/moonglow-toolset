@@ -113,7 +113,7 @@ pub(crate) fn preview(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
     let room = ui.max_rect();
     ui.painter().rect_filled(room, 0.0, t.base);
     let Some(at) = doc_of(app, editor) else { return };
-    app.haks[at].preview_pass = ui.ctx().cumulative_pass_nr();
+    app.haks[at].preview_pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     let closed = egui::Id::unique(("hak-preview-closed", id));
     if ui.data_mut(|m| m.remove_temp::<bool>(closed)).is_some() {
         let d = &mut app.haks[at];
