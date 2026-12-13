@@ -161,6 +161,10 @@ fn shipped_areas_draw_through_live_as_the_area_view() {
             }
             areas += 1;
             keyed += keys.objects.len();
+            // This comparison uploads meshes without drawing a frame. Submit
+            // each area's writes here so the next test on the shared queue does not
+            // inherit the uploads for every area in the install.
+            gpu.submit([]);
         }
     });
     eprintln!("{areas} areas, {keyed} objects keyed, {doors} doors made, {lengths} lengths");
