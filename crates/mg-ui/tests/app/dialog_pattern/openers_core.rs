@@ -85,8 +85,10 @@ pub(crate) fn openers() -> Vec<Opener> {
         .enter_does("goes to its next page", |h| {
             super::is_shown(h, "Area Wizard") && h.query_by_label_contains("Step 2 of").is_some()
         }),
-        Opener::new("wizards.rs:ui#3", "Close Moonglow?", plain, |h| h.state_mut().closing = true),
-        Opener::new("wizards.rs:ui#4", "Unsaved Changes", plain, |h| {
+        Opener::new("wizards.rs:project_question#1", "Close Moonglow?", plain, |h| {
+            h.state_mut().closing = true
+        }),
+        Opener::new("wizards.rs:project_question#2", "Unsaved Changes", plain, |h| {
             h.state_mut().confirm_discard = Some(mg_ui::Action::NewModuleDialog)
         }),
         Opener::new("creature_wizard.rs:window#1", "Creature Wizard", game, |h| {

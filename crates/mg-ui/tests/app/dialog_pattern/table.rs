@@ -98,8 +98,8 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("widgets.rs:ui#3", &["None", "Cancel"], None),
     ("wizards.rs:ui#1", &["Create", "Cancel"], None),
     ("wizards.rs:ui#2", &["< Back", "Next >", "Finish", "Cancel"], Some(WIZARD)),
-    ("wizards.rs:ui#3", &["Close Moonglow", "Cancel"], None),
-    ("wizards.rs:ui#4", &["Save", "Don't Save", "Cancel"], None),
+    ("wizards.rs:project_question#1", &["Close Moonglow", "Cancel"], None),
+    ("wizards.rs:project_question#2", &["Save", "Don't Save", "Cancel"], None),
 ];
 
 /// A wizard's moves stand before Finish, as at the tip and in Aurora's
@@ -117,7 +117,7 @@ const PAGE: &str = "a plugin page's Back before Next";
 /// the focus. Every other dialog's main action is Enter's.
 pub(crate) const ENTER_WITHHELD: &[&str] = &[
     // Close Moonglow? (Close Moonglow: quits).
-    "wizards.rs:ui#3",
+    "wizards.rs:project_question#1",
     // Protected Area (Change It Anyway: overrides a protection).
     "claims.rs:protected_window#1",
     // Areas Not Yours (Save Anyway: overrides the claims).
