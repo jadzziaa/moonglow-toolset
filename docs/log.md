@@ -6,7 +6,7 @@
 
 * **Checked** the [desktop windows](manual/02-main-window.md#moving-an-editor-to-another-monitor) on two virtual displays. The [remaining checks](deferred.md) cover physical displays and other platforms. The project test now waits for the window to settle after discarding changes and reopening the project. Recorded a second isolated engine walker discrepancy with the original test bounds intact.
 
-* **Added** [desktop windows for editors](manual/02-main-window.md#moving-an-editor-to-another-monitor) (#46). Right-click a tab to move it or its group, then drag the system title bar to another monitor. Use Dock Back or View › Bring All Editors Back to return. Direct tab dragging still works inside the main window.
+* **Added** [desktop windows for editors](manual/02-main-window.md#moving-an-editor-to-another-monitor) (#46). Right-click a tab to move it or its group, then drag the system title bar to another monitor. Use Dock Back or View › Bring All Editors Back to return. Direct tab dragging still works inside the main window. The manual also explains how to keep an area or model animating while you edit in another window.
 
 * **Changed** the [area header](manual/04-areas.md#the-header) to keep both snap steps visible in narrow panes and view controls in place across tools. Use the arrows beside Lighting, Shadows, Overlays and Walkmesh for settings. Scene groups Fade Geometry and drawing options. See the [toolbar design](area-toolbar-rework-proposal.md) (BR106).
 

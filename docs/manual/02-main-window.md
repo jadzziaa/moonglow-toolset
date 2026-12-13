@@ -3,12 +3,14 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T13:37:07Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T15:52:55Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
   - id: desktop-editors
     resource: "crates/mg-ui/src/desktop.rs, Window and Moonglow::desktop_frame"
+  - id: animation-focus
+    resource: "crates/mg-ui/src/area_view.rs, animates_now, and crates/mg-ui/src/model_view.rs"
   - id: areas-divider
     resource: "crates/mg-ui/src/tree.rs, tree_rows and well_handle"
   - id: areas-tests
@@ -1364,6 +1366,10 @@ The editor keeps its changes. Opening the same resource brings its
 editor forward. The Module tree, Palette and Outliner stay in the main
 window. A NUI design takes its split source along. To move just the
 source, use its tab instead.
+
+To watch an area or model animate on one monitor while you edit on
+the other, turn on **Keep animating behind other windows** in
+[Options › Area](10-options.md#area).
 
 - **Dock Back** on a desktop tab's menu returns the window to Moonglow.
   If its original group is gone, look for the tabs in the main pane.

@@ -3,12 +3,14 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T04:04:14Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T15:52:55Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
   - id: area-options
     resource: "crates/mg-ui/src/options.rs, OptionsPage::Area"
+  - id: animation-focus
+    resource: "crates/mg-ui/src/area_view.rs, animates_now, and crates/mg-ui/src/model_view.rs"
 ---
 
 # Options
@@ -264,12 +266,11 @@ unsaved work. Then it opens the module again from its file.
   test area at 3440×1400, 8× held 110 MB more than 4× (397 MB allocated
   against 287, and Off 178). It took about a millisecond more of the GPU
   a frame (5.4 ms against 4.3, seen close).
-- **Keep animating behind other windows** (off by default): the area
-  views and the model viewer continue to play their animations while
-  another program's window has the focus. This is for watching an area
-  on one screen while you work in another program. If the option is off,
-  they hold still until Moonglow's window has the focus again, which
-  spares the GPU.
+- **Keep animating behind other windows** lets an area or model keep
+  playing while you work in another program or another
+  [Moonglow desktop window](02-main-window.md#moving-an-editor-to-another-monitor).
+  By default, animations pause when their window loses focus. This
+  reduces GPU use.
 
 ### Editing
 
