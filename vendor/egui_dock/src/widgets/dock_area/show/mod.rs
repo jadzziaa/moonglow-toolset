@@ -83,10 +83,30 @@ impl<Tab> DockArea<'_, Tab> {
             })
         };
 
-        for &surface_index in self.dock_state.valid_surface_indices().iter() {
+        // Moonglow: render a native host's tree directly in its client
+        // area. Keep the original paths for focus, splits and close.
+        let surfaces = self.dock_state.valid_surface_indices();
+        let viewport = ui.ctx().viewport_id();
+        let native = (viewport != egui::ViewportId::ROOT)
+            .then(|| {
+                surfaces.iter().copied().find(|&s| {
+                    self.dock_state.get_window_state(s).is_some_and(|w| w.desktop == Some(viewport))
+                })
+            })
+            .flatten();
+        for &surface_index in surfaces.iter() {
+            if let Some(s) = native {
+                if s == surface_index {
+                    self.render_nodes(ui, tab_viewer, &mut state, s, None);
+                }
+                continue;
+            }
             // Moonglow's patch: a hidden window is not shown.
             if !surface_index.is_main()
-                && self.dock_state.get_window_state(surface_index).is_some_and(|w| w.hidden())
+                && self
+                    .dock_state
+                    .get_window_state(surface_index)
+                    .is_some_and(|w| w.hidden() || w.desktop.is_some())
             {
                 continue;
             }

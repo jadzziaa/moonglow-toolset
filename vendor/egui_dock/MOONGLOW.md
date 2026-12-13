@@ -1,6 +1,6 @@
 # egui_dock, patched for Moonglow
 
-egui_dock 0.22.0 as published on crates.io, with nine additions, in
+egui_dock 0.22.0 as published on crates.io, with ten additions, in
 `src/widgets/dock_area/mod.rs`, `src/widgets/dock_area/show/leaf.rs`,
 `src/widgets/dock_area/show/window_surface.rs`, `src/widgets/dock_area/show/mod.rs`,
 `src/widgets/dock_area/show/separator.rs`,
@@ -155,3 +155,10 @@ choice of those buttons, or Moonglow's editor area no longer needs one.
 Moonglow Viewer takes `mg-uikit` by git tag, where this patch does not
 apply: nothing in `mg-uikit` calls the additions. Everything else here is
 egui_dock's own, under its MIT license (`LICENSE`).
+
+The tenth is `WindowState::desktop`, a session-only viewport ID. The
+host viewport draws the surface's existing tree directly in its client
+area. Other viewports skip that surface. The native title bar handles
+movement and resizing. Surface paths still identify the same tabs for
+focus, close requests, and splits. This is independent of `hidden`,
+which reserves a place for an in-app window on the status bar.

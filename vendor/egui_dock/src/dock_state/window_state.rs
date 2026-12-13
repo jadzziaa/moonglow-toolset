@@ -35,6 +35,10 @@ pub struct WindowState {
     /// Moonglow's patch: true while the window is hidden (not shown at
     /// all, its tabs kept): [`WindowState::set_hidden`].
     hidden: bool,
+    /// Moonglow: when hosted by a native viewport, draw this tree only there.
+    /// Transient, independent of the in-app minimize flag and surface slot.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub desktop: Option<egui::ViewportId>,
 }
 
 impl Default for WindowState {
@@ -48,6 +52,7 @@ impl Default for WindowState {
             new: true,
             minimized: false,
             hidden: false,
+            desktop: None,
         }
     }
 }
