@@ -1,8 +1,29 @@
 //! Native presentation of live dock surfaces. The window owns no document.
-//! Never remove a tab for a request until the native callback runs.
+//! Wait for the new surface to draw before transferring a live tab.
 use crate::{Action, Moonglow, Tab, tabs, widgets};
 use egui::{Context, Ui, ViewportCommand as Cmd, ViewportId};
 use egui_dock::{DockArea, DockState, Node, Split, SurfaceIndex, Tree};
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// eframe can call the immediate UI even if creating its wgpu surface
+/// failed. A paint callback runs only once the painter has a render pass
+/// for this particular window, before show_viewport_immediate returns.
+struct FirstPaint(Arc<AtomicBool>);
+
+impl egui_wgpu::CallbackTrait for FirstPaint {
+    fn paint(
+        &self,
+        _: egui::PaintCallbackInfo,
+        _: &mut wgpu::RenderPass<'static>,
+        _: &egui_wgpu::CallbackResources,
+    ) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Desktop {
@@ -413,6 +434,9 @@ impl Moonglow {
             .with_title(name)
             .with_inner_size([960., 700.])
             .with_min_inner_size([360., 240.]);
+        // Non-graphical hosts (the UI harness) have no wgpu painter.
+        let painted = (request.is_some() && self.viewport.is_some())
+            .then(|| Arc::new(AtomicBool::new(false)));
         let mut entered = false;
         let mut accepted = false;
         let blocked = self.busy()
@@ -429,13 +453,17 @@ impl Moonglow {
                     if class != egui::ViewportClass::Immediate {
                         return;
                     }
-                    if !accepted && let Some(group) = request {
-                        let Some(w) = Window::take(&mut self.dock, id, &tab, group) else { return };
-                        self.desktop.windows.push(w);
-                        self.keep_middle();
-                        self.desktop.focus = Some(id);
-                    }
                     accepted = true;
+                    if request.is_some() {
+                        if let Some(signal) = &painted {
+                            ui.centered_and_justified(|ui| ui.spinner());
+                            ui.painter().add(egui_wgpu::Callback::new_paint_callback(
+                                ui.max_rect(),
+                                FirstPaint(signal.clone()),
+                            ));
+                        }
+                        return;
+                    }
                     if let Some(w) = self.desktop.windows.iter().find(|w| w.id == id).cloned() {
                         self.desktop_ui(ui, &w, blocked);
                     }
@@ -446,6 +474,18 @@ impl Moonglow {
             {
                 std::panic::resume_unwind(err);
             }
+        }
+        if accepted && let Some(group) = request {
+            accepted = false;
+            if painted.as_ref().is_none_or(|signal| signal.load(Ordering::Relaxed))
+                && let Some(w) = Window::take(&mut self.dock, id, &tab, group)
+            {
+                self.desktop.windows.push(w);
+                self.keep_middle();
+                self.desktop.focus = Some(id);
+                accepted = true;
+            }
+            ctx.request_repaint();
         }
         if !accepted {
             if let Some(w) = self.desktop.windows.iter().find(|w| w.id == id) {

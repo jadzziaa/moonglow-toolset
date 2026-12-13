@@ -13,6 +13,35 @@ pub(super) fn frame(app: &mut Moonglow, ctx: &Context, time: f64) {
     ctx.run_ui(input, |ui| app.ui(ui)).textures_delta.clear();
 }
 
+/// The immediate UI callback succeeds here, but no painter consumes its
+/// output. This is what the app sees if the OS creates a window and its
+/// wgpu surface fails. Keep the original editor even after another frame.
+#[test]
+fn a_desktop_window_without_a_drawable_surface_keeps_the_editor_at_home() {
+    std::thread::spawn(|| {
+        let Some(rs) = gpu() else { return };
+        let mut app = app_with(Vec::new());
+        app.set_render_state(rs);
+        let ctx = immediate_context();
+        app.run(Action::OpenTab(Tab::Manual));
+        frame(&mut app, &ctx, 0.);
+        let original = app.dock.find_tab(&Tab::Manual).unwrap();
+        app.move_to_desktop(Tab::Manual, false);
+        frame(&mut app, &ctx, 1.);
+        frame(&mut app, &ctx, 2.);
+        assert_eq!(app.dock.find_tab(&Tab::Manual), Some(original));
+        assert!(app.dock.get_window_state(original.surface).is_none_or(|w| w.desktop.is_none()));
+        assert!(
+            app.log
+                .entries
+                .iter()
+                .any(|(_, text)| text.contains("Could not open a desktop window"))
+        );
+    })
+    .join()
+    .unwrap();
+}
+
 #[test]
 fn desktop_children_use_the_live_module_and_leave_the_original_untouched() {
     std::thread::spawn(|| {
