@@ -50,6 +50,7 @@ mod dialogs;
 mod doc_tabs;
 mod dock_pictures;
 mod dock_tabs;
+mod drag_outside;
 mod drawing;
 mod fields;
 mod fill_tiles;

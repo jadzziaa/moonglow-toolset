@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+* **Added** [Allow dragging outside area](manual/04-areas.md#dragging-outside-the-area) in Tools › Options › Area (BR103, requested by a builder). Turn it on to drag existing placeables beyond the tiles. They keep their heights there. The option is off by default.
+
 * **Fixed** scrolling to the last item in a creature's Backpack, a placeable or a store (BR102, reported by a builder). When the column cuts off the last row, continuing to scroll over the items reveals it. See [Blueprints](manual/05-blueprints.md).
 
 * **Fix**: **A custom pair's declared uniform is zero where an MTR leaves it unset, once another MTR sets it on that pair, as in the client** (mg-render; item 6's paper D Q2, the owner's rule A; [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs); closes the entry of [deferred](deferred.md) "A custom shader's uniform an MTR leaves unset, where another MTR sets it on that program, keeps its GLSL initializer in Moonglow").

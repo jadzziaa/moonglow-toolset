@@ -3,7 +3,14 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:59:05Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T04:04:14Z }
+status: stable
+stale_after: 2027-03-13T00:00:00Z
+sources:
+  - id: dragging
+    resource: "crates/mg-ui/src/area_view.rs, Drag::Move and AreaView::moved_by"
+  - id: edge-tests
+    resource: "crates/mg-ui/tests/app/drag_outside.rs"
 ---
 
 # Areas
@@ -1024,7 +1031,7 @@ has the keys ([Conversations](06-conversations.md)).
 | Shift + click | Add the object to the current selection. Shift + click on empty ground keeps the current selection. |
 | Ctrl + click | Add the object to the selection, or take it out. |
 | Drag on the ground | Select the objects in the box. **Shift + drag** adds the boxed objects to the current selection. |
-| Drag the selection | Move the selection over the ground. |
+| Drag the selection | Move the selection over the ground. To move placeables past the edge, see [Dragging outside the area](#dragging-outside-the-area). |
 | Alt + right drag | Turn the selected objects. |
 | Drag the ring around them | Turn them as the pointer goes round. |
 | Shift + drag a tilt ring | Tilt their models about X (red) or Y (green). |
@@ -1955,6 +1962,25 @@ reputation, its logs). It says so in the `[store]` section of the
 - `keeper_variable`: a String variable that Moonglow sets on the
   shopkeeper to the store's tag, where the project's script reads it.
 
+### Dragging outside the area
+
+By default, a drag stops at the edge of the area. To move scenery
+beyond the last tile, turn on **Tools › Options › Area › Allow dragging
+outside area**. Select one or more existing placeables and drag them
+across the edge. If the selection includes any other kind of object,
+the drag still stops at the edge.
+
+With **Snap to Grid** on, the first placeable snaps and the others keep
+their spacing. Each placeable beyond the tiles keeps the height it had
+when you started the drag, even with **Stick to Ground** on. Drag it back
+over the tiles to use the floor again.
+
+You can move the pointer up to five tiles (50 m) past each edge, even
+when the tile border is hidden. Farther out, the selection stays at its
+last position so a small movement near the horizon cannot send it far
+away. For an exact position, use **Adjust Location**. To move along one
+axis, hold **Shift** and drag the red or green arrow.
+
 ## Placing objects
 
 To place an object, choose a blueprint in the palette and click in the
@@ -1964,9 +1990,9 @@ blue box follows the pointer and shows where the object would go. The
 copy is on the snapping grid when **Snap to Grid** is on. If you drag the
 blueprint, hold V during the drag to flip the snapping. A door is on
 the hook in reach (see below).
-Moonglow places and pastes nothing on the void around the area. No copy
-shows there. A drag leads what it moves no further than the edge of the
-area.
+Moonglow places and pastes nothing beyond the area. No copy shows
+there. To put a placeable there, place it inside the area first, then
+[drag it across the edge](#dragging-outside-the-area).
 
 **Q** and **E** turn the copy as they turn a selection. Shift + Q and
 Shift + E turn it by 90°. The object is placed facing that way. A door on

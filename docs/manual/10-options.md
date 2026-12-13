@@ -3,7 +3,12 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T15:31:11Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T04:04:14Z }
+status: stable
+stale_after: 2027-03-13T00:00:00Z
+sources:
+  - id: area-options
+    resource: "crates/mg-ui/src/options.rs, OptionsPage::Area"
 ---
 
 # Options
@@ -278,6 +283,10 @@ unsaved work. Then it opens the module again from its file.
   the feature shows except this option. A project's `moonglow.toml` can
   set it for the team (`[lights] generated`). The project's setting wins
   over this option.
+- **Allow dragging outside area** is off by default. Turn it on to drag
+  existing placeables beyond the last tile. Select only placeables.
+  New objects and pasted copies still go inside the area.
+  See [Dragging outside the area](04-areas.md#dragging-outside-the-area).
 - **Allow editing tiles of groups and features** (off by default): this
   is Moonglow's own option. If it is off, a group or feature (a barn, a
   gate, a statue) is one thing:

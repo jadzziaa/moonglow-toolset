@@ -276,7 +276,7 @@ impl Held {
 enum Drag {
     /// Moves the selection by the travel of the ground point under the
     /// pointer since `from` (where it was pressed).
-    Move { from: Vec3, offset: Vec2 },
+    Move { from: Vec3, offset: Vec2, outside: bool },
     /// Turns each selected object about itself.
     Turn { angle: f32 },
     /// Turns them as the ring is led around `pivot`: by the
@@ -2102,6 +2102,17 @@ impl AreaView {
         Vec3::new(p.x.clamp(0.0, east), p.y.clamp(0.0, north), p.z)
     }
 
+    /// Allow the pointer over the whole tile border, even if hidden. Farther
+    /// out, a ray near the horizon can meet the plane kilometers away. Keep
+    /// the last good offset there instead of jumping to the far edge.
+    fn in_drag_reach(&self, p: Vec3) -> bool {
+        const BORDER: f32 = mg_area::border::DEPTH as f32 * TILE_SIZE;
+        self.model.as_ref().is_some_and(|m| {
+            let (east, north) = m.size();
+            (-BORDER..=east + BORDER).contains(&p.x) && (-BORDER..=north + BORDER).contains(&p.y)
+        })
+    }
+
     /// The point Alt + middle click puts the camera's focus on: where the ray
     /// under `pos` meets the walkmesh, else the floor of the tile it meets
     /// (at the tile's height), nearest the eye. `None` on the sky and off
@@ -2276,6 +2287,8 @@ impl AreaView {
             }
         };
         let afloat = o.kind == ObjectKind::Placeable;
+        // Beyond the tiles there is no floor. Each object keeps its own
+        // original Z there, even with Stick to Ground or Onto Objects on.
         let Some(lift) = lift else {
             let floor = match afloat {
                 true => g.floor_under_afloat(to, o.position.z, SUNK),
@@ -3351,7 +3364,7 @@ impl AreaView {
                 Drag::Lift { by }
             } else {
                 locked = Some(axis);
-                Drag::Move { from: pivot, offset: Vec3::AXES[axis].truncate() * by }
+                Drag::Move { from: pivot, offset: Vec3::AXES[axis].truncate() * by, outside: false }
             };
         }
         // Snapping moves and turns the first selected object to the grid or
@@ -7549,8 +7562,15 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
                 view.start_selected = false;
             }
             // (Read-only: picked, and not moved.)
-            let from = view.ground_at(pos, o.position.z).filter(|_| !read_only);
-            from.map(|from| Drag::Move { from, offset: Vec2::ZERO })
+            let from = view.ground_at(pos, o.position.z).filter(|p| !read_only && p.is_finite());
+            from.map(|from| Drag::Move {
+                // The press can project to the horizon too. Anchor at the
+                // picked object then, so even a distant one can come back.
+                from: if view.in_drag_reach(from) { from } else { o.position },
+                offset: Vec2::ZERO,
+                outside: app.settings.drag_outside_area
+                    && view.selection.iter().all(|&(kind, _)| kind == ObjectKind::Placeable),
+            })
         } else {
             Some(Drag::Box { from: pos, to: pos, adds: shift })
         };
@@ -7570,11 +7590,13 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         _ => egui::PointerButton::Primary,
     };
     match view.drag {
-        Some(Drag::Move { from, .. }) if held.by(button) => {
-            if let Some(now) = pointer.and_then(|p| view.ground_at(p, from.z)) {
-                // (Past the area's edge: led no further than the edge.)
-                let now = view.kept_in_area(now);
-                view.drag = Some(Drag::Move { from, offset: (now - from).truncate() });
+        Some(Drag::Move { from, outside, .. }) if held.by(button) => {
+            if let Some(now) = pointer.and_then(|p| view.ground_at(p, from.z))
+                && now.is_finite()
+                && (!outside || view.in_drag_reach(now))
+            {
+                let now = if outside { now } else { view.kept_in_area(now) };
+                view.drag = Some(Drag::Move { from, offset: (now - from).truncate(), outside });
             }
         }
         Some(Drag::Lift { by }) if held.by(button) => {

@@ -201,6 +201,7 @@ pub struct OptionsDraft {
     pub anti_aliasing: Option<u8>,
     pub animate_unfocused: bool,
     pub middle_drag_moves: bool,
+    pub drag_outside_area: bool,
     pub edit_group_tiles: bool,
     pub turn_ring: bool,
     pub dialog_npc_color: Option<[u8; 3]>,
@@ -614,6 +615,7 @@ impl OptionsDraft {
             anti_aliasing: s.anti_aliasing,
             animate_unfocused: s.animate_unfocused,
             middle_drag_moves: s.middle_drag_moves,
+            drag_outside_area: s.drag_outside_area,
             edit_group_tiles: s.edit_group_tiles,
             turn_ring: !s.no_turn_ring,
             dialog_npc_color: s.dialog_npc_color,
@@ -752,6 +754,7 @@ impl OptionsDraft {
             anti_aliasing,
             animate_unfocused,
             middle_drag_moves,
+            drag_outside_area,
             edit_group_tiles,
             no_turn_ring,
             dialog_npc_color,
@@ -906,6 +909,7 @@ impl OptionsDraft {
             anti_aliasing: self.anti_aliasing,
             animate_unfocused: self.animate_unfocused,
             middle_drag_moves: self.middle_drag_moves,
+            drag_outside_area: self.drag_outside_area,
             edit_group_tiles: self.edit_group_tiles,
             no_turn_ring: !self.turn_ring,
             dialog_npc_color: self.dialog_npc_color,
@@ -1386,6 +1390,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Offer Custom Light…, which writes a light model and a 2DA row \
                                  into a hak",
                 );
+                ui.check_box(&mut draft.drag_outside_area, "Allow dragging outside area")
+                    .on_hover_text("Drag existing placeables past the edge of the area.");
                 ui.check_box(
                     &mut draft.edit_group_tiles,
                     "Allow editing tiles of groups and features",
@@ -3332,6 +3338,7 @@ mod tests {
         let mut d = OptionsDraft::from_settings(&s);
         assert!(d.spawn_markers && d.door_arrows, "on by default, as in Aurora");
         assert!(!d.merchant_signs, "stores are arrows unless asked");
+        assert!(!d.drag_outside_area);
         assert!(!d.edit_group_tiles, "groups are one thing unless asked");
         assert!(d.turn_ring, "the turning ring shows unless switched off");
         assert!(!d.middle_drag_moves, "a middle drag turns the view unless asked");
@@ -3341,6 +3348,7 @@ mod tests {
         assert_eq!(d.shadow_quality, ShadowQuality::Fast, "the shadow map unless asked");
         (d.spawn_markers, d.area_background) = (false, Some([192, 192, 192]));
         d.edit_group_tiles = true;
+        d.drag_outside_area = true;
         d.shadow_quality = ShadowQuality::High;
         assert_eq!(d.texture_limit, None, "textures as they are unless asked");
         d.texture_limit = Some(512);
@@ -3354,6 +3362,9 @@ mod tests {
         assert_eq!((t.texture_limit, t.area_resolution), (Some(512), Some(75)));
         assert!(t.no_spawn_markers && !t.no_door_arrows);
         assert!(t.edit_group_tiles && OptionsDraft::from_settings(&t).edit_group_tiles);
+        let (loaded, warnings) = Settings::read_fields(&t.saved_text()).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(OptionsDraft::from_settings(&loaded).drag_outside_area);
         assert!(t.middle_drag_moves && OptionsDraft::from_settings(&t).middle_drag_moves);
         assert_eq!(d.spawn_marker_size, (12, 4), "Aurora's Height and Width");
         let mut d = OptionsDraft::from_settings(&t);

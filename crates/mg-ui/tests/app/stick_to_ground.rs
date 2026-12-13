@@ -20,7 +20,7 @@ const PLAZA: i32 = 1719;
 /// A module whose area holds a lamp post at each of `posts`, a chest at
 /// each of `chests` (after the posts in the list) and a waypoint at each
 /// of `waypoints`.
-fn objects(
+pub(super) fn objects(
     posts: &'static [Vec3],
     chests: &'static [Vec3],
     waypoints: &'static [Vec3],
@@ -76,7 +76,7 @@ fn harness(
 
 /// The positions of the objects in `list` of the area's GIT, and whether
 /// each is marked lifted by hand (`MG_Lifted`).
-fn placed(h: &mut Harness<'_, Moonglow>, area: ResRef, list: &str) -> Vec<(Vec3, bool)> {
+pub(super) fn placed(h: &mut Harness<'_, Moonglow>, area: ResRef, list: &str) -> Vec<(Vec3, bool)> {
     let ws = h.state_mut().ws.as_mut().unwrap();
     let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
     let (x, y, z) = match list {

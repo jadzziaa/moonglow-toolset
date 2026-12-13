@@ -8488,16 +8488,17 @@ fn create_set_and_find_instance_keep_no_other_area_s_document() {
 
 /// The review's A11: the pointer over the void around an area is over
 /// the ground's plane, which has no end. A drag let go there moved the
-/// selection off the area (kilometres, with the view pitched low), a
+/// selection off the area (kilometers, with the view pitched low), a
 /// paste clicked there put its objects there, and Set Start Location
-/// Here started the module off its walkmesh. A drag leads no further
-/// than the area's edge; nothing is put down, and the area's menu places
-/// nothing, on the void.
+/// Here started the module off its walkmesh. Even with placeables free
+/// to cross the edge, a waypoint stops there. Nothing is pasted and the
+/// area's menu sets no start location on the void.
 #[test]
-fn nothing_is_put_down_or_dragged_onto_the_void_around_the_area() {
+fn the_placeable_drag_option_still_keeps_waypoints_and_pastes_in_the_area() {
     use glam::Vec3;
     use mg_area::ObjectKind;
     let Some((mut h, area)) = area_harness("off-the-area") else { return };
+    h.state_mut().settings.drag_outside_area = true;
     // (The area is 40 m a side: a point 8 m east of it, in the view.)
     let void = screen(&h, area, Vec3::new(48.0, 20.0, 0.0));
     assert!(h.state().area_views[&area].rect.contains(void), "the void is in the view");
