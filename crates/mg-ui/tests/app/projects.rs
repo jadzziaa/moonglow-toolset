@@ -265,9 +265,10 @@ fn nasher_projects_save_in_place_and_never_overwrite_other_changes() {
     h.state_mut().actions.push(mg_ui::Action::Close);
     h.run();
     h.get_by_label("Don't Save").click();
-    h.run();
+    settle(&mut h);
+    assert!(h.state().ws.is_none(), "Don't Save should close the project");
     h.state_mut().actions.push(mg_ui::Action::OpenFolderDialog);
-    h.run();
+    settle(&mut h);
     let ws = h.state().ws.as_ref().expect("the project opens");
     assert_eq!(ws.module.info().unwrap().root.read(&ifo::MOD_TAG).as_bytes(), b"PULLED");
     assert!(h.state().log.entries.iter().any(|(_, m)| m.contains("Opened nasher project")));
