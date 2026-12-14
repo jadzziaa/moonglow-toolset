@@ -1236,7 +1236,19 @@ pub fn remade(p: &Placing<'_>, restype: ResType, old: &Struct, bp: &Struct) -> O
     }
     // Legacy GIT comments belong to the instance, independently of
     // any editor comment in the GIC. Keep even duplicate raw fields.
-    made.fields.extend(old.fields.iter().filter(|f| f.label.as_bytes() == b"Comment").cloned());
+    let keep_comments = |from: &Struct, to: &mut Struct| {
+        to.fields.extend(from.fields.iter().filter(|f| f.label.as_bytes() == b"Comment").cloned());
+    };
+    keep_comments(old, &mut made);
+    // Aurora can also leave a Comment on the creature's first skill.
+    // Preserve one already there without inventing it on a new creature.
+    if restype == ResType::UTC
+        && let Some(first) = old.list("SkillList").and_then(|l| l.first())
+        && let Some(skill) = made.list_mut("SkillList").and_then(|l| l.first_mut())
+        && !skill.contains("Comment")
+    {
+        keep_comments(first, skill);
+    }
     arrange_as(restype, &mut made);
     Some(made)
 }
@@ -2233,6 +2245,23 @@ mod tests {
         whole.set("Pickpocketable", Value::Byte(1));
         let worn = equipped_item(&listed_item(&whole, 0, 0, 0), 0x80);
         assert_eq!((worn.id, labels(&worn)), (0x80, labels(&whole)));
+    }
+
+    #[test]
+    fn a_remade_creature_keeps_its_legacy_comments() {
+        let game = game();
+        let placing = Placing { game: &game, item: &|_| None };
+        let mut bp = Struct::new(0);
+        bp.set("Comment", Value::String(b"blueprint".to_vec()));
+        bp.set("SkillList", Value::List(vec![Struct::new(0)]));
+        let at = Placement { position: [1., 2., 0.], rotation: 0. };
+        let mut old = instance(&placing, ResType::UTC, &bp, at, &[]).unwrap();
+        assert!(!old.contains("Comment"));
+        old.set("Comment", Value::String(b"placed".to_vec()));
+        old.list_mut("SkillList").unwrap()[0].set("Comment", Value::String(Vec::new()));
+        let made = remade(&placing, ResType::UTC, &old, &bp).unwrap();
+        assert_eq!(made.string("Comment"), Some(&b"placed"[..]));
+        assert_eq!(made.list("SkillList").unwrap()[0].string("Comment"), Some(&b""[..]));
     }
 
     #[test]

@@ -1987,7 +1987,7 @@ fn placed_comments_follow_each_plugin_call_and_replay_once() {
         g.root.set(
             "WaypointList",
             Value::List(
-                [b'A', b'B', b'C']
+                (*b"ABC")
                     .map(|c| {
                         let mut row = Struct::new(5);
                         row.set(label, Value::String(vec![c]));
