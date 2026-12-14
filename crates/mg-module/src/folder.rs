@@ -232,6 +232,45 @@ pub fn mod_beside(dir: &Path) -> PathBuf {
     }
 }
 
+/// Check a new Save As destination before the editor writes anything.
+/// The ordinary folder writer can update matching resource names. A
+/// directory picker gives no consent to replace those files, the archive
+/// beside the folder, or a backup a subsequent Save would write.
+pub fn check_new_destination(dir: &Path, write_mod: bool, backups: bool) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    if dir.file_name().is_none() {
+        return Err(Error::other("Choose a new or empty module folder"));
+    }
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if !meta.is_dir() => return Err(Error::other("Choose a folder")),
+        Ok(_) => {
+            if std::fs::read_dir(dir)?.next().transpose()?.is_some() {
+                return Err(Error::other("Choose an empty folder or create a new one"));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    if write_mod {
+        let archive = mod_beside(dir);
+        let temporary = crate::sibling(&archive, crate::WRITING);
+        let backup = backups.then(|| archive.with_extension("BackupMod"));
+        for path in [archive, temporary].into_iter().chain(backup) {
+            match std::fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+                Ok(_) => {
+                    return Err(Error::other(format!(
+                        "{} already exists. Choose another folder name or turn off writing a .mod beside the folder in Options.",
+                        path.display()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// [`OutsideScan::run`] for a module folder: its known files, and the
 /// folder for files new to it; or, with `only`, those of these files.
 pub(crate) fn scan(

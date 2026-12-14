@@ -1202,6 +1202,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
     match id {
         Id::Save
         | Id::SaveAs
+        | Id::SaveAsFolder
         | Id::SaveAsProject
         | Id::Export
         | Id::ExportChanged

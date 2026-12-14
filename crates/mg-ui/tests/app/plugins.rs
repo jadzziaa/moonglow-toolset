@@ -2308,6 +2308,16 @@ fn a_plugin_refuses_a_save_and_says_why() {
     h.run_steps(3);
     h.get_by_label("Refused");
     assert!(!elsewhere.exists(), "nothing written there");
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    let folder = elsewhere.with_extension("v1");
+    h.state_mut().dialogs =
+        Box::new(NoDialogs { folders: vec![folder.clone()], ..Default::default() });
+    h.state_mut().actions.push(mg_ui::Action::SaveAsFolderDialog);
+    h.run_steps(3);
+    h.get_by_label("Refused");
+    assert!(!folder.exists());
+    assert!(h.state().has_unsaved_work());
     // The time what plugins do at once may take: 5 s, or as Manage
     // Plugins sets it.
     assert_eq!(h.state().plugin_event_budget(), std::time::Duration::from_secs(5));

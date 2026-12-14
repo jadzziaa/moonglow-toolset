@@ -434,6 +434,8 @@ pub enum Action {
     ApplyOptions(Box<OptionsDraft>),
     Save,
     SaveAsDialog,
+    /// Choose a module directory, even when its name contains a period.
+    SaveAsFolderDialog,
     /// Saves the module to another place (Save As's), once the plugins'
     /// `resource-saving` handlers have had their say.
     SaveAt(ModuleLocation),
@@ -6591,6 +6593,26 @@ impl Moonglow {
             Action::Claim(area) => claims::claim(self, area, false),
             Action::ReleaseClaim(area) => claims::claim(self, area, true),
             Action::ProjectCommand(name) => project_commands::run(self, &name),
+            Action::SaveAsFolderDialog => {
+                if self.ws.is_none() || self.refuse_save_under_hak() {
+                    return;
+                }
+                let start = self
+                    .module_path()
+                    .and_then(|p| p.parent().map(PathBuf::from))
+                    .or_else(|| self.install.as_ref()?.user_folder("modules"));
+                if let Some(dir) = self.dialogs.pick_folder("Save As Folder", start.as_deref()) {
+                    let location = ModuleLocation::Folder(dir);
+                    // Saving in place must still ask about other builders' claims.
+                    if self.ws.as_ref().and_then(|ws| ws.module.location.as_ref())
+                        == Some(&location)
+                    {
+                        self.run_now(Action::Save);
+                    } else {
+                        self.run_now(Action::SaveAt(location));
+                    }
+                }
+            }
             Action::SaveAsDialog => {
                 // A new module is offered as <name>.mod in the modules folder.
                 let suggested = self.module_path().or_else(|| {
@@ -6624,6 +6646,21 @@ impl Moonglow {
                 if !self.refuse_save_under_hak()
                     && !plugin_events::hold_save(self, Action::SaveAt(loc.clone()))
                 {
+                    // Check after a plugin's Save Anyway, before committing any
+                    // pending edits or writing side files. A folder picker has
+                    // no overwrite prompt, even for the companion archive.
+                    if let ModuleLocation::Folder(dir) = &loc
+                        && let Some(ws) = &self.ws
+                        && ws.module.location.as_ref() != Some(&loc)
+                        && let Err(e) = mg_module::folder::check_new_destination(
+                            dir,
+                            !self.settings.no_mod_beside_folder,
+                            !self.settings.no_backups,
+                        )
+                    {
+                        self.log.error(format!("Cannot save to {}: {e}", dir.display()));
+                        return;
+                    }
                     self.save(Some(loc));
                 }
             }

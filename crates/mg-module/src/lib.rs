@@ -248,16 +248,17 @@ impl Module {
     /// Opens a module archive, folder, or nasher project (its folder or its
     /// `nasher.cfg`).
     pub fn open(path: &Path) -> Result<Module, ModuleError> {
+        if path.is_dir() {
+            return if nasher::Package::is_package(path) {
+                Self::open_project(path, None)
+            } else {
+                Self::open_folder(path)
+            };
+        }
         if path.file_name().is_some_and(|n| n == "nasher.cfg")
             && let Some(root) = path.parent()
         {
             return Self::open_project(root, None);
-        }
-        if path.is_dir() && nasher::Package::is_package(path) {
-            return Self::open_project(path, None);
-        }
-        if path.is_dir() {
-            return Self::open_folder(path);
         }
         left_writing(&sibling(path, WRITING));
         left_writing(&sibling(&sibling(path, ".bak"), WRITING));

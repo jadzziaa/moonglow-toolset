@@ -341,11 +341,25 @@ fn a_project_s_hidden_tilesets_are_left_out_of_the_pickers() {
 
 #[test]
 fn new_module_and_area_through_the_wizards() {
+    wizard_roundtrip(false);
+}
+
+#[test]
+fn save_as_folder_through_the_wizards() {
+    wizard_roundtrip(true);
+}
+
+fn wizard_roundtrip(folder: bool) {
     let root = mg_testkit::corpus!();
-    let dir = mg_testkit::scratch_dir("ui-new-module");
-    let path = dir.join("wizard.mod");
-    let app =
-        game_app_with(&root, None, NoDialogs { save: vec![path.clone()], ..Default::default() });
+    let dir = mg_testkit::scratch_dir(if folder { "ui-new-folder" } else { "ui-new-module" });
+    let path = dir.join(if folder { "wizard.v1" } else { "wizard.mod" });
+    let dialogs = if folder {
+        std::fs::create_dir(&path).unwrap();
+        NoDialogs { folders: vec![path.clone()], ..Default::default() }
+    } else {
+        NoDialogs { save: vec![path.clone()], ..Default::default() }
+    };
+    let app = game_app_with(&root, None, dialogs);
     let mut h = window_harness(app);
     h.run();
 
@@ -393,9 +407,17 @@ fn new_module_and_area_through_the_wizards() {
         (4, 4)
     );
 
-    // Save asks where (a new module), then the file has the module.
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
-    h.run();
+    if folder {
+        menu_command(&mut h, "File", "Save As Folder…");
+        assert!(path.join("module.ifo").is_file());
+        assert!(path.join("area001.are").is_file());
+        assert!(dir.join("wizard.v1.mod").is_file());
+    } else {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+        h.run();
+    }
+    assert!(!h.state().has_unsaved_work());
+    assert_eq!(h.state().settings.recent.first(), Some(&path));
     assert_eq!(h.state().module_path().as_deref(), Some(path.as_path()));
     let saved = Module::open(&path).unwrap();
     let info = saved.info().unwrap();
@@ -410,6 +432,165 @@ fn new_module_and_area_through_the_wizards() {
     assert!(!ws.module.contains(&key));
     let info = ws.doc(&ResKey::parse("module", ResType::IFO).unwrap()).unwrap();
     assert!(info.root.items(&ifo::MOD_AREA_LIST).is_empty());
+}
+
+#[test]
+fn save_as_folder_redirects_save_and_clears_the_old_recovery_copy() {
+    let dir = mg_testkit::scratch_dir("ui-archive-to-folder");
+    let source = sample_module(&dir);
+    let original = std::fs::read(&source).unwrap();
+    let folder = dir.join("nasher.cfg");
+    let mut app = app_with(Vec::new());
+    app.recovery_dir = Some(dir.join("recovery"));
+    app.open_module(&source);
+    app.dialogs = Box::new(NoDialogs { folders: vec![folder.clone()], ..Default::default() });
+    let mut h = window_harness(app);
+    h.run();
+    set_tag(h.state_mut(), "FIRST");
+    h.run();
+    let copy = h.state_mut().write_recovery().unwrap();
+    assert!(copy.is_file());
+    command_palette(&mut h, "save as folder");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().module_path(), Some(folder.clone()));
+    assert!(!copy.exists());
+    let tag =
+        || Module::open(&folder).unwrap().info().unwrap().root.string("Mod_Tag").unwrap().to_vec();
+    assert_eq!(tag(), b"FIRST");
+    set_tag(h.state_mut(), "SECOND");
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    h.run();
+    assert_eq!(tag(), b"SECOND");
+    assert_eq!(std::fs::read(source).unwrap(), original);
+}
+
+#[test]
+fn save_as_folder_from_a_project_leaves_the_project_and_existing_archive_alone() {
+    let dir = mg_testkit::scratch_dir("ui-project-to-folder");
+    let source = sample_module(&dir);
+    let project = dir.join("project");
+    Module::open(&source)
+        .unwrap()
+        .save_as(&ModuleLocation::Project { root: project.clone(), target: "default".into() })
+        .unwrap();
+    let folder = dir.join("copy.mod");
+    let sibling = dir.join("copy.mod.mod");
+    std::fs::write(&sibling, b"unrelated").unwrap();
+    let mut app = app_with(Vec::new());
+    app.settings.no_mod_beside_folder = true;
+    app.dialogs = Box::new(NoDialogs { folders: vec![folder.clone()], ..Default::default() });
+    let mut h = window_harness(app);
+    h.run();
+    h.get_by_label("Top Bar").get_by_label("File").click();
+    settle(&mut h);
+    assert!(h.get_by_label("Save As Folder…").accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    h.state_mut().actions.push(mg_ui::Action::SaveAsFolderDialog);
+    h.run();
+    h.state_mut().open_module(&project);
+    h.run();
+    set_tag(h.state_mut(), "COPY");
+    h.run();
+    h.state_mut().actions.push(mg_ui::Action::SaveAsFolderDialog);
+    h.run();
+    assert_eq!(h.state().module_path(), Some(folder.clone()));
+    assert!(h.state().ws.as_ref().unwrap().module.project.is_none());
+    assert_eq!(std::fs::read(sibling).unwrap(), b"unrelated");
+    let tag = |path: &std::path::Path| {
+        Module::open(path).unwrap().info().unwrap().root.string("Mod_Tag").unwrap().to_vec()
+    };
+    assert_eq!(tag(&project), b"SAMPLE");
+    assert_eq!(tag(&folder), b"COPY");
+}
+
+#[test]
+fn save_as_folder_in_place_still_checks_claims() {
+    let (dir, mut app) = claimed_project(
+        "ui-folder-claims",
+        "[claims]\nfile = \"claims.2da\"\n",
+        &claims_table("cd", "claimed"),
+    );
+    app.dialogs = Box::new(NoDialogs { folders: vec![dir], ..Default::default() });
+    let mut h = window_harness(app);
+    h.run();
+    h.state_mut().actions.push(rename_start("Market"));
+    h.run();
+    h.state_mut().actions.push(mg_ui::Action::SaveAsFolderDialog);
+    settle(&mut h);
+    h.get_by_label("Areas Not Yours");
+    assert!(h.state().has_unsaved_work());
+}
+
+#[test]
+fn save_as_folder_cancel_and_collisions_leave_the_module_dirty() {
+    let dir = mg_testkit::scratch_dir("ui-folder-collisions");
+    let source = sample_module(&dir);
+    let original = std::fs::read(&source).unwrap();
+    let occupied = dir.join("occupied");
+    std::fs::create_dir(&occupied).unwrap();
+    std::fs::write(occupied.join("module.ifo"), b"unrelated").unwrap();
+    let conflicts =
+        [("other", "other.MOD"), ("old", "old.BackupMod"), ("temp", "temp.mod.moonglow-tmp")];
+    for (_, name) in conflicts {
+        std::fs::write(dir.join(name), b"archive").unwrap();
+    }
+    let mut app = app_with(Vec::new());
+    app.open_module(&source);
+    let mut h = window_harness(app);
+    h.run();
+    set_tag(h.state_mut(), "PENDING");
+    h.run();
+    let recent = h.state().settings.recent.clone();
+    for choice in [None, Some(source.clone()), Some(occupied.clone())]
+        .into_iter()
+        .chain(conflicts.map(|(name, _)| Some(dir.join(name))))
+    {
+        h.state_mut().dialogs =
+            Box::new(NoDialogs { folders: choice.into_iter().collect(), ..Default::default() });
+        h.state_mut().actions.push(mg_ui::Action::SaveAsFolderDialog);
+        h.run();
+        assert_eq!(h.state().module_path(), Some(source.clone()));
+        assert!(h.state().has_unsaved_work());
+        assert_eq!(h.state().settings.recent, recent);
+    }
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    assert_eq!(std::fs::read(occupied.join("module.ifo")).unwrap(), b"unrelated");
+    assert_eq!(std::fs::read_dir(occupied).unwrap().count(), 1);
+    for (folder, name) in conflicts {
+        assert!(!dir.join(folder).exists());
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"archive");
+    }
+}
+
+#[test]
+fn extensionless_save_as_still_saves_a_folder_with_the_same_copy_checks() {
+    let dir = mg_testkit::scratch_dir("ui-extensionless-save");
+    let source = sample_module(&dir);
+    let original = std::fs::read(&source).unwrap();
+    let folder = dir.join("unpacked");
+    let mut app = app_with(Vec::new());
+    app.open_module(&source);
+    app.dialogs = Box::new(NoDialogs {
+        save: vec![folder.clone(), source.with_extension("")],
+        ..Default::default()
+    });
+    let mut h = window_harness(app);
+    h.run();
+    set_tag(h.state_mut(), "COPY");
+    h.run();
+    // First choice would overwrite the open archive as a companion.
+    menu_command(&mut h, "File", "Save As…");
+    assert_eq!(h.state().module_path(), Some(source.clone()));
+    assert!(h.state().has_unsaved_work());
+    assert!(!source.with_extension("").exists());
+    menu_command(&mut h, "File", "Save As…");
+    assert_eq!(h.state().module_path(), Some(folder.clone()));
+    assert!(folder.join("module.ifo").is_file());
+    assert!(!h.state().has_unsaved_work());
+    assert_eq!(std::fs::read(source).unwrap(), original);
 }
 
 #[test]

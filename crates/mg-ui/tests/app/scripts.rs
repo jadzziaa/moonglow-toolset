@@ -426,6 +426,19 @@ fn script_with_a_new_line(
     (h, key, text, edited)
 }
 
+#[test]
+fn save_as_folder_includes_an_open_scripts_pending_text() {
+    let (mut h, key, text, edited) = script_with_a_new_line("ui-folder-script", false);
+    let source = h.state().module_path().unwrap();
+    let folder = source.with_file_name("unpacked");
+    h.state_mut().dialogs =
+        Box::new(NoDialogs { folders: vec![folder.clone()], ..Default::default() });
+    menu_command(&mut h, "File", "Save As Folder…");
+    assert_eq!(Module::open(&folder).unwrap().get(&key).unwrap(), edited.as_bytes());
+    assert_eq!(Module::open(&source).unwrap().get(&key).unwrap(), text.as_bytes());
+    assert!(!h.state().has_unsaved_work());
+}
+
 /// The module's Undo and Redo (the keys somewhere else than a script's
 /// editor) dropped every script editor's text: what was typed and not
 /// yet saved was gone without a word (the review of November 2026, S1).

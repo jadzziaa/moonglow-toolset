@@ -323,6 +323,7 @@ pub(crate) fn project_action(action: &Action) -> bool {
         action,
         Action::Save
             | Action::SaveAsDialog
+            | Action::SaveAsFolderDialog
             | Action::SaveAsProjectDialog
             | Action::SaveThen(_)
             | Action::Close
