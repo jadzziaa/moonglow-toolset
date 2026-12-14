@@ -1384,8 +1384,9 @@ fn copy_cut_and_paste_objects() {
             .map(|s| s.string("Comment").unwrap()[0] as char)
             .collect::<String>()
     };
-    let edits = [b'A', b'B']
-        .into_iter()
+    let edits = b"AB"
+        .iter()
+        .copied()
         .enumerate()
         .map(|(i, c)| mg_edit::Edit::SetField {
             key: ResKey::new(area, ResType::GIC),
