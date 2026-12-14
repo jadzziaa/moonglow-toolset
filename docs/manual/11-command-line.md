@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-12T16:13:26Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:13:00Z }
 ---
 
 # Command-line tools
@@ -260,6 +260,11 @@ Moonglow applies it as the editors would.
 ] }
 ```
 
+- When you insert, remove, or reorder objects in a top-level `.git` list,
+  `mg apply` keeps the corresponding rows in the area's existing `.gic`
+  file aligned. If the same command also edits a comment by index in
+  that list, include the matching `.gic` list edits or use separate
+  commands. See [editing lists in plugins](17-plugin-api.md#ctxedit).
 - Values and list items are written as `mg gff` writes them (the JSON of
   neverwinter.nim and nasher).
 - An edit can have a `"note"`: words for people about what the edit is
