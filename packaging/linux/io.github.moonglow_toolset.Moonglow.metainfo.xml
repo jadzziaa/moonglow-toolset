@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.28.0" date="2026-12-14">
+      <description>
+        <p>You can now write comments on individual objects in an area.
+        A comment on a waypoint leaves its blueprint unchanged.</p>
+        <p>Use File › Save As Folder… to save a new module in an empty folder.
+        Moonglow checks for an existing archive beside the folder before it
+        writes a copy. See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.27.0" date="2026-12-14">
       <description>
         <p>In Area Properties, you can now preview ambient sounds and music.
