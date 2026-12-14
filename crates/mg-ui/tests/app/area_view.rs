@@ -1187,8 +1187,8 @@ fn placed_objects_open_their_properties() {
     h.run_steps(3);
     assert_eq!(tag_of(&mut h, 1), "WP_PLACED");
     assert_eq!(tag_of(&mut h, 0), tag, "the other is untouched");
-    // Blueprint-only fields are not offered.
-    assert!(h.query_by_label("Comments").is_none());
+    // The placed waypoint has an area note.
+    assert!(h.get_all_by_label("Pages").any(|rail| rail.query_by_label("Comments").is_some()));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(2);
     assert_eq!(tag_of(&mut h, 1), tag);

@@ -168,10 +168,9 @@ fn the_panel_shows_the_selection() {
         select(&mut h, area, &[(ObjectKind::Placeable, 0)]);
         h.get_by_label("Properties, Placeable");
         let rail = h.get_by_label("Pages");
-        for page in ["Basic", "Inventory", "Lock", "Trap", "Scripts", "Variables"] {
+        for page in ["Basic", "Inventory", "Lock", "Trap", "Scripts", "Variables", "Comments"] {
             rail.get_by_label(page);
         }
-        assert!(rail.query_by_label("Comments").is_none(), "{w}: the blueprint's alone");
         let basic = rail.get_by_label("Basic").accesskit_node().toggled();
         assert_eq!(basic, Some(egui::accesskit::Toggled::True), "{w}: Basic in front");
         let chest = tag(&placeables(&mut h, area)[0]);
