@@ -46,6 +46,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.27.0" date="2026-12-14">
+      <description>
+        <p>In Area Properties, you can now preview ambient sounds and music.
+        Click Play beside a sound or track to hear it once. Click Stop to end
+        the preview early. In Edit Areas Together, you hear the first area's
+        selection.</p>
+      </description>
+    </release>
     <release version="5.26.0" date="2026-12-13">
       <description>
         <p>You can move an editor or a whole group of tabs to another monitor.
