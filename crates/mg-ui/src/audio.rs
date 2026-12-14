@@ -106,7 +106,7 @@ pub use mg_audio::{Role, Silent, silent_in_game};
 // is Verify's to say: the log doesn't know whether a sound is positional.)
 
 impl Channel {
-    /// The role a sound played on the channel has: a Play button's is
+    /// The default role for a channel. An ordinary Play button is
     /// `PlaySound`'s, a placed sound's is a placed sound's.
     pub fn role(self) -> Role {
         match self {
@@ -161,10 +161,22 @@ impl Moonglow {
         volume: f32,
         looped: bool,
     ) -> bool {
+        self.play_sound_as(channel, channel.role(), name, volume, looped)
+    }
+
+    /// Area Properties auditions an area's sound on Preview, keeping the
+    /// area's file lookup order and warnings without taking its channel.
+    pub(crate) fn play_sound_as(
+        &mut self,
+        channel: Channel,
+        role: Role,
+        name: ResRef,
+        volume: f32,
+        looped: bool,
+    ) -> bool {
         if name.is_empty() {
             return false;
         }
-        let role = channel.role();
         let Some((found, data)) = self.sound_file(role, name) else {
             self.log.warn(format!("Sound {name} not found"));
             return false;

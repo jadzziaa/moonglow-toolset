@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-14
+
+* **Added** Play and Stop beside the five [Area Properties audio choices](manual/04-areas.md#area-sounds). Each preview plays once at the selected volume, using the first area's settings in Edit Areas Together.
+
 ## 2026-12-13
 
 * **Fixed** the full area test's buildup of queued mesh uploads. The live scene comparison now submits each area's uploads before moving on. All scene and animation checks remain in place.

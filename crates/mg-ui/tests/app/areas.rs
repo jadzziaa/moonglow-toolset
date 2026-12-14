@@ -1510,3 +1510,171 @@ fn areas_together_keeps_a_leading_space_in_its_order() {
     };
     assert!(row(&h, "Zeta Keep").top() < row(&h, "Apple Inn").top(), "the leading space first");
 }
+
+/// Two rows share a sound, and music has both extensions under the same name.
+/// The file and the volume tell which role actually reached the speaker.
+#[test]
+fn area_audio_preview_follows_the_field_and_leaves_the_area_alone() {
+    use Channel::{Ambient, Music, Placed, Preview};
+    use mg_ui::audio::{Channel, Silence, Speaker};
+    let wav = crate::area_view::pcm_track();
+    let mut bmu = wav.clone();
+    *bmu.last_mut().unwrap() ^= 1;
+    let prepare = |m: &mut Module, _: &mg_rules::GameData, area| {
+        for table in ["ambientsound", "ambientmusic"] {
+            let rows = b"2DA V2.0\n\n  Resource\n0 ****\n1 mg_audition\n2 mg_audition\n3 mg_nofile\n4 mg_broken\n";
+            m.set(ResKey::parse(table, ResType::TWODA).unwrap(), rows.to_vec());
+        }
+        m.set(ResKey::from_filename("mg_audition.wav").unwrap(), wav.clone());
+        m.set(ResKey::from_filename("mg_audition.bmu").unwrap(), bmu.clone());
+        m.set(ResKey::from_filename("mg_broken.wav").unwrap(), vec![0; 10]);
+        let key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&key).unwrap().unwrap();
+        let props = git.root.child_mut("AreaProperties").unwrap();
+        for (label, _, _) in mg_module::sounds::AREA_SOUNDS {
+            props.set(label, mg_gff::Value::Int(1));
+        }
+        props.set("AmbientSndDayVol", mg_gff::Value::Byte(40));
+        props.set("AmbientSndNitVol", mg_gff::Value::Byte(70));
+        props.set("MusicDelay", mg_gff::Value::Int(90000));
+        m.set_gff(key, &git).unwrap();
+    };
+    let Some((mut h, area)) =
+        area_ui_harness_with("area-audition", "ttr01", None, 4, None, &prepare)
+    else {
+        return;
+    };
+    let speaker = std::rc::Rc::new(std::cell::RefCell::new(Silence::default()));
+    h.state_mut().speaker = Box::new(speaker.clone());
+    let name = ResRef::from_str("mg_audition").unwrap();
+    let app = h.state_mut();
+    app.settings.ambient_music = false;
+    app.settings.ambient_sound = false;
+    app.settings.music_volume = None;
+    app.actions.push(mg_ui::Action::OpenTab(Tab::AreaProperties(area)));
+    h.run_steps(4);
+    h.get_by_label("Area Properties pages").get_by_label("Audio").click();
+    h.run_steps(3);
+    let click = |h: &mut Harness<'_, Moonglow>, label: &str| {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    };
+    let revision = h.state().ws.as_ref().unwrap().revision();
+    for ch in [Ambient, Music, Placed(3)] {
+        assert!(h.state_mut().play_sound(ch, name, 0.5, true));
+    }
+    for (label, gain, data) in [
+        ("Ambient Sound, Day", 40., &wav),
+        ("Ambient Sound, Night", 70., &wav),
+        ("Music, Day", 92., &bmu),
+        ("Music, Night", 92., &bmu),
+        ("Music, Battle", 92., &bmu),
+    ] {
+        click(&mut h, &format!("Play {label}"));
+        h.get_by_label(&format!("Stop {label}"));
+        if label == "Ambient Sound, Night" {
+            h.get_by_label("Play Ambient Sound, Day");
+        }
+        let s = speaker.borrow();
+        assert_eq!(s.channels[&Preview], (name, gain / 127., false));
+        assert_eq!(&*s.data[&Preview], data.as_slice());
+        for ch in [Ambient, Music, Placed(3)] {
+            assert_eq!(s.channels[&ch], (name, 0.5, true));
+        }
+    }
+    assert_eq!(
+        h.state()
+            .log
+            .entries
+            .iter()
+            .filter(|(_, line)| line.contains("Music mg_audition is a WAVE"))
+            .count(),
+        2,
+        "one warning for music and one for battle"
+    );
+    click(&mut h, "Stop Music, Battle");
+    assert!(!speaker.playing(Preview));
+    h.state_mut().settings.music_volume = Some(53);
+    click(&mut h, "Play Music, Day");
+    assert_eq!(speaker.borrow().channels[&Preview].1, 53. / 127.);
+    speaker.borrow_mut().stop(Preview);
+    h.run_steps(3);
+    h.get_by_label("Play Music, Day");
+    assert!(!h.state().viewer_plays());
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision);
+    click(&mut h, "Play Music, Day");
+    let change = |h: &mut Harness<'_, Moonglow>, row| {
+        let edit = mg_edit::Edit::SetField {
+            key: ResKey::new(area, ResType::GIT),
+            path: mg_edit::GffPath::root().field("AreaProperties"),
+            label: "MusicDay".into(),
+            value: Some(mg_gff::Value::Int(row)),
+        };
+        h.state_mut()
+            .actions
+            .push(mg_ui::Action::Apply(mg_edit::Command::new("Change music", vec![edit])));
+        h.run_steps(4);
+    };
+    change(&mut h, 2);
+    assert!(!speaker.playing(Preview), "even a different row of the same name stops it");
+    for row in [0, -1, 3, 999] {
+        change(&mut h, row);
+        assert!(h.get_by_label("Play Music, Day").accesskit_node().is_disabled());
+    }
+    change(&mut h, 4);
+    click(&mut h, "Play Music, Night");
+    click(&mut h, "Play Music, Day");
+    h.get_by_label("Stop Music, Night");
+    assert!(h.state().log.entries.iter().any(|(_, line)| line.starts_with("Sound mg_broken:")));
+    assert!(h.state_mut().play_sound(Preview, name, 0.25, false));
+    h.run_steps(3);
+    h.get_by_label("Play Music, Night");
+    click(&mut h, "OK");
+    assert_eq!(speaker.borrow().channels[&Preview], (name, 0.25, false));
+}
+
+#[test]
+fn area_audio_preview_in_a_mixed_set_plays_the_first_and_stops_on_close() {
+    use mg_ui::audio::{Channel, Silence, Speaker};
+    let second = ResRef::from_str("other").unwrap();
+    let prepare = |m: &mut Module, _: &mg_rules::GameData, area| {
+        m.set(
+            ResKey::parse("ambientsound", ResType::TWODA).unwrap(),
+            b"2DA V2.0\n\n  Resource\n0 ****\n1 mg_first\n".to_vec(),
+        );
+        m.set(ResKey::from_filename("mg_first.wav").unwrap(), crate::area_view::pcm_track());
+        let are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap();
+        m.set_gff(ResKey::new(second, ResType::ARE), &are).unwrap();
+        let mut git = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+        for (a, row, volume) in [(area, 1, 61), (second, 0, 22)] {
+            let props = git.root.child_mut("AreaProperties").unwrap();
+            props.set("AmbientSndDay", mg_gff::Value::Int(row));
+            props.set("AmbientSndDayVol", mg_gff::Value::Byte(volume));
+            m.set_gff(ResKey::new(a, ResType::GIT), &git).unwrap();
+        }
+    };
+    let Some((mut h, first)) =
+        area_ui_harness_with("audio-mixed", "ttr01", None, 4, None, &prepare)
+    else {
+        return;
+    };
+    let speaker = std::rc::Rc::new(std::cell::RefCell::new(Silence::default()));
+    h.state_mut().speaker = Box::new(speaker.clone());
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::AreasProperties(vec![first, second])));
+    h.run_steps(4);
+    h.get_by_label("Area Properties pages").get_by_label("Audio").click();
+    h.run_steps(3);
+    let revision = h.state().ws.as_ref().unwrap().revision();
+    h.get_by_label("Play Ambient Sound, Day").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(
+        speaker.borrow().channels[&Channel::Preview],
+        (ResRef::from_str("mg_first").unwrap(), 61. / 127., false)
+    );
+    h.get_by_label("Cancel").click();
+    h.run_steps(5);
+    assert!(!speaker.playing(Channel::Preview));
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision);
+}

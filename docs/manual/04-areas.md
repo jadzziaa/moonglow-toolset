@@ -3,10 +3,13 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T13:36:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T06:50:17Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: audio-preview
+    resource: crates/mg-ui/src/area_props.rs
+    title: Area Properties audio choices and previews
   - id: area-row
     resource: crates/mg-ui/src/area_view/header.rs
     title: Area header layout and controls
@@ -3621,6 +3624,7 @@ its header. The header shows the name and ResRef of the area.
   delay of the music in seconds, as Aurora shows it. The file keeps
   milliseconds, so 90 is stored as 90000. A delay that is not whole
   seconds shows its whole seconds (47500 as 47) until you change it.
+  Use **Play** beside a sound or music track to [hear it once](#area-sounds).
 - **Events**.
 - **Advanced**: the tag, the loading screen, and Variables. It also has
   flags such as interior, underground, natural, no rest, and PvP. It
@@ -3928,6 +3932,18 @@ music of the area, by day or night, as the view shows. Tools › Options ›
 Sounds sets which ones play when an area opens, and the volume of the
 music.
 
+In **Area Properties › Audio**, click **Play** beside a day or night
+sound, day or night music, or battle music. You hear it once, right
+away, regardless of the time of day, the playback switches or the music
+delay. Ambient sounds use the day or night volume shown. Music uses
+the volume in **Tools › Options › Sounds**. When you edit several areas
+together, you hear the first area's settings. The preview changes no
+area and leaves the area view's sounds playing.
+
+Click **Stop** to end the preview. Choosing another row in that list,
+starting another preview or closing the editor also stops it. If the
+row has no sound or the file is missing, **Play** is unavailable.
+
 The game is stricter than Moonglow about what a sound can be:
 
 - The music of an area is a `.bmu` holding MP3, with the `BMU V1.0`
@@ -3936,14 +3952,15 @@ The game is stricter than Moonglow about what a sound can be:
 - An ambient sound is a `.wav` holding a PCM or ADPCM WAVE.
 
 Moonglow plays some files that the game does not play, and says so in
-the log, once for each file:
+the log, once for each file and role:
 
 - a WAVE as music;
 - a music track that exists only as `.wav`;
 - MP3 under `.wav` as an ambient sound, or a WAVE under `.bmu`;
 - a sound that exists only as `.bmu`.
 
-A placed sound, and the sound of a Play button, is a `.wav` holding a
+The previews in Area Properties use the ambient sound and music rules
+above. A placed sound or a sound blueprint's sample uses a `.wav` holding a
 WAVE, or MP3 behind the `BMU V1.0` header. MP3 without the header is
 silent, and Moonglow says so too. A positional sound in the game plays
 no stereo WAVE. Make it mono, or make the sound area-wide.

@@ -644,11 +644,12 @@ pub(crate) fn caption_at(ui: &Ui, room: egui::Rect, words: &str) -> egui::Rect {
 }
 
 /// Who plays a sound on the Preview channel through a viewer: a hak's
-/// Preview (its id), or a read-only tab.
+/// Preview (its id), a read-only tab, or an area editor's field and row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Player {
     Hak(u32),
     Tab(crate::Tab),
+    AreaAudio(egui::Id),
 }
 
 /// The sound a viewer plays: who, which, and the pass it was last drawn
@@ -665,6 +666,23 @@ pub(crate) struct Playing {
 pub(crate) fn plays(app: &Moonglow, by: &Player, key: ResKey) -> bool {
     app.viewer_sound.as_ref().is_some_and(|p| p.by == *by && p.key == key)
         && app.speaker.playing(Channel::Preview)
+}
+
+/// Register the owner only after the Preview channel has actually been taken.
+pub(crate) fn started(app: &mut Moonglow, ctx: &egui::Context, by: Player, key: ResKey) {
+    let pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
+    app.viewer_sound = Some(Playing { by, key, pass });
+    ctx.request_repaint();
+}
+
+/// Keep a visible player's sound alive and check back for its natural end.
+pub(crate) fn following(app: &mut Moonglow, ctx: &egui::Context, by: &Player, key: ResKey) -> bool {
+    let playing = plays(app, by, key);
+    if playing && let Some(p) = app.viewer_sound.as_mut() {
+        p.pass = ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT);
+        ctx.request_repaint_after(std::time::Duration::from_millis(300));
+    }
+    playing
 }
 
 /// The sound `by` plays stopped, where it is still `by`'s.
@@ -695,10 +713,7 @@ pub(crate) fn sound_ui(
     key: ResKey,
     data: &Arc<[u8]>,
 ) -> Option<Pressed> {
-    let playing = plays(app, &by, key);
-    if playing && let Some(p) = app.viewer_sound.as_mut() {
-        p.pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
-    }
+    let playing = following(app, ui.ctx(), &by, key);
     let (icon, words, tip) = match playing {
         true => (mg_uikit::Icon::Stop, "Stop", "Stop the sound"),
         false => (mg_uikit::Icon::Play, "Play", "Play the sound"),
@@ -715,8 +730,7 @@ pub(crate) fn sound_ui(
         } else {
             let sound = crate::audio::Sound { name: key.resref, data: data.clone() };
             app.speaker.play(Channel::Preview, sound, 1.0, false);
-            let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
-            app.viewer_sound = Some(Playing { by, key, pass });
+            started(app, ui.ctx(), by, key);
             pressed = Some(Pressed::Play);
         }
     }
@@ -741,9 +755,6 @@ pub(crate) fn sound_ui(
         let r =
             ui.interact(rect, ui.scope_id().with(("viewer-sound-said", n)), egui::Sense::hover());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line));
-    }
-    if app.viewer_sound.is_some() && (playing || pressed == Some(Pressed::Play)) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
     }
     pressed
 }

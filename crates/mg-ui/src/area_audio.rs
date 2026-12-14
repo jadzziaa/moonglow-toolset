@@ -139,10 +139,18 @@ struct Slot {
 pub(crate) type Heard = (ResRef, Vec3, bool);
 
 /// A 2DA's `Resource` for a row (ambientsound.2da, ambientmusic.2da).
-fn resource(app: &Moonglow, table: &str, row: i64) -> Option<ResRef> {
+pub(crate) fn resource(app: &Moonglow, table: &str, row: i64) -> Option<ResRef> {
     let t = app.game.as_deref()?.table(table).ok()?;
     let name = t.get(usize::try_from(row).ok()?, "Resource")?;
     ResRef::from_str(name).ok().filter(|r| !r.is_empty())
+}
+
+pub(crate) fn gain(volume: i64) -> f32 {
+    volume.clamp(0, 127) as f32 / 127.0
+}
+
+pub(crate) fn music_gain(app: &Moonglow) -> f32 {
+    gain(i64::from(app.settings.music_volume.unwrap_or(MUSIC_VOLUME)))
 }
 
 /// Plays and stops the area's sounds for this frame (`now` in seconds).
@@ -185,7 +193,7 @@ pub(crate) fn update(app: &mut Moonglow, heard: Option<Heard>, now: f64) -> bool
         (int("AmbientSndDay"), int("AmbientSndDayVol"), int("MusicDay"))
     };
     let ambient = app.settings.ambient_sound.then(|| resource(app, "ambientsound", sound));
-    let volume = sound_volume.clamp(0, 127) as f32 / 127.0 * fade;
+    let volume = gain(sound_volume) * fade;
     loop_on(
         app,
         Channel::Ambient,
@@ -195,8 +203,7 @@ pub(crate) fn update(app: &mut Moonglow, heard: Option<Heard>, now: f64) -> bool
         volume,
     );
     let tune = app.settings.ambient_music.then(|| resource(app, "ambientmusic", music));
-    let volume =
-        f32::from(app.settings.music_volume.unwrap_or(MUSIC_VOLUME).min(127)) / 127.0 * fade;
+    let volume = music_gain(app) * fade;
     loop_on(app, Channel::Music, &mut state.music, &mut state.asked[1], tune.flatten(), volume);
 
     // Placed sounds.

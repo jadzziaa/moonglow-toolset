@@ -1093,6 +1093,13 @@ fn audio(
         Some("Description"),
         Some("Label"),
     );
+    let editor = egui::Id::unique((
+        "area-audio",
+        app.ws.as_ref().map(|ws| ws.identity()),
+        area,
+        others,
+        kept.is_some(),
+    ));
     let mut f = Form {
         app,
         key: git,
@@ -1110,8 +1117,7 @@ fn audio(
             ("Ambient Sound, Day", "AmbientSndDay", &sounds),
             ("Ambient Sound, Night", "AmbientSndNight", &sounds),
         ] {
-            crate::widgets::field_label(ui, text);
-            f.choice(ui, text, label, list, FieldType::Int);
+            audio_choice(&mut f, ui, editor, text, label, list);
             end_row(ui, grid);
         }
         crate::widgets::field_label(ui, "Ambient Sound, Day Volume");
@@ -1125,8 +1131,7 @@ fn audio(
             ("Music, Night", "MusicNight"),
             ("Music, Battle", "MusicBattle"),
         ] {
-            crate::widgets::field_label(ui, text);
-            f.choice(ui, text, label, &music, FieldType::Int);
+            audio_choice(&mut f, ui, editor, text, label, &music);
             end_row(ui, grid);
         }
         crate::widgets::field_label(ui, "Music, Playing Delay");
@@ -1140,6 +1145,86 @@ fn audio(
         crate::widgets::field_label(ui, "Environmental Audio Effects");
         f.choice(ui, "Environmental audio", "EnvAudio", &eax, FieldType::Int);
         end_row(ui, grid);
+    });
+}
+
+/// Preview exactly the row the form shows, including the first area's
+/// settings in Edit Areas Together. Only the picker queues an edit.
+fn audio_choice(
+    f: &mut Form<'_>,
+    ui: &mut Ui,
+    editor: egui::Id,
+    text: &str,
+    label: &str,
+    choices: &std::sync::Arc<Vec<mg_rules::Choice>>,
+) {
+    use crate::viewers::{self, Player};
+    crate::widgets::field_label(ui, text);
+    let row = f.int(label);
+    let id = f.id(label);
+    let by = Player::AreaAudio(editor.with((label, row)));
+    let (_, table, role) = mg_module::sounds::AREA_SOUNDS
+        .into_iter()
+        .find(|(field, _, _)| *field == label)
+        .expect("an area sound field");
+    let name = crate::area_audio::resource(f.app, table, row);
+    let key = name.and_then(|name| {
+        role.lookup().into_iter().map(|t| ResKey::new(name, t)).find(|key| {
+            f.app.ws.as_ref().is_some_and(|ws| ws.module.contains(key))
+                || f.app.game.as_ref().is_some_and(|game| game.resman.contains(key))
+        })
+    });
+    ui.horizontal(|ui| {
+        let room =
+            ui.available_width() - mg_uikit::metrics::ICON_BUTTON - ui.spacing().item_spacing.x;
+        f.mark_mixed(ui, label);
+        if let Some(value) =
+            crate::widgets::row_choice(id, choices, row).width(room.clamp(0.0, 220.0)).show(ui)
+        {
+            if value != row {
+                viewers::stop_by(f.app, &by);
+            }
+            f.set_int(text, label, value, FieldType::Int);
+        }
+        let playing = key.is_some_and(|k| viewers::following(f.app, ui.ctx(), &by, k));
+        let (icon, action, tip) = if playing {
+            (mg_uikit::Icon::Stop, "Stop", "Stop the preview")
+        } else {
+            let tip = match (name, key) {
+                (None, _) => "This row has no sound to play",
+                (_, None) => "The selected sound file is missing",
+                _ if !f.also.is_empty() => "Play the first area's choice once",
+                _ => "Play the selected sound once",
+            };
+            (mg_uikit::Icon::Play, "Play", tip)
+        };
+        let button = crate::widgets::icon_only(icon, &format!("{action} {text}"));
+        if ui
+            .add_enabled(key.is_some(), button)
+            .on_hover_text(tip)
+            .on_disabled_hover_text(tip)
+            .clicked()
+            && let Some(key) = key
+        {
+            if playing {
+                viewers::stop_by(f.app, &by);
+            } else {
+                let volume = match label {
+                    "AmbientSndDay" => crate::area_audio::gain(f.int("AmbientSndDayVol")),
+                    "AmbientSndNight" => crate::area_audio::gain(f.int("AmbientSndNitVol")),
+                    _ => crate::area_audio::music_gain(f.app),
+                };
+                if f.app.play_sound_as(
+                    crate::audio::Channel::Preview,
+                    role,
+                    key.resref,
+                    volume,
+                    false,
+                ) {
+                    viewers::started(f.app, ui.ctx(), by, key);
+                }
+            }
+        }
     });
 }
 

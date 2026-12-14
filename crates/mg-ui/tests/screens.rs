@@ -11884,6 +11884,23 @@ fn area_properties_audio_dropdown() {
         height: 4,
     };
     let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    // The same sound by day and night, with different music.
+    let key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&key).unwrap().unwrap();
+    let props = git.root.child_mut("AreaProperties").unwrap();
+    for (field, row) in [
+        ("AmbientSndDay", 103),
+        ("AmbientSndNight", 103),
+        ("MusicDay", 1),
+        ("MusicNight", 97),
+        ("MusicBattle", 47),
+    ] {
+        props.set(field, mg_gff::Value::Int(row));
+    }
+    for field in ["AmbientSndDayVol", "AmbientSndNitVol"] {
+        props.set(field, mg_gff::Value::Byte(40));
+    }
+    m.set_gff(key, &git).unwrap();
     let path = dir.join("audio.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
     let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
@@ -11896,6 +11913,17 @@ fn area_properties_audio_dropdown() {
         .with_size(egui::vec2(1400.0, 800.0))
         .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
     h.run_steps(3);
+    place(&mut h, &mg_ui::Tab::AreaProperties(area), (260.0, 70.0), (700.0, 600.0));
+    h.run_steps(3);
+    shoot(&mut h, &dir, "area-audio");
+    h.get_by_label("Play Ambient Sound, Night").click();
+    h.run_steps(2);
+    h.hover_at(egui::pos2(800.0, 210.0));
+    shoot(&mut h, &dir, "area-audio-stop");
+    h.get_by_label("Stop Ambient Sound, Night").click();
+    h.run_steps(2);
+    place(&mut h, &mg_ui::Tab::AreaProperties(area), (260.0, 70.0), (320.0, 650.0));
+    shoot(&mut h, &dir, "area-audio-narrow");
     place(&mut h, &mg_ui::Tab::AreaProperties(area), (260.0, 70.0), (700.0, 600.0));
     h.run_steps(3);
     let line = h.get_by_label("Ambient Sound, Day").rect().center().y;
