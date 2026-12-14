@@ -11,6 +11,7 @@ use mg_module::{Module, ModuleError};
 use mg_resman::ResKey;
 use thiserror::Error;
 
+pub mod comments;
 pub mod diff;
 pub mod fix;
 pub mod found;
@@ -564,7 +565,8 @@ impl Workspace {
     }
 
     /// Applies a command; on failure nothing is changed.
-    pub fn apply(&mut self, cmd: Command) -> Result<(), EditError> {
+    pub fn apply(&mut self, mut cmd: Command) -> Result<(), EditError> {
+        comments::prepare(self, &mut cmd.edits)?;
         let inverse = self.run(&cmd)?;
         self.undo.push((next_step(), inverse));
         // (What Redo held is gone: the saved state too, if it was there.)
@@ -583,7 +585,9 @@ impl Workspace {
         let Some(label) = self.undo.last().map(|(_, c)| c.label.clone()) else {
             return Err(EditError::NothingToAmend);
         };
-        let inverse = self.run(&Command::new(label, edits))?;
+        let mut cmd = Command::new(label, edits);
+        comments::prepare(self, &mut cmd.edits)?;
+        let inverse = self.run(&cmd)?;
         // (The saved step is no longer what was saved.)
         if self.top_step() == self.saved_at {
             self.unsaved = true;
@@ -1117,8 +1121,22 @@ impl Workspace {
                 }
             }
         }
-        let touched =
-            |c: &Command| c.edits.iter().any(|e| changes.iter().any(|(k, _)| k == e.key()));
+        // A change of either file can invalidate indices in the other's
+        // history, even if it had no companion when it was edited.
+        let touched = |c: &Command| {
+            c.edits.iter().any(|e| {
+                changes.iter().any(|(k, _)| {
+                    use mg_core::ResType;
+                    let old = e.key();
+                    k == old
+                        || (k.resref == old.resref
+                            && matches!(
+                                (k.restype, old.restype),
+                                (ResType::GIT, ResType::GIC) | (ResType::GIC, ResType::GIT)
+                            ))
+                })
+            })
+        };
         let dropped = self.undo.iter().chain(&self.redo).any(|(_, c)| touched(c));
         if dropped {
             // (Changed stays changed, saved stays saved.)

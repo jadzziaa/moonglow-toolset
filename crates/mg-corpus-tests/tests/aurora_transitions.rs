@@ -11,9 +11,8 @@
 //!   the bits of the integer 110 (garbage in its struct; the second has
 //!   0.0): Moonglow writes 0.0, and floats are compared to 4 decimals
 //!   with anything under 1e-6 as 0.
-//! - Aurora adds a `.gic` comment entry for each object; Moonglow adds
-//!   none for placed objects (its convention everywhere), so the GICs
-//!   aren't compared.
+//! - GIC rows may omit an empty Comment. This comparison checks the
+//!   transitions in the GIT. The editing tests cover GIC alignment.
 //! - Aurora's Target To Current loses the target's half (it is written
 //!   only when that area is saved later for another reason): in `09` the
 //!   target is as before, and Aurora's `11` has it, flushed by the next

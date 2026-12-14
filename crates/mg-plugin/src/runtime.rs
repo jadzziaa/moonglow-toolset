@@ -301,9 +301,18 @@ impl Shared {
     }
 
     /// Applies edits to the private copy, all or none, and records them.
-    pub(crate) fn apply_all(&self, edits: Vec<Edit>) -> mlua::Result<()> {
+    pub(crate) fn apply_all(&self, mut edits: Vec<Edit>) -> mlua::Result<()> {
         if edits.is_empty() {
             return Ok(());
+        }
+        // Record companion changes at this call, before the plugin reads
+        // or edits another row. The host replays all calls as one command.
+        if let Err(e) = mg_edit::comments::plugin_call(
+            &mut self.ws.borrow_mut(),
+            &self.edits.borrow(),
+            &mut edits,
+        ) {
+            return fail(e);
         }
         // (Held twice: in the job's copy of the module, to be read back
         // and undone, and for the host.)

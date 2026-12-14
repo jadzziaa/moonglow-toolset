@@ -136,13 +136,24 @@ pub fn resize_at(
     for (kind, on_cut) in ObjectKind::ALL.into_iter().zip(&on_cut) {
         let Some(objects) = git.list(kind.list()) else { continue };
         let mut kept = Vec::with_capacity(objects.len());
-        for (s, &on_cut) in objects.iter().zip(on_cut) {
+        let mut removed = Vec::new();
+        for (i, (s, &on_cut)) in objects.iter().zip(on_cut).enumerate() {
             if !on_cut && point_after(are, width, height, turns, position(kind, s)).is_some() {
                 kept.push(moved(kind, s, dx, dy));
+            } else {
+                removed.push(i);
             }
         }
         let gone = objects.len() - kept.len();
         if gone > 0 || dx != 0.0 || dy != 0.0 {
+            // Remove by the original indices before moving the survivors.
+            // Their new coordinates no longer identify their GIC rows.
+            edits.extend(
+                removed
+                    .into_iter()
+                    .rev()
+                    .map(|i| Edit::remove_item(git_key, GffPath::root(), kind.list(), i)),
+            );
             deleted += gone;
             edits.push(set_field(git_key, kind.list(), Value::List(kept)));
         }
@@ -345,6 +356,7 @@ pub fn rotate(
     quarter_turns: u8,
 ) -> Vec<Edit> {
     let mut are = are.clone();
+    let original = git;
     let mut git = git.clone();
     for _ in 0..quarter_turns % 4 {
         rotate_once(&mut are, &mut git);
@@ -356,8 +368,26 @@ pub fn rotate(
         }
     }
     for kind in ObjectKind::ALL {
-        if let Some(v) = git.get(kind.list()) {
-            edits.push(set_field(git_key, kind.list(), v.clone()));
+        // A turn may exchange two otherwise identical objects' positions.
+        // Change their fields at the original indices, never reorder them.
+        let list = kind.list();
+        let old = original.list(list).unwrap_or_default();
+        for (i, item) in git.list(list).unwrap_or_default().iter().enumerate() {
+            let [x, y, _] = mg_module::placement::position_fields(kind);
+            for label in
+                [x, y, "Bearing", "XOrientation", "YOrientation", "Geometry", "SpawnPointList"]
+            {
+                if let Some(value) = item.get(label)
+                    && old[i].get(label) != Some(value)
+                {
+                    edits.push(Edit::SetField {
+                        key: git_key,
+                        path: GffPath::root().item(list, i),
+                        label: label.into(),
+                        value: Some(value.clone()),
+                    });
+                }
+            }
         }
     }
     edits
@@ -693,6 +723,10 @@ Border=A\nDefault=A\nFloor=A\n[TERRAIN TYPES]\nCount=1\n[TERRAIN0]\nName=A\n\
     fn applied(are: &Struct, git: &Struct, edits: &[Edit]) -> (Struct, Struct) {
         let (mut a, mut g) = (are.clone(), git.clone());
         for e in edits {
+            if let Edit::RemoveItem { list, index, .. } = e {
+                g.list_mut(list).unwrap().remove(*index);
+                continue;
+            }
             let Edit::SetField { key, label, value: Some(v), .. } = e else { panic!("{e:?}") };
             let of = if key.restype == mg_core::ResType::ARE { &mut a } else { &mut g };
             of.set(label, v.clone());
@@ -837,5 +871,69 @@ Border=A\nDefault=A\nFloor=A\n[TERRAIN TYPES]\nCount=1\n[TERRAIN0]\nName=A\n\
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+    #[test]
+    fn turning_twins_and_cutting_the_west_column_keep_sound_rows() {
+        use mg_core::ResType;
+        use mg_edit::{Command, Workspace};
+        use mg_gff::Gff;
+        let key = |t| ResKey::parse("twins", t).unwrap();
+        let (are, git, gic) = (key(ResType::ARE), key(ResType::GIT), key(ResType::GIC));
+        let mut m = mg_module::Module::new();
+        let mut a = Gff::new(*b"ARE ");
+        a.root = area(4, 4, |_, _| 0);
+        let mut g = Gff::new(*b"GIT ");
+        let mut c = Gff::new(*b"GIC ");
+        let list = ObjectKind::Sound.list();
+        let twin = |v| {
+            let mut s = Struct::new(6);
+            let [x, y, _] = mg_module::placement::position_fields(ObjectKind::Sound);
+            for label in [x, y] {
+                s.set(label, Value::Float(v));
+            }
+            s.set("Comment", Value::String(b"first".to_vec()));
+            let mut field = s.fields.last().unwrap().clone();
+            field.value = Value::String(b"second".to_vec());
+            s.fields.push(field);
+            s
+        };
+        g.root.set(list, Value::List(vec![twin(5.), twin(35.)]));
+        let notes = [0, 1].map(|i| {
+            let mut s = Struct::new(6);
+            s.set("Comment", Value::String(vec![b'A' + i]));
+            s.set("PlayInToolset", Value::Byte(i));
+            s
+        });
+        c.root.set(list, Value::List(notes.to_vec()));
+        for (k, doc) in [(are, &a), (git, &g), (gic, &c)] {
+            m.set_gff(k, doc).unwrap();
+        }
+        let mut ws = Workspace::new(m);
+        ws.apply(Command::new("Rotate", rotate(are, git, &a.root, &g.root, 2))).unwrap();
+        assert_eq!(ws.doc(&git).unwrap().root.list(list).unwrap(), [twin(35.), twin(5.)]);
+        assert_eq!(ws.doc(&gic).unwrap(), &c);
+        ws.undo().unwrap();
+        let set = Tileset::parse(SET.as_bytes(), mg_core::Codepage::WINDOWS_1252).unwrap();
+        let index = TileIndex::new(&set);
+        let r = resize_at(
+            are,
+            git,
+            &a.root,
+            &g.root,
+            &set,
+            &index,
+            3,
+            4,
+            3,
+            &mut fastrand::Rng::with_seed(1),
+            &mut || [0; 3],
+        )
+        .unwrap();
+        ws.apply(Command::new("Cut", r.edits)).unwrap();
+        assert_eq!(ws.doc(&gic).unwrap().root.list(list).unwrap(), &notes[1..]);
+        ws.undo().unwrap();
+        assert_eq!(ws.doc(&gic).unwrap(), &c);
+        ws.redo().unwrap();
+        assert_eq!(ws.doc(&gic).unwrap().root.list(list).unwrap(), &notes[1..]);
     }
 }

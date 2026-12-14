@@ -1976,3 +1976,89 @@ fn a_plugin_s_test_game_folder_brings_talk_tables_and_haks() {
     );
     assert_eq!(result("a fix read through the game's data").problems, Vec::<String>::new());
 }
+
+#[test]
+fn placed_comments_follow_each_plugin_call_and_replay_once() {
+    let git = key("camp.git");
+    let gic = key("camp.gic");
+    let mut m = module();
+    for (k, t, label) in [(git, *b"GIT ", "Tag"), (gic, *b"GIC ", "Comment")] {
+        let mut g = Gff::new(t);
+        g.root.set(
+            "WaypointList",
+            Value::List(
+                [b'A', b'B', b'C']
+                    .map(|c| {
+                        let mut row = Struct::new(5);
+                        row.set(label, Value::String(vec![c]));
+                        row
+                    })
+                    .into(),
+            ),
+        );
+        m.set_gff(k, &g).unwrap();
+    }
+    let read = |ws: &mut Workspace, k: ResKey, label: &str| {
+        ws.doc(&k)
+            .unwrap()
+            .root
+            .list("WaypointList")
+            .unwrap()
+            .iter()
+            .map(|s| s.string(label).unwrap()[0] as char)
+            .collect::<String>()
+    };
+    for (a, b) in [("git", "gic"), ("gic", "git")] {
+        let code = format!(
+            r#"
+            ctx.edit:remove_item("camp.{a}", "/WaypointList[0]")
+            ctx.edit:remove_item("camp.{b}", "/WaypointList[0]")
+            assert(#ctx.module:gff("camp.gic").WaypointList == 2)
+            ctx.edit:insert("camp.{a}", "/WaypointList", {{__struct_id=5,Comment=mg.string("Z"),Tag=mg.string("Z")}}, 1)
+            ctx.edit:insert("camp.{b}", "/WaypointList", {{__struct_id=5,Comment=mg.string("Z"),Tag=mg.string("Z")}}, 1)
+        "#
+        );
+        let out = mg_plugin::run_console(
+            &code,
+            Input::new(m.clone(), None),
+            Rc::new(TestHost::default()),
+        )
+        .unwrap();
+        let mut ws = Workspace::new(m.clone());
+        ws.apply(Command::new("Plugin", out.edits)).unwrap();
+        assert_eq!(read(&mut ws, git, "Tag"), "BZC");
+        assert_eq!(read(&mut ws, gic, "Comment"), "BZC");
+        ws.undo().unwrap();
+        assert_eq!(read(&mut ws, gic, "Comment"), "ABC");
+        ws.redo().unwrap();
+        assert_eq!(read(&mut ws, gic, "Comment"), "BZC");
+    }
+    for (i, expected) in [(0, "BC"), (1, "XC")] {
+        let code = format!(
+            r#"
+            ctx.edit:set("camp.gic", "/WaypointList[{i}]/Comment", "X")
+            ctx.edit:remove_item("camp.git", "/WaypointList[0]")
+            assert(ctx.module:gff("camp.gic").WaypointList[1].Comment == "{}")
+            ctx.edit:set("camp.gic", "/WaypointList[1]/Comment", "Y")
+            ctx.edit:remove_item("camp.git", "/WaypointList[0]")
+            assert(ctx.module:gff("camp.gic").WaypointList[1].Comment == "Y")
+        "#,
+            &expected[..1]
+        );
+        let outcome = mg_plugin::run_console(
+            &code,
+            Input::new(m.clone(), None),
+            Rc::new(TestHost::default()),
+        )
+        .unwrap();
+        let mut ws = Workspace::new(m.clone());
+        ws.apply(Command::new(outcome.label, outcome.edits)).unwrap();
+        assert_eq!(read(&mut ws, git, "Tag"), "C");
+        assert_eq!(read(&mut ws, gic, "Comment"), "Y");
+        ws.undo().unwrap();
+        assert_eq!(read(&mut ws, git, "Tag"), "ABC");
+        assert_eq!(read(&mut ws, gic, "Comment"), "ABC");
+        ws.redo().unwrap();
+        assert_eq!(read(&mut ws, gic, "Comment"), "Y");
+    }
+}

@@ -1234,6 +1234,9 @@ pub fn remade(p: &Placing<'_>, restype: ResType, old: &Struct, bp: &Struct) -> O
             made.set(label, v.clone());
         }
     }
+    // Legacy GIT comments belong to the instance, independently of
+    // any editor comment in the GIC. Keep even duplicate raw fields.
+    made.fields.extend(old.fields.iter().filter(|f| f.label.as_bytes() == b"Comment").cloned());
     arrange_as(restype, &mut made);
     Some(made)
 }
