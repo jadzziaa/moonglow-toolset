@@ -4,6 +4,8 @@
 
 * **Added** [File › Save As Folder…](manual/03-modules.md#opening-and-saving) to save a new or open module as loose files in a folder you choose.
 
+* **Added** [Comments for placed objects](manual/05-blueprints.md#instances) (#70). Edit notes in Properties for all nine kinds, including sounds. The area keeps each note in its `.gic` file. The [plugin API](manual/17-plugin-api.md) explains how list edits affect comment indices.
+
 * **Added** Play and Stop beside the five [Area Properties audio choices](manual/04-areas.md#area-sounds). Each preview plays once at the selected volume, using the first area's settings in Edit Areas Together.
 
 ## 2026-12-13

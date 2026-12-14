@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:07:37Z }
 ---
 
 # Plugin API reference
@@ -762,6 +762,16 @@ the recorded edits to the module as one undoable step.
 | `ctx.edit:write_bytes(name, bytes)` | Writes a resource as the bytes given. |
 | `ctx.edit:write_gff(name, document)` | Writes a GFF resource from its `raw` form (with `__data_type`). |
 | `ctx.edit:delete(name)` | Removes a resource from the module. |
+
+When you insert or remove a top-level object in an area's `.git` list,
+Moonglow adjusts the corresponding list in an existing `.gic` file.
+Read the list again before editing another object's comment by index.
+For example, after removing waypoint 0, the former waypoint 1 has its
+comment at `/WaypointList[0]/Comment`. If your plugin already edits
+both lists, pair each insertion or removal with the same operation at
+the same explicit index in the other file before changing the list again.
+When replacing entire files, supply both files with their rows in the
+same order.
 
 ### Paths
 

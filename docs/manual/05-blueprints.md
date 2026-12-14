@@ -3,12 +3,12 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T01:49:31Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:07:37Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
-  - id: inventory
-    resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list"
+  - { id: comments, resource: crates/mg-edit/src/comments.rs }
+  - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
 ---
 
 # Blueprints
@@ -2486,8 +2486,19 @@ note), Advanced, Variables, Description, and Comments.
 
 ## Instances
 
-An object placed in an area has the same pages as its blueprint, except
-its Comments. When you select it, the pages show in the **Properties**
+An object placed in an area has the same pages as its blueprint. Open
+**Comments** to leave a note about that particular object. For example,
+two chests made from the same blueprint can have different notes. The
+blueprint keeps its own comments.
+
+You can comment on any of the nine kinds of placed objects, including
+sounds and items on the ground. An item held in an inventory has no
+separate area comment. Moonglow keeps the notes in the area's `.gic`
+file. If the file is missing, you can still enter a note. Keep the file
+with its area when you copy module files. A comment travels with its
+object when you cut or copy it and paste it into another area.
+
+When you select an object, the pages show in the **Properties**
 panel. This panel is the lower section of the Right Dock, under the
 Palette and the Preview. It is there with every area tool except Select
 Tiles, whose lower section is Tile Properties.
