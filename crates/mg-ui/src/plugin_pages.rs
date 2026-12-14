@@ -153,10 +153,7 @@ pub(crate) fn with_titled_pages(
 /// Every page of the Properties of `restype` at `path` of Moonglow's own
 /// and the project's variables, before the project hides any.
 fn own_pages(app: &Moonglow, restype: ResType, path: &GffPath) -> Vec<&'static str> {
-    let own = match path.0.is_empty() {
-        false => crate::blueprint::instance_pages(restype),
-        true => crate::blueprint::pages(restype).to_vec(),
-    };
+    let own = crate::blueprint::object_pages(restype, path);
     let owner = crate::blueprint::project_vars::owner_of(restype);
     crate::blueprint::project_vars::with_page(app, own, owner)
 }

@@ -135,11 +135,15 @@ pub fn to_text(clip: &ObjectClip) -> Result<String, String> {
     let objects = clip
         .objects
         .iter()
-        .map(|(o, s, lift)| {
+        .enumerate()
+        .map(|(i, (o, s, lift))| {
             let mut item = Struct::new(0);
             item.set("Kind", Value::Byte(o.kind.index() as u8));
             item.set("Lift", Value::Float(*lift));
             item.set("Object", Value::Struct(s.clone()));
+            if let Some(Some(row)) = clip.comments.get(i) {
+                item.set("GicRow", Value::Struct(row.clone()));
+            }
             item
         })
         .collect();
@@ -155,6 +159,7 @@ pub fn from_text(game: &GameData, text: &str) -> Result<ObjectClip, String> {
     let f = |l: &str| g.root.float(l).unwrap_or(0.0);
     let anchor = Vec3::new(f("AnchorX"), f("AnchorY"), f("AnchorZ"));
     let mut objects = Vec::new();
+    let mut comments = Vec::new();
     for item in g.root.list("Objects").unwrap_or(&[]) {
         let kind = item
             .integer("Kind")
@@ -164,12 +169,17 @@ pub fn from_text(game: &GameData, text: &str) -> Result<ObjectClip, String> {
             return Err("an object without data".into());
         };
         let lift = item.float("Lift").unwrap_or(0.0);
+        comments.push(match item.get("GicRow") {
+            Some(Value::Struct(row)) => Some(row.clone()),
+            None => None,
+            _ => return Err("invalid area comment row".into()),
+        });
         objects.push((AreaObject::read(game, kind, 0, s), s.clone(), lift));
     }
     if objects.is_empty() {
         return Err("no objects".into());
     }
-    Ok(ObjectClip { objects, anchor })
+    Ok(ObjectClip { objects, anchor, comments })
 }
 
 impl Moonglow {

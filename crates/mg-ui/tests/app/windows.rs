@@ -1173,7 +1173,11 @@ fn views_draw_nothing_over_anything_else() {
         h.state_mut().actions.push(mg_ui::Action::RenameDialog(hello));
         look(&mut h, "Rename");
         h.state_mut().rename = None;
-        let clip = mg_ui::area_view::ObjectClip { objects: Vec::new(), anchor: glam::Vec3::ZERO };
+        let clip = mg_ui::area_view::ObjectClip {
+            objects: Vec::new(),
+            comments: Vec::new(),
+            anchor: glam::Vec3::ZERO,
+        };
         h.state_mut().prefab_save = Some(("Gate".into(), clip));
         look(&mut h, "Save as Prefab");
         h.state_mut().prefab_save = None;

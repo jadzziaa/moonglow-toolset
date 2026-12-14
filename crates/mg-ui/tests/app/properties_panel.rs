@@ -1792,3 +1792,88 @@ fn placed_doors_show_the_project_s_field_names() {
     }
     assert_eq!(undo_label(&h).as_deref(), Some("Armor class"));
 }
+
+fn start_comment(h: &mut Harness<'_, Moonglow>, text: &str) {
+    h.get_by_label("Pages").get_by_label("Comments").scroll_to_me();
+    settle(h);
+    h.get_by_label("Pages").get_by_label("Comments").click();
+    settle(h);
+    let input = |n: &egui_kittest::Node<'_>| {
+        n.accesskit_node().role() == egui::accesskit::Role::MultilineTextInput
+    };
+    h.query_all_by_label("Comments").find(input).expect("Comments memo").focus();
+    settle(h);
+    h.query_all_by_label("Comments").find(input).unwrap().type_text(text);
+    settle(h);
+}
+
+fn type_comment(h: &mut Harness<'_, Moonglow>, text: &str) {
+    start_comment(h, text);
+    h.get_by_label("Pages").get_by_label("Variables").scroll_to_me();
+    settle(h);
+    h.get_by_label("Pages").get_by_label("Variables").click();
+    settle(h);
+}
+
+#[test]
+fn instance_comments_in_the_panel_edit_each_kind_together() {
+    let Some((mut h, area)) = props_area("props-comments", Mode::Tabs, 1600.0) else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    let before = h.state_mut().ws.as_mut().unwrap().doc(&git).unwrap().clone();
+    for kind in ObjectKind::ALL {
+        select(&mut h, area, &[(kind, 0), (kind, 1)]);
+        type_comment(&mut h, "Editor note");
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        for i in 0..2 {
+            let path = mg_edit::GffPath::root().item(kind.list(), i);
+            assert_eq!(
+                mg_edit::comments::comment(ws, area, &path).unwrap(),
+                Some(&b"Editor note"[..]),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(ws.doc(&git).unwrap(), &before);
+        ws.undo().unwrap();
+        assert_eq!(mg_edit::comments::row(ws, area, kind, 0).unwrap(), None);
+        settle(&mut h);
+    }
+}
+
+#[test]
+fn instance_comments_cancel_after_blur_restores_missing_or_short_file() {
+    for (absent, blur) in [(true, false), (true, true), (false, true)] {
+        let Some((mut h, area)) = area_ui_harness("props-comments-cancel") else { return };
+        let gic = ResKey::new(area, ResType::GIC);
+        let mut file = Gff::new(*b"GIC ");
+        let mut row = mg_gff::Struct::new(5);
+        row.set("Comment", mg_gff::Value::String(b"keep".to_vec()));
+        file.root.set("WaypointList", mg_gff::Value::List(vec![row]));
+        let before = (!absent).then(|| file.to_bytes().unwrap());
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.apply(mg_edit::Command::new(
+            "fixture",
+            vec![mg_edit::Edit::SetResource { key: gic, data: before.clone() }],
+        ))
+        .unwrap();
+        let path = mg_edit::GffPath::root().item("WaypointList", 1);
+        h.state_mut()
+            .actions
+            .push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
+        settle(&mut h);
+        if blur {
+            type_comment(&mut h, "draft");
+            assert_eq!(
+                mg_edit::comments::comment(h.state_mut().ws.as_mut().unwrap(), area, &path)
+                    .unwrap(),
+                Some(&b"draft"[..])
+            );
+        } else {
+            start_comment(&mut h, "draft");
+        }
+        h.get_by_label("Cancel").click();
+        settle(&mut h);
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.flush().unwrap();
+        assert_eq!(ws.module.get(&gic), before.as_deref());
+    }
+}

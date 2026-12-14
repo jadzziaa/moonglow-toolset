@@ -4058,7 +4058,13 @@ pub(crate) fn act_on_object(
             if let Some(anchor) = objects.first().map(|o| o.0.position) {
                 let n = objects.len();
                 let what = if n == 1 { "1 object".to_string() } else { format!("{n} objects") };
-                app.object_clip = Some(crate::area_view::ObjectClip { objects, anchor });
+                match crate::area_view::ObjectClip::capture(ws, area, objects, anchor) {
+                    Ok(clip) => app.object_clip = Some(clip),
+                    Err(e) => {
+                        app.log.error(e.to_string());
+                        return;
+                    }
+                }
                 crate::widgets::mark_clipboard(ui.ctx(), &what);
                 app.log.info(format!("{what} copied: paste in an area (Ctrl+V)"));
             }

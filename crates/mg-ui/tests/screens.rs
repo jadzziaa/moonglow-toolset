@@ -4522,6 +4522,26 @@ fn placeable_scale() {
             place(&mut h, &tab, (20.0, 60.0), (size, 672.0));
             h.run_steps(20);
             shoot(&mut h, &dir, &format!("scale-axes-{state}-{shape}-{zoom}"));
+            if i == 0 && zoom == 100 {
+                h.state_mut().blueprint_pages.insert((git, path.clone()), "Comments");
+                h.run_steps(5);
+                let memo = h
+                    .query_all_by_label("Comments")
+                    .find(|n| {
+                        n.accesskit_node().role() == egui::accesskit::Role::MultilineTextInput
+                    })
+                    .unwrap();
+                memo.focus();
+                h.run_steps(2);
+                h.query_all_by_label("Comments")
+                    .find(|n| {
+                        n.accesskit_node().role() == egui::accesskit::Role::MultilineTextInput
+                    })
+                    .unwrap()
+                    .type_text("Leave this chest unlocked for the courier.");
+                h.run_steps(2);
+                shoot(&mut h, &dir, &format!("instance-comments-{shape}"));
+            }
         }
     }
 }

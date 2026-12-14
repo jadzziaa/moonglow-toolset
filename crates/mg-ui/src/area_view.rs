@@ -205,6 +205,8 @@ pub struct ObjectClip {
     /// Each object as it was: its GIT struct, where it stood, and how high
     /// above the ground.
     pub objects: Vec<(mg_area::AreaObject, mg_gff::Struct, f32)>,
+    /// The matching GIC rows at copy time, including any editor metadata.
+    pub comments: Vec<Option<mg_gff::Struct>>,
     /// Where the first stood: the others keep their places around it.
     pub anchor: Vec3,
 }
@@ -8954,7 +8956,28 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
         objects.push((o.clone(), s.clone(), view.lift_of(o)));
     }
     let anchor = objects.first()?.0.position;
-    Some(ObjectClip { objects, anchor })
+    match ObjectClip::capture(app.ws.as_mut()?, view.git().resref, objects, anchor) {
+        Ok(clip) => Some(clip),
+        Err(e) => {
+            app.log.error(e.to_string());
+            None
+        }
+    }
+}
+
+impl ObjectClip {
+    pub(crate) fn capture(
+        ws: &mut mg_edit::Workspace,
+        area: mg_core::ResRef,
+        objects: Vec<(mg_area::AreaObject, mg_gff::Struct, f32)>,
+        anchor: Vec3,
+    ) -> Result<Self, mg_edit::EditError> {
+        let comments = objects
+            .iter()
+            .map(|(o, _, _)| mg_edit::comments::row(ws, area, o.kind, o.index).map(|r| r.cloned()))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { objects, anchor, comments })
+    }
 }
 
 /// Whether the position line shows the height a placeable would be
@@ -9043,6 +9066,18 @@ fn paste_at(app: &mut Moonglow, view: &mut AreaView, at: Vec3) {
         .map(|k| (k, doc.root.list(k.list()).map_or(0, <[_]>::len)))
         .collect();
     let mut edits = Vec::new();
+    let copied = clip
+        .objects
+        .iter()
+        .enumerate()
+        .map(|(i, (o, _, _))| (o.kind, clip.comments.get(i).cloned().flatten()));
+    let companion = match mg_edit::comments::paste(ws, git.resref, copied) {
+        Ok(v) => v,
+        Err(e) => {
+            app.log.error(e.to_string());
+            return;
+        }
+    };
     let mut selection = Vec::new();
     // (A trigger goes on this area's ground, the floor nearest the
     // pointer's; where the view has read no ground yet, its points keep
@@ -9068,6 +9103,7 @@ fn paste_at(app: &mut Moonglow, view: &mut AreaView, at: Vec3) {
             .map(|&(kind, index)| mg_plugin::Selected::Object { area: git.resref, kind, index })
             .collect();
         let pasted = crate::plugin_events::Made::objects("paste", pasted, true);
+        edits.extend(companion);
         app.actions.push(Action::ApplyMade(Command::new("Paste", edits), pasted));
         // (The tags it puts on a second object are said as it is applied:
         // `tag_clash::made_by`.)
@@ -10253,7 +10289,7 @@ fn copy_to_clipboard(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Contex
         let what = if n == 1 { "1 object".to_string() } else { format!("{n} objects") };
         crate::widgets::mark_clipboard(ctx, &what);
     }
-    if cut && view.read_only.is_none() {
+    if cut && app.object_clip.is_some() && view.read_only.is_none() {
         delete(app, view);
     }
 }

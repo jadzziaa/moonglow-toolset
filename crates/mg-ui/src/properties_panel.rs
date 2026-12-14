@@ -514,8 +514,7 @@ mod tests {
     use super::*;
 
     /// Each properties form's pages, as its rail lists them: the nine
-    /// blueprint kinds (a placed object's are its blueprint's less
-    /// Comments), Module and Area Properties, Edit Areas Together.
+    /// blueprint kinds and their placed objects, Module and Area Properties, Edit Areas Together.
     fn forms() -> Vec<(String, Vec<&'static str>)> {
         use mg_core::ResType;
         let kinds = [

@@ -602,11 +602,11 @@ pub(crate) fn retarget(app: &mut Moonglow, moved: Followed) {
             let to = moved.journal.get(path)?;
             return Some(to.clone().map(|p| (*key, p)));
         }
-        if key.restype != ResType::GIT {
+        if !matches!(key.restype, ResType::GIT | ResType::GIC) {
             return None;
         }
         let to = moved.get(&(key.resref, path.clone()))?;
-        Some(to.clone().map(|(area, p)| (ResKey::new(area, ResType::GIT), p)))
+        Some(to.clone().map(|(area, p)| (ResKey::new(area, key.restype), p)))
     };
     let ids: Vec<_> = app.window_ids.keys().cloned().collect();
     let mut taken = Vec::new();

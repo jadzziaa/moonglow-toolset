@@ -692,6 +692,7 @@ impl Moonglow {
         for c in changes {
             ws.module.took(c);
         }
+        crate::blueprint::forget_reloaded_instances(self, changes.iter().map(|c| c.key));
         // A blueprint read again has its custom palette entry made right
         // (`Workspace::adopt`: shown at once, written at the next save, as
         // after Aurora's Refresh Palette); whether that changes the palette

@@ -96,6 +96,8 @@ pub struct WindowChanges {
 /// to it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Was {
+    /// Missing rows supplied on the first comment edit.
+    Padding(mg_edit::comments::Padding),
     /// A field of one of the window's objects (a list changed in: the
     /// list): the object's document and path, the field, and what it held
     /// (`None`: no such field).
@@ -157,6 +159,42 @@ fn field_changed(form: &GffPath, path: &GffPath, label: &str) -> Option<(GffPath
     Some((at, label.to_string()))
 }
 
+/// An outside replacement can put a different object at the same index.
+/// Keep other windows' rollback notes, including other areas in this one.
+pub(crate) fn forget_reloaded_instances(app: &mut Moonglow, keys: impl Iterator<Item = ResKey>) {
+    let changed: std::collections::HashSet<_> =
+        keys.filter(|k| matches!(k.restype, ResType::GIT | ResType::GIC)).collect();
+    if changed.is_empty() {
+        return;
+    }
+    let affected = |k: &ResKey| {
+        (k.restype == ResType::GIC && changed.contains(k))
+            || (matches!(k.restype, ResType::GIT | ResType::GIC)
+                && changed.contains(&ResKey::new(k.resref, ResType::GIT)))
+    };
+    for changes in app.properties_changed.values_mut() {
+        changes.was.retain(|was| match was {
+            Was::Field(k, ..) | Was::Resource(k, _) => !affected(k),
+            Was::Padding(p) => !affected(&ResKey::new(p.area, ResType::GIC)),
+        });
+    }
+    if let Some(held) = &app.held_text
+        && let Some(cmd) = &held.command
+        && cmd.edits.iter().any(|e| affected(e.key()))
+    {
+        app.buffers.remove(&held.id);
+        app.held_text = None;
+    }
+}
+
+/// A placed object's window owns the GIC field at the same path.
+fn same_document(target: &ResKey, edited: &ResKey) -> bool {
+    target == edited
+        || (target.restype == ResType::GIT
+            && edited.restype == ResType::GIC
+            && target.resref == edited.resref)
+}
+
 /// Whether a command reaches some of `targets` (each a document and the
 /// path of an object in it) but not all: an edit reaches an object when it
 /// is in the object's document at its path or further in (an item it
@@ -167,7 +205,9 @@ fn partial(targets: &[(ResKey, GffPath)], cmd: &Command) -> bool {
         cmd.edits.iter().any(|e| match e {
             Edit::SetField { key: k, path, .. }
             | Edit::InsertItem { key: k, path, .. }
-            | Edit::RemoveItem { key: k, path, .. } => k == key && path.0.starts_with(&at.0),
+            | Edit::RemoveItem { key: k, path, .. } => {
+                same_document(key, k) && path.0.starts_with(&at.0)
+            }
             Edit::SetResource { key: k, .. } => k == key,
         })
     };
@@ -212,9 +252,10 @@ pub(crate) fn note_command(
         // placed creature holds is not edited with it.)
         let within = targets
             .iter()
-            .filter(|(k, form)| k == key && path.0.starts_with(&form.0))
+            .filter(|(k, form)| same_document(k, key) && path.0.starts_with(&form.0))
             .max_by_key(|(_, form)| form.0.len());
-        let Some((k, form)) = within else { continue };
+        let Some((_, form)) = within else { continue };
+        let k = key;
         let Some((at, field)) = field_changed(form, path, label) else { continue };
         let entry = app.properties_changed.entry(first.clone()).or_insert_with(|| WindowChanges {
             tab: tab.clone(),
@@ -223,12 +264,25 @@ pub(crate) fn note_command(
             saved: false,
         });
         let known = |w: &Was| match w {
+            Was::Padding(_) => false,
             Was::Field(wk, wp, wl, _) => wk == k && *wp == at && *wl == field,
             // (Set back whole: its fields with it.)
             Was::Resource(wk, _) => wk == k,
         };
         if !entry.was.iter().any(known) {
-            let before = ws.doc(k).ok().and_then(|g| at.get(&g.root)?.get(&field).cloned());
+            let before = if k.restype == ResType::GIC
+                && field == "Comment"
+                && let Some(shape) = mg_edit::comments::Padding::before(ws, k.resref, &at)
+            {
+                let value = shape.initial_comment();
+                let was = Was::Padding(shape);
+                if !entry.was.contains(&was) {
+                    entry.was.push(was);
+                }
+                value
+            } else {
+                ws.doc(k).ok().and_then(|g| at.get(&g.root)?.get(&field).cloned())
+            };
             entry.was.push(Was::Field(*k, at, field, before));
         }
     }
@@ -312,8 +366,14 @@ pub(crate) fn cancel_command(
     // of it the window had changed before that.)
     for was in changes.was.iter().rev() {
         match was {
+            Was::Padding(shape) => shape.restore(ws, &mut edits),
             Was::Field(key, path, label, before) => {
-                let now = ws.doc(key).ok().and_then(|g| path.get(&g.root)?.get(label).cloned());
+                let current = ws.doc(key).ok().and_then(|g| path.get(&g.root));
+                // Undo can already have taken back the whole generated row.
+                if key.restype == ResType::GIC && current.is_none() {
+                    continue;
+                }
+                let now = current.and_then(|s| s.get(label).cloned());
                 if all || now != *before {
                     edits.push(Edit::SetField {
                         key: *key,
@@ -638,6 +698,19 @@ pub(crate) fn window_drawn_but(
     pressed: Option<Pressed>,
     kept: &[ResKey],
 ) {
+    // A click on Cancel can itself blur the memo. Discard that pending
+    // write before it creates a GIC or extends a short list. Previously
+    // applied changes still go back through the usual Cancel command.
+    if (pressed == Some(Pressed::Cancel) || app.escape_cancel.as_ref() == Some(tab))
+        && matches!(tab, Tab::Instance { .. } | Tab::Instances { .. })
+    {
+        for i in (pending..app.actions.len()).rev() {
+            if let Action::Apply(cmd)=&app.actions[i]
+                && cmd.edits.iter().all(|e|matches!(e,Edit::SetField{key,label,..} if key.restype==ResType::GIC && label=="Comment")) {
+                app.actions.remove(i);
+            }
+        }
+    }
     note_changes(app, pending, tab, targets, kept);
     // (Open: what it noted before it opened is kept as any window's.)
     if let Some(changes) = targets.first().and_then(|f| app.properties_changed.get_mut(f)) {
@@ -1619,7 +1692,14 @@ impl Form<'_> {
         let edits = self
             .targets()
             .map(|(key, path)| Edit::SetField {
-                key,
+                key: if key.restype == ResType::GIT
+                    && label == "Comment"
+                    && mg_edit::comments::placed(path).is_some()
+                {
+                    ResKey::new(key.resref, ResType::GIC)
+                } else {
+                    key
+                },
                 path: path.clone(),
                 label: label.to_string(),
                 value: value.clone(),
@@ -1769,8 +1849,23 @@ impl Form<'_> {
 
     /// A multi-line text field (`CExoString`), line ends kept.
     pub(crate) fn memo(&mut self, ui: &mut Ui, what: &str, label: &str) {
-        self.mark_mixed(ui, label);
-        let current = decode(self.root.string(label).unwrap_or_default());
+        let current = if self.key.restype == ResType::GIT && label == "Comment" {
+            match self.instance_comment() {
+                Ok((text, mixed)) => {
+                    if mixed {
+                        self.paint_mixed(ui, label);
+                    }
+                    text
+                }
+                Err(e) => {
+                    ui.weak(format!("Cannot edit comments. {e}"));
+                    return;
+                }
+            }
+        } else {
+            self.mark_mixed(ui, label);
+            decode(self.root.string(label).unwrap_or_default())
+        };
         let id = self.id(label);
         let rows = if panel_scroll(ui) { Some(3) } else { Some(6) };
         if let Some(v) = crate::widgets::commit_text_in(
@@ -1786,6 +1881,22 @@ impl Form<'_> {
         }
         crate::widgets::name_node(ui, id, what);
         self.hold_text(ui, what, label, &current, false, |text| Value::String(encode(&text)));
+    }
+
+    /// A missing row and an empty comment show the same blank field.
+    /// Only allocate the other targets' edits once there is text to commit.
+    fn instance_comment(&mut self) -> Result<(String, bool), mg_edit::EditError> {
+        let Some(ws) = self.app.ws.as_mut() else { return Ok(Default::default()) };
+        let first = mg_edit::comments::comment(ws, self.key.resref, &self.path)?
+            .unwrap_or_default()
+            .to_vec();
+        let mut mixed = false;
+        if self.also.len() <= MIXED_LIMIT {
+            for (k, p) in self.also.iter() {
+                mixed |= mg_edit::comments::comment(ws, k.resref, p)?.unwrap_or_default() != first;
+            }
+        }
+        Ok((decode(&first), mixed))
     }
 
     /// A localized name: the English text, and `…` for every language.
@@ -3037,10 +3148,18 @@ pub(crate) fn project_pages(
     }
 }
 
-/// The pages of a placed object's Properties: its blueprint's, less the
-/// blueprint's comments.
+/// Placed objects have the same pages as blueprints. Their Comments
+/// page edits a separate resource. A held item has no area comment.
 pub fn instance_pages(t: ResType) -> Vec<&'static str> {
-    pages(t).iter().copied().filter(|p| *p != "Comments").collect()
+    pages(t).to_vec()
+}
+
+pub(crate) fn object_pages(t: ResType, path: &GffPath) -> Vec<&'static str> {
+    let mut result = instance_pages(t);
+    if !path.0.is_empty() && mg_edit::comments::placed(path).is_none() {
+        result.retain(|p| *p != "Comments");
+    }
+    result
 }
 
 /// The width under which a Properties form is laid out narrow (the
@@ -3357,8 +3476,7 @@ pub(crate) fn edit_many(
         app.actions.push(Action::PopInProperties(tab.clone()));
     }
     // Multi-selection edits all targets' lists together.
-    let pages: Vec<&str> =
-        if path.0.is_empty() { pages(restype).to_vec() } else { instance_pages(restype) };
+    let pages: Vec<&str> = object_pages(restype, &path);
     let pages = project_vars::with_page(app, pages, project_vars::owner_of(restype));
     let (pages, titles, hidden_pages) = project_pages(app, restype, &pages);
     let (pages, titles) =
@@ -3761,7 +3879,7 @@ pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> 
     ui.data_mut(|d| d.remove::<bool>(egui::Id::unique(NARROW_ID)));
     // The game's blueprint (or a read-only area's object) takes no
     // change, the note above saying so when one is tried.
-    if viewed && look_only(form.app, pending, &|k| *k == key) {
+    if viewed && look_only(form.app, pending, &|k| same_document(&key, k)) {
         let now = ui.input(|i| i.time);
         ui.data_mut(|d| d.insert_temp(refused_id, now));
         ui.ctx().request_repaint();
@@ -4095,6 +4213,67 @@ mod tests {
             })
             .collect();
         assert!(!partial(&boxes, &Command::new("Plot", both)));
+    }
+
+    #[test]
+    fn reloading_a_placement_forgets_only_its_areas_cancel_notes() {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        let git = ResKey::parse("camp", ResType::GIT).unwrap();
+        let gic = ResKey::new(git.resref, ResType::GIC);
+        let other = ResKey::parse("town", ResType::GIC).unwrap();
+        let path = GffPath::root().item("WaypointList", 0);
+        let first = (git, path.clone());
+        let mut module = mg_module::Module::new();
+        let doc = |ty, label: &str, name: &str| {
+            let mut g = mg_gff::Gff::new(ty);
+            let mut row = Struct::new(5);
+            row.set(label, Value::String(name.as_bytes().to_vec()));
+            g.root.set("WaypointList", Value::List(vec![row]));
+            g
+        };
+        module.set_gff(git, &doc(*b"GIT ", "Tag", "A")).unwrap();
+        module.set_gff(gic, &doc(*b"GIC ", "Comment", "was A")).unwrap();
+        module.set_gff(other, &doc(*b"GIC ", "Comment", "town")).unwrap();
+        app.ws = Some(mg_edit::Workspace::new(module));
+        let cmd = Command::new(
+            "Edit",
+            vec![Edit::SetField {
+                key: gic,
+                path: path.clone(),
+                label: "Comment".into(),
+                value: Some(Value::String(b"edited".to_vec())),
+            }],
+        );
+        note_command(
+            &mut app,
+            &Tab::Instance { area: git.resref, path: path.clone() },
+            std::slice::from_ref(&first),
+            &cmd,
+        );
+        app.properties_changed.get_mut(&first).unwrap().was.push(Was::Field(
+            other,
+            path.clone(),
+            "Comment".into(),
+            Some(Value::String(b"before".to_vec())),
+        ));
+        let ws = app.ws.as_mut().unwrap();
+        ws.apply(cmd).unwrap();
+        ws.flush().unwrap();
+        let files = [
+            (git, Some(doc(*b"GIT ", "Tag", "B").to_bytes().unwrap().into())),
+            (gic, Some(doc(*b"GIC ", "Comment", "was B").to_bytes().unwrap().into())),
+        ];
+        assert!(ws.adopt(&files).unwrap());
+        forget_reloaded_instances(&mut app, files.iter().map(|(k, _)| *k));
+        let cancel = cancel_command(&mut app, &first, false).unwrap();
+        let ws = app.ws.as_mut().unwrap();
+        ws.apply(cancel).unwrap();
+        for (key, expected) in [(gic, "was B"), (other, "before")] {
+            assert_eq!(
+                mg_edit::comments::comment(ws, key.resref, &path).unwrap(),
+                Some(expected.as_bytes())
+            );
+        }
     }
 
     #[test]

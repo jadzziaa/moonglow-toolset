@@ -206,7 +206,12 @@ pub(crate) fn with_plugins(app: &mut Moonglow, cmd: Command, made: &Made) -> Com
     }
     let mut scratch = Workspace::new(ws.module.clone());
     // (One that does not apply is said when it is applied.)
-    if scratch.apply(cmd.clone()).is_err() {
+    let mut cmd = cmd;
+    // A placement handler can write a newly added object's comment.
+    // Replay the same companion edits before the handler's own edits.
+    if mg_edit::comments::prepare(&mut scratch, &mut cmd.edits).is_err()
+        || scratch.apply(cmd.clone()).is_err()
+    {
         return cmd;
     }
     let mut edits = cmd.edits.clone();
