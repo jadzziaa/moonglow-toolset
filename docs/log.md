@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+* **Added** [File › Save As Folder…](manual/03-modules.md#opening-and-saving) to save a new or open module as loose files in a folder you choose.
+
 * **Added** Play and Stop beside the five [Area Properties audio choices](manual/04-areas.md#area-sounds). Each preview plays once at the selected volume, using the first area's settings in Edit Areas Together.
 
 ## 2026-12-13

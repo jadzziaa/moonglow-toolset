@@ -3,7 +3,12 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-12T16:13:26Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T11:57:57Z }
+sources:
+  - id: folder-save
+    resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
+  - id: folder-destination
+    resource: "crates/mg-module/src/folder.rs, check_new_destination"
 ---
 
 # Modules
@@ -139,11 +144,22 @@ The sections below tell how to open and save a module.
   that it leaves the folder beside the `.mod` as it is.
 - **File › Save** (Ctrl+S) writes the module where it came from, as an
   archive or as a folder.
-  - **Save As…** writes the module as a `.mod` in another place. If you
-    give a name with no extension, it writes a module folder.
-  - Moonglow does not save into a folder that holds resources that are
-    not the module's, and it deletes nothing in that folder. Choose an
-    empty folder or the module's own folder.
+  - **File › Save As Folder…** saves the module as loose files, even
+    straight from the New Module wizard. Create a folder in the picker
+    or select an empty one. A name such as `Castle.v2` works. The folder
+    becomes the open module, and Ctrl+S saves there from then on.
+  - **Save As…** writes a `.mod` in another place. A name without an
+    extension still saves a folder if the file picker accepts it. Some
+    systems add `.mod` automatically.
+  - Both **Save As Folder…** and **Save As…** with no extension require a
+    new or empty folder for a copy. By default, saving `Castle.v2/` also
+    writes `Castle.v2.mod` beside it. Moonglow stops before saving the copy
+    if the archive, its temporary file or a backup it would use already
+    exists. Choose another folder name or turn off **Write a .mod beside
+    a module folder on save** in **Tools › Options › General**.
+  - These checks apply to copies. **Save** updates the open folder and
+    its companion archive as usual when that option is on. Choosing the
+    open folder in **Save As Folder…** works like **Save**.
   - For a new module, Moonglow offers `<name>.mod` in the user folder's
     `modules` folder. The game (and Test Module) finds it there.
 - **A `.mod` that another program saves while the module is open** (for
