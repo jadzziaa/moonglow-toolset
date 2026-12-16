@@ -2485,3 +2485,177 @@ fn quitting_with_an_unsaved_hak_asks_about_the_hak() {
         h.run();
     }
 }
+
+fn choose_resource(
+    h: &mut Harness<'_, Moonglow>,
+    label: &str,
+    index: usize,
+    modifiers: egui::Modifiers,
+) {
+    let pos = h.get_all_by_label(label).nth(index).unwrap().rect().center();
+    h.hover_at(pos);
+    press(h, pos, true, modifiers);
+    press(h, pos, false, modifiers);
+    settle(h);
+}
+
+#[test]
+fn resources_export_selected_models() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-selected-models");
+    let user = user_folder(&dir, &["override"]);
+    let names = ["tower", "wall", "window", "yard"].map(|n| format!("keep_{n}.mdl"));
+    for name in &names {
+        std::fs::write(user.join("override").join(name), name.as_bytes()).unwrap();
+    }
+    let out = dir.join("out");
+    let mut app = game_app_with(
+        &root,
+        Some(user),
+        NoDialogs { folders: vec![out.clone()], ..Default::default() },
+    );
+    show_resources(&mut app);
+    app.browser.filter = "keep_".into();
+    app.browser.restypes.insert(ResType::MDL);
+    let mut h = harness(app, 1000.0, 680.0);
+    settle(&mut h);
+    choose_resource(&mut h, &names[0], 0, egui::Modifiers::NONE);
+    choose_resource(&mut h, &names[2], 0, egui::Modifiers::COMMAND);
+    h.get_by_label(&names[0]).click_secondary();
+    settle(&mut h);
+    if std::env::var_os("MG_SHOT").is_some() {
+        mg_testkit::gpu::hold();
+        h.render().unwrap().save(mg_testkit::test_output().join("selected-models.png")).unwrap();
+    }
+    h.get_by_label("Export Selected as Files…").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
+    for i in [0, 2] {
+        assert_eq!(std::fs::read(out.join(&names[i])).unwrap(), names[i].as_bytes());
+    }
+}
+
+/// The same model from three layers, in load order. Two of them
+/// deliberately have the same label in the exact-copy test.
+fn model_layers(out: &std::path::Path, labels: [&str; 3]) -> Option<Harness<'static, Moonglow>> {
+    let root = mg_testkit::nwn_root()?;
+    let mut app = game_app_with(
+        root,
+        None,
+        NoDialogs { folders: vec![out.to_owned(); 4], ..Default::default() },
+    );
+    let game = std::sync::Arc::get_mut(app.game.as_mut().unwrap()).unwrap();
+    for (i, label) in labels.into_iter().enumerate() {
+        let mut files = mg_resman::MemContainer::new();
+        files.insert(ResKey::parse("mg_copies", ResType::MDL).unwrap(), vec![i as u8]);
+        game.resman.add(5000, label, mg_resman::LayerClass::Erf, files);
+    }
+    app.browser.filter = "mg_copies".into();
+    show_resources(&mut app);
+    let mut h = harness(app, 1100.0, 720.0);
+    settle(&mut h);
+    Some(h)
+}
+
+#[test]
+fn resources_export_exact_layers_and_clear_the_range_on_refresh() {
+    let dir = mg_testkit::scratch_dir("ui-export-exact-layers");
+    let Some(mut h) = model_layers(&dir, ["top", "hak:same", "hak:same"]) else { return };
+    let name = "mg_copies.mdl";
+    h.get_by_label("Export 3 as Files…");
+    choose_resource(&mut h, name, 0, egui::Modifiers::NONE);
+    choose_resource(&mut h, name, 2, egui::Modifiers::SHIFT);
+    choose_resource(&mut h, name, 1, egui::Modifiers::CTRL);
+    let selected = |h: &Harness<'_, Moonglow>| {
+        h.get_all_by_label(name)
+            .map(|n| n.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&h), [true, false, true]);
+    choose_resource(&mut h, name, 2, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [false, true, true], "range from the row toggled off");
+    choose_resource(&mut h, name, 1, egui::Modifiers::COMMAND);
+    choose_resource(&mut h, name, 0, egui::Modifiers::COMMAND);
+    assert_eq!(selected(&h), [true, false, true]);
+    let menu = |h: &mut Harness<'_, Moonglow>| {
+        h.get_all_by_label(name).nth(2).unwrap().click_secondary();
+        settle(h);
+        h.get_by_label("2 files selected");
+        h.get_by_label("Export Selected as Files…").click();
+        settle(h);
+    };
+    menu(&mut h);
+    let top = dir.join(name);
+    let low = dir.join("hak_same").join(name);
+    assert_eq!(std::fs::read(&top).unwrap(), [0]);
+    assert_eq!(std::fs::read(&low).unwrap(), [2], "the selected layer, even with identical labels");
+    std::fs::write(&low, b"mine").unwrap();
+    std::fs::remove_file(&top).unwrap();
+    let sibling = low.with_added_extension("moonglow-tmp");
+    std::fs::write(&sibling, b"unrelated").unwrap();
+    menu(&mut h);
+    h.get_by_label("Files Already in the Folder");
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(!top.exists());
+    assert_eq!(std::fs::read(&low).unwrap(), b"mine");
+    menu(&mut h);
+    h.get_by_label_contains("Replace ").click();
+    settle(&mut h);
+    assert!(!top.exists(), "check the later file before writing the first one");
+    assert_eq!(std::fs::read(&sibling).unwrap(), b"unrelated");
+    assert_eq!(std::fs::read(&low).unwrap(), b"mine");
+    menu(&mut h);
+    h.get_by_label("Skip Those").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read(&top).unwrap(), [0]);
+    assert_eq!(std::fs::read(&sibling).unwrap(), b"unrelated");
+    assert_eq!(std::fs::read(&low).unwrap(), b"mine");
+
+    h.get_by_label("Refresh").click();
+    settle(&mut h);
+    choose_resource(&mut h, name, 2, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [false, false, true], "old anchor gone");
+    h.get_by_label("Overridden copies").click();
+    settle(&mut h);
+    h.get_by_label("Export 1 as Files…");
+    h.get_by_label("Overridden copies").click();
+    settle(&mut h);
+    choose_resource(&mut h, name, 0, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [true, false, false]);
+    h.state_mut().browser.filter = "mg_copie".into();
+    settle(&mut h);
+    choose_resource(&mut h, name, 1, egui::Modifiers::SHIFT);
+    assert_eq!(selected(&h), [false, true, false]);
+}
+
+#[test]
+fn resources_export_rejects_aliases_before_either_batch_writes() {
+    let dir = mg_testkit::scratch_dir("ui-export-aliases");
+    let Some(mut h) = model_layers(&dir, ["top", "hak:a.b", "hak:A_b"]) else { return };
+    let name = "mg_copies.mdl";
+    h.get_by_label("Export 3 as Files…").click();
+    settle(&mut h);
+    let conflicts = |h: &Harness<'_, Moonglow>| {
+        h.state()
+            .log
+            .entries
+            .iter()
+            .filter(|(_, msg)| {
+                msg.contains("hak:a.b")
+                    && msg.contains("hak:A_b")
+                    && msg.contains("No files were written")
+            })
+            .count()
+    };
+    assert_eq!(conflicts(&h), 1);
+    assert!(!dir.join(name).exists(), "the winner would have been written first");
+    choose_resource(&mut h, name, 0, egui::Modifiers::NONE);
+    choose_resource(&mut h, name, 2, egui::Modifiers::SHIFT);
+    h.get_all_by_label(name).next().unwrap().click_secondary();
+    settle(&mut h);
+    h.get_by_label("Export Selected as Files…").click();
+    settle(&mut h);
+    assert_eq!(conflicts(&h), 2);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
