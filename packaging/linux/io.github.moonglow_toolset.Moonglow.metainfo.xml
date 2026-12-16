@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.30.0" date="2026-12-16">
+      <description>
+        <p>In Resources, select individual files or a range and export them
+        together. Moonglow checks for conflicting file names before it
+        writes the files.</p>
+        <p>In plugin forms and panels, you can search lists with more than
+        30 choices. The creature Appearance list keeps its filter when
+        you close it. Use the arrow keys to try only the matches.</p>
+      </description>
+    </release>
     <release version="5.29.0" date="2026-12-16">
       <description>
         <p>Select one creature in the area view to see a line through its
