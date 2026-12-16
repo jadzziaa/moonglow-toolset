@@ -1,13 +1,13 @@
 {
-    "version": "5.28.0",
+    "version": "5.29.0",
     "description": "A module toolset for Neverwinter Nights: Enhanced Edition (the Aurora Toolset, rebuilt)",
     "homepage": "https://github.com/jadzziaa/moonglow-toolset",
     "license": "GPL-3.0-only",
     "notes": "Moonglow needs an installation of Neverwinter Nights: Enhanced Edition and reads the game's files from it.",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/jadzziaa/moonglow-toolset/releases/download/v5.28.0/Moonglow-5.28.0-windows-x64.zip",
-            "hash": "22970abc06782b7a744a851496b279d7c5f81f17dca17ee574fa16c8f20b83fa"
+            "url": "https://github.com/jadzziaa/moonglow-toolset/releases/download/v5.29.0/Moonglow-5.29.0-windows-x64.zip",
+            "hash": "2468b8ee4a3611df4708ac4d6f7fb9d4e0ff7e13a5bba1beeac6777170dba2dc"
         }
     },
     "bin": "mg.exe",
