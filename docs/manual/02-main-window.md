@@ -3,20 +3,23 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T11:54:14Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:26:02Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: resource-selection
+    resource: crates/mg-ui/src/browser.rs
+    title: Resource selection and file export
   - id: file-menu
-    resource: "crates/mg-ui/src/commands.rs, MENUS"
+    resource: crates/mg-ui/src/commands.rs, MENUS
   - id: desktop-editors
-    resource: "crates/mg-ui/src/desktop.rs, Window and Moonglow::desktop_frame"
+    resource: crates/mg-ui/src/desktop.rs, Window and Moonglow::desktop_frame
   - id: animation-focus
-    resource: "crates/mg-ui/src/area_view.rs, animates_now, and crates/mg-ui/src/model_view.rs"
+    resource: crates/mg-ui/src/area_view.rs, animates_now, and crates/mg-ui/src/model_view.rs
   - id: areas-divider
-    resource: "crates/mg-ui/src/tree.rs, tree_rows and well_handle"
+    resource: crates/mg-ui/src/tree.rs, tree_rows and well_handle
   - id: areas-tests
-    resource: "crates/mg-ui/tests/app/areas_height.rs"
+    resource: crates/mg-ui/tests/app/areas_height.rs
 ---
 
 # The main window
@@ -1964,17 +1967,29 @@ Viewer](#open-in-moonglow-viewer)). The right-click menu of a row starts
 with **Edit** for a resource of the module that opens in its editor. For
 everything else, it starts with **View**.
 
+To export just the models or other files you want, click the first
+row. Ctrl+click (Command+click on macOS) adds or removes a row.
+Shift+click selects a range in the order shown. Right-click one of the
+selected rows and choose **Export Selected as Files…**. The menu shows
+how many files you selected. **Save As…** still saves just the row you
+right-clicked. Changing the name or type filter, toggling **Overridden
+copies**, or refreshing the list clears the selection.
+
 The tab bar of the panel has two buttons:
 
 - **Export N as Files…** (an arrow out of a tray) writes all the listed
-  resources into a folder. It works when a type or part of a name narrows
+  resources into a folder, even if you selected only some of them.
+  The count includes the overridden copies shown. The game's own
+  `dialog.tlk` is excluded from both exports. Use the Talk Table tab
+  to export it. The button works when a type or part of a name narrows
   the list. Its tooltip says how many: "Write the 627 listed resources
   into a folder as files". With the whole load order listed, the tooltip
   says to narrow the list first.
 - **Refresh** reads the load order again.
 
-Files go out as they are. With **Models as text** checked, compiled models
-go out as the text that they compile from. Models as text is under
+Both export commands write the files as they are. With **Models as
+text** checked, compiled models go out as the text that they compile
+from. Models as text is under
 Overridden copies, and it shows when models are listed. If the folder has
 some of the files already, Moonglow asks first (**Replace N**, **Skip
 Those**, or **Cancel**). Moonglow writes the files while a window shows
@@ -2116,10 +2131,13 @@ can do these things with an overridden copy:
 
 With **Overridden copies** unchecked, the list shows only the copy that
 the game reads. **Export N as Files…** writes the copies that the game
-reads into the folder that you choose. It writes each overridden copy
-that is listed into a folder of its layer under that folder
-(`hak_low/portraits.2da`). `mg which NAME.EXT --module MODULE` says the
-same on the command line.
+reads into the folder that you choose. Each listed overridden copy goes
+into its layer's subfolder (`hak_low/portraits.2da`). **Export Selected
+as Files…** uses the same folders for the copies you select. If two
+files would have the same path, even with different capitalization,
+Moonglow stops before writing any files. Export those copies separately
+into different folders. On the command line, `mg which NAME.EXT
+--module MODULE` lists the copies in load order.
 
 The **Name** field has the keys of the side panes:
 
