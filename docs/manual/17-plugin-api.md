@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:07:37Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:21:47Z }
 ---
 
 # Plugin API reference
@@ -313,6 +313,10 @@ field to another value:
 - text, when the user leaves the field (or presses Enter);
 - a number, when the user releases it;
 - a check or a choice, at once.
+
+Typing in the [Filter field](#ctxlog-ctxprogress-ctxui) of a choice
+does not run its command. The command runs when the user selects a
+different option.
 
 The command runs as the command of a button does, on what was selected
 when the user began to use the field. It is one step of Undo. The
@@ -890,6 +894,16 @@ A form's **field** is a table:
 | `min`, `max` | The limits of a number. What the field starts with is held to them. If you give no `default` and a `min` above 0, the field starts at its `min`. |
 | `choices` | The options of a choice. A choice needs them. Each option is text, or (since API 0.9) `{ text = "Crimson", color = "#a01010" }`. That is its text, with a swatch of that color drawn before it, in the list and in the box. The choice's value is the text chosen. A choice can have at most 2,000 options, each of at most 1,000 characters. Moonglow refuses a choice with more options, or with a longer option. |
 | `variable` | For a color (API 0.8): the name of a string variable. While the user picks the color (while its picker is open), Moonglow draws in the area the placed objects that the command was run on, with that variable set to the color. It draws them as the picker of the Variables page does (The Domains of Dread's `tdod_tint`). The field sets nothing. The plugin sets what it chose when the form comes back. |
+
+In a form or a panel, a choice with more than 30 options has a **Filter**
+field. This includes choices with color swatches. Type any part of the
+displayed text. For example, `hz_ogre` finds `Ogre Chief (hz_ogre)`.
+The filter ignores case and accents.
+
+Press Enter to select the first match. To select a different match,
+use the arrow keys and press Enter. Escape clears the filter. With the
+filter empty, Escape closes the list. The plugin receives the full text
+of the selected option.
 
 A color's value is `"#rrggbb"`, in lower case. It is the color that the
 swatch's picker (the picker that the Properties windows have) was left

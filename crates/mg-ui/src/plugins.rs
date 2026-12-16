@@ -2684,7 +2684,8 @@ pub(crate) fn field_widget(
         FieldKind::Choice { choices, .. } => {
             let mut chosen = value.as_str().unwrap_or_default().to_string();
             let was = chosen.clone();
-            choice_box(ui, &mut chosen, choices);
+            let r = choice_box(ui, &mut chosen, choices);
+            drawn.editing = egui::Popup::is_id_open(ui.ctx(), r.id.with("popup"));
             drawn.set = chosen != was;
             *value = serde_json::json!(chosen);
         }
@@ -2723,55 +2724,60 @@ const SWATCH_ROOM: f32 = SWATCH + 6.0;
 
 /// A choice's dropdown: its options' texts, each with its swatch where it
 /// has a color (API 0.9), in the list and in the box.
-fn choice_box(ui: &mut egui::Ui, chosen: &mut String, choices: &[mg_plugin::Choice]) {
-    // (The options' texts are read where they are, none copied: a choice
-    // may have `mg_plugin::MAX_CHOICES` of them, and a panel's is drawn
-    // every frame.)
-    if choices.iter().all(|c| c.color.is_none()) {
-        let places: Vec<usize> = (0..choices.len()).collect();
-        let was = choices.iter().position(|c| c.text == *chosen).unwrap_or(usize::MAX);
-        let mut at = was;
-        crate::widgets::dropdown("choice").selected_text(chosen.as_str()).show(
-            ui,
-            &mut at,
-            &places,
-            |i| choices[*i].text.as_str(),
-        );
-        if at != was
-            && let Some(c) = choices.get(at)
-        {
-            chosen.clone_from(&c.text);
+fn choice_box(
+    ui: &mut egui::Ui,
+    chosen: &mut String,
+    choices: &[mg_plugin::Choice],
+) -> egui::Response {
+    let swatches = choices.iter().any(|c| c.color.is_some());
+    // Leave room on plain rows too, so all the labels line up.
+    let label = |ui: &egui::Ui, text: &str| -> egui::WidgetText {
+        if !swatches {
+            return text.to_owned().into();
         }
-        return;
-    }
-    // (Every text after the room for a swatch, those without one too, so
-    // that they line up.)
-    let room = |ui: &egui::Ui, text: &str| -> egui::WidgetText {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let mut job = egui::text::LayoutJob::default();
         job.append(text, SWATCH_ROOM, egui::TextFormat::simple(font, egui::Color32::PLACEHOLDER));
         job.into()
     };
-    let color = |text: &str| choices.iter().find(|c| c.text == text).and_then(|c| c.color);
-    let r = crate::widgets::dropdown("choice").selected_text(room(ui, chosen)).show_with(
-        ui,
-        chosen,
-        || choices.iter().map(|c| c.text.clone()).collect(),
-        |ui, current| {
-            for c in choices {
-                let row = ui.selectable_label(*current == c.text, room(ui, &c.text));
-                if row.clicked() {
-                    current.clone_from(&c.text);
+    let row = |ui: &mut egui::Ui, c: &mg_plugin::Choice, selected: bool| {
+        let r = ui.selectable_label(selected, label(ui, &c.text));
+        if let Some(rgb) = c.color {
+            swatch(ui, r.rect, rgb);
+        }
+        r
+    };
+    // Keep indices while the list is open. Only the chosen text goes
+    // back to the plugin, never the filter or a position among matches.
+    let current = choices.iter().position(|c| c.text == *chosen);
+    let list = crate::widgets::dropdown("choice").selected_text(label(ui, chosen));
+    let (r, pick) = if choices.len() > crate::widgets::FILTERED_CHOICES {
+        list.show_filtered_choice(ui, choices, current, |c| &c.text, row)
+    } else {
+        let places = || (0..choices.len()).collect::<Vec<_>>();
+        let mut at = current.unwrap_or(usize::MAX);
+        let r = if swatches {
+            list.show_with(ui, &mut at, places, |ui, at| {
+                for (i, c) in choices.iter().enumerate() {
+                    if row(ui, c, i == *at).clicked() {
+                        *at = i;
+                    }
                 }
-                if let Some(rgb) = c.color {
-                    swatch(ui, row.rect, rgb);
-                }
-            }
-        },
-    );
-    if let Some(rgb) = color(chosen) {
+            })
+        } else {
+            list.show(ui, &mut at, &places(), |i| choices[*i].text.as_str())
+        };
+        (r, Some(at))
+    };
+    if let Some(rgb) = current.and_then(|i| choices[i].color) {
         swatch(ui, r.rect, rgb);
     }
+    if pick != current
+        && let Some(c) = pick.and_then(|i| choices.get(i))
+    {
+        chosen.clone_from(&c.text);
+    }
+    r
 }
 
 /// A choice's swatch, at the left of a row (or of the box) `rect`, in the

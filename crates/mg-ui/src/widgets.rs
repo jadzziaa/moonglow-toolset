@@ -5829,6 +5829,9 @@ fn cancelled(ui: &Ui, clicked: bool) -> bool {
     // `should_close` reads it.)
     let modal_escape = || {
         ui.ctx().memory(|m| m.top_modal_layer()) == Some(layer)
+            // A dropdown in the body can already have closed on this
+            // Escape. It must not also cancel the form at its footer.
+            && !escape_closes_a_popup(ui.ctx())
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     };
@@ -6830,6 +6833,54 @@ impl Dropdown {
         r
     }
 
+    /// One choice from a long list. When closed, the arrows still pick
+    /// directly. In the open list the keys move a cursor among matches
+    /// until a click or Enter confirms one. Return the original index.
+    pub(crate) fn show_filtered_choice<T>(
+        mut self,
+        ui: &mut Ui,
+        options: &[T],
+        current: Option<usize>,
+        name: impl Fn(&T) -> &str,
+        row: impl Fn(&mut Ui, &T, bool) -> egui::Response,
+    ) -> (egui::Response, Option<usize>) {
+        let mut pick = None;
+        // One long option must not push the clear button or the
+        // dropdown arrow off the screen. Still search the whole label.
+        let room = ui.available_width();
+        self.combo = self.combo.truncate();
+        let r = self.filtered(true).menu(ui, false, |ui, keys| {
+            let most = (ui.ctx().content_rect().width() - 40.0).min(ui.spacing().menu_width);
+            ui.set_max_width(most.max(ui.available_width()));
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            for (i, option) in options.iter().enumerate() {
+                if keys.shows(name(option)) {
+                    let r = row(ui, option, current == Some(i));
+                    if keys.row(&r) || r.clicked() {
+                        pick = Some(i);
+                    }
+                    if r.rect.width() >= most {
+                        r.on_hover_text(name(option));
+                    }
+                }
+            }
+        });
+        if pick.is_some() {
+            r.request_focus();
+        } else if r.has_focus()
+            && !egui::ComboBox::is_open(ui.ctx(), r.id)
+            && let Some(by) = crate::list_keys::take_move(ui)
+        {
+            let page = crate::list_keys::page_rows(ROWS_HEIGHT, mg_uikit::row_pitch(ui));
+            pick = crate::list_keys::step(current, options.len(), by, page);
+        }
+        let r = match current.and_then(|i| options.get(i)) {
+            Some(c) if r.rect.width() >= room => r.on_hover_text(name(c)),
+            _ => r,
+        };
+        (r, pick)
+    }
+
     /// A dropdown of commands (Add hak…) or of
     /// ticks (the 2DA editor's flags), not one choice: once its box is
     /// clicked or reached with Tab, Up and Down open it and move a cursor
@@ -6841,13 +6892,25 @@ impl Dropdown {
         ui: &mut Ui,
         contents: impl FnOnce(&mut Ui, &mut MenuKeys),
     ) -> egui::Response {
+        self.menu(ui, true, contents)
+    }
+
+    fn menu(
+        self,
+        ui: &mut Ui,
+        open_on_arrows: bool,
+        contents: impl FnOnce(&mut Ui, &mut MenuKeys),
+    ) -> egui::Response {
         let state_id = ui.make_persistent_id(("menu-keys", self.salt));
         let mut state: MenuState = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
         let focused = state.button.is_some_and(|b| ui.memory(|m| m.has_focus(b)));
         let popup = state.button.map(|b| b.with("popup"));
         let open = popup.is_some_and(|p| egui::Popup::is_id_open(ui.ctx(), p));
         let mut pressed = None;
-        if focused && let Some(popup) = popup {
+        if focused
+            && (open || open_on_arrows)
+            && let Some(popup) = popup
+        {
             let none = egui::Modifiers::NONE;
             let key = |k| ui.input_mut(|i| i.consume_key(none, k));
             let last = state.rows.saturating_sub(1);
@@ -6883,6 +6946,7 @@ impl Dropdown {
             true => ui.data(|d| d.get_temp(filter_id)).unwrap_or_default(),
             false => String::new(),
         };
+        let before = filter.clone();
         // (Letters typed while the rows or buttons have focus go to the filter field.)
         if self.filtered && open && !ui.memory(|m| m.has_focus(field_id)) {
             if !filter.is_empty()
@@ -6945,7 +7009,6 @@ impl Dropdown {
                 if !open && keys.cursor.is_none() {
                     ui.memory_mut(|m| m.request_focus(field_id));
                 }
-                let before = filter.clone();
                 let searched =
                     SearchField::new(field_id, &mut filter).hint("Filter").down().show(ui);
                 let entered =
@@ -6962,11 +7025,13 @@ impl Dropdown {
                     None if entered => keys.pressed = Some(keys.cursor.unwrap_or(0)),
                     None => {}
                 }
+                let mut area = egui::ScrollArea::vertical().max_height(ROWS_HEIGHT);
                 if filter != before {
                     keys.cursor = None;
                     keys.filter = mg_core::text::Needle::new(&filter);
+                    area = area.vertical_scroll_offset(0.0);
                 }
-                egui::ScrollArea::vertical().max_height(ROWS_HEIGHT).show(ui, |ui| {
+                area.show(ui, |ui| {
                     contents(ui, &mut keys);
                     if keys.rows == 0 {
                         ui.weak("Nothing matches the filter");

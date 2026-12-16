@@ -328,6 +328,22 @@ fn a_plugin_s_panel_is_drawn_once_after_edits_one_after_another() {
 /// `probe` whose code is `panel`, and a command `apply` that logs the
 /// field `n` and what it runs on), enabled, its panel open and drawn.
 fn probe_panel(name: &str, panel: &str) -> Option<Harness<'static, Moonglow>> {
+    let mut h = probe(
+        name,
+        panel,
+        r#"
+        local on = if ctx.selection[1] then ctx.selection[1].resource else "nothing"
+        ctx.log:info(`applied {ctx.values.n} on {on}`)
+    "#,
+    )?;
+    let tab = Tab::PluginPanel { plugin: "test.probe".into(), panel: "probe".into() };
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(tab));
+    settle(&mut h);
+    h.run_steps(3);
+    Some(h)
+}
+
+fn probe(name: &str, panel: &str, apply: &str) -> Option<Harness<'static, Moonglow>> {
     let (mut h, _) = plugin_harness(name, false)?;
     let dir = mg_testkit::scratch_dir(&format!("{name}-plugins"));
     let plugin = dir.join("probe");
@@ -339,20 +355,184 @@ fn probe_panel(name: &str, panel: &str) -> Option<Harness<'static, Moonglow>> {
     let code = format!(
         "local mg = require(\"@moonglow\")\n\
          mg.panel(\"probe\", function(ctx)\n{panel}\nend)\n\
-         mg.command(\"apply\", function(ctx)\n\
-             local on = if ctx.selection[1] then ctx.selection[1].resource else \"nothing\"\n\
-             ctx.log:info(`applied {{ctx.values.n}} on {{on}}`)\n\
-         end)\n"
+         mg.command(\"apply\", function(ctx)\n{apply}\nend)\n"
     );
     std::fs::write(plugin.join("main.luau"), code).unwrap();
     h.state_mut().plugin_dir = Some(dir);
     h.state_mut().load_plugins();
     h.state_mut().enable_plugin("test.probe", true);
-    let tab = Tab::PluginPanel { plugin: "test.probe".into(), panel: "probe".into() };
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(tab));
-    settle(&mut h);
-    h.run_steps(3);
     Some(h)
+}
+
+/// The last two choices in a full list. A search must not run the command
+/// as the old jump to the first matching name did.
+#[test]
+fn long_plugin_choices_in_a_panel_run_only_the_picked_command() {
+    let pictures = shot_dir("ui-plugin-choice-panel");
+    let _gpu = pictures.as_ref().map(|_| mg_testkit::gpu::hold());
+    let panel = r#"
+        local options = { "Wolf (nw_wolf)", "Ogre Mage (nw_ogremage)" }
+        for i = 3, 1998 do table.insert(options, `Guard {i}`) end
+        table.insert(options, "Ogre Scout (hz_ogre_s)")
+        table.insert(options, "Ogre Chief (hz_ogre)")
+        return { { type = "field", kind = "choice", id = "n", label = "Creature",
+                    choices = options, command = "apply" } }
+    "#;
+    let Some(mut h) = probe_panel("ui-plugin-long-panel", panel) else { return };
+    let wolf = "Wolf (nw_wolf)";
+    let chief = "Ogre Chief (hz_ogre)";
+    h.state_mut().palette.selected = Some(ResKey::parse("guard", ResType::UTC).unwrap());
+    h.get_by_value(wolf).click();
+    h.run_steps(5);
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("panel.png")).unwrap();
+    }
+    h.event(egui::Event::Text("ogre".into()));
+    h.run_steps(3);
+    assert!(!logged(&h, "applied"), "typing ran a command");
+    assert!(h.query_by_label("Guard 3").is_none(), "the rows narrow");
+    h.get_by_label("Ogre Mage (nw_ogremage)");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label("Guard 3");
+    h.event(egui::Event::Text("HZ_ogre".into()));
+    h.run_steps(4);
+    h.get_by_label(chief);
+    assert!(h.query_by_label("Ogre Mage (nw_ogremage)").is_none());
+    assert!(!logged(&h, "applied"));
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("filtered.png")).unwrap();
+    }
+    // The panel command belongs to the selection when the list opened.
+    h.state_mut().palette.selected = None;
+    for key in [egui::Key::ArrowDown, egui::Key::ArrowDown, egui::Key::Enter] {
+        h.key_press(key);
+        h.run_steps(3);
+    }
+    settle(&mut h);
+    h.get_by_value(chief);
+    assert!(logged(&h, "applied Ogre Chief (hz_ogre) on guard.utc"));
+    h.get_by_value(chief).click();
+    h.run_steps(4);
+    h.get_by_label("Guard 3");
+    h.event(egui::Event::Text("no such name".into()));
+    h.run_steps(3);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    h.get_by_label("Nothing matches the filter");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_value(chief);
+    assert!(h.query_by_label("Guard 3").is_none());
+    h.get_by_value(chief).click();
+    h.run_steps(3);
+    h.event(egui::Event::Text("chief".into()));
+    h.run_steps(3);
+    h.get_by_label(chief).click();
+    settle(&mut h);
+    assert_eq!(h.state().log.entries.iter().filter(|(_, m)| m.contains("applied ")).count(), 1);
+
+    // A mouse pick returns the keys to the box. Closed, its arrows
+    // step between options in the original list.
+    h.get_by_value(chief).click();
+    h.run_steps(3);
+    h.event(egui::Event::Text("nw_wolf".into()));
+    h.run_steps(3);
+    h.get_by_label(wolf).click();
+    settle(&mut h);
+    h.get_by_value(wolf);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.get_by_value("Ogre Mage (nw_ogremage)");
+    assert!(logged(&h, "applied Ogre Mage (nw_ogremage) on"));
+    assert!(h.query_by_label("Guard 3").is_none());
+}
+
+#[test]
+fn long_plugin_choices_fit_the_screen_but_search_and_send_the_whole_label() {
+    let panel = r#"
+        local options = { "Wolf" }
+        for i = 2, 30 do table.insert(options, `Guard {i}`) end
+        table.insert(options, string.rep("X", 986) .. "OGRE (hz_ogre)")
+        return { { type = "field", kind = "choice", id = "n", label = "Creature",
+                    choices = options, command = "apply" } }
+    "#;
+    let Some(mut h) = probe_panel("ui-plugin-long-label", panel) else { return };
+    let whole = format!("{}OGRE (hz_ogre)", "X".repeat(986));
+    let screen = h.ctx.content_rect();
+    h.get_by_value("Wolf").click();
+    h.run_steps(4);
+    h.event(egui::Event::Text("hz_ogre".into()));
+    h.run_steps(4);
+    assert!(h.get_all_by_value("hz_ogre").all(|n| screen.contains_rect(n.rect())));
+    assert!(screen.contains_rect(h.get_by_label(&whole).rect()));
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(logged(&h, &format!("applied {whole} on")));
+    assert!(screen.contains_rect(h.get_by_value(&whole).rect()));
+}
+
+/// The cutoff applies to plain and swatched choices alike. Enter in
+/// Filter picks the row, leaving the form for the user to confirm.
+#[test]
+fn long_plugin_choices_in_a_form_keep_their_swatches_and_return_the_whole_text() {
+    let pictures = shot_dir("ui-plugin-choice-form");
+    let _gpu = pictures.as_ref().map(|_| mg_testkit::gpu::hold());
+    let command = r##"
+        local plain = { "Slate" }
+        for i = 2, 30 do table.insert(plain, `Gray {i}`) end
+        local paints = { "No tint", { text = "Azure blue", color = "#4288c8" } }
+        for i = 3, 30 do table.insert(paints, `Blue {i}`) end
+        table.insert(paints, { text = "Café brown (tn_coffee)", color = "#804030" })
+        local answer = ctx.ui:form({ title = "Paint", fields = {
+            { id = "base", label = "Base", type = "choice", choices = plain },
+            { id = "tint", label = "Tint", type = "choice", choices = paints },
+        } })
+        if answer then ctx.log:info(`painted {answer.base} with {answer.tint}`) end
+    "##;
+    let Some(mut h) = probe("ui-plugin-long-form", "return {}", command) else { return };
+    h.state_mut().background_jobs = true;
+    h.state_mut().run_plugin_command("test.probe", "apply");
+    until(&mut h, "the choice form", |h| h.query_by_value("Slate").is_some());
+    h.run_steps(5);
+    h.get_by_value("Slate").click();
+    h.run_steps(4);
+    h.event(egui::Event::Text("Gr".into()));
+    h.run_steps(3);
+    h.get_by_value("Gray 2");
+    h.get_by_label("Slate");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_value("No tint").click();
+    h.run_steps(5);
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("form.png")).unwrap();
+    }
+    h.event(egui::Event::Text("CAFE".into()));
+    h.run_steps(4);
+    h.get_by_label("Café brown (tn_coffee)");
+    assert!(h.query_by_label("Blue 3").is_none());
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("filtered.png")).unwrap();
+    }
+    // Clear, then close the list. Neither key cancels the form.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label("Blue 3");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_value("No tint").click();
+    h.run_steps(4);
+    h.event(egui::Event::Text("coffee".into()));
+    h.run_steps(3);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    h.get_by_value("Café brown (tn_coffee)");
+    h.get_by_label("OK").click();
+    until(&mut h, "the form's answer", |h| !h.state().busy());
+    assert!(logged(&h, "painted Gray 2 with Café brown (tn_coffee)"));
 }
 
 /// A panel's number field given no value, with a `min` above 0, is drawn
