@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+* **Added** a filter that stays on [creature Appearance](manual/05-blueprints.md#creatures) after the list closes. Use the arrow keys to try just the matches or click **×** to clear the filter.
+
 * **Added** [numbered waypoint routes](manual/04-areas.md#selecting-and-arranging-objects) (#72). Select one creature to see a line to its waypoints in this area, in tag order up to the first gap.
 
 * **Fixed** [script highlighting](manual/07-scripts.md#the-script-editor) for `effect` and the seven other NWScript engine types. They now use the same Keyword color as `int` and `object`.

@@ -1948,6 +1948,11 @@ fn a_dropdown_s_filter_field_can_be_typed_in() {
     h.run();
     assert_ne!(field(&mut h, &key).integer("Appearance"), Some(before));
     assert!(h.query(egui_kittest::kittest::by().predicate(hint)).is_none(), "closed");
+    // A placeable still opens with the whole list.
+    assert!(h.query_by_label("Clear Appearance Filter").is_none());
+    click_pos(&h, at);
+    settle(&mut h);
+    h.get(egui_kittest::kittest::by().predicate(list_filter));
 }
 
 /// A list opened in the raw fields view lays out the items in sight and

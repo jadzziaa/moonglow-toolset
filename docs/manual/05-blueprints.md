@@ -3,10 +3,12 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:07:37Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:21:52Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - { id: choices, resource: crates/mg-ui/src/widgets.rs }
+  - { id: form, resource: crates/mg-ui/src/blueprint/mod.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
   - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
 ---
@@ -1843,6 +1845,17 @@ point for each level when it opens. A wizard of level 30 with 20 base
 hit points gets 30, and the rating changes. Moonglow does not change
 the hit points. Thus, for such a creature, Aurora's **Calculated**
 value is different until you give the creature the same hit points.
+
+On **Basic**, the **Appearance** dropdown keeps its filter when you
+close the list. For example, type `minot`, choose **Minotaur**, then
+press Down to try **Minotaur, Chieftain**. With the box in focus, Up,
+Down, Page Up, Page Down, Home, and End use only the matches. If
+nothing matches, the keys leave the appearance alone.
+
+Click **×** beside the filter text to see all appearances again.
+Filtering and clearing the filter leave the creature unchanged.
+The filter belongs to this form and this creature or group of
+creatures. It also works on placed creatures in **Properties**.
 
 **Tools › Options › General › Set a creature's portrait with its
 appearance** is off unless you turn it on. When it is on, an appearance

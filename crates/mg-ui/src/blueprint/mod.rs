@@ -2676,6 +2676,7 @@ impl Form<'_> {
         let choices: crate::widgets::ChoiceRows<'c> = choices.into();
         let current = self.int(label);
         let id = self.id(label);
+        let workspace = self.app.ws.as_ref().map(mg_edit::Workspace::identity);
         let app = &mut *self.app;
         let mut shown = about.map(|about| move |ui: &mut Ui, row| about(app, ui, row));
         let mut list = crate::widgets::row_choice(id, choices, current).width(fit(ui, 220.0));
@@ -2685,7 +2686,27 @@ impl Form<'_> {
         if let Some(shown) = shown.as_mut() {
             list = list.about(shown);
         }
-        if let Some(v) = list.show(ui) {
+        let pick = if label == "Appearance_Type" {
+            // The field id follows the primary object and distinguishes a
+            // Properties panel from a window. The rest of a selection can
+            // change without changing its first creature.
+            type Filter = (u64, crate::widgets::Also, String);
+            let state = id.with(("appearance-filter", workspace));
+            let now = ui.ctx().cumulative_frame_nr();
+            let mut query = ui
+                .data_mut(|d| d.remove_temp::<Filter>(state))
+                .filter(|(seen, also, _)| now.saturating_sub(*seen) <= 1 && *also == self.also)
+                .map(|(_, _, q)| q)
+                .unwrap_or_default();
+            let picked = list.show_retaining(ui, &mut query);
+            if !query.is_empty() {
+                ui.data_mut(|d| d.insert_temp(state, (now, self.also.clone(), query)));
+            }
+            picked
+        } else {
+            list.show(ui)
+        };
+        if let Some(v) = pick {
             self.set_int(what, label, v, default);
         }
     }

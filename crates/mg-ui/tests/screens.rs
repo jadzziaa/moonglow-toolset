@@ -3709,6 +3709,40 @@ fn creature_appearance_pictures() {
     shoot(&mut h, &dir, "appearance-gallery-creature");
 }
 
+#[test]
+#[ignore]
+fn creature_filtered_appearance() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let size = egui::vec2(1200.0, 800.0);
+    let mut h = pictured_blueprint(&root, &dir, ("nw_bandit001", ResType::UTC), "Basic", size);
+    h.run();
+    let open = |h: &mut Harness<'_, Moonglow>| {
+        let y = h.get_by_label("Gallery…").rect().center().y;
+        h.get_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| (n.rect().center().y - y).abs() < 6.0)
+            .unwrap()
+            .click();
+        h.run();
+    };
+    open(&mut h);
+    let filter = egui_kittest::kittest::by().predicate(list_filter);
+    h.get(filter.clone()).click();
+    h.run();
+    h.get(filter).type_text("minot");
+    h.run();
+    shoot(&mut h, &dir, "creature-filter-open");
+    h.get_by_label("Minotaur").click();
+    h.run();
+    shoot(&mut h, &dir, "creature-filter-closed");
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    shoot(&mut h, &dir, "creature-filter-step");
+    open(&mut h);
+    shoot(&mut h, &dir, "creature-filter-reopened");
+}
+
 /// An armor and a cloak on the bodies of a human, a dwarf, a half-orc and
 /// a large human, the item's Appearance page with its Race and Phenotype
 /// and its Preview, with a part no body has too
