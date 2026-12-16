@@ -2308,7 +2308,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut style = ScriptStyle { font_size: 36, ..Default::default() };
         style.colors[3] = Some([12, 34, 56]);
-        let palette = Palette::new(&style, true, Color32::WHITE);
+        let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
         run(&ctx, |ui| {
             let mut laid = LaidOut::default();
             laid.begin(ui, &palette);

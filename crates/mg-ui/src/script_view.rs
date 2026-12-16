@@ -3835,7 +3835,7 @@ mod tests {
     fn engine_types_use_the_keyword_color_only_as_exact_identifiers() {
         let mut style = ScriptStyle::default();
         style.colors[3] = Some([12, 34, 56]);
-        let palette = Palette::new(&style, true, Color32::WHITE);
+        let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
         for (source, color) in [
             ("int", 3),
             ("effect", 3),
