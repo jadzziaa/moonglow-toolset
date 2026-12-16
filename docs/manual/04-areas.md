@@ -3,10 +3,13 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T06:50:17Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T07:26:30Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: waypoint-route
+    resource: crates/mg-ui/tests/app/waypoint_routes.rs
+    title: Selected creature and numbered waypoints in the area view
   - id: audio-preview
     resource: crates/mg-ui/src/area_props.rs
     title: Area Properties audio choices and previews
@@ -17,9 +20,9 @@ sources:
     resource: crates/mg-ui/src/paint_mode.rs
     title: Paint mode and Brush controls
   - id: dragging
-    resource: "crates/mg-ui/src/area_view.rs, Drag::Move and AreaView::moved_by"
+    resource: crates/mg-ui/src/area_view.rs, Drag::Move and AreaView::moved_by
   - id: edge-tests
-    resource: "crates/mg-ui/tests/app/drag_outside.rs"
+    resource: crates/mg-ui/tests/app/drag_outside.rs
 ---
 
 # Areas
@@ -1835,8 +1838,18 @@ Some of the items are these:
   is now (see [Build, verify and test](09-build-and-test.md)). **Test ›
   Test From Here, Choose Character** does the same through the game's
   character selection.
-- **Create Waypoint**: makes a waypoint where the object stands.
-  **Create Set…** (waypoints): names the selected waypoints `<name>_01`,
+- **Create Waypoint**: select one creature, right-click where you want
+  the waypoint, and choose **Create Waypoint**. For a creature tagged
+  `Guard`, Moonglow names the waypoints `WP_Guard_01`, `WP_Guard_02`,
+  and so on, using the first free number in the module.
+  - Select the creature alone to see a line from it through its numbered
+    waypoints in this area. Keep **Show Creatures** and **Show Waypoints**
+    on. The line uses the placed creature's tag, including capitalization.
+  - The line stops at the first missing number. If two waypoints have
+    the same tag, the first in the area's waypoint list wins.
+  - Use the line to check the order. It draws straight segments without
+    checking for obstacles. The creature's scripts decide how it walks.
+- **Create Set…** (waypoints): names the selected waypoints `<name>_01`,
   `<name>_02`…
 - **Levelup Wizard…** (creatures).
 - **Setup Store…**: sets up a creature or a placeable as a shopkeeper,

@@ -5282,6 +5282,7 @@ fn viewport(
         spawn_points: (!app.settings.no_spawn_markers)
             .then_some((f32::from(height) / 10.0, f32::from(width) / 10.0)),
         door_arrows: !app.settings.no_door_arrows,
+        walk_route: walk_route(app, view, shown),
         guides: alignment_guides(view, shown, ghost.as_ref(), ghost_box, &pasted, &paste_boxes),
         ghost_box,
         paste_boxes,
@@ -6130,6 +6131,8 @@ struct Marks {
     /// An arrow along each door's facing.
     door_arrows: bool,
     ghost_box: Option<(glam::Mat4, (Vec3, Vec3))>,
+    /// The selected creature and its numbered waypoints, in walk order.
+    walk_route: Vec<Vec3>,
     /// The alignment guides of what moves ([`alignment_guides`]).
     guides: Vec<guides::Guide>,
     /// Each copy being pasted: where its model stands and its box (none
@@ -6355,6 +6358,84 @@ fn alignment_guides(
     guides::find(&mover, others, tolerance, level)
 }
 
+/// Aurora matches the complete tag, including case. Compare the GIT bytes directly:
+/// different game-codepage tags can look identical after lossy UTF-8 decoding.
+/// A number beyond the list length cannot be reached without a gap.
+fn walk_indices(tag: &[u8], waypoints: &[mg_gff::Struct]) -> impl Iterator<Item = usize> {
+    let prefix = [b"WP_".as_slice(), tag, b"_"].concat();
+    let mut order = vec![None; waypoints.len()];
+    for (i, point) in waypoints.iter().enumerate() {
+        let Some(digits) =
+            point.string("Tag").and_then(|name| name.strip_prefix(prefix.as_slice()))
+        else {
+            continue;
+        };
+        // Only 01, 02, ... 09, 10, ... 99, 100, ... in the exact case.
+        if digits.len() < 2
+            || (digits.len() > 2 && digits[0] == b'0')
+            || !digits[0].is_ascii_digit()
+        {
+            continue;
+        }
+        if let Some(n) = std::str::from_utf8(digits).ok().and_then(|s| s.parse::<usize>().ok())
+            && (1..=order.len()).contains(&n)
+        {
+            // Aurora uses the first in the area's waypoint list for a duplicate.
+            order[n - 1].get_or_insert(i);
+        }
+    }
+    order.into_iter().map_while(std::convert::identity)
+}
+
+/// Take the positions from the model being shown, including an ongoing drag.
+fn walk_route(app: &Moonglow, view: &AreaView, shown: &AreaModel) -> Vec<Vec3> {
+    use ObjectKind::{Creature, Waypoint};
+    let [(Creature, index)] = *view.selection.as_slice() else { return Vec::new() };
+    if !view.show[Creature.index()] || !view.show[Waypoint.index()] {
+        return Vec::new();
+    }
+    let Some(git) = app.ws.as_ref().and_then(|ws| ws.loaded(&view.git())) else {
+        return Vec::new();
+    };
+    let Some(tag) =
+        git.root.list(Creature.list()).and_then(|l| l.get(index)).and_then(|c| c.string("Tag"))
+    else {
+        return Vec::new();
+    };
+    let Some(points) = git.root.list(Waypoint.list()) else { return Vec::new() };
+    let position = |k, i| view.place_in(shown, k, i).map(|at| shown.objects[at].position);
+    let Some(start) = position(Creature, index) else { return Vec::new() };
+    let mut route = Vec::new();
+    for i in walk_indices(tag, points) {
+        let Some(point) = position(Waypoint, i) else { break };
+        if route.is_empty() {
+            route.push(start);
+        }
+        route.push(point);
+    }
+    route
+}
+
+/// Draw the creature's numbered waypoints in order, under the edit handles.
+/// Project each leg separately. A point behind the camera can have a visible
+/// leg on either side of it, with no line between the two clipped ends.
+fn walk_guide(
+    canvas: &mut handles::Canvas,
+    rect: Rect,
+    route: &[Vec3],
+    segment: &dyn Fn(Vec3, Vec3) -> Option<[Pos2; 2]>,
+) {
+    for leg in route.windows(2) {
+        let Some([a, b]) = segment(leg[0], leg[1]) else { continue };
+        // The segment is already cut at the near plane. Keep a crossing
+        // even when both ends are outside. The area painter clips it.
+        let length_sq = a.distance_sq(b);
+        if length_sq.is_finite() && length_sq > 0.0 && rect.intersects(Rect::from_two_pos(a, b)) {
+            canvas.path(vec![a, b], false, 1.25, Color32::from_gray(230), 1.0, handles::Lay::Back);
+        }
+    }
+}
+
 /// The alignment guides over the view, in `color` over the handles' dark
 /// edge (under the handles): an edge's or a middle's line through both
 /// boxes, with a dot at each end of the other's edge; a level mark a
@@ -6443,6 +6524,7 @@ fn overlays(
         let (a, b) = mg_area::pick::clip_segment(camera, a, b, camera.near)?;
         Some([to_screen.at(a)?, to_screen.at(b)?])
     };
+    walk_guide(&mut canvas, view.rect, &marks.walk_route, &segment);
     let line = |a: Vec3, b: Vec3, stroke: Stroke| {
         if let Some(points) = segment(a, b) {
             painter.line_segment(points, stroke);
@@ -11489,6 +11571,97 @@ fn clock_of(seconds: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn walk_indices_follow_numbering_across_both_decimal_boundaries() {
+        let points: Vec<_> = (1..=101)
+            .rev()
+            .map(|n| {
+                mg_module::instances::walk_waypoint(
+                    format!("WP_Gate_Guard_{n:02}").as_bytes(),
+                    [0.; 3],
+                )
+            })
+            .collect();
+        assert!(super::walk_indices(b"Gate_Guard", &points).eq((0..101).rev()));
+        assert!(super::walk_indices(b"Gate", &points).next().is_none());
+        assert!(super::walk_indices(b"Gate_Guard", &points[..100]).next().is_none());
+    }
+
+    #[test]
+    fn walk_indices_require_a_continuous_set_and_exact_game_bytes() {
+        let tags: &[&[u8]] = &[
+            b"WP_G\xe9_02",
+            b"WN_G\xe9_01",
+            b"WP_G\xe8_01",
+            b"WP_G\xe9_01",
+            b"WP_G\xe9_00",
+            b"WP_G\xe9_3",
+            b"WP_G\xe9_003",
+            b"WP_G\xe9_+3",
+            b"WP_G\xe9_04",
+            b"WP_G\xe9_03x",
+            b"WP_G\xe9_99999999999999999999999",
+        ];
+        let points: Vec<_> =
+            tags.iter().map(|t| mg_module::instances::walk_waypoint(t, [0.; 3])).collect();
+        assert!(super::walk_indices(b"G\xe9", &points).eq([3, 0]));
+    }
+
+    #[test]
+    fn walk_indices_take_the_first_exact_match_in_list_order() {
+        let tags = ["wp_Scout_01", "WP_scout_01", "WP_Scout_01", "WP_Scout_01", "WP_SCOUT_02"];
+        let points: Vec<_> = tags
+            .iter()
+            .map(|t| mg_module::instances::walk_waypoint(t.as_bytes(), [0.; 3]))
+            .collect();
+        assert!(super::walk_indices(b"Scout", &points).eq([2]));
+        assert!(super::walk_indices(b"scout", &points).eq([1]));
+        assert!(super::walk_indices(b"SCOUT", &points).next().is_none());
+    }
+
+    #[test]
+    fn walk_guide_keeps_crossings_and_leaves_separate_legs_apart() {
+        let rect = Rect::from_min_max(egui::pos2(10.0, 10.0), egui::pos2(110.0, 110.0));
+        let p = |x, y| Vec3::new(x, y, 0.0);
+        let route = [
+            p(0.0, 30.0),
+            p(130.0, 30.0), // crosses the view with neither endpoint inside
+            p(130.0, 60.0), // outside
+            p(50.0, 60.0),
+            p(50.0, 60.0), // coincident
+            p(f32::NAN, 50.0),
+            p(60.0, 90.0),
+            p(80.0, 90.0),
+        ];
+        let mut out = egui::Context::default().run_ui(Default::default(), |ui| {
+            let mut canvas = handles::Canvas::new(Color32::BLACK);
+            walk_guide(&mut canvas, rect, &route, &|a, b| {
+                Some([egui::pos2(a.x, a.y), egui::pos2(b.x, b.y)])
+            });
+            canvas.paint(&ui.painter_at(rect));
+        });
+        out.textures_delta.clear();
+        let lines: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Path(path) if path.stroke.width == 1.25 => {
+                    Some(path.points.as_slice())
+                }
+                _ => None,
+            })
+            .collect();
+        use egui::pos2;
+        assert_eq!(
+            lines,
+            [
+                [pos2(0.0, 30.0), pos2(130.0, 30.0)],
+                [pos2(130.0, 60.0), pos2(50.0, 60.0)],
+                [pos2(60.0, 90.0), pos2(80.0, 90.0)],
+            ]
+        );
+    }
+
     #[test]
     fn the_position_line_is_afloat_only_while_a_placeable_is_to_be_placed() {
         use super::{ObjectKind as K, readout_afloat};

@@ -12,8 +12,8 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("area_grass.rs", 1, "the light ground behind a grass texture's tufts (a picture)"),
     (
         "area_view.rs",
-        48,
-        "outlines (an encounter's own color too, a trap's the game's red), kind colors and labels drawn over the 3D view",
+        50,
+        "outlines (an encounter's own color too, a trap's the game's red), kind colors, labels and the pale waypoint guide over the 3D view, plus the guide test's black edge",
     ),
     (
         "area_view/bar.rs",

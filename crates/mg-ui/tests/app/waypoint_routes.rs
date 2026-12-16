@@ -70,6 +70,7 @@ fn edit(
         value: Some(value),
     };
     h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new(label, vec![edit])));
+    h.run_steps(1);
     settle(h);
 }
 
@@ -112,10 +113,16 @@ fn selected_creatures_numbered_waypoints() {
     view.show[Creature.index()] = false;
     settle(&mut h);
     assert_eq!(legs(&h, area), [false; 3], "hidden creature");
-    h.state_mut().area_views.get_mut(&area).unwrap().show[Creature.index()] = true;
+    let view = h.state_mut().area_views.get_mut(&area).unwrap();
+    view.show[Creature.index()] = true;
+    view.selection = vec![(Creature, 0)];
+    settle(&mut h);
+    assert_eq!(legs(&h, area), [true; 3], "reselected");
     assert_eq!(h.state().ws.as_ref().unwrap().revision(), rev);
 
     edit(&mut h, area, Waypoint, 1, "XPosition", Value::Float(20.0));
+    let model = h.state().area_views[&area].model.as_ref().unwrap();
+    assert_eq!(model.object(Waypoint, 1).unwrap().position.x, 20.0);
     assert_eq!(legs(&h, area), [true; 3], "follows a move");
     edit(&mut h, area, Waypoint, 2, "Tag", Value::String(b"elsewhere".to_vec()));
     picture(&mut h, "gap");
