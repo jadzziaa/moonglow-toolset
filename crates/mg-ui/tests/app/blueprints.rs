@@ -296,26 +296,104 @@ fn a_creature_s_appearance_list_shows_it_in_the_appearance() {
     assert_eq!(h.state().thumbnails.creature_pictures().1, 0, "drawn with something to draw");
 }
 
+fn appearance_combo<'a>(h: &'a Harness<'_, Moonglow>) -> egui_kittest::Node<'a> {
+    let y = h.get_by_label("Gallery…").rect().center().y;
+    h.get_all_by_role(egui::accesskit::Role::ComboBox)
+        .find(|n| (n.rect().center().y - y).abs() < 6.0)
+        .expect("the Appearance dropdown")
+}
+
 /// Picks appearance `name` in a creature's Basic page's Appearance
 /// dropdown (the one beside Gallery…).
 fn pick_appearance(h: &mut Harness<'_, Moonglow>, name: &str) {
-    let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
-    let line = h.get_by_label("Gallery…").rect().center().y;
-    let at = h
-        .query_all(combo)
-        .map(|n| n.rect().center())
-        .find(|c| (c.y - line).abs() < 6.0)
-        .expect("the Appearance dropdown");
-    h.hover_at(at);
-    press(h, at, true, egui::Modifiers::NONE);
-    press(h, at, false, egui::Modifiers::NONE);
-    h.run();
-    type_into_hint(h, "Filter", name);
+    appearance_combo(h).click();
+    settle(h);
+    if h.query_by_label("Clear Appearance Filter").is_none() {
+        type_into_hint(h, "Filter", name);
+    }
     let row = h.get_by_label(name).rect().center();
     h.hover_at(row);
     press(h, row, true, egui::Modifiers::NONE);
     press(h, row, false, egui::Modifiers::NONE);
     h.run();
+}
+
+#[test]
+fn appearance_filter_stays_on_the_creature_after_a_pick() {
+    let Some((mut h, key)) = blueprint_harness("nw_bandit001", "utc_filter", ResType::UTC) else {
+        return;
+    };
+    settle(&mut h);
+    pick_appearance(&mut h, "Minotaur");
+    assert_eq!(field(&mut h, &key).integer("Appearance_Type"), Some(120));
+    h.get_by_label("Clear Appearance Filter");
+    use egui::Key::*;
+    for (key, expected) in [
+        (ArrowDown, "Minotaur, Chieftain"),
+        (PageDown, "Minotaur, Shaman"),
+        (End, "Minotaur, Shaman"),
+        (Home, "Minotaur"),
+        (PageUp, "Minotaur"),
+        (ArrowUp, "Minotaur"),
+    ] {
+        h.key_press(key);
+        settle(&mut h);
+        assert_eq!(
+            appearance_combo(&h).accesskit_node().value().as_deref(),
+            Some(expected),
+            "{key:?}"
+        );
+    }
+    appearance_combo(&h).click();
+    settle(&mut h);
+    let filter =
+        egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput).value("Minotaur");
+    h.get(filter).click();
+    settle(&mut h);
+    let filter = egui_kittest::kittest::by().predicate(list_filter);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.get(filter.clone()).accesskit_node().value().unwrap_or_default().is_empty());
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query(filter).is_none());
+    assert!(h.query_by_label("Clear Appearance Filter").is_none());
+    h.get_by_label("Gallery…");
+}
+
+#[test]
+fn appearance_filter_closing_without_a_pick_and_clearing_make_no_edit() {
+    let Some((mut h, key)) = blueprint_harness("nw_bandit001", "utc_no_match", ResType::UTC) else {
+        return;
+    };
+    settle(&mut h);
+    let revision = h.state().ws.as_ref().unwrap().revision();
+    appearance_combo(&h).click();
+    settle(&mut h);
+    type_into_hint(&mut h, "Filter", "no such appearance xyz");
+    // Click away into another field. Its keys stay there.
+    let tag =
+        egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput).value("NW_BANDIT001");
+    h.get(tag.clone()).click();
+    settle(&mut h);
+    h.key_press(egui::Key::End);
+    settle(&mut h);
+    assert!(h.get(tag).is_focused());
+    appearance_combo(&h).focus();
+    settle(&mut h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::End);
+    settle(&mut h);
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision);
+    h.get_by_label("Clear Appearance Filter").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Clear Appearance Filter").is_none());
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision);
+    let original = field(&mut h, &key).integer("Appearance_Type");
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    assert_ne!(field(&mut h, &key).integer("Appearance_Type"), original);
 }
 
 /// Options › General › Set a creature's portrait with its appearance: a
