@@ -1074,7 +1074,7 @@ fn fingerprint(text: &str, start: usize, end: usize, tokens: &[Token]) -> u64 {
     let mut colors: u64 = 0xcbf2_9ce4_8422_2325;
     for t in tokens {
         let (a, b) = (t.span.start - start, t.span.end - start);
-        let piece = element(t.kind) as u64 | (a as u64) << 8 | (b as u64) << 36;
+        let piece = element(text, t) as u64 | (a as u64) << 8 | (b as u64) << 36;
         colors = (colors ^ piece).wrapping_mul(0x0000_0100_0000_01b3);
     }
     egui::epaint::util::hash((&text[start..end], colors))
@@ -1091,7 +1091,7 @@ fn line_job(
 ) -> LayoutJob {
     let mut job = LayoutJob::default();
     for t in tokens.iter().filter(|t| t.span.end > t.span.start) {
-        let color = palette.colors[element(t.kind)];
+        let color = palette.colors[element(text, t)];
         job.append(&text[t.span.clone()], 0.0, palette.format(color));
     }
     // (An empty line: the height of its font. An empty text has no
@@ -1114,7 +1114,7 @@ fn piece_job(
     for t in tokens {
         let (a, b) = (t.span.start.max(from), t.span.end.min(to));
         if a < b {
-            job.append(&text[a..b], 0.0, palette.format(palette.colors[element(t.kind)]));
+            job.append(&text[a..b], 0.0, palette.format(palette.colors[element(text, t)]));
         }
     }
     palette.pitched(job)
@@ -2229,6 +2229,7 @@ mod tests {
             "\n",
             "\n\n",
             "void main() {}",
+            "effect e; /* event\nlocation */ talent t; itemproperty ip; sqlquery q; cassowary c; json j;",
             "void main()\n{\n}\n",
             "void main()\n{\n}\n\n",
             "/* a block\n   over lines */ int n = 0x1F;\n// a comment\nstring s = r\"raw\nover\n\
@@ -2260,7 +2261,7 @@ mod tests {
             // (Pieces: element and span, empty ones left out.)
             let pieces = |tokens: &[Token], start: usize, end: usize| -> Vec<_> {
                 (tokens.iter())
-                    .map(|t| (element(t.kind), t.span.start.max(start), t.span.end.min(end)))
+                    .map(|t| (element(&text, t), t.span.start.max(start), t.span.end.min(end)))
                     .filter(|(_, a, b)| a < b)
                     .collect()
             };
@@ -2300,6 +2301,36 @@ mod tests {
         let data = rm.get_named("nwscript", mg_core::ResType::NSS).unwrap();
         let text = crate::text::to_editor(&String::from_utf8_lossy(&data)).0;
         same_as_whole(&egui::Context::default(), &text);
+    }
+
+    #[test]
+    fn engine_types_keep_their_color_across_wraps_and_incremental_edits() {
+        let ctx = egui::Context::default();
+        let mut style = ScriptStyle { font_size: 36, ..Default::default() };
+        style.colors[3] = Some([12, 34, 56]);
+        let palette = Palette::new(&style, true, Color32::WHITE);
+        run(&ctx, |ui| {
+            let mut laid = LaidOut::default();
+            laid.begin(ui, &palette);
+            laid.set_wrap(Some(LEAST_WRAP));
+            let name = "itemproperty";
+            let longer = "itempropertyX";
+            laid.sync_full(ui, name, 1, &palette);
+            let check = |laid: &mut LaidOut, ui: &Ui, text: &str, color| {
+                let g = laid.ensure_line(ui, text, 0, &palette);
+                assert!(g.rows.len() > 1);
+                for row in &g.rows {
+                    let vertices = &row.visuals.mesh.vertices;
+                    assert!(!vertices.is_empty());
+                    assert!(vertices.iter().all(|v| v.color == color), "{text}");
+                }
+            };
+            check(&mut laid, ui, name, palette.colors[3]);
+            laid.apply_edit(longer, name.len(), name.len(), longer.len(), 1, 2);
+            check(&mut laid, ui, longer, palette.colors[0]);
+            laid.apply_edit(name, name.len(), longer.len(), name.len(), 2, 3);
+            check(&mut laid, ui, name, palette.colors[3]);
+        });
     }
 
     /// Each edit lays out only the lines whose text or colors it changed,

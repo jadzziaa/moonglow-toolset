@@ -5292,7 +5292,25 @@ fn script_editor() {
     let mut info = mg_gff::Gff::new(*b"IFO ");
     info.root.set("Mod_Name", mg_gff::Value::String(b"x".to_vec()));
     m.set_info(&info).unwrap();
-    m.set(ResKey::parse("hello", ResType::NSS).unwrap(), b"void main()\n{\n\n}\n".to_vec());
+    let source = br#"void main()
+{
+    int nCount;
+    object oTarget;
+    string sLabel = "effect event";
+    // Engine types
+    effect eBonus;
+    event evSignal;
+    location lStart;
+    talent tSkill;
+    itemproperty ipBonus;
+    sqlquery qResults;
+    cassowary cState;
+    json jData;
+
+    int effectCount;
+}
+"#;
+    m.set(ResKey::parse("hello", ResType::NSS).unwrap(), source.to_vec());
     let path = dir.join("s.mod");
     m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
     let mut app =

@@ -2030,7 +2030,7 @@ fn script_style(ui: &mut Ui, style: &mut ScriptStyle) {
         let (indent_tabs, indent_width) = (style.indent_tabs, style.indent_width);
         *style = ScriptStyle { indent_tabs, indent_width, ..ScriptStyle::default() };
     }
-    let preview = "#include \"nw_i0_generic\"\n// A comment\nvoid main()\n{\n    int n = 12;\n    string s = \"text\";\n    object o = OBJECT_SELF; @\n}";
+    let preview = "#include \"nw_i0_generic\"\n// A comment\nvoid main()\n{\n    int n = 12;\n    string s = \"text\";\n    effect e;\n    object o = OBJECT_SELF; @\n}";
     let palette = Palette::for_ui(style, ui);
     let fill = palette.background.unwrap_or_else(|| ui.visuals().text_edit_bg_color());
     egui::Frame::group(ui.style()).fill(fill).show(ui, |ui| {

@@ -6,7 +6,7 @@ use mg_core::ResType;
 use mg_edit::{Command, Edit};
 use mg_resman::ResKey;
 use mg_script::Compiler;
-use mg_script::lex::{TokenKind, tokenize};
+use mg_script::lex::{Token, TokenKind, tokenize};
 use mg_uikit::Controls as _;
 
 use crate::menu::MenuGroup;
@@ -1088,12 +1088,29 @@ pub(crate) fn highlight_galley(
     ))
 }
 
-/// The element a token is coloured as.
-pub(crate) fn element(kind: TokenKind) -> usize {
-    match kind {
+/// Color the whole token even when a wrapped row shows only part of it.
+/// The stock nwscript.nss ENGINE_STRUCTURE names stay identifiers in the
+/// lexer so Outline can still parse declarations with these types.
+pub(crate) fn element(text: &str, token: &Token) -> usize {
+    match token.kind {
         TokenKind::LineComment | TokenKind::BlockComment { .. } => 1,
         TokenKind::Directive => 2,
         TokenKind::Keyword => 3,
+        TokenKind::Ident
+            if matches!(
+                &text[token.span.clone()],
+                "effect"
+                    | "event"
+                    | "location"
+                    | "talent"
+                    | "itemproperty"
+                    | "sqlquery"
+                    | "cassowary"
+                    | "json"
+            ) =>
+        {
+            3
+        }
         TokenKind::Int | TokenKind::Float => 4,
         TokenKind::String { .. } | TokenKind::RawString { .. } | TokenKind::HashedString { .. } => {
             5
@@ -1108,7 +1125,7 @@ pub(crate) fn element(kind: TokenKind) -> usize {
 pub(crate) fn highlight(text: &str, palette: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
     for t in tokenize(text.as_bytes()) {
-        let c = palette.colors[element(t.kind)];
+        let c = palette.colors[element(text, &t)];
         // Tokens end on character boundaries except inside malformed UTF-8,
         // which the text (a String) cannot contain.
         job.append(&text[t.span], 0.0, palette.format(c));
@@ -3812,6 +3829,39 @@ mod tests {
         assert_eq!(at(3), None, "spaces alone");
         assert_eq!(at(4), Some("}"));
         assert_eq!(at(5), None, "past the end");
+    }
+
+    #[test]
+    fn engine_types_use_the_keyword_color_only_as_exact_identifiers() {
+        let mut style = ScriptStyle::default();
+        style.colors[3] = Some([12, 34, 56]);
+        let palette = Palette::new(&style, true, Color32::WHITE);
+        for (source, color) in [
+            ("int", 3),
+            ("effect", 3),
+            ("event", 3),
+            ("location", 3),
+            ("talent", 3),
+            ("itemproperty", 3),
+            ("sqlquery", 3),
+            ("cassowary", 3),
+            ("json", 3),
+            ("Effect", 0),
+            ("JSON", 0),
+            ("effectCount", 0),
+            ("myevent", 0),
+            ("itemproperty_1", 0),
+            ("// effect", 1),
+            ("/* event */", 1),
+            (r#""location""#, 5),
+            (r#"r"talent""#, 5),
+            (r#"h"json""#, 5),
+        ] {
+            let job = highlight(source, &palette);
+            assert_eq!(job.text, source);
+            assert_eq!(job.sections.len(), 1, "{source}");
+            assert_eq!(job.sections[0].format.color, palette.colors[color], "{source}");
+        }
     }
 
     #[test]

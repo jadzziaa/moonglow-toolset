@@ -3,7 +3,12 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T09:38:03Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T07:17:59Z }
+sources:
+  - id: script-colors
+    resource: "crates/mg-ui/src/script_view.rs, element and highlight"
+  - id: engine-types
+    resource: "NWN:EE nwscript.nss, ENGINE_STRUCTURE_0 through ENGINE_STRUCTURE_7"
 ---
 
 # Scripts
@@ -25,9 +30,14 @@ the same untitled script.
 
 ## The script editor
 
-The editor highlights NWScript's syntax. At the 13-point text, its lines
-are 18 points apart. At another text size from Options › Script Editor,
-the space between lines is in proportion. The lines have numbers at the
+The editor uses the **Keyword** color for NWScript types such as `int`
+and `object`, including the eight engine types `effect`, `event`, `location`,
+`talent`, `itemproperty`, `sqlquery`, `cassowary`, and `json`. The names are
+case-sensitive. You can change the color in **Tools › Options › Script
+Editor › Font and Colors**.
+
+At 13 points, lines are 18 points apart. At other font sizes, the space
+between lines changes in proportion. The lines have numbers at the
 left, and the numbers are right-aligned. A bookmark's mark, or a numbered
 bookmark's digit, is before the number. The editor marks the cursor's
 line across its whole width, and the line's number is brighter. It does
