@@ -46,6 +46,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.29.0" date="2026-12-16">
+      <description>
+        <p>Select one creature in the area view to see a line through its
+        numbered waypoints. The line stops at the first missing number.</p>
+        <p>The script editor now uses the Keyword color for all eight NWScript
+        engine types. These include effect, location, and json.</p>
+      </description>
+    </release>
     <release version="5.28.0" date="2026-12-14">
       <description>
         <p>You can now write comments on individual objects in an area.
