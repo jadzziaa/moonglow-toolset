@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+* **Added** a filter to **Target area** in [Setup Area Transition](manual/05-blueprints.md#placeables-and-doors) for doors and area transition triggers. When the list has more than 30 areas, search by any part of the displayed name or ResRef.
+
 * **Added** a [Filter field for plugin choices](manual/17-plugin-api.md#ctxlog-ctxprogress-ctxui) with more than 30 options. Search by any part of the label in a form or panel, including lists with color swatches.
 
 * **Added** a filter that stays on [creature Appearance](manual/05-blueprints.md#creatures) after the list closes. Use the arrow keys to try just the matches or click **×** to clear the filter.

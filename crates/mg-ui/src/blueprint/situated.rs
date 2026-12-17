@@ -645,8 +645,7 @@ struct TransitionPick {
     /// count, whether areas are shown by name (Options) and the game's names
     /// (`Moonglow::game_names`: the names may be the talk table's lines).
     cached_areas_for: Option<(u64, usize, bool, (u64, u64))>,
-    cached_areas: std::sync::Arc<Vec<mg_core::ResRef>>,
-    cached_area_names: std::sync::Arc<std::collections::HashMap<mg_core::ResRef, String>>,
+    cached_areas: std::sync::Arc<Vec<(mg_core::ResRef, String)>>,
 }
 
 /// The side of Setup Area Transition's map, points.
@@ -803,20 +802,14 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
     if state.cached_areas_for != listed_for {
         let mut areas: Vec<mg_core::ResRef> = state.destinations.iter().map(|d| d.area).collect();
         areas.dedup();
-        let names: std::collections::HashMap<mg_core::ResRef, String> =
-            areas.iter().map(|a| (*a, crate::tabs::area_label(f.app, *a))).collect();
-        // (By name, as the module tree lists them: a builder's report, they
-        // were by ResRef.)
-        areas.sort_by_cached_key(|a| names.get(a).map(|n| n.to_lowercase()));
-        state.cached_areas = std::sync::Arc::new(areas);
-        state.cached_area_names = std::sync::Arc::new(names);
+        let mut rows: Vec<_> =
+            areas.into_iter().map(|a| (a, crate::tabs::area_label(f.app, a))).collect();
+        // As in the module tree, keep equal names in ResRef order.
+        rows.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        state.cached_areas = std::sync::Arc::new(rows);
         state.cached_areas_for = listed_for;
     }
     let areas = state.cached_areas.clone();
-    let names = state.cached_area_names.clone();
-    let name = move |a: &Option<mg_core::ResRef>| {
-        a.map_or_else(String::new, |a| names.get(&a).cloned().unwrap_or_else(|| a.to_string()))
-    };
     let chosen_kind = state.chosen.map(|p| p.kind);
     // (A connection the target can't take gives way to Current To Target,
     // as Aurora's choosing a waypoint does.)
@@ -906,12 +899,25 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
         };
         ui.horizontal(|ui| {
             crate::widgets::field_label(ui, "Target area");
-            let options: Vec<Option<mg_core::ResRef>> = areas.iter().copied().map(Some).collect();
+            let current = areas.iter().position(|(area, _)| Some(*area) == state.area);
+            let name = |i: &Option<usize>| i.map_or("", |i| areas[i].1.as_str());
             let width = 260.0_f32.min(ui.available_width() - ui.spacing().item_spacing.x);
-            crate::widgets::dropdown(pick_id.with("area"))
-                .selected_text(name(&state.area))
-                .width(width)
-                .show(ui, &mut state.area, &options, name);
+            let list = crate::widgets::dropdown(pick_id.with("area"))
+                .selected_text(name(&current))
+                .width(width);
+            // A match indexes the full list, even when two areas have the same name.
+            let picked = if areas.len() > crate::widgets::FILTERED_CHOICES {
+                list.show_filtered_choice(ui, &areas, current, |(_, label)| label,
+                    |ui, (_, label), selected| ui.selectable_label(selected, label.as_str())).1
+            } else {
+                let options: Vec<_> = (0..areas.len()).map(Some).collect();
+                let mut picked = current;
+                list.show(ui, &mut picked, &options, name);
+                picked
+            };
+            if let Some(i) = picked {
+                state.area = Some(areas[i].0);
+            }
             if beside {
                 ui.separator();
                 shown(ui, &mut state.showing);

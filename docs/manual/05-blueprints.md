@@ -3,11 +3,12 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:21:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-17T01:51:55Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
   - { id: choices, resource: crates/mg-ui/src/widgets.rs }
+  - { id: transitions, resource: crates/mg-ui/src/blueprint/situated.rs }
   - { id: form, resource: crates/mg-ui/src/blueprint/mod.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
   - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
@@ -2298,7 +2299,11 @@ A blueprint is in no area, so its page does not have it.
   Go To is also gray for more than 64 objects together, because Moonglow
   does not compare that many.
 
-- Choose the **Target area**.
+- Choose the **Target area**. When the list has more than 30 areas,
+  type any part of the displayed name or ResRef in **Filter**. Case
+  and accents do not matter. Click a match or use the arrow keys and
+  press Enter to choose it. Escape clears the filter, then closes the
+  list. In shorter lists, type the start of a name to jump to it.
 - Then click the destination on the area's map
   ([Minimaps](04-areas.md#minimaps)). The map shows a door as a blue
   square, an area transition trigger as an orange diamond at the middle

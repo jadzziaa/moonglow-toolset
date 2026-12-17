@@ -70,6 +70,10 @@ fn world_with(name: &str, clash: bool) -> Option<World> {
 
 /// [`world_with`] with `Second` `width` tiles wide (4 high).
 fn world_sized(name: &str, clash: bool, width: u32) -> Option<World> {
+    setup_world(name, clash, width, 0)
+}
+
+fn setup_world(name: &str, clash: bool, width: u32, extra: usize) -> Option<World> {
     let prepare = move |m: &mut Module, game: &mg_rules::GameData, field: ResRef| {
         use mg_module::new::{AreaSpec, add_area};
         let mut rng = fastrand::Rng::with_seed(11);
@@ -124,9 +128,34 @@ fn world_sized(name: &str, clash: bool, width: u32) -> Option<World> {
                 ("WaypointList", waypoints),
             ],
         );
+        if extra > 0 {
+            let key = ResKey::parse("gate", ResType::UTD).unwrap();
+            m.set_gff(key, &mg_module::blueprints::door(key.resref, "Gate", 0)).unwrap();
+            // One empty area must not count. Two identical labels lead to different waypoints.
+            for n in 0..=extra {
+                let name = match n {
+                    0 => "Empty".into(),
+                    1 | 2 => "North Café Market".into(),
+                    _ => format!("District {n:02}"),
+                };
+                let area = add_area(m, game, &AreaSpec { name, ..spec }, &mut rng).unwrap();
+                if n > 0 {
+                    let wp = waypoint_at(&format!("WP_{n}"), 10.0, 10.0);
+                    set(m, area, vec![("WaypointList", vec![wp])]);
+                }
+            }
+        }
     };
     let (h, field) = area_ui_harness_with(name, "ttr01", None, 4, None, &prepare)?;
-    let second = h.state().ws.as_ref()?.module.areas().ok()?.into_iter().find(|a| *a != field)?;
+    let second = h
+        .state()
+        .ws
+        .as_ref()?
+        .module
+        .areas()
+        .ok()?
+        .into_iter()
+        .find(|a| a.as_str() == Some("second"))?;
     Some(World { h, field, second })
 }
 
@@ -437,6 +466,22 @@ fn the_lists_hold_transition_triggers_and_two_of_one_tag_are_two() {
     assert!(near(at(&w[wp_before + 1]), (5.0, 5.0)));
 }
 
+fn pick_second_door_on_map(h: &mut Harness<'_, Moonglow>) {
+    // TT_DB at (30, 10) of Second's 80 by 40 m: the map is as wide as its
+    // square, half as high, in its middle.
+    let square = h.get_by_label("The area's map").rect();
+    let side = square.width();
+    let top = square.top() + side / 4.0;
+    let p = egui::pos2(square.left() + side * 30.0 / 80.0, top + side / 2.0 * (1.0 - 10.0 / 40.0));
+    press(h, p, true, egui::Modifiers::NONE);
+    press(h, p, false, egui::Modifiers::NONE);
+    settle(h);
+    assert!(
+        h.query_by_label("Leads to the door tagged TT_DB").is_some(),
+        "TT_DB picked on Second's map (not on Field's, kept)"
+    );
+}
+
 /// The map follows the Target area box: Second (80 by 40 m) shown after
 /// Field (40 by 40 m), nothing edited between, is Second's own map, its
 /// door picked where Second's map has it; Field again is Field's.
@@ -448,24 +493,12 @@ fn the_map_is_the_target_area_s_when_the_area_changes() {
     open_setup(&mut h, trigger_tab(field, 0), None);
     h.get_by_label("The area's map");
     show_target_area(&mut h, "second");
-    // TT_DB at (30, 10) of Second's 80 by 40 m: the map is as wide as its
-    // square, half as high, in its middle.
-    let square = h.get_by_label("The area's map").rect();
-    let side = square.width();
-    let top = square.top() + side / 4.0;
-    let p = egui::pos2(square.left() + side * 30.0 / 80.0, top + side / 2.0 * (1.0 - 10.0 / 40.0));
     // (With MG_SHOT set: the window with Second shown, to look at.)
     if let Some(dir) = shot_dir("ui-transition-map-follows") {
         mg_testkit::gpu::hold();
         h.render().expect("render").save(dir.join("second.png")).unwrap();
     }
-    press(&h, p, true, egui::Modifiers::NONE);
-    press(&h, p, false, egui::Modifiers::NONE);
-    settle(&mut h);
-    assert!(
-        h.query_by_label("Leads to the door tagged TT_DB").is_some(),
-        "TT_DB picked on Second's map (not on Field's, kept)"
-    );
+    pick_second_door_on_map(&mut h);
     // Field again: TT_A2's middle, (5, 15) of its 40 by 40 m.
     show_target_area(&mut h, "field");
     let map = h.get_by_label("The area's map").rect();
@@ -933,4 +966,132 @@ fn the_properties_cancel_leaves_the_transition_whole() {
     assert_eq!(link(&object(&mut h, field, "TriggerList", 0)), linked("", 1));
     assert_eq!(link(&object(&mut h, second, "TriggerList", 0)), linked("", 0));
     assert_eq!(tags(&mut h, second, "WaypointList"), ["WP_FAR"]);
+}
+
+fn open_areas(h: &mut Harness<'_, Moonglow>) {
+    h.get_by_role_and_label(Role::ComboBox, "Target area").click();
+    settle(h);
+}
+
+fn search_areas(h: &mut Harness<'_, Moonglow>, text: &str) {
+    h.event(egui::Event::Text(text.into()));
+    settle(h);
+}
+
+#[test]
+fn long_target_areas_filter_names_before_picking() {
+    let pictures = shot_dir("ui-transition-filter");
+    let _gpu = pictures.as_ref().map(|_| mg_testkit::gpu::hold());
+    let Some(World { mut h, field, .. }) = setup_world("setup-filter", false, 8, 29) else {
+        return;
+    };
+    h.state_mut().settings.area_names = true;
+    open_setup(&mut h, instance_tab(field, "Door List", 0), None);
+    pick(&mut h, "TT_A1", 0);
+    open_areas(&mut h);
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("wide.png")).unwrap();
+    }
+    search_areas(&mut h, "CAFE mar");
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("matches.png")).unwrap();
+    }
+    assert!(h.query_all_by_value("CAFE mar").any(|n| n.accesskit_node().role() == Role::TextInput));
+    h.get_by_label("Leads to the trigger tagged TT_A1");
+    assert_eq!(h.query_all_by_label("North Café Market").count(), 2);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.get_by_value("Field");
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.get_by_value("Field");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    h.get_by_value("North Café Market");
+    h.get_by_label("Leads to the trigger tagged TT_A1");
+    pick(&mut h, "WP_2", 0);
+    ok(&mut h);
+    assert_eq!(link(&object(&mut h, field, "Door List", 0)), linked("WP_2", 2));
+    undo(&mut h);
+    assert_eq!(link(&object(&mut h, field, "Door List", 0)), linked("", 0));
+}
+
+#[test]
+fn long_target_areas_filter_resrefs_in_a_narrow_window() {
+    let pictures = shot_dir("ui-transition-narrow");
+    let _gpu = pictures.as_ref().map(|_| mg_testkit::gpu::hold());
+    let Some(World { mut h, field, .. }) = setup_world("setup-filter-resrefs", false, 8, 29) else {
+        return;
+    };
+    h.state_mut().settings.area_names = false;
+    open_setup(&mut h, trigger_tab(field, 0), None);
+    h.set_size(egui::vec2(620.0, 760.0));
+    settle(&mut h);
+    open_areas(&mut h);
+    search_areas(&mut h, "missing");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    h.get_by_label("Nothing matches the filter");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label("Nothing matches the filter").is_none());
+    search_areas(&mut h, "CON");
+    assert!(h.query_all_by_value("CON").any(|n| n.accesskit_node().role() == Role::TextInput));
+    if let Some(dir) = &pictures {
+        h.render().unwrap().save(dir.join("narrow.png")).unwrap();
+    }
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.get_by_value("field");
+    open_areas(&mut h);
+    search_areas(&mut h, "CON");
+    h.get_all_by_label("second")
+        .find(|row| row.accesskit_node().role() == Role::Button)
+        .unwrap()
+        .click();
+    settle(&mut h);
+    h.get_by_value("second");
+    pick_second_door_on_map(&mut h);
+    open_areas(&mut h);
+    assert!(h.query_by_value("CON").is_none());
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    cancel(&mut h);
+    assert_eq!(link(&object(&mut h, field, "TriggerList", 0)), linked("", 0));
+}
+
+#[test]
+fn target_areas_keep_prefix_keys_through_thirty_eligible_areas() {
+    let Some(World { mut h, field, .. }) = setup_world("setup-short", false, 4, 28) else { return };
+    h.state_mut().settings.area_names = false;
+    open_setup(&mut h, trigger_tab(field, 0), None);
+    open_areas(&mut h);
+    search_areas(&mut h, "sec");
+    h.get_by_value("second");
+    assert!(h.query_by_value("sec").is_none());
+}
+
+#[test]
+fn long_target_areas_in_door_and_trigger_blueprints() {
+    let Some(World { mut h, .. }) = setup_world("setup-bp-filter", false, 4, 29) else { return };
+    h.state_mut().settings.area_names = false;
+    for (name, kind) in [("transit", ResType::UTT), ("gate", ResType::UTD)] {
+        let tab = Tab::Blueprint(ResKey::parse(name, kind).unwrap());
+        open_setup(&mut h, tab.clone(), None);
+        open_areas(&mut h);
+        search_areas(&mut h, "con");
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        h.get_by_value("second");
+        h.key_press(egui::Key::ArrowUp);
+        settle(&mut h);
+        assert!(h.query_by_value("second").is_none());
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        h.get_by_value("second");
+        cancel(&mut h);
+        close(&mut h, tab);
+    }
 }
