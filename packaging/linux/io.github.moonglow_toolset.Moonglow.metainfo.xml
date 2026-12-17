@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.31.0" date="2026-12-17">
+      <description>
+        <p>When you set up a door or an area transition trigger, you can
+        search the Target area list. If the list has more than 30 areas,
+        type part of the displayed name or ResRef in Filter. The search
+        ignores case and accents.</p>
+        <p>See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.30.0" date="2026-12-16">
       <description>
         <p>In Resources, select individual files or a range and export them
