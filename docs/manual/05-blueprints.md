@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-17T01:51:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:34:13Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -2512,7 +2512,11 @@ blueprint keeps its own comments.
 You can comment on any of the nine kinds of placed objects, including
 sounds and items on the ground. An item held in an inventory has no
 separate area comment. Moonglow keeps the notes in the area's `.gic`
-file. If the file is missing, you can still enter a note. Keep the file
+file. For a new object, Moonglow writes an empty `Comment` field even
+if you leave the note blank. An encounter gets the field when you add
+a note. Existing objects without the field can still take notes.
+
+If the file is missing, you can still enter a note. Keep the file
 with its area when you copy module files. A comment travels with its
 object when you cut or copy it and paste it into another area.
 

@@ -78,8 +78,11 @@ pub fn comment<'a>(
 
 fn blank(kind: ObjectKind) -> Struct {
     let mut s = Struct::new(kind.struct_id());
-    if kind == ObjectKind::Sound {
+    // Aurora leaves only an encounter's new row without a Comment field.
+    if kind != ObjectKind::Encounter {
         s.set("Comment", Value::String(Vec::new()));
+    }
+    if kind == ObjectKind::Sound {
         s.set("PlayInToolset", Value::Byte(0));
     }
     s

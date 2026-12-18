@@ -64,6 +64,44 @@ fn list(ws: &mut Workspace, k: ObjectKind) -> Vec<Struct> {
     rows(ws, git().resref, k).unwrap().to_vec()
 }
 
+// Check the actual field types, including the difference between absent and empty.
+fn assert_fresh(row: &Struct, kind: ObjectKind) {
+    assert_eq!(row.id, kind.struct_id());
+    let expected = match kind {
+        ObjectKind::Encounter => None,
+        _ => Some(Value::String(Vec::new())),
+    };
+    assert_eq!(row.get("Comment"), expected.as_ref(), "{kind:?}");
+    assert_eq!(row.get("PlayInToolset"), (kind == Sound).then_some(Value::Byte(0)).as_ref());
+}
+
+#[test]
+fn new_placements_pad_short_lists_without_filling_existing_sparse_rows() {
+    let mut m = module(Some(1));
+    let mut g = m.gff(&gic()).unwrap().unwrap();
+    for k in ObjectKind::ALL {
+        let first = &mut g.root.list_mut(k.list()).unwrap()[0];
+        first.remove("Comment");
+        if k == Sound {
+            first.set("PlayInToolset", Value::Byte(7));
+        }
+    }
+    m.set_gff(gic(), &g).unwrap();
+    let mut ws = Workspace::new(m);
+    let inserts =
+        ObjectKind::ALL.map(|k| Edit::insert_item(git(), GffPath::root(), k.list(), 2, item(k, 2)));
+    apply(&mut ws, inserts.into());
+    for k in ObjectKind::ALL {
+        let entries = list(&mut ws, k);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0], g.root.list(k.list()).unwrap()[0]);
+        assert_fresh(&entries[1], k);
+        assert_fresh(&entries[2], k);
+    }
+    ws.undo().unwrap();
+    assert_eq!(ws.doc(&gic()).unwrap(), &g);
+}
+
 #[test]
 fn all_kinds_from_missing_through_save_undo_and_reopen() {
     let original = module(None);
@@ -84,7 +122,7 @@ fn all_kinds_from_missing_through_save_undo_and_reopen() {
         for k in ObjectKind::ALL {
             let entries = list(w, k);
             assert_eq!(entries.len(), 2);
-            assert_eq!(entries[0], blank(k));
+            assert_fresh(&entries[0], k);
             assert_eq!(entries[1].id, k.struct_id());
             assert_eq!(entries[1].string("Comment"), Some(&b"new"[..]));
         }

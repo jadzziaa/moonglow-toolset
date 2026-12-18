@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-18
+
+* **Fixed** missing empty `Comment` fields in new [area instance records](manual/05-blueprints.md#instances) (#75). As in Aurora, a new encounter has no comment field until you enter a note.
+
 ## 2026-12-16
 
 * **Added** a filter to **Target area** in [Setup Area Transition](manual/05-blueprints.md#placeables-and-doors) for doors and area transition triggers. When the list has more than 30 areas, search by any part of the displayed name or ResRef.

@@ -1893,12 +1893,18 @@ fn instance_comments_in_the_panel_edit_each_kind_together() {
 
 #[test]
 fn instance_comments_cancel_after_blur_restores_missing_or_short_file() {
-    for (absent, blur) in [(true, false), (true, true), (false, true)] {
+    // Index 0 also exercises an existing row with no Comment field.
+    for (absent, blur, index) in
+        [(true, false, 1), (true, true, 1), (false, true, 1), (false, true, 0)]
+    {
         let Some((mut h, area)) = area_ui_harness("props-comments-cancel") else { return };
         let gic = ResKey::new(area, ResType::GIC);
         let mut file = Gff::new(*b"GIC ");
         let mut row = mg_gff::Struct::new(5);
-        row.set("Comment", mg_gff::Value::String(b"keep".to_vec()));
+        row.set("Plugin", mg_gff::Value::Int(42));
+        if index == 1 {
+            row.set("Comment", mg_gff::Value::String(b"keep".to_vec()));
+        }
         file.root.set("WaypointList", mg_gff::Value::List(vec![row]));
         let before = (!absent).then(|| file.to_bytes().unwrap());
         let ws = h.state_mut().ws.as_mut().unwrap();
@@ -1907,7 +1913,7 @@ fn instance_comments_cancel_after_blur_restores_missing_or_short_file() {
             vec![mg_edit::Edit::SetResource { key: gic, data: before.clone() }],
         ))
         .unwrap();
-        let path = mg_edit::GffPath::root().item("WaypointList", 1);
+        let path = mg_edit::GffPath::root().item("WaypointList", index);
         h.state_mut()
             .actions
             .push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
