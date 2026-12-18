@@ -480,6 +480,13 @@ fn watch_needs_a_data_folder_only_for_an_automatic_server_directory() {
     };
     let automatic = run(false);
     assert!(automatic.contains("MOONGLOW_DATA_DIR"), "{automatic}");
+    let data = dir.join("data");
+    let failed = mg(&root, &["watch", project.to_str().unwrap(), "--serve"])
+        .env("MOONGLOW_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(!data.join("runs").exists(), "a missing project leaves no persistent folder");
     let explicit = run(true);
     assert!(!explicit.contains("MOONGLOW_DATA_DIR"), "{explicit}");
     assert!(dir.join("explicit/development").is_dir());

@@ -191,7 +191,9 @@ pub(crate) struct Scratch {
 pub(crate) fn run_dir(kind: &str, module: &Path) -> Result<Scratch> {
     let data = mg_module::build::data_dir()
         .context("no Moonglow data folder for server runs. Set MOONGLOW_DATA_DIR or use --dir")?;
-    run_dir_in(&data, kind, module)
+    let module = std::fs::canonicalize(module)
+        .with_context(|| format!("cannot locate module {}", module.display()))?;
+    run_dir_in(&data, kind, &module)
 }
 
 /// Only the runs tree is ours to make private. Leave the data folder's
@@ -221,12 +223,11 @@ fn private_folder(dir: &Path) -> Result<()> {
 }
 
 fn run_dir_in(data: &Path, kind: &str, module: &Path) -> Result<Scratch> {
-    use std::hash::{Hash, Hasher};
-    let module = std::fs::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    module.hash(&mut h);
+    // The vault and database must remain reachable after a Rust upgrade.
+    let mut h = mg_core::fnv::Fnv1a::new();
+    h.write(module.as_os_str().as_encoded_bytes());
     let stem = module.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = format!("{stem}-{:08x}", h.finish() as u32);
+    let name = format!("{stem}-{:016x}", h.finish());
     let runs = data.join("runs");
     private_folder(&runs)?;
     let parent = runs.join(kind);
@@ -1673,6 +1674,7 @@ mod tests {
         let take = || run_dir_in(&data, "serve", Path::new("a.mod")).unwrap();
         let first = take();
         let dir = first.dir.clone();
+        assert_eq!(dir.file_name().unwrap(), "a-450773b5372b861a");
         std::fs::write(dir.join("kept.log"), "first").unwrap();
         let second = std::thread::scope(|s| s.spawn(take).join().unwrap());
         assert_eq!(
