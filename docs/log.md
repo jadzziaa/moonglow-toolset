@@ -18,6 +18,8 @@
 
 * **Fixed** missing empty `Comment` fields in new [area instance records](manual/05-blueprints.md#instances) (#75). As in Aurora, a new encounter has no comment field until you enter a note.
 
+* **Changed** the default [server run folders](manual/11-command-line.md#running-a-module-in-the-server) for `mg serve`, `mg test`, and `mg watch`. Each module reuses a folder in your Moonglow data folder. Concurrent runs take separate locks. If a lock fails, the command stops. Existing temporary folders and explicit `--dir` choices are unchanged.
+
 ## 2026-12-16
 
 * **Added** a filter to **Target area** in [Setup Area Transition](manual/05-blueprints.md#placeables-and-doors) for doors and area transition triggers. When the list has more than 30 areas, search by any part of the displayed name or ResRef.

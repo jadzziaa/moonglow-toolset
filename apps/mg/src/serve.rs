@@ -76,7 +76,7 @@ pub(crate) struct Passwords {
 #[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
 pub(crate) struct ServerArgs {
     /// The server's user directory (its vault, database, logs and
-    /// settings). Default: one of Moonglow's in the temporary folder,
+    /// settings). By default, a folder under runs in your Moonglow data folder,
     /// the same for each run of this module.
     #[arg(long)]
     pub dir: Option<PathBuf>,
@@ -179,7 +179,7 @@ pub(crate) enum End {
 pub(crate) struct Scratch {
     pub dir: PathBuf,
     /// Locked while held: another run of the module takes another folder.
-    _held: Option<std::fs::File>,
+    _held: std::fs::File,
 }
 
 /// The scratch folder of a run of `kind` (`serve`, `test`) on a module:
@@ -188,37 +188,80 @@ pub(crate) struct Scratch {
 /// it, let go when the run ends however it ends), another run of the same
 /// module at once takes the next one (`-2`, `-3`…): two servers never
 /// share a user directory.
-pub(crate) fn run_dir(kind: &str, module: &Path) -> Scratch {
+pub(crate) fn run_dir(kind: &str, module: &Path) -> Result<Scratch> {
+    let data = mg_module::build::data_dir()
+        .context("no Moonglow data folder for server runs. Set MOONGLOW_DATA_DIR or use --dir")?;
+    run_dir_in(&data, kind, module)
+}
+
+/// Only the runs tree is ours to make private. Leave the data folder's
+/// permissions alone. On Windows the folders inherit the user's ACL.
+fn private_folder(dir: &Path) -> Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir).with_context(|| format!("cannot create run folder {}", dir.display()))?;
+    let meta = std::fs::symlink_metadata(dir)
+        .with_context(|| format!("cannot check run folder {}", dir.display()))?;
+    if !meta.is_dir() {
+        bail!("expected a run folder, not a link or file, at {}", dir.display());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
+            bail!("run folder {} must be owned by you and private (mode 0700)", dir.display());
+        }
+    }
+    Ok(())
+}
+
+fn run_dir_in(data: &Path, kind: &str, module: &Path) -> Result<Scratch> {
     use std::hash::{Hash, Hasher};
     let module = std::fs::canonicalize(module).unwrap_or_else(|_| module.to_path_buf());
     let mut h = std::collections::hash_map::DefaultHasher::new();
     module.hash(&mut h);
     let stem = module.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let name = format!("{stem}-{:08x}", h.finish() as u32);
-    let parent = std::env::temp_dir().join(format!("moonglow-{kind}"));
-    for n in 1..100 {
+    let runs = data.join("runs");
+    private_folder(&runs)?;
+    let parent = runs.join(kind);
+    private_folder(&parent)?;
+    const LIMIT: usize = 99;
+    for n in 1..=LIMIT {
         let dir = match n {
             1 => parent.join(&name),
             n => parent.join(format!("{name}-{n}")),
         };
-        let lock = std::fs::create_dir_all(&dir).and_then(|()| {
-            // (Written to, not appended to: Windows locks only a file
-            // opened for writing.)
-            std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(false)
-                .open(dir.join(".mg-lock"))
-        });
-        // (A folder that can't be locked is used unlocked, as before.)
-        let Ok(file) = lock else { return Scratch { dir, _held: None } };
+        private_folder(&dir)?;
+        let lock = dir.join(".mg-lock");
+        match std::fs::symlink_metadata(&lock) {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => bail!("expected a regular file at the server lock {}", lock.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("cannot check {}", lock.display())),
+        }
+        // Windows needs write access for the lock. Never truncate a
+        // competing run's lock file or replace it while it is held.
+        let file = std::fs::File::options()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock)
+            .with_context(|| format!("cannot open server lock {}", lock.display()))?;
         match file.try_lock() {
-            Ok(()) => return Scratch { dir, _held: Some(file) },
+            Ok(()) => return Ok(Scratch { dir, _held: file }),
             Err(std::fs::TryLockError::WouldBlock) => continue,
-            Err(std::fs::TryLockError::Error(_)) => return Scratch { dir, _held: None },
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("cannot lock {}", lock.display()));
+            }
         }
     }
-    Scratch { dir: parent.join(name), _held: None }
+    bail!("all {LIMIT} run folders for {} under {} are busy", module.display(), parent.display())
 }
 
 /// How many servers are running, one inside another (`mg watch --serve
@@ -580,7 +623,7 @@ pub(crate) fn serve(
         mg_serve::server_binary(&gi.root).with_context(|| mg_serve::no_server(&gi.root))?;
     // (The server runs in its own folder: a path from here means nothing
     // to it.)
-    let scratch = c.dir.is_none().then(|| run_dir("serve", &c.module));
+    let scratch = c.dir.is_none().then(|| run_dir("serve", &c.module)).transpose()?;
     let dir = match (&c.dir, &scratch) {
         (Some(dir), _) => dir.clone(),
         (None, Some(s)) => s.dir.clone(),
@@ -1606,26 +1649,78 @@ mod tests {
     }
 
     #[test]
-    fn a_scratch_directory_is_the_module_s_own() {
-        let module = |p: &str| Path::new(p).join(format!("a{}.mod", std::process::id()));
-        let (a, b) = (run_dir("serve", &module("/x")), run_dir("serve", &module("/y")));
-        assert_ne!(a.dir, b.dir);
-        assert!(a.dir.starts_with(std::env::temp_dir().join("moonglow-serve")));
-        assert!(
-            run_dir("test", &module("/x"))
-                .dir
-                .starts_with(std::env::temp_dir().join("moonglow-test"))
-        );
-        // Held: another run of the module at once takes another, and the
-        // next run after it the first again.
-        let again = run_dir("serve", &module("/x"));
+    fn run_folders_are_private_to_the_user_kind_and_module() {
+        let data = mg_testkit::scratch_dir("mg-run-private");
+        let module = data.join("x/a.mod");
+        let a = run_dir_in(&data, "serve", &module).unwrap();
+        assert_eq!(a.dir.parent().unwrap(), data.join("runs/serve"));
+        assert_ne!(a.dir, run_dir_in(&data, "serve", &data.join("y/a.mod")).unwrap().dir);
+        let test = run_dir_in(&data, "test", &module).unwrap();
+        assert_eq!(test.dir.parent().unwrap(), data.join("runs/test"));
+        let other = run_dir_in(&data.join("other"), "serve", &module).unwrap();
+        assert_eq!(other.dir.parent().unwrap(), data.join("other/runs/serve"));
+        assert_eq!(other.dir.file_name(), a.dir.file_name());
+        #[cfg(unix)]
+        for dir in [data.join("runs"), data.join("runs/serve"), a.dir.clone()] {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o077, 0);
+        }
+    }
+
+    #[test]
+    fn concurrent_runs_hold_separate_folders_and_reuse_the_first_free_one() {
+        let data = mg_testkit::scratch_dir("mg-run-concurrent");
+        let take = || run_dir_in(&data, "serve", Path::new("a.mod")).unwrap();
+        let first = take();
+        let dir = first.dir.clone();
+        std::fs::write(dir.join("kept.log"), "first").unwrap();
+        let second = std::thread::scope(|s| s.spawn(take).join().unwrap());
         assert_eq!(
-            again.dir.file_name().unwrap().to_string_lossy(),
-            format!("{}-2", a.dir.file_name().unwrap().to_string_lossy())
+            second.dir,
+            dir.with_file_name(format!("{}-2", dir.file_name().unwrap().to_string_lossy()))
         );
-        let first = a.dir.clone();
-        drop((a, again));
-        assert_eq!(run_dir("serve", &module("/x")).dir, first);
+        drop(first);
+        let reused = take();
+        assert_eq!(reused.dir, dir);
+        assert_eq!(std::fs::read_to_string(reused.dir.join("kept.log")).unwrap(), "first");
+        assert_ne!(take().dir, second.dir);
+    }
+
+    #[test]
+    fn run_folders_never_fall_back_to_an_unlocked_directory() {
+        let data = mg_testkit::scratch_dir("mg-run-lock");
+        let take = || run_dir_in(&data, "test", Path::new("a.mod"));
+        let held: Vec<_> = (0..99).map(|_| take().unwrap()).collect();
+        assert!(take().unwrap_err().to_string().contains("99 run folders"));
+        let lock = held[0].dir.join(".mg-lock");
+        drop(held);
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::create_dir(&lock).unwrap();
+        assert!(take().unwrap_err().to_string().contains(".mg-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_shared_base_is_refused_without_changing_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = mg_testkit::scratch_dir("mg-run-shared");
+        let runs = data.join("runs");
+        std::fs::create_dir(&runs).unwrap();
+        std::fs::set_permissions(&runs, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = run_dir_in(&data, "serve", Path::new("a.mod")).unwrap_err();
+        assert!(error.to_string().contains("private"));
+        assert!(!runs.join("serve").exists());
+        assert_eq!(std::fs::metadata(runs).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+
+    #[test]
+    fn a_link_cannot_redirect_the_runs_tree() {
+        let data = mg_testkit::scratch_dir("mg-run-link");
+        let outside = data.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        mg_module::links::link_dir(&outside, &data.join("runs")).unwrap();
+        assert!(run_dir_in(&data, "serve", Path::new("a.mod")).is_err());
+        assert!(!outside.join("serve").exists());
     }
 
     #[test]
