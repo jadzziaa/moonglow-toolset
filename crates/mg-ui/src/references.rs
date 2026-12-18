@@ -752,29 +752,29 @@ impl Moonglow {
     /// door's conversation, a placed object's blueprint, the module's
     /// cached scripts), the strings in scripts that spell one's name, and
     /// the transitions of other areas into a deleted area's objects. From
-    /// the module's references, kept in `references.named`: `false` while
+    /// the module's references, kept in `references.named`: `None` while
     /// they are read.
-    pub(crate) fn names_of(&mut self, keys: &[ResKey]) -> bool {
-        let Some(ws) = self.ws.as_mut() else { return false };
+    pub(crate) fn names_of(
+        &mut self,
+        keys: &[ResKey],
+        found: &crate::palette_delete::Found,
+    ) -> Option<&Named> {
+        let ws = self.ws.as_mut()?;
         let (identity, revision) = (ws.identity(), ws.revision());
         if let Some(named) = &self.references.named
             && named.keys == keys
             && named.identity == identity
             && named.revision == revision
         {
-            return true;
+            return self.references.named.as_ref();
         }
-        if ws.flush().is_err() {
-            return false;
-        }
+        ws.flush().ok()?;
         let mut gone: Vec<ResKey> = keys.iter().flat_map(|k| self.deleted_with(*k)).collect();
         gone.extend(keys);
         let areas: Vec<ResRef> =
             keys.iter().filter(|k| k.restype == ResType::ARE).map(|k| k.resref).collect();
-        let Some(ws) = self.ws.as_ref() else { return false };
-        let Some(index) = self.references.index(&ws.module, self.background_jobs) else {
-            return false;
-        };
+        let ws = self.ws.as_ref()?;
+        let index = self.references.index(&ws.module, self.background_jobs)?;
         let codepage = crate::text::script_codepage();
         // (Outside what goes with them; an area's entry in the module's
         // area list goes too.)
@@ -783,7 +783,20 @@ impl Moonglow {
             u.from.restype == ResType::IFO
                 && first.is_some_and(|s| s.label().starts_with("Mod_Area_list"))
         };
-        let outside = |u: &Usage| !gone.contains(&u.from) && !area_list(u);
+        // Both Delete windows already show the placed objects. Exclude
+        // those rows once, while building the report for this revision.
+        let listed: std::collections::HashSet<_> = found
+            .placed
+            .iter()
+            .flat_map(|(area, objects)| {
+                objects.iter().map(move |(kind, index)| (*area, kind.list(), *index))
+            })
+            .collect();
+        let outside = |u: &Usage| {
+            !gone.contains(&u.from)
+                && !area_list(u)
+                && !u.instance().is_some_and(|(list, i)| listed.contains(&(u.from.resref, list, i)))
+        };
         let mut usages = Vec::new();
         let mut mentions = Vec::new();
         for &key in keys {
@@ -803,9 +816,13 @@ impl Moonglow {
         usages.sort_by_cached_key(|u| (u.from, u.path.to_string()));
         usages.dedup();
         mentions.dedup();
-        self.references.named =
-            Some(Named { keys: keys.to_vec(), identity, revision, usages, mentions });
-        true
+        Some(self.references.named.insert(Named {
+            keys: keys.to_vec(),
+            identity,
+            revision,
+            usages,
+            mentions,
+        }))
     }
 
     /// The scripts that deleting `key` takes (a script itself, a NUI
@@ -1245,11 +1262,6 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
     let mut unsaved: Vec<ResKey> = keys.iter().flat_map(|k| app.unsaved_with(*k)).collect();
     unsaved.sort();
     unsaved.dedup();
-    let named = why_not.is_none() && app.names_of(&keys);
-    if why_not.is_none() && !named {
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
-    }
-    let named = named.then(|| app.references.named.take()).flatten();
     // The objects placed from the blueprints among them: the window offers
     // to delete them too (as the palette's Delete does).
     let blueprints = crate::palette_delete::blueprints_of(&keys);
@@ -1258,20 +1270,9 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         false => Default::default(),
     };
     let placed = found.total() > 0;
-    // (The objects listed as instances are not said again as places that
-    // name the blueprints.)
-    let mut named = named;
-    if let Some(named) = named.as_mut().filter(|_| placed) {
-        let listed = |u: &Usage| {
-            u.instance().is_some_and(|(list, index)| {
-                found.placed.iter().any(|(area, objects)| {
-                    *area == u.from.resref
-                        && objects.iter().any(|(k, i)| k.list() == list && *i == index)
-                })
-            })
-        };
-        named.usages.retain(|u| !listed(u));
-    }
+    let with_scripts = matches!(keys.as_slice(), [key] if key.restype == ResType::JUI && app.deleted_with(*key).len() > 1);
+    let skip_question = app.settings.delete_without_asking;
+    let named = if why_not.is_none() { app.names_of(&keys, &found) } else { None };
     let (only, with) =
         (crate::palette_delete::ONLY_WORDS, crate::palette_delete::with_words(found.removed()));
     // Nothing names them, nothing unsaved goes, none kept: deleted without
@@ -1279,12 +1280,12 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
     // ask: a question always given the same answer). What something names
     // is still asked about: the window says what.
     let alone = |n: &Named| n.usages.is_empty() && n.mentions.is_empty();
-    if app.settings.delete_without_asking
+    if skip_question
         && why_not.is_none()
         && kept.is_empty()
         && unsaved.is_empty()
         && !placed
-        && named.as_ref().is_some_and(alone)
+        && named.is_some_and(alone)
     {
         app.actions.push(Action::DeleteResources(keys));
         app.confirm_delete = None;
@@ -1310,7 +1311,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
             [key] if key.restype == ResType::NSS => {
                 format!("Delete {key} and its compiled script?")
             }
-            [key] if key.restype == ResType::JUI && app.deleted_with(*key).len() > 1 => {
+            [key] if with_scripts => {
                 format!("Delete the NUI window {key} with its settings and its scripts?")
             }
             [key] => format!("Delete {key}?"),
@@ -1357,7 +1358,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         if placed {
             crate::palette_delete::instances_ui(ui, &found, &blueprints);
         }
-        named_ui(ui, named.as_ref(), &mut find);
+        named_ui(ui, named, &mut find);
         if !unsaved.is_empty() {
             let names: Vec<String> = unsaved.iter().map(ToString::to_string).collect();
             ui.colored_label(
@@ -1407,9 +1408,6 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
             }
         }
     }
-    if named.is_some() {
-        app.references.named = named;
-    }
     if let Some(key) = find {
         app.find_references(Query::Resource(key));
         open = false;
@@ -1423,8 +1421,9 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
 /// the places, the strings in scripts, each with a link to Find
 /// References of the resource they name (`find`); or that it is being
 /// looked for.
-fn named_ui(ui: &mut Ui, named: Option<&Named>, find: &mut Option<ResKey>) {
+pub(crate) fn named_ui(ui: &mut Ui, named: Option<&Named>, find: &mut Option<ResKey>) {
     let Some(named) = named else {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
         ui.horizontal(|ui| {
             ui.spinner();
             ui.weak("Reading the module's references…");
