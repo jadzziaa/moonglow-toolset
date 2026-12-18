@@ -307,7 +307,7 @@ fn tests_run_again_after_a_change() {
     }
     let _alone = mg_testkit::engine::timed_turn();
     let dir = mg_testkit::scratch_dir("mg-watch-test");
-    let (project, served) = (dir.join("chess"), dir.join("served"));
+    let (project, data) = (dir.join("chess"), dir.join("data"));
     let chess = root.join("data/mod/Neverwinter Chess.mod");
     let unpack = [chess.to_str().unwrap(), project.to_str().unwrap()];
     assert!(mg(&root, &[&["unpack"][..], &unpack[..]].concat()).status().unwrap().success());
@@ -319,8 +319,8 @@ fn tests_run_again_after_a_change() {
          AssertEqualInt(WatchValue(), 2, \"the include's value\"); }\n",
     )
     .unwrap();
-    let (p, s) = (project.to_str().unwrap(), served.to_str().unwrap());
-    let mut child = mg(&root, &["watch", p, "--serve", "--dir", s, "--test"])
+    let mut child = mg(&root, &["watch", project.to_str().unwrap(), "--serve", "--test"])
+        .env("MOONGLOW_DATA_DIR", &data)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -340,6 +340,19 @@ fn tests_run_again_after_a_change() {
         assert_eq!((&first["ok"], &first["passed"]), (&true.into(), &1.into()), "{first}");
         assert_eq!(first["tests"][0]["script"], "test_watch", "{first}");
         next(&events, "ready");
+        // Watch holds the served folder across edits. Its test server
+        // has finished and released its own folder by now.
+        for kind in ["serve", "test"] {
+            let mut runs = std::fs::read_dir(data.join("runs").join(kind)).unwrap();
+            let lock = runs.next().unwrap().unwrap().path().join(".mg-lock");
+            assert!(runs.next().is_none());
+            let file = std::fs::File::options().write(true).open(lock).unwrap();
+            if kind == "serve" {
+                assert!(matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+            } else {
+                file.try_lock().unwrap();
+            }
+        }
 
         // The include changes: its includer is compiled, put out, and the
         // tests run again on it.
@@ -446,4 +459,28 @@ fn the_test_filter_wants_test() {
     assert_eq!(out.status.code(), Some(2), "{said}");
     assert!(said.contains("--test"), "{said}");
     assert!(!d.exists(), "nothing made");
+}
+
+#[test]
+fn watch_needs_a_data_folder_only_for_an_automatic_server_directory() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("mg-watch-no-data");
+    let project = dir.join("missing");
+    let run = |explicit: bool| {
+        let mut command = mg(&root, &["watch", project.to_str().unwrap(), "--serve"]);
+        for key in ["MOONGLOW_DATA_DIR", "XDG_DATA_HOME", "HOME", "APPDATA"] {
+            command.env_remove(key);
+        }
+        if explicit {
+            command.arg("--dir").arg(dir.join("explicit"));
+        }
+        let out = command.output().unwrap();
+        assert!(!out.status.success());
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let automatic = run(false);
+    assert!(automatic.contains("MOONGLOW_DATA_DIR"), "{automatic}");
+    let explicit = run(true);
+    assert!(!explicit.contains("MOONGLOW_DATA_DIR"), "{explicit}");
+    assert!(dir.join("explicit/development").is_dir());
 }

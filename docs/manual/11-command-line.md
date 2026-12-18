@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T12:13:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:34:39Z }
 ---
 
 # Command-line tools
@@ -409,10 +409,15 @@ If the project keeps several, the command uses the game's language.
   `--admin-password` set them. The server still looks up Beamdog's master
   server when it starts, listed or not.
 - **Its own user directory.** The server's vault, database, settings,
-  and logs go in a scratch folder in the system's temporary folder. It is
-  the same folder for each run of a module. If you start a second server
-  of the module while the first runs, the second gets a folder of its
-  own. The command links the module's haks and talk table into it from
+  and logs stay in `runs/serve` under your Moonglow data folder. On Linux
+  this is `$XDG_DATA_HOME/moonglow` or `~/.local/share/moonglow`, on macOS
+  `~/Library/Application Support/Moonglow`, and on Windows
+  `%APPDATA%\Moonglow`. Set `MOONGLOW_DATA_DIR` to use another data folder.
+  Each module reuses its folder. Concurrent runs get separate numbered
+  folders (`-2`, `-3`, and so on). If the command cannot find the data
+  folder or lock a run folder, it stops. Older runs in the system's
+  temporary folder stay where they are.
+  The command links the module's haks and talk table into it from
   your NWN folder, which it only reads. `--dir FOLDER` names another
   folder. The command refuses your own NWN folder without
   `--real-user-dir`. With `--real-user-dir`, it never replaces a file of
@@ -588,7 +593,9 @@ void main()
 | `TestFinished()` | Says that the test, or one of its parts, has made its last assertion. |
 
 - **Your module is not changed.** The tests run in a copy in a scratch
-  folder. In the copy, a driver becomes the module's OnModuleLoad script.
+  folder. By default, `mg test` reuses a folder under `runs/test` in the
+  same Moonglow data folder as `mg serve`. Concurrent tests get separate
+  folders. In the copy, a driver becomes the module's OnModuleLoad script.
   The tests run your scripts as they are. The copy gets each script
   compiled that has no compiled script, or that changed since it was last
   compiled (by `mg compile` or by the window: what they remember). The
@@ -762,7 +769,9 @@ own settings only at its start.
   the game's script debugger. The command puts the debug file beside the
   compiled script, and builds it into the module.
 - `--serve` also runs the module in the server, as `mg serve` does, on a
-  scratch user directory. Its `development` folder is the folder that the
+  scratch user directory. By default, `--serve` uses the same `runs/serve`
+  folders as `mg serve`, and `--test` uses `runs/test` as `mg test` does.
+  The served module's `development` folder is the folder that the
   command writes into. This is a folder of its own, not a link to yours.
   With `--dev-dir` in another place, the server has the link to yours, as
   `mg serve` gives it, and no link with `--no-development`. `--dir`,
