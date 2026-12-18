@@ -792,11 +792,14 @@ impl Moonglow {
                 objects.iter().map(move |(kind, index)| (*area, kind.list(), *index))
             })
             .collect();
-        let outside = |u: &Usage| {
-            !gone.contains(&u.from)
-                && !area_list(u)
-                && !u.instance().is_some_and(|(list, i)| listed.contains(&(u.from.resref, list, i)))
+        // instance() also returns the holder of an inventory item. Only
+        // the placed object's own template is already in the list.
+        let already_listed = |u: &Usage| {
+            matches!(u.path.field(), Some("TemplateResRef" | "ResRef"))
+                && u.path.gff().is_some_and(|p| p.0.len() == 2)
+                && u.instance().is_some_and(|(list, i)| listed.contains(&(u.from.resref, list, i)))
         };
+        let outside = |u: &Usage| !gone.contains(&u.from) && !area_list(u) && !already_listed(u);
         let mut usages = Vec::new();
         let mut mentions = Vec::new();
         for &key in keys {

@@ -12,6 +12,8 @@
 
 * **Added** the module tree’s reference report to [Delete in the palette](manual/05-blueprints.md#the-right-click-menu). Check what else names a blueprint before deciding whether to keep its placed instances.
 
+* **Fixed** the Delete report missing an item in a placed store when the store and item blueprints were selected together.
+
 ## 2026-12-16
 
 * **Added** a filter to **Target area** in [Setup Area Transition](manual/05-blueprints.md#placeables-and-doors) for doors and area transition triggers. When the list has more than 30 areas, search by any part of the displayed name or ResRef.

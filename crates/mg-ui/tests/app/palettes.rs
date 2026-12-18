@@ -4352,6 +4352,27 @@ fn tree_delete(h: &mut Harness<'static, Moonglow>, keys: &[ResKey]) {
     assert!(h.state().confirm_delete.is_some(), "Delete from Module");
 }
 
+/// A store and an item sold there are both selected for deletion. The
+/// list of placed instances covers the store, but its stock is a separate
+/// reference to the item, even if the builder keeps the placed store.
+#[test]
+fn delete_reports_the_item_in_a_store_even_when_the_store_is_listed() {
+    let Some(DeleteWorld { mut h, .. }) = delete_world("del-store-and-stock", false) else {
+        return;
+    };
+    let torch = del_key("mg_del_torch", ResType::UTI);
+    let store = del_key("mg_del_store", ResType::UTM);
+    let mut g = Gff::new(*b"UTM ");
+    g.root.set("ResRef", mg_gff::Value::resref(store.resref));
+    let edit = mg_edit::Edit::SetResource { key: store, data: Some(g.to_bytes().unwrap()) };
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    ws.apply(mg_edit::Command::new("Add Store Blueprint", vec![edit])).unwrap();
+    tree_delete(&mut h, &[store, torch]);
+    h.get_by_label("Delete with 2 Instances");
+    // The chest and the store both hold a torch.
+    h.get_by_label("2 places in the module name them, left as they are:");
+}
+
 /// The module tree's Delete of a blueprint placed in two areas offers
 /// what the palette's does: Delete with 3 Instances takes the blueprint
 /// and every one of them as one command, which one Undo puts back.
