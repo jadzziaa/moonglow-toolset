@@ -5331,6 +5331,11 @@ fn script_editor() {
     int nCount;
     object oTarget;
     string sLabel = "effect event";
+    int bReady = TRUE;
+    int bDone = FALSE;
+    // TRUE and FALSE stay plain here
+    string sText = "TRUE FALSE";
+    int TRUE_COUNT;
     // Engine types
     effect eBonus;
     event evSignal;

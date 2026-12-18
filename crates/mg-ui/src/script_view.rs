@@ -1089,6 +1089,7 @@ pub(crate) fn highlight_galley(
 }
 
 /// Color the whole token even when a wrapped row shows only part of it.
+/// TRUE and FALSE are constants that share the Keyword color.
 /// The stock nwscript.nss ENGINE_STRUCTURE names stay identifiers in the
 /// lexer so Outline can still parse declarations with these types.
 pub(crate) fn element(text: &str, token: &Token) -> usize {
@@ -1107,6 +1108,8 @@ pub(crate) fn element(text: &str, token: &Token) -> usize {
                     | "sqlquery"
                     | "cassowary"
                     | "json"
+                    | "TRUE"
+                    | "FALSE"
             ) =>
         {
             3
@@ -3832,12 +3835,23 @@ mod tests {
     }
 
     #[test]
-    fn engine_types_use_the_keyword_color_only_as_exact_identifiers() {
+    fn engine_types_and_booleans_use_the_keyword_color_only_as_exact_identifiers() {
         let mut style = ScriptStyle::default();
         style.colors[3] = Some([12, 34, 56]);
         let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
         for (source, color) in [
             ("int", 3),
+            ("TRUE", 3),
+            ("FALSE", 3),
+            ("True", 0),
+            ("false", 0),
+            ("TRUE_COUNT", 0),
+            ("isFALSE", 0),
+            ("JSON_TRUE", 6),
+            ("JSON_FALSE", 6),
+            ("// TRUE", 1),
+            ("/* FALSE */", 1),
+            (r#""TRUE FALSE""#, 5),
             ("effect", 3),
             ("event", 3),
             ("location", 3),
