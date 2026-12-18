@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Changed** the [script editor](manual/07-scripts.md#the-script-editor) to use the Keyword color for `TRUE` and `FALSE` (#74).
+
 * **Fixed** missing empty `Comment` fields in new [area instance records](manual/05-blueprints.md#instances) (#75). As in Aurora, a new encounter has no comment field until you enter a note.
 
 ## 2026-12-16

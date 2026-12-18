@@ -2310,26 +2310,30 @@ mod tests {
         style.colors[3] = Some([12, 34, 56]);
         let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
         run(&ctx, |ui| {
-            let mut laid = LaidOut::default();
-            laid.begin(ui, &palette);
-            laid.set_wrap(Some(LEAST_WRAP));
-            let name = "itemproperty";
-            let longer = "itempropertyX";
-            laid.sync_full(ui, name, 1, &palette);
-            let check = |laid: &mut LaidOut, ui: &Ui, text: &str, color| {
-                let g = laid.ensure_line(ui, text, 0, &palette);
-                assert!(g.rows.len() > 1);
-                for row in &g.rows {
-                    let vertices = &row.visuals.mesh.vertices;
-                    assert!(!vertices.is_empty());
-                    assert!(vertices.iter().all(|v| v.color == color), "{text}");
-                }
-            };
-            check(&mut laid, ui, name, palette.colors[3]);
-            laid.apply_edit(longer, name.len(), name.len(), longer.len(), 1, 2);
-            check(&mut laid, ui, longer, palette.colors[0]);
-            laid.apply_edit(name, name.len(), longer.len(), name.len(), 2, 3);
-            check(&mut laid, ui, name, palette.colors[3]);
+            for (name, longer) in
+                [("itemproperty", "itempropertyX"), ("TRUE", "TRUEX"), ("FALSE", "FALSEX")]
+            {
+                let mut laid = LaidOut::default();
+                laid.begin(ui, &palette);
+                laid.set_wrap(Some(LEAST_WRAP));
+                laid.sync_full(ui, name, 1, &palette);
+                let check = |laid: &mut LaidOut, ui: &Ui, text: &str, color| {
+                    let g = laid.ensure_line(ui, text, 0, &palette);
+                    if name == "itemproperty" {
+                        assert!(g.rows.len() > 1);
+                    }
+                    for row in &g.rows {
+                        let vertices = &row.visuals.mesh.vertices;
+                        assert!(!vertices.is_empty());
+                        assert!(vertices.iter().all(|v| v.color == color), "{text}");
+                    }
+                };
+                check(&mut laid, ui, name, palette.colors[3]);
+                laid.apply_edit(longer, name.len(), name.len(), longer.len(), 1, 2);
+                check(&mut laid, ui, longer, palette.colors[0]);
+                laid.apply_edit(name, name.len(), longer.len(), name.len(), 2, 3);
+                check(&mut laid, ui, name, palette.colors[3]);
+            }
         });
     }
 
