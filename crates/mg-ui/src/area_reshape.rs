@@ -236,11 +236,37 @@ pub(crate) fn follow(app: &mut Moonglow, step: Option<u64>, redo: bool) {
 }
 
 fn rotate(app: &mut Moonglow, d: &RotateDraft) {
+    use mg_gff::Value;
+    use mg_schema::{StructExt, ifo};
+
     let Some(ws) = app.ws.as_mut() else { return };
     let (are_key, git_key) = (ResKey::new(d.area, ResType::ARE), ResKey::new(d.area, ResType::GIT));
     let Ok(are) = ws.doc(&are_key).map(|g| g.root.clone()) else { return };
     let git = ws.doc(&git_key).map(|g| g.root.clone()).unwrap_or_default();
-    let edits = mg_area::reshape::rotate(are_key, git_key, &are, &git, d.turns % 4);
+    let turns = d.turns % 4;
+    let mut edits = mg_area::reshape::rotate(are_key, git_key, &are, &git, turns);
+    // The player start belongs to module.ifo, outside the area's GIT.
+    // Use the same quarter turns as the objects. Rotate the direction
+    // vector directly so its length and the start's height stay intact.
+    if let Ok(info) = ws.doc(&crate::module_props::info_key())
+        && info.root.read(&ifo::MOD_ENTRY_AREA) == d.area
+    {
+        let meters = |label| are.integer(label).unwrap_or(0).max(0) as f32 * mg_area::TILE_SIZE;
+        let (w, h) = (meters("Width"), meters("Height"));
+        for (xl, yl, shifts) in [
+            (ifo::MOD_ENTRY_X.label, ifo::MOD_ENTRY_Y.label, [h, w, h]),
+            (ifo::MOD_ENTRY_DIR_X.label, ifo::MOD_ENTRY_DIR_Y.label, [0.0; 3]),
+        ] {
+            let (Some(mut x), Some(mut y)) = (info.root.float(xl), info.root.float(yl)) else {
+                continue;
+            };
+            for shift in shifts.into_iter().take(turns as usize) {
+                (x, y) = (shift - y, x);
+            }
+            edits.push(crate::area_view::start_field(xl, Value::Float(x)));
+            edits.push(crate::area_view::start_field(yl, Value::Float(y)));
+        }
+    }
     app.actions.push(Action::Apply(Command::new("Rotate Area", edits)));
 }
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:49:33Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1191,9 +1191,9 @@ kinds opened under it are.
   cannot move the start location. The menu of the view also leaves it out
   there.
 
-The eye of the row is the **Show Start** toggle of the area header. It
-shows or hides the marker in every area view. If you select the start
-location from its row, a hidden marker is shown. The row is marked while
+The eye on the row and **Show Start Location** in the area header
+control the marker in every area view. Hiding the marker clears its
+selection. Selecting the row shows the marker again. The row is marked while
 the view has the start location selected. The arrow keys go through the
 row as through the row of a kind. The module tree also lists the start
 location, first under its area when the area is opened out. There it has

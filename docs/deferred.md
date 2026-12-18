@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:50:26Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -448,30 +448,7 @@ Nothing open.
 
 ## Editing in the area view
 
-- **Q and E turn an unseen start marker, and Adjust Location still
-  works on it:** with the marker hidden (Show Start off), the start
-  location selected is still turned by Q and E and moved by Adjust
-  Location…. It has been so since 5.12. Deferred as going beyond what
-  was asked (the Outliner's Start Location row left it as it was); what
-  Aurora does with its start marker hidden is unchecked. Size: S.
-  (Interface's review of the Outliner's Start Location row, 2026-12-02.)
-- **Add Light Here over a lake puts the light under the water:** the
-  menu's point is the lake's bed seen through the water, and the light
-  goes 1.5 m above it: on Rural's water tile (bed -3.4, surface -1) at
-  -1.9, 0.9 m under the surface. A light is a placeable, and a
-  placeable placed or pasted there goes on the drawn water. It was so
-  before the context menu rework, which changed the menu's Paste alone
-  to take the water's point. Deferred as going beyond what was asked
-  (what a command does, not its row in the menu). Size: S. (The context
-  menu rework of 2026-12-08.)
-
-- **Rotate Area leaves the module's start location where it was:** the
-  tiles and objects turn, but a start location in the area keeps its
-  point and facing, now on another tile or outside. Resize Area moves
-  it with its tile (and says so where its tile is cut away). Deferred
-  as going beyond what was asked (the builder's report was of Resize
-  Area); what Aurora's Rotate Area does with it is uncaptured. Size: S.
-  (Resize Area at the south, 2026-12-12.)
+Nothing open.
 
 ## Rendering: creatures, particles, water and shaders
 

@@ -366,6 +366,55 @@ fn the_menu_s_paste_on_water_goes_where_the_key_s_does() {
     shot(&mut h, "menu-paste-water");
 }
 
+#[test]
+fn lights_over_water_follow_the_pointer_on_the_drawn_surface() {
+    let Some((mut h, area)) = area_harness_on("lights-water", "ttr01", Some(WATER)) else {
+        return;
+    };
+    look_at(&mut h, area, Vec3::new(18.0, 18.0, 0.0));
+    let surface = Vec3::new(14.0, 14.0, -1.0);
+    let at = screen(&h, area, surface);
+    let open = |h: &mut Harness<'_, Moonglow>| {
+        h.hover_at(at);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+        h.get_by_label_contains("Add Light Here").hover();
+        h.run_steps(3);
+    };
+    open(&mut h);
+    h.get_by_label("White").click();
+    settle(&mut h);
+    shot(&mut h, "light-over-water");
+    // The ray meets the lake bed at a different X and Y, too.
+    let expected = surface + 1.5 * Vec3::Z;
+    let actual = placeables(&mut h, area)[0];
+    assert!(actual.distance(expected) < 0.05, "menu light at {actual}, expected {expected}");
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    settle(&mut h);
+    assert!(placeables(&mut h, area).is_empty());
+
+    h.state_mut().palette.placing_light = Some(15112);
+    click(&mut h, at);
+    let actual = placeables(&mut h, area)[0];
+    assert!(actual.distance(expected) < 0.05, "palette light at {actual}");
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    settle(&mut h);
+
+    h.state_mut().settings.generated_lights = true;
+    open(&mut h);
+    h.get_by_label("Custom Light…").click();
+    h.run_steps(3);
+    let draft = h.state().light_draft.as_ref().unwrap();
+    assert!(draft.at.unwrap().distance(surface) < 0.05, "draft at {:?}", draft.at);
+}
+
 /// A module whose area has [`NO_TILE`] at column 1, row 1.
 fn holed(m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef) {
     let key = ResKey::new(area, ResType::ARE);

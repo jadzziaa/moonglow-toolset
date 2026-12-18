@@ -284,6 +284,9 @@ fn adjust_window(app: &mut Moonglow, ui: &mut Ui) {
         ui.ctx().data_mut(|d| d.remove_temp::<AdjustWinState>(state_id));
         return;
     };
+    if a.start && !crate::area_view::start_marker_shown(app, a.area) {
+        a = empty_adjust(a.area);
+    }
     let prev_state: Option<AdjustWinState> = ui.ctx().data(|d| d.get_temp(state_id));
     // (An area another builder holds, in a project that keeps others'
     // areas read-only: its writes are refused, so nothing is applied or

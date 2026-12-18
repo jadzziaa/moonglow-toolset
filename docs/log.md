@@ -2,6 +2,12 @@
 
 ## 2026-12-18
 
+* **Fixed** [Rotate Area](manual/04-areas.md#tiles) so the player start turns with its tile and keeps its height. Undo restores the start and its facing with the area.
+
+* **Fixed** a hidden [start marker](manual/04-areas.md#show) staying selected. Hiding it clears the selection, so Q, E and Adjust Location cannot move or turn it.
+
+* **Fixed** lights placed over water from the area menu or the palette. [Lights](manual/04-areas.md#selecting-and-arranging-objects) now go 1.5 m above the surface.
+
 * **Corrected** ten sets of conflicting [manual](manual/index.md) instructions. These cover the Outliner and editor panels, area controls, hak changes, static placeables and previews, Verify, testing a module, Options, and the plugin API, settings and tests.
 
 ## 2026-12-16

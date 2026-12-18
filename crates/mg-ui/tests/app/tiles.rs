@@ -1241,6 +1241,89 @@ fn groups_and_features_change_only_whole() {
 }
 
 #[test]
+fn rotate_area_carries_its_player_start_in_one_step() {
+    use mg_ui::area_reshape::{ResizeDraft, RotateDraft};
+    let setup = |m: &mut Module, _: &mg_rules::GameData, area: ResRef| {
+        let mut info = m.info().unwrap();
+        let r = &mut info.root;
+        r.write(&ifo::MOD_ENTRY_AREA, area);
+        r.write(&ifo::MOD_ENTRY_X, 35.0);
+        r.write(&ifo::MOD_ENTRY_Y, 12.0);
+        r.write(&ifo::MOD_ENTRY_Z, 1.25);
+        r.write(&ifo::MOD_ENTRY_DIR_X, 0.6);
+        r.write(&ifo::MOD_ENTRY_DIR_Y, 0.8);
+        m.set_info(&info).unwrap();
+    };
+    let Some((mut h, area)) = area_harness_with("turn-start", "ttr01", None, 4, None, &setup)
+    else {
+        return;
+    };
+    h.state_mut().resize_area = Some(ResizeDraft { area, columns: 4, rows: 2, edges: 0 });
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    let read = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let info = ws.doc(&Module::info_key()).unwrap();
+        let r = &info.root;
+        assert_eq!(r.read(&ifo::MOD_ENTRY_AREA), area);
+        assert_eq!(r.read(&ifo::MOD_ENTRY_Z), 1.25);
+        [
+            r.read(&ifo::MOD_ENTRY_X),
+            r.read(&ifo::MOD_ENTRY_Y),
+            r.read(&ifo::MOD_ENTRY_DIR_X),
+            r.read(&ifo::MOD_ENTRY_DIR_Y),
+        ]
+    };
+    let before = read(&mut h);
+    for (turns, expected) in
+        [(1, [8.0, 35.0, -0.8, 0.6]), (2, [5.0, 8.0, -0.6, -0.8]), (3, [12.0, 5.0, 0.8, -0.6])]
+    {
+        h.state_mut().rotate_area = Some(RotateDraft { area, turns });
+        h.run_steps(2);
+        h.get_by_label("OK").click();
+        settle(&mut h);
+        if turns == 1
+            && let Some(dir) = shot_dir("ui-turn-start")
+        {
+            h.render().unwrap().save(dir.join("turned.png")).unwrap();
+        }
+        assert_eq!(read(&mut h), expected);
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        assert_eq!(ws.can_undo(), Some("Rotate Area"));
+        if turns == 1 {
+            let path = mg_testkit::scratch_dir("ui-turned-start").join("turned.mod");
+            ws.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+            let stored = Module::open(&path).unwrap().info().unwrap();
+            assert_eq!(stored.root, ws.doc(&Module::info_key()).unwrap().root);
+        }
+        ws.undo().unwrap();
+        assert_eq!(read(&mut h), before);
+        h.state_mut().ws.as_mut().unwrap().redo().unwrap();
+        assert_eq!(read(&mut h), expected);
+        h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+        settle(&mut h);
+    }
+    // Turning an area the player does not enter leaves module.ifo alone.
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let elsewhere = mg_edit::Edit::SetField {
+        key: Module::info_key(),
+        path: mg_edit::GffPath::root(),
+        label: ifo::MOD_ENTRY_AREA.label.into(),
+        value: Some(mg_gff::Value::resref(ResRef::from_str("elsewhere").unwrap())),
+    };
+    ws.apply(mg_edit::Command::new("Change Entry Area", vec![elsewhere])).unwrap();
+    let other = ws.doc(&Module::info_key()).unwrap().root.clone();
+    h.state_mut().rotate_area = Some(RotateDraft { area, turns: 1 });
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    assert_eq!(ws.can_undo(), Some("Rotate Area"));
+    assert_eq!(ws.doc(&Module::info_key()).unwrap().root, other);
+}
+
+#[test]
 fn resize_and_rotate_area_from_the_edit_menu() {
     let Some((mut h, area)) = area_harness("reshape") else { return };
     let size = |h: &mut Harness<'_, Moonglow>| {

@@ -4548,6 +4548,24 @@ fn the_selected_start_location_takes_the_keys_and_adjust_location() {
     assert!((x - 20.0).abs() < 1e-3 && (y - 31.0).abs() < 1e-3, "at {x}, {y}");
     assert!((facing - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "faces {facing}");
     assert!(h.state().adjust.is_none());
+    // Hiding a selected start also releases it. Neither key can turn
+    // the invisible marker, even if the pointer stays over the view.
+    assert!(h.state().area_views[&area].start_selected);
+    area_tool(&mut h, "Show Start Location").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    h.hover_at(ring);
+    h.run_steps(2);
+    assert!(!h.state().area_views[&area].show_start);
+    if let Some(dir) = shot_dir("ui-hidden-start") {
+        h.render().unwrap().save(dir.join("hidden.png")).unwrap();
+    }
+    for key in [egui::Key::Q, egui::Key::E] {
+        h.key_press(key);
+        h.run_steps(2);
+        assert_eq!(entry(&mut h), (x, y, facing));
+    }
+    assert!(!h.state().area_views[&area].start_selected);
 }
 
 /// What the area view's toolbar hides stays hidden in every area view,

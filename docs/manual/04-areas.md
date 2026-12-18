@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:49:33Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -215,7 +215,9 @@ or a job's window is in front, because that window takes the keys.
     on, and a turn snaps when **Snap to Angle** is on. Escape lets go. If an object stands on the
     marker, Moonglow takes the object first.
   - When the marker is selected, **Q** and **E** turn it as they turn an
-    object.
+    object. Hiding the marker clears its selection and takes it out of
+    **Adjust Location…**. Select **Start Location** in the Outliner or
+    module tree to show it again.
   - Its menu (right-click it) has **Adjust Location…**, for its exact X,
     Y, Z, and bearing. A bearing of 0 faces north, as for an object.
   - **Go to Start Location** brings the view to it. If the start is in
@@ -1225,9 +1227,10 @@ Each has a solid head.
   goes. Shift + click places more. A right-click or Escape over the view
   stops.
 
-Moonglow puts one of the game's invisible light placeables there, a
-little above the ground. These are "Light, White" and the six others of
-placeables.2da.
+Moonglow places the light 1.5 m above the ground. Over a lake it
+measures from the water's surface. This applies to custom lights too.
+The game's invisible light placeables are "Light, White" and the six
+others in placeables.2da.
 
 - In the game, it lights what is around it. It needs no custom content.
 - It shows as a small sun in its color. You select, move, and raise it
@@ -3481,8 +3484,12 @@ deleted, and one on a new south or west edge stays. The log says how
 many objects were deleted, and **Undo** brings them back. The module's
 start location, if it is in the area, moves with its tile too. If its
 tile goes, it stays where it was, and the log asks you to place it
-again. **Edit › Rotate
-Area…** turns the area by 90° steps, with its objects.
+again.
+
+**Edit › Rotate Area…** turns the area and its objects in 90° steps.
+If the module starts here, the start marker turns with its tile.
+It keeps its height and faces the same way relative to the scenery.
+One **Undo** restores the area and the start location together.
 
 **Edit › Change Tileset…** lays the area anew in another tileset. It
 keeps all the rest of the area: its objects, sounds, lighting,

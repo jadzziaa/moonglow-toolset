@@ -3063,9 +3063,19 @@ impl AreaView {
         ui.ctx().pointer_hover_pos().filter(|p| self.is_over(ui, *p))
     }
 
+    fn retain_shown_selection(&mut self) {
+        self.selection.retain(|(k, _)| self.show[k.index()]);
+        if !self.show_start {
+            self.start_selected = false;
+            if matches!(self.drag, Some(Drag::Start { .. })) {
+                self.drag = None;
+            }
+        }
+    }
+
     /// Whether the start location's marker is what is selected.
     pub(crate) fn start_is_selected(&self) -> bool {
-        self.start_selected && self.selection.is_empty()
+        self.show_start && self.start_selected && self.selection.is_empty()
     }
 
     /// How a press at `pos` takes hold of the start location's marker, at
@@ -4583,7 +4593,7 @@ fn share(app: &mut Moonglow, show: [bool; 9], show_start: bool) {
     app.settings.hidden_in_areas = hidden_of(show, show_start);
     for other in app.area_views.values_mut() {
         (other.show, other.show_start) = (show, show_start);
-        other.selection.retain(|(k, _)| show[k.index()]);
+        other.retain_shown_selection();
     }
 }
 
@@ -7303,6 +7313,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             && let Some(at) = view.area_point(pos)
             && let Some(light) = light_of_row(app, row)
         {
+            let at = view.afloat_at(pos, at);
             add_light(app, view, &light, at);
             if !shift {
                 app.palette.placing_light = None;
@@ -8773,7 +8784,7 @@ fn wheel_scales(
     let turned = ui.input(|i| i.zoom_delta().ln()) / speed.max(f32::EPSILON);
     // The pointer on one of the selected objects (or a scaling under way,
     // which a model shrunk from under the pointer goes on with): elsewhere
-    // Ctrl + wheel zooms, slowly, as it does with nothing selected. Ctrl
+    // Ctrl + wheel zooms slowly. With nothing selected it does nothing. Ctrl
     // also moves the view (Ctrl + drag), and a builder who then turned the
     // wheel to zoom scaled the placeable selected.
     let on_selected = || {
@@ -10387,6 +10398,7 @@ fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Ope
     if !on.lights.is_empty() {
         mg_uikit::menu_button(ui, "Add Light Here", |ui| {
             mg_uikit::menu_rows(ui);
+            let at = view.menu_pos.map_or(at, |pos| view.afloat_at(pos, at));
             for light in on.lights.iter() {
                 if light_button(ui, light).clicked() {
                     add_light(app, view, light, at);
@@ -10615,7 +10627,7 @@ pub(crate) fn turn_start_location(app: &mut Moonglow, facing: f32) {
 }
 
 /// An edit of one of the IFO's fields.
-fn start_field(label: &str, value: Value) -> mg_edit::Edit {
+pub(crate) fn start_field(label: &str, value: Value) -> mg_edit::Edit {
     mg_edit::Edit::SetField {
         key: crate::module_props::info_key(),
         path: mg_edit::GffPath::root(),

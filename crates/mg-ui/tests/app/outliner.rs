@@ -1160,8 +1160,12 @@ fn the_start_location_row_s_menu() {
         h.state().adjust.as_ref().is_some_and(|a| a.start && a.area == area)
     });
     assert!(start_is_selected(&h, area), "selected");
+    in_outliner(&h, "Show Start").click();
+    until(&mut h, "hidden", |h| !h.state().area_views[&area].show_start);
+    rest(&mut h);
+    assert!(!start_is_selected(&h, area));
+    assert!(!h.state().adjust.as_ref().is_some_and(|a| a.start));
     h.state_mut().adjust = None;
-    h.state_mut().area_views.get_mut(&area).unwrap().start_selected = false;
     camera_away(&mut h, area, at);
     rest(&mut h);
     start_row(&h).unwrap().click_secondary();

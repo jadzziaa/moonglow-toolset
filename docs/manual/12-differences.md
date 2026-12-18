@@ -3,7 +3,7 @@ type: Manual Page
 title: Differences from Aurora
 description: Where Moonglow deliberately departs from Aurora.
 tags: [manual, aurora, differences]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:50:26Z }
 ---
 
 # Differences from Aurora
@@ -90,6 +90,10 @@ Moonglow is different, it is different on purpose:
   the tile or group, as before. The painting brushes (terrains, crossers,
   Raise/Lower) take every press, as Aurora's brushes do
   ([Areas](04-areas.md)).
+- **Rotate Area** turns the module's start location and facing with
+  the area. In Aurora, turning a rectangular area can leave the start
+  outside the new boundaries and prevent saving. See
+  [Areas](04-areas.md#tiles).
 - **Doors go anywhere.** Aurora places a door only on the door hook of a
   tile. Moonglow puts a door on the hook within 4 m, as Aurora does. If no
   hook is in reach, or if you hold **Alt**, Moonglow puts the door where

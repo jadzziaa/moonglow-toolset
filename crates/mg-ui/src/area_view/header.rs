@@ -1084,7 +1084,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         share_shown(app, view);
     }
     // Hidden objects cannot stay selected.
-    view.selection.retain(|(k, _)| show[k.index()]);
+    view.retain_shown_selection();
     view.night = if compact { moon } else { night.get() };
     if view.lit != lit {
         view.lit = lit;
