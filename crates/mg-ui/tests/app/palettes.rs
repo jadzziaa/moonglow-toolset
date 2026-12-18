@@ -3980,7 +3980,10 @@ fn delete_world(name: &str, read_only: bool) -> Option<DeleteWorld> {
         let post = named("nw_waypoint001", ResType::UTW, "mg_del_post", "Del Post");
         named("nw_waypoint001", ResType::UTW, "mg_del_lone", "Del Lone");
         let torch = named("nw_it_torch001", ResType::UTI, "mg_del_torch", "Del Torch");
-        m.set(ResKey::parse("mg_del_note", ResType::NSS).unwrap(), b"void main() {}\n".to_vec());
+        m.set(
+            ResKey::parse("mg_del_note", ResType::NSS).unwrap(),
+            br#"void main() { string name = "mg_del_post"; }"#.to_vec(),
+        );
         // (In the module's custom palettes, as Aurora's Save writes them.)
         use mg_module::palette::{BlueprintKind, rebuild_custom_palette};
         for kind in [BlueprintKind::Waypoint, BlueprintKind::Item] {
@@ -4115,6 +4118,8 @@ fn deleting_a_blueprint_takes_its_instances_in_every_area() {
     let selected = (mg_area::ObjectKind::Waypoint, 3);
     h.state_mut().area_views.get_mut(&field).unwrap().selection = vec![selected];
     palette_delete(&mut h, "Del Gate", "Delete");
+    h.get_by_label("Nothing else in the module names it.");
+    assert!(h.query_by_label("Find References").is_none());
     let draft = h.state().palette_delete.clone().expect("the Delete Blueprint window");
     assert_eq!((draft.found.removed(), draft.found.areas()), (3, 2));
     assert!(h.query_by_label("mg_del_gate has 3 instances in 2 areas:").is_some());
@@ -4167,11 +4172,69 @@ fn deleting_a_blueprint_only_or_cancelling_leaves_its_instances() {
     assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision, "nothing changed");
     assert!(h.state().ws.as_ref().unwrap().module.contains(&gate));
     palette_delete(&mut h, "Del Gate", "Delete");
-    h.get_by_label("Delete, Keep Instances").click();
+    h.key_press(egui::Key::Enter);
     settle(&mut h);
     assert!(h.state().palette_delete.is_none());
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
     assert_eq!(both_gits(&mut h, [field, second]), before, "its objects stay");
+}
+
+#[test]
+fn palette_delete_shows_the_script_and_find_references_leaves_everything_in_place() {
+    let Some(DeleteWorld { mut h, field, second }) = delete_world("del-references", false) else {
+        return;
+    };
+    let post = del_key("mg_del_post", ResType::UTW);
+    let before = both_gits(&mut h, [field, second]);
+    let revision = h.state().ws.as_ref().unwrap().revision();
+    palette_delete(&mut h, "Del Post", "Delete");
+    h.get_by_label("Spelled out in scripts (1), which may mean it:");
+    h.get_by_label_contains("mg_del_note.nss line 1:");
+    h.get_by_label("Find References").click();
+    settle(&mut h);
+    assert!(h.state().palette_delete.is_none());
+    assert!(h.state().dock.find_tab(&Tab::References).is_some());
+    assert_eq!(h.state().references.query, Some(mg_ui::references::Query::Resource(post)));
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision);
+    assert_eq!(both_gits(&mut h, [field, second]), before);
+}
+
+#[test]
+fn palette_delete_waits_for_new_references_before_either_choice() {
+    let Some(DeleteWorld { mut h, .. }) = delete_world("del-reading", false) else { return };
+    palette_delete(&mut h, "Del Gate", "Delete");
+    h.get_by_label("Nothing else in the module names it.");
+    // Change enough resources to need a background read while the question is open.
+    let edits = (0..100)
+        .map(|i| mg_edit::Edit::SetResource {
+            key: del_key(&format!("caller{i}"), ResType::NSS),
+            data: Some(br#"void main() { string s = "mg_del_gate"; }"#.to_vec()),
+        })
+        .collect();
+    h.state_mut().background_jobs = true;
+    h.state_mut().run(mg_ui::Action::Apply(mg_edit::Command::new("Add callers", edits)));
+    let started = std::time::Instant::now();
+    let mut reading = false;
+    while h.query_by_label("Spelled out in scripts (100), which may mean it:").is_none() {
+        assert!(started.elapsed().as_secs() < 30, "references ready in time");
+        h.run_steps(1);
+        if h.query_by_label("Reading the module's references…").is_some() {
+            reading = true;
+            for name in ["Delete, Keep Instances", "Delete with 3 Instances"] {
+                assert!(h.get_by_label(name).accesskit_node().is_disabled());
+            }
+            assert!(!h.get_by_label("Cancel").accesskit_node().is_disabled());
+            assert!(h.query_by_label("Nothing else in the module names it.").is_none());
+        }
+    }
+    assert!(reading);
+    for name in ["Delete, Keep Instances", "Delete with 3 Instances"] {
+        assert!(!h.get_by_label(name).accesskit_node().is_disabled());
+    }
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.state().palette_delete.is_none());
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&del_key("mg_del_gate", ResType::UTW)));
 }
 
 /// Two blueprints chosen (Ctrl+click) and deleted together: one window,
@@ -4196,6 +4259,9 @@ fn deleting_several_blueprints_asks_once_for_them_all() {
     assert_eq!(draft.blueprints.len(), 2);
     h.get_by_label("Delete these 2 blueprints?");
     assert!(h.query_by_label("These 2 blueprints have 4 instances in 2 areas:").is_some());
+    h.get_by_label("Spelled out in scripts (1), which may mean them:");
+    h.get_by_label_contains("mg_del_note.nss line 1:");
+    assert!(h.query_by_label("Find References").is_none());
     h.get_by_label("Delete with 4 Instances").click();
     settle(&mut h);
     let ws = &h.state().ws.as_ref().unwrap().module;
@@ -4229,6 +4295,7 @@ fn deleting_an_item_blueprint_leaves_the_items_held() {
     palette_delete(&mut h, "Del Torch", "Delete");
     assert!(h.query_by_label("mg_del_torch has 1 instance in 1 area:").is_some());
     assert!(h.query_by_label("Items held in inventories and stores are not removed.").is_some());
+    h.get_by_label("2 places in the module name it, left as they are:");
     h.get_by_label("Delete with 1 Instance").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&torch));
@@ -4263,6 +4330,7 @@ fn deleting_a_blueprint_leaves_a_read_only_area_s_instances() {
     palette_delete(&mut h, "Del Gate", "Delete");
     let draft = h.state().palette_delete.clone().expect("the window");
     assert_eq!((draft.found.removed(), draft.found.total()), (2, 3));
+    h.get_by_label("1 place in the module names it, left as they are:");
     let said = format!("Not removed: 1 instance in {second}, which is read-only here");
     assert!(h.query_by_label_contains(&said).is_some(), "said apart");
     h.get_by_label("Delete with 2 Instances").click();

@@ -326,6 +326,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let title = if one { "Delete Blueprint" } else { "Delete Blueprints" };
     let n = draft.found.removed();
     let with = with_words(n);
+    let named = app.names_of(&draft.blueprints, &draft.found);
+    let mut find = None;
     let footed = crate::widgets::modal(ctx, title).show_foot(ctx, |ui| {
         ui.set_max_width(460.0);
         // (The question as the module tree's Delete asks it.)
@@ -334,11 +336,18 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
             several => format!("Delete these {} blueprints?", several.len()),
         });
         instances_ui(ui, &draft.found, &draft.blueprints);
+        crate::references::named_ui(ui, named, &mut find);
         ui.weak(UNDO_WORDS);
-        let foot =
-            crate::widgets::Foot::new().main(ONLY_WORDS, true).button(with.clone(), n > 0).cancel();
+        let foot = crate::widgets::Foot::new()
+            .main(ONLY_WORDS, named.is_some())
+            .button(with.clone(), named.is_some() && n > 0)
+            .cancel();
         ((), foot)
     });
+    if let Some(key) = find {
+        app.find_references(crate::references::Query::Resource(key));
+        return;
+    }
     let Some(f) = footed else {
         app.palette_delete = Some(draft);
         return;

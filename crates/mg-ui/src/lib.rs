@@ -9998,7 +9998,7 @@ mod tests {
         app.ws = Some(ws_a);
         let (names_a, _) = crate::faction_view::outline(&mut app).expect("factions A");
         assert!(names_a.iter().any(|n| n == "AlphaGuild"), "{names_a:?}");
-        assert!(app.names_of(&[script_key]));
+        assert!(app.names_of(&[script_key], &Default::default()).is_some());
         let named_a = app.references.named.clone().expect("named A");
         assert!(named_a.usages.iter().any(|u| u.from.resref.as_str() == Some("caller_a")));
 
@@ -10007,7 +10007,7 @@ mod tests {
         let (names_b, _) = crate::faction_view::outline(&mut app).expect("factions B");
         assert!(names_b.iter().any(|n| n == "BetaGuild"), "{names_b:?}");
         assert!(!names_b.iter().any(|n| n == "AlphaGuild"), "{names_b:?}");
-        assert!(app.names_of(&[script_key]));
+        assert!(app.names_of(&[script_key], &Default::default()).is_some());
         let named_b = app.references.named.clone().expect("named B");
         assert!(named_b.usages.iter().any(|u| u.from.resref.as_str() == Some("caller_b")));
         assert!(!named_b.usages.iter().any(|u| u.from.resref.as_str() == Some("caller_a")));
