@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
 ---
 
 # Plugins
@@ -18,7 +18,7 @@ that Moonglow does not have. A plugin can add:
 A plugin is a folder with a few text files. Anyone can write one
 ([Writing plugins](16-writing-plugins.md)).
 
-**Plugins are experimental.** The plugin API (version 0.9) may change in a
+**Plugins are experimental.** The plugin API (version 0.15) may change in a
 later release, as the people who write plugins try it.
 
 - A plugin written for an older version of the API runs. Each version
@@ -661,11 +661,16 @@ for a build pipeline, where nobody is asked.
 `mg plugin list --project` lists the project's plugins with what you
 answered and with their settings.
 
-With `mg`, the settings of a plugin are the settings that the project's
-files hold. If there are none, they are the defaults. `--setting ID=VALUE`
-sets one for one run. `mg` keeps none of your settings (the settings of
-scope "user"). `mg` applies the edits of a command as the command gives
-them: it does not compute the cost of an item again.
+The command line and the editor share your plugin settings in
+`plugin-settings.json`. Both read the team's settings in `moonglow.toml`
+and your project overrides in `.moonglow/user.toml`. Missing settings
+use the plugin's defaults. `--setting ID=VALUE` overrides a value for
+one run. If a plugin command changes a setting, `mg` saves it in the
+scope the plugin declared. Use `--dry-run` to see the changes without
+saving them. A standalone `.mod` has no project in which to save project
+settings.
+
+`mg` applies a command's edits as given, without recalculating item costs.
 
 `mg verify` makes the fix of a finding only when `--fix` names its check.
 `mg plugin test` runs the plugin's own tests

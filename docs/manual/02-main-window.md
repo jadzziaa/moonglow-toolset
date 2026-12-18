@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:26:02Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -32,6 +32,7 @@ The main window has these parts, from top to bottom:
   **Module** (the module tree) and **Resources** (the resource browser).
   While an area is in front, the **Outliner** is under these panels. The
   Outliner shows what the area holds: see [The Outliner](#the-outliner).
+  Some other editors bring an Outliner of their own.
 - The **tabs**, in the middle.
 - The **Right Dock**, on the right. Beside an area, it has the
   **Palette** and **Preview** panels on two tabs, and **Properties** (what
@@ -39,7 +40,7 @@ The main window has these parts, from top to bottom:
   own panels: see [The docks](#the-docks).
 - The Bottom Dock, under the tabs. It holds the **log**, **Problems**,
   and **Search Results**. Beside a script, it also holds the script's
-  Compiler and Bookmarks. Beside a NUI window, it also holds the window's
+  Compiler, Help, and Bookmarks. Beside a NUI window, it also holds the window's
   Checks. See [The Bottom Dock](#the-bottom-dock).
 - The **Status Bar**. At its left are the switches of the Bottom Dock.
   While the log is closed, the last line of the log is there too. In the
@@ -322,7 +323,7 @@ still type on German and French keyboards.
 | Ctrl+\ | Split Editor. It moves the tab in front to another editor group. If there is one group, it moves the tab to a new group at the right. |
 | Ctrl+Shift+T | Open again the tab that was closed last. |
 | Ctrl+Shift+M | Maximize the window of the tab in front, or put it back. |
-| F6, Shift+F6 | F6 gives the arrow keys to the next pane, and Shift+F6 to the pane before. The panes go from left to right, and then down. The panes are these, in order: the panel of the Left Dock that is shown; the Outliner under it, while an area, a conversation, a 2DA, a NUI window, a tileset, or the Faction Editor is in front (for these, the Outliner is the bookmarks of a conversation, the bookmarks and columns of a table, the tree of a NUI window, the parts of a tileset, or the factions. With no module open, the columns of a table are the Outliner of the Left Dock alone); the Outliner at the left of the window of a floating conversation, table, or NUI window; the middle; the panel in front of the Right Dock, where the dock is drawn; the right pane of the window of a floating editor; and the log. In the Right Dock, an open tool section is also a stop, each section its own. Properties or Tile Properties under the panel is also a stop. In Properties, the page shown on its rail takes the keyboard. In Tile Properties, its first control takes it. The Cell panel of a table gives it to its Value field, and the References panel to its button. The String panel of a talk table gives it to its Text. The Components panel of a NUI window gives it to its Find a control field. The Checks of a NUI window, in the Bottom Dock, give the keyboard to the control of its first row. Problems gives it to the place of its first finding. The Textures of a tileset give it to its first Copy. The arrow keys go to what the pane has. In the Left Dock, they go to the rows of the module tree or the list of the resource browser, at the row they were at, or else at the first row. In the middle, they go to what the tab in front has: the lines of a talk table, the cells of a 2DA, the tile table of a tileset (at its first cell if no cell is selected), or else an area view. In a palette, they go to its first row. The rows of the tileset palette and the Prefabs list also take them, and these are outlined while they have the keys. In the Preview, they go to the model. Left and Right then turn the model, and Up and Down look over it or under it, as a drag does. In the log, the arrow keys scroll it. This is also so after a click in the log. Up and Down scroll a line, Page Up and Page Down a page, and Home and End go to its start and its end. Escape hands the keys back. If the pointer comes into an area view, or moves or presses in it, the keys go back to the view. A pointer that rests there does not give them back. |
+| F6, Shift+F6 | F6 gives the arrow keys to the next pane, and Shift+F6 to the pane before. The order is the visible panel of the Left Dock, its [Outliner](#the-outliner) if present, the Outliner of a floating editor, the middle, the visible panel of the Right Dock, the right pane of a floating editor, and the log. A floating conversation, table, NUI window, tileset, hak, or Faction Editor has its own Outliner on the left. In the Right Dock, an open tool section is also a stop, each section its own. Properties or Tile Properties under the panel is also a stop. In Properties, the page shown on its rail takes the keyboard. In Tile Properties, its first control takes it. The Cell panel of a table gives it to its Value field, and the References panel to its button. The String panel of a talk table gives it to its Text. The Components panel of a NUI window gives it to its Find a control field. The Checks of a NUI window, in the Bottom Dock, give the keyboard to the control of its first row. Problems gives it to the place of its first finding. The Textures of a tileset give it to its first Copy. The arrow keys go to what the pane has. In the Left Dock, they go to the rows of the module tree or the list of the resource browser, at the row they were at, or else at the first row. In the middle, they go to what the tab in front has: the lines of a talk table, the cells of a 2DA, the tile table of a tileset (at its first cell if no cell is selected), or else an area view. In a palette, they go to its first row. The rows of the tileset palette and the Prefabs list also take them, and these are outlined while they have the keys. In the Preview, they go to the model. Left and Right then turn the model, and Up and Down look over it or under it, as a drag does. In the log, the arrow keys scroll it. This is also so after a click in the log. Up and Down scroll a line, Page Up and Page Down a page, and Home and End go to its start and its end. Escape hands the keys back. If the pointer comes into an area view, or moves or presses in it, the keys go back to the view. A pointer that rests there does not give them back. |
 | Ctrl+Alt+1, Ctrl+Alt+2, Ctrl+Alt+3 | Show or fold away the Left Dock, the Right Dock, and the log. The Left Dock is shown on whichever panel it shows, Module or Resources. Ctrl+Alt+1 also works with no module open, where the dock shows Resources. The Right Dock holds the palettes and the Preview. |
 | Ctrl+Alt+0 | Hide all three, or show them all. |
 | Ctrl+Plus (or Ctrl+=), Ctrl+Minus, Ctrl+0 | Zoom In, Zoom Out, and Reset Zoom. They make the whole interface a size larger, a size smaller, or set it back to 100% (View › Interface Size). |
@@ -384,7 +385,8 @@ them.
 **What they hold.**
 
 - The **Left Dock** holds the Module and Resources panels. While an area
-  is in front, the [Outliner](#the-outliner) is under them.
+  (or an editor with an Outliner of its own) is in front, the
+  [Outliner](#the-outliner) is under them.
 - The **Right Dock** holds the panels of the editor in front. Beside an
   area, these are the palettes, the Preview, and Properties (or Tile
   Properties). Beside the editor of a creature, an item, a placeable, or
@@ -436,7 +438,8 @@ folding.
   brings the dock back on the panel that it showed. Under the arrow is a
   button for each of its panels (**Module**, a box; **Resources**, a
   folder). Each button brings the dock back on that panel. While an area
-  is in front, there is also a button for the **Outliner** under them. It
+  (or an editor with an Outliner of its own) is in front, there is also a
+  button for the **Outliner** under them. It
   brings the dock back, with the arrow keys in the Outliner. The dock
   comes back as wide as it was. Its panels stay in it: you cannot drag
   either of them to another side or into the middle.
@@ -1275,15 +1278,18 @@ of the folded dock. While the Outliner is folded:
 
 In a dock too short for the rows of the Outliner, the chevron is dimmed.
 Only a taller window brings the rows back. Where the Outliner is alone in
-the Left Dock (a 2DA with no module open), the end of its header holds
-the fold button of the dock instead.
+the Left Dock (for example, a 2DA, tileset, or hak with no module or
+Resource Browser open), the end
+of its header holds the fold button of the dock instead.
 
-**When it shows.** The Outliner shows only while the tab of an area is
-the tab in front of the middle (the docks follow the tab you work in, as
-the Right Dock does), and while the Left Dock is unfolded. A window under
-1500 points folds the dock to the strip, and the Outliner with it. The
-Outliner button of the strip brings them back (see [Narrow and wide
-windows](#narrow-and-wide-windows)). Beside another tab (Module
+**When it shows.** The Outliner follows the active tab in the middle.
+Areas, conversations, 2DAs, NUI windows, tilesets, haks, and the Faction
+Editor each have an Outliner. This section describes the area Outliner
+unless it says otherwise.
+
+A window under 1500 points folds the dock and the Outliner into a
+strip. The Outliner button of the strip brings them back (see [Narrow
+and wide windows](#narrow-and-wide-windows)). Beside any other tab (Module
 Properties, a script, a blueprint), or beside the tab that says no area
 is open, the Left Dock holds the panel of its tab alone, at the whole
 height. A tool in a window of its own (with **Open editors: As Floating
@@ -1911,7 +1917,7 @@ over the list of the palette. They show its blueprints as names, or as
 pictures to choose by eye ([Blueprints](05-blueprints.md#palettes)). The
 tiles palette has the same switch, and shows its terrains and features as
 pictures ([Areas](04-areas.md#painting-terrain)). **Tools › Appearance
-Gallery…** (or **All Appearances…** under **More** of the placeables
+Gallery** (or **All Appearances…** under **More** of the placeables
 palette) opens as any editor does. It opens as a document tab in the
 middle, or as a window of its own, as Open editors says (see [Tabs and
 windows](#tabs-and-windows)). It shows every placeable, creature, and
@@ -2324,8 +2330,8 @@ An AppImage can be anywhere. For an AppImage, set its path in Options.
 
 The Bottom Dock under the tabs holds **Problems**, **Search Results**,
 and the **Log**, whatever is in front. Before them are the panels that
-the editor in front brings: the **Compiler** and **Bookmarks** of a
-script (see [Scripts](07-scripts.md)), or the **Checks** of a NUI window,
+the editor in front brings: the **Compiler**, **Help**, and **Bookmarks**
+of a script (see [Scripts](07-scripts.md)), or the **Checks** of a NUI window,
 whose switch counts what the checks found (see [NUI
 Creator](18-nui-creator.md)). After them are the open
 [reports](#reports). Each report is a tab with its switch in the Status

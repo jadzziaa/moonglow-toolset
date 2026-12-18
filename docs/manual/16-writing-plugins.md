@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
 ---
 
 # Writing plugins
@@ -1599,7 +1599,7 @@ A test (`[[test]]`) has a `name` and runs one thing:
 | `select`, `open` | What a command runs on, and what is open (`ctx.selection`, `ctx.open`). Name them as `mg plugin run --select` names them: `guard.utc`, `tavern.are`, `tavern.git/Placeable List[0]`. For objects placed or pasted, `select` gives the objects (`ctx.event.objects`). |
 | `answers` | The values of a form, by field id (`answers = { sell = 200 }`). The other fields take their defaults. |
 | `values` | For a command: its `ctx.values`, as the fields of the panel that it runs from would give them (`values = { tint = "#ff8000" }`; since API 0.9). |
-| `yes` | The answer to `ctx.ui:confirm`. If you leave it out, the answer is no. |
+| `yes` | The answer to `ctx.ui:confirm`, and to the questions that ask to write into a hak, into a folder, or to the claims table. If you leave it out, the answer is no, and a job that writes is refused. |
 | `files` | The files and folders that the plugin gets where it asks for one, in order, from the test file's folder. |
 | `changed` | The resources of an event: those that a module saved changed, those that a save writes, or those that were made (`resource-created`, which needs them). If you give none: all of the fixture's resources (for a save with `was`: those that differ). |
 | `was` | For a resource saving or saved: the module as it was before, a fixture from the test file's folder. Its resources are the old ones (`ctx.event.old`). The save writes the resources that differ. If you leave it out: each resource as it is. |
@@ -1632,8 +1632,9 @@ test is the fixture alone. This is as Moonglow's `ctx.game` is the game
 with the module over it. Thus a pipeline with no game runs the tests of
 a plugin that reads only the module (through `ctx.module` or
 `ctx.game`). It also runs the tests that bring what they read of the
-game. The haks and folders that the plugin writes are not written, and
-they are not checked. `mg plugin pack` leaves the `tests` folder out of
+game. Tests simulate writes to haks and folders. To check what a plugin
+would write, include the `haks` and `written` keys respectively.
+`mg plugin pack` leaves the `tests` folder out of
 the archive, because the tests and their fixtures are the author's.
 
 ## Types in your editor
@@ -1665,8 +1666,8 @@ end)
 
 The manifest's `api` names the plugin API that the plugin was written
 for. While the API is at 0.x, a new version may change it. Moonglow
-refuses a plugin written for another version, with a message that says
-so, rather than failing somewhere inside.
+accepts its current API version and earlier supported versions. It
+reports an error if the manifest requires a newer version.
 [`docs/plugins/CHANGES.md`](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists the changes of the API, with what a plugin has to change.
 `mg.api` is the API version of the Moonglow that is running.

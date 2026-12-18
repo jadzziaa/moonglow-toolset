@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T15:20:49Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1316,44 +1316,6 @@ document; the entries here that name the audit are that list in short.
   replacement, an edit summary, the evidence); submitting them waits on
   the owner. (S) (the documentation audit of 2026-10-12)
 
-- **The manual contradicts itself in these places.** The house-style
-  rewrite of 2026-12-03 kept each statement as the original wrote it.
-  Each waits on a ruling of which statement is true, as reconciling them
-  is beyond a rewrite that may not change a fact. (M) (the manual's
-  house-style rewrite, 2026-12-03)
-  - [Modules](manual/03-modules.md): a hak's changes apply when the
-    module opens again, and elsewhere at once.
-  - [Blueprints](manual/05-blueprints.md) and
-    [Differences](manual/12-differences.md) say different things about
-    what **Static** does to a placeable's transform.
-  - [Blueprints](manual/05-blueprints.md): where the **Pop Out** button is.
-  - [Plugins](manual/15-plugins.md) and the plugin chapters: the API
-    version is given as 0.9, 0.11, and 0.12.
-  - [Plugins](manual/15-plugins.md): Settings says `mg` reads and keeps
-    the user's settings, and the command-line section says it keeps none.
-  - [Writing plugins](manual/16-writing-plugins.md): the test keys for
-    haks and written files against the closing paragraph; with
-    [Plugin API reference](manual/17-plugin-api.md), whether the hak is
-    the only file written.
-  - [Areas](manual/04-areas.md): what Ctrl+wheel does with nothing
-    selected, and "past those three" after five flags.
-  - [The main window](manual/02-main-window.md): when the Outliner shows
-    (beside an area only, against other editors in the F6 row and
-    **Folding it**), "a hak" in **Folding it** but not in the F6 row, the
-    script's Bottom Dock panels listed three ways, and **Appearance
-    Gallery** with and without its ellipsis.
-  - [Build and test](manual/09-build-and-test.md): a placed object's
-    problems are errors, against rows that give it a warning
-    (`appearance-range` is an error for blueprints too); the
-    repository's `latest` file against the cache's `latest/` folder;
-    the module always saved before a test, against **Test From Here**
-    without saving.
-  - [Options](manual/10-options.md): the intro names Sounds, Verify,
-    Keyboard, and Updates as pages without headings, and Test Module and
-    Language have none either. Shadows gives "about 160 MB at
-    3440×1440", which nothing in the code or the docs supports (the
-    renderer review gives 100 to 150 MB at 3440×1400). The
-    `WGPU_BACKEND` list leaves out `gl`, which the code accepts.
 - **Headings and descriptions keep their contractions.** "And what it
   doesn't" (`README.md`), "What the API doesn't have" (the plugin API
   reference), and the frontmatter descriptions of Coming from Aurora and

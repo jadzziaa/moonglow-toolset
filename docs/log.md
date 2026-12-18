@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-18
+
+* **Corrected** ten sets of conflicting [manual](manual/index.md) instructions. These cover the Outliner and editor panels, area controls, hak changes, static placeables and previews, Verify, testing a module, Options, and the plugin API, settings and tests.
+
 ## 2026-12-16
 
 * **Added** a filter to **Target area** in [Setup Area Transition](manual/05-blueprints.md#placeables-and-doors) for doors and area transition triggers. When the list has more than 30 areas, search by any part of the displayed name or ResRef.

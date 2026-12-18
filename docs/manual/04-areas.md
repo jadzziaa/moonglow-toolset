@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T07:26:30Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1179,10 +1179,12 @@ stalk, up and to the right of the selected object.
 - With the pointer on one of them, turn the wheel up to make their
   models larger, and down to make them smaller. Each notch is about a
   twentieth.
-- With the pointer anywhere else, Ctrl + wheel zooms the view slowly.
+- With something selected and the pointer anywhere else, Ctrl + wheel
+  zooms the view slowly.
   Thus, if you turn the wheel while Ctrl still moves the view (Ctrl +
   drag), the size of the selection does not change.
-- With nothing selected, it does nothing, as in Aurora.
+- With nothing selected, it does nothing, as in Aurora. The view does
+  not zoom.
 - The size shows beside the pointer and in the Status Bar.
 - It becomes one step to undo when you release Ctrl or when the wheel
   rests. Escape, or Undo, before then drops it.
@@ -1190,8 +1192,8 @@ stalk, up and to the right of the selected object.
   placeables that are not static.
 - A static placeable takes no scale, because the game ignores one. Clear
   **Static** in its properties first. The Status Bar says so, and the
-  wheel zooms the view slowly, as it does when nothing that takes a
-  scale is selected.
+  wheel zooms the view slowly, as it does when the pointer is not on
+  the selection.
 
 **The arrows**: with **Shift** held, three arrows stand out from the
 selected object: red to the east, green to the north, and blue upward.
@@ -3640,10 +3642,11 @@ its header. The header shows the name and ResRef of the area.
   Use **Play** beside a sound or music track to [hear it once](#area-sounds).
 - **Events**.
 - **Advanced**: the tag, the loading screen, and Variables. It also has
-  flags such as interior, underground, natural, no rest, and PvP. It
-  has **Shader Flags**: the area flags past those three, which custom
-  shaders read from their `areaFlags` uniform. They do nothing with the
-  stock shaders. Each bit means what the shader of a hak makes of it.
+  No Rest, player vs. player, and the Interior, Natural, and Underground
+  flags. **Shader Flags** are bits 3 through 15 of the area flags, which
+  custom shaders read from their `areaFlags` uniform. They do nothing
+  with the stock shaders. Each bit means what the shader of a hak makes
+  of it.
 - **Variables**: the local variables of the area, edited in place. The
   Variables button of the Advanced page opens the same variables.
 - **Comments**.

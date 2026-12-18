@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-13T15:52:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -194,8 +194,8 @@ unsaved work. Then it opens the module again from its file.
     light). The edges are as sharp as the picture's, and smoothed with
     it, as the game draws them at its highest shadow setting. High costs
     more where many tiles cast at once (the largest areas seen whole).
-    It keeps a depth and stencil buffer of the view's size (about 160 MB
-    at 3440×1440 with four samples a pixel).
+    Its depth and stencil buffer matches the size and sample count
+    of the view.
 
   With High, skins (a robe's or a dragon's wings' skinned meshes) cast no
   shadows, as the wiki says of the game. With Fast, skins cast shadows.
@@ -632,8 +632,9 @@ window:
   the next time Moonglow starts, and the page says what this run draws
   with. If a backend has no adapter on this machine, Moonglow falls back
   to Automatic, and the log says so. The `WGPU_BACKEND` environment
-  variable (`vulkan`, `dx12`, `metal`), when it is set, decides over this
-  setting. As with a backend chosen here, Moonglow keeps the backend that
+  variable (`vulkan`, `dx12`, `metal`, or `gl`), when it is set, decides
+  over this setting. It can name OpenGL, which this page does not
+  offer. As with a backend chosen here, Moonglow keeps the backend that
   the variable names, even if the check finds it drawing nothing. The
   variable is a way out if the backend chosen does not start.
 
@@ -891,7 +892,11 @@ terminal.
 ## Test Module
 
 This page sets what **Build › Test Module** and **Test From Here** start
-([Build, verify and test](09-build-and-test.md#a-command-of-your-own)):
+([Build, verify and test](09-build-and-test.md#a-command-of-your-own)).
+**Minimize Toolset on test module** stays on General's Testing, where
+Aurora has it.
+
+### Test Module Starts
 
 - **The game, on the module** (the default): the game on the module,
   with your first character, as Aurora's F9 does. A project that uses
@@ -899,13 +904,19 @@ This page sets what **Build › Test Module** and **Test From Here** start
   [local server with NWNX](09-build-and-test.md#test-module-with-nwnx)
   that the game joins.
 - **A command of my own**: the **Command** that you type. The system's
-  shell runs it in the module's folder once the module is saved, with
-  `{module_path}` and `{module_name}` filled in. Its output goes to the
-  log. **Then start the game, joining the server** waits up to two
-  minutes for a server to answer at **Server address**
-  (`127.0.0.1:5121` when the field is empty). Then it starts the game
-  connected to the server, with the **Player password** if the server
-  has one.
+  shell runs it in the module's folder once the module is saved (Test
+  From Here writes its copy instead), with `{module_path}` and
+  `{module_name}` filled in. Its output goes to the log.
+
+### Joining the Server
+
+With **A command of my own**, **Then start the game, joining the server**
+waits up to two minutes for a server to answer at **Server address**
+(`127.0.0.1:5121` when the field is empty). Then it starts the game
+connected to the server, with the **Player password** if the server
+has one.
+
+### Quick Start
 
 With the game, **Quick Start** is for a project that uses NWNX, whose
 module a local server tests
@@ -915,9 +926,6 @@ project's **Character**: the one chosen for the project last. This is
 one of your local vault's characters (by name), or a file chosen with
 **Choose a File…**. The character is alone on the character list, and
 you confirm it once there: no argument of the game's skips that step.
-
-**Minimize Toolset on test module** stays on General's Testing, where
-Aurora has it.
 
 ## Language
 
@@ -941,7 +949,17 @@ Moonglow shows it in the talk table's color, with the language named
 beside it. Typing there gives the text a version in the language that
 you edit.
 
-**Talk Table › Put text typed into the talk table** (off by default): if
+If your game has that language installed (a folder for it under the
+game's `lang`), Moonglow also reads the game's own text in that
+language: names and descriptions kept as talk-table references, and the
+names of races, classes, feats, and the rest. Otherwise, they stay in
+English. If you choose another language here, Moonglow reads the game's
+data again, and opens the open module again from its file. Moonglow
+asks first if the module has unsaved changes.
+
+### Talk Table
+
+**Put text typed into the talk table** (off by default): if
 it is on, a name, a description, or a conversation line that you type
 becomes a line of the module's custom talk table, at the next free line
 of the project's lines. The field names that line by its StrRef. If the
@@ -954,14 +972,6 @@ off) for everyone who opens its module. The switch then shows the
 project's word, grayed, with a line that says so, and your own setting
 is kept for other modules. See [Text typed into the talk
 table](03-modules.md#text-typed-into-the-talk-table).
-
-If your game has that language installed (a folder for it under the
-game's `lang`), Moonglow also reads the game's own text in that
-language: names and descriptions kept as talk-table references, and the
-names of races, classes, feats, and the rest. Otherwise, they stay in
-English. If you choose another language here, Moonglow reads the game's
-data again, and opens the open module again from its file. Moonglow
-asks first if the module has unsaved changes.
 
 ## Keyboard
 

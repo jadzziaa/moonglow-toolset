@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-16T11:21:47Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
 ---
 
 # Plugin API reference
@@ -790,9 +790,10 @@ of edit files ([Command-line tools](11-command-line.md)).
 ## `ctx.hak`
 
 These are resources for a hak in the hak folder of the user's
-Neverwinter Nights folder. A hak is the one thing that a plugin writes
-outside the module. The first time that a job writes to a hak, Moonglow
-asks the user whether to allow it. A refusal ends the job. Moonglow
+Neverwinter Nights folder. A plugin can also write a file to a folder
+the user chose (`folder:write`) or set a cell of the project's claims
+table (`ctx.project:set_claim`). The first time a job writes to a hak,
+Moonglow asks the user whether to allow it. A refusal ends the job. Moonglow
 writes the hak when the command's handler has returned, before its
 edits go in:
 
@@ -1104,7 +1105,8 @@ The rest is [Luau's library](https://luau.org/library): `string`,
 (`pairs`, `pcall`, `tostring`, `tonumber`, `error`, `assert`, `type`…).
 There is no `io`, no `package`, and nothing else of `os`. A plugin
 reaches files only through what the user chooses (`ctx.ui:open_file`,
-`ctx.ui:open_folder`) and allows (`ctx.hak`, `folder:write`).
+`ctx.ui:open_folder`) and allows (`ctx.hak`, `folder:write`,
+`ctx.project:set_claim`).
 
 ## Limits
 
@@ -1151,8 +1153,8 @@ Plugins cannot do these things:
   a panel;
 - be offered to open a file by its type;
 - change what is selected;
-- write files other than haks and the files of a folder that the user
-  chose;
+- write files other than haks, the files of a folder that the user
+  chose, and cells of the project's claims table;
 - read a file that the path of a setting names.
 
 What you would use them for is welcome on the

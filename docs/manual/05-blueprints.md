@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-17T01:51:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1546,7 +1546,8 @@ Shared parts:
   - Over the model is one header row: **Animation**, **Play** or
     **Pause**, **Frame**, the **Lights**, **Shadow**, and **Shaders**
     switches, and **Export Files…**. What has no space goes into its
-    **…** (More). **Pop Out** is always there.
+    **…** (More). To open the preview in its own tab or window, choose
+    **…** (More) › **Pop Out**, even on a wide panel.
   - The panel's own header says the model's name, its nodes, meshes,
     and parts, and its supermodel.
   - The Status Bar gives the ways to use the view beside it: Drag to

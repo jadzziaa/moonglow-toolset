@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T05:35:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
 ---
 
 # Build, verify and test
@@ -500,7 +500,10 @@ The cache is `nwsync` in Moonglow's cache folder: `~/.cache/moonglow` on
 Linux, `%LOCALAPPDATA%\Moonglow\cache` on Windows, and
 `~/Library/Caches/Moonglow` on macOS. `[nwsync] cache` in your own
 `.moonglow/user.toml` puts the cache in another place. Its layout is the
-same as the server's repository (`data/`, `manifests/`, `latest/`).
+same as the server's repository for `data/` and `manifests/`. Its `latest/`
+is a folder with a file for each server. Each file holds the newest
+manifest that its server named when Moonglow last asked. (A repository's
+`latest` is one file.)
 Moonglow's own folders are beside these:
 
 - `haks/`: the haks written for testing.
@@ -863,9 +866,12 @@ that start past the mark, but it cannot open them. Move them to another
 hak. The [hak editor](03-modules.md#the-hak-editor) reads them where they
 lie, so you can extract them, or save the hak without the others.
 
-A blueprint's problems are warnings, because they matter once the
-blueprint is placed. A placed object's problems are errors. Verify does
-not report a hak that hides the game's own longer 2DA, because haks made
+Verify reports a missing 2DA row as a warning on a blueprint and an
+error on a placed object. A waypoint's flag and a part with no model
+always get warnings. Other findings keep the severity in the table
+above. For example, `appearance-range` is an error even on a blueprint.
+
+Verify skips haks that hide the game's own longer 2DA because haks made
 before Enhanced Edition do that routinely. When it matters, Verify
 reports an object that names one of the lost rows instead.
 
@@ -1046,8 +1052,9 @@ Moonglow's views left out.)
 Moonglow starts the game as a separate program (`nwmain +TestNewModule`),
 as nwn.wiki recommends. This avoids the problems that nwn.wiki lists for
 Aurora's F9: lagging combat, AI that overflows its time, and modules
-damaged when the game crashes. Moonglow always saves the module before
-the game starts, and Test From Here plays a copy.
+damaged when the game crashes. **Test Module** saves your module before starting
+the game. **Test From Here** runs a temporary copy and leaves your
+original file untouched.
 
 ### Test Module with NWNX
 
@@ -1114,9 +1121,9 @@ server with NWNX, a database, or settings in its environment, or a
 server that runs in WSL on Windows. In **Options › Test Module**, you
 can make Test Module (and Test From Here) run your own command in place
 of the game. Choose **A command of my own**, and type the command as you
-would in a terminal. Moonglow saves the module as Test Module always
-does. Then it runs the command in the module's folder, with the
-system's shell (`sh -c` on Linux and macOS, `cmd` on Windows). In the
+would in a terminal. Test Module saves the module first. Test From Here
+writes a temporary copy. Moonglow then runs the command in
+the module's folder, with the system's shell (`sh -c` on Linux and macOS, `cmd` on Windows). In the
 command, `{module_path}` is the module's file or folder. For a nasher
 project, it is the packed module. For Test From Here, it is
 `moonglow-test.mod`. `{module_name}` is the module's name. Moonglow

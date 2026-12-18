@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-14T11:57:57Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
 sources:
   - id: folder-save
     resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
@@ -2411,8 +2411,9 @@ end of the tab's header. The header shows the module's name.
 - **Description**: the module's description.
 - **Custom Content**: the haks the module uses, with the highest
   priority first. If two haks have the same resource, the higher hak
-  wins. Changes to the haks apply when you open the module again. This
-  page also has the module's custom talk table.
+  wins. Moonglow applies the new hak order immediately and records the
+  change in the log. Undo and Redo also update the order. This page
+  also has the module's custom talk table.
 
 Text fields that players see (names and descriptions) are localized
 strings. The field shows the language that you chose in Tools › Options
