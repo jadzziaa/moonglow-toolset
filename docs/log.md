@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Reviewed** [deferred work](deferred.md). Removed six completed entries and moved four to the settled section. The Viewer cache setup, empty palette lists, water optimization decision and 18 review answers remain documented there.
+
 * **Fixed** [Rotate Area](manual/04-areas.md#tiles) so the player start turns with its tile and keeps its height. Undo restores the start and its facing with the area.
 
 * **Fixed** a hidden [start marker](manual/04-areas.md#show) staying selected. Hiding it clears the selection, so Q, E and Adjust Location cannot move or turn it.

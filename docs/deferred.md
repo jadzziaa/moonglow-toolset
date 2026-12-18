@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:50:26Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T07:19:12Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -35,17 +35,6 @@ Size: S (an hour or two), M (a day or so), L (several days).
   addition to the program for a test's sake; what they test is the same
   code on every system and runs on Linux and macOS (CI too). Deferred for
   that consequence. (S, the review of D19, November 2026)
-- **Moonglow Viewer's shader cache across toolset tags:** the libraries
-  are 0.0.0 and read the release from the program (`mg_core::release`),
-  which the viewer doesn't set, so its compiled-shader cache is named by
-  the passes' `FORMAT` alone and no longer starts anew when it moves to a
-  newer toolset tag. One line at the viewer's start
-  (`mg_core::release::set`, its own version) names it as before. Not
-  yet a fault: the viewer is on v2.8.0, whose `mg-shader` names the
-  cache by its own version (`CARGO_PKG_VERSION`, 2.8.0), and
-  `mg_core::release` is in v2.9.0 and after, so the line can only go in
-  with the viewer's move to a newer tag (in its repository, not this
-  one). (S, waits on the viewer's next toolset tag)
 - **Editor setups:** the manual's Neovim and Helix snippets are untried
   in those editors. On Windows, `mg lsp` is checked only by CI's
   tests. (S) (waits on Neovim and Helix: neither is on the
@@ -189,14 +178,6 @@ Size: S (an hour or two), M (a day or so), L (several days).
   is in its root, the client started in `bin/<platform>`), and that
   the start through Steam loads every item the view reads. (needs a
   builder's word) (from builders' reports after 1.14.1 and 5.0.0)
-- **`mg serve`'s run folders under a shared, guessable parent:** `mg
-  serve` and `mg test` make a module's user directory under
-  `/tmp/moonglow-serve/<stem>-<hash>` (`apps/mg/src/serve.rs`,
-  `run_dir`), the class of what the review's last pass moved out of the
-  system's temporary folder (its item 24). Not changed: outside that
-  item's list, and the names are stable on purpose so that a module's
-  run reuses its folder; whether to move them is the owner's call. (S)
-  (what the fixers of the review of November 2026 saw on the way)
 
 ## Persistent-world scale
 
@@ -390,34 +371,6 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   Left, waiting on the reporter: String Edit on their module with Polish
   the editing language, its names seen right and one saved. (S)
   (from builders' reports after 1.19.1)
-
-- **The palette's Delete says nothing of what names the blueprint.**
-  The module tree's Delete reads what names what it deletes
-  (`references.rs`'s `named_ui` over `Named`: encounters, stores,
-  scripts, strings in scripts that spell its name) and says it, or
-  "Nothing else in the module names them."; the palette's Delete,
-  with instances or without, never asks, so it neither warns nor says
-  that line. Doing it means running the same `Named` read in the
-  palette's Delete window. Deferred as going beyond what was asked
-  (the request was the placed instances). (S) (Interface's second look
-  at the palette's Delete with instances, 2026-12-02)
-
-- **A category emptied after a save keeps an empty `LIST` in the custom
-  palette.** Delete Category with blueprints, a save, Undo and a save
-  again give the same entries in the same categories, but the category
-  that held them for a while is written with an empty `LIST`, where the
-  first save wrote none (`palette.rs`'s `updated` drops only the lists
-  that the palette or the file as last saved never had). The game reads
-  both the same. Undo before a save leaves the file byte for byte as it
-  was. Deferred as going beyond what was asked: it is the save's
-  general rule for a category that loses its entries, not Delete
-  Category's, and changing it changes what every save writes. (S)
-  (RulesOfOverwatch's Delete Category, 2026-12-05) New Palette makes
-  the case common: a palette from nothing starts with every blueprint
-  of the type in its one category, and the builder then moves them out
-  into new, empty categories. Once that category was saved full and is
-  emptied, it keeps an empty `LIST`. The owner ruled to keep the
-  save's rule as it is (T5-3 B, 2026-12-07).
 
 - **Which file the DM's Creator reads for the custom palette.** The
   owner asked whether the game's DM Creator reads `<type>palcus.itp`
@@ -774,14 +727,6 @@ Nothing open.
     paper to come.
   - Waiting on a design of its own for the night, or the owner's word on
     paper A. (M, the tile run, December 2026)
-
-- **Moonglow's own water, made cheaper: stopped.**
-  - The work was in two steps: first WGSL override constants `CLEAR` and `LINEAR`,
-    then a Clear for each effect.
-  - The owner stopped it after two timings came out void by the clock rule.
-  - The branch own-water-merge (9bc588ce) and the figures are kept outside the
-    repository.
-  - Stopped by the owner, 2026-12-02. (December 2026)
 
 - **The client's own dangly step rate under a steady 60:** whether its
   springs step once a frame isn't known. The client's pictures changed
@@ -1444,11 +1389,6 @@ File › Project. What is left:
 What [the adversarial review of 5.16.0](adversarial-review-5-16.md)
 left, none of it in the code:
 
-- **The owner's 18 questions:** answered and done on branch
-  `ar516-rulings` (2026-12-05), each said in
-  [the report's questions](adversarial-review-5-16.md#questions-for-the-owner).
-  What one of them files is under Frames ("A drag on Area Properties ›
-  Grass grows the grass again").
 - **A test command's leftovers on Windows** (review 5.16's VW2): on
   Linux and macOS the next test stops what a test command left running
   after its shell ended (its process group). On Windows a command has no
@@ -1487,6 +1427,32 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Viewer shader cache.** Both `moonglow-viewer` and `mgv` call
+  `mg_core::release::set` on startup with their own release version.
+  This covers the move to Toolset libraries versioned 0.0.0. Updating
+  only the Toolset tag leaves the Viewer version unchanged.
+  (Checked December 18, 2026.)
+
+- **An empty custom palette category can keep its `LIST`.** Moving the
+  last blueprint out of a saved category keeps an empty list where the
+  file had a list. The game reads it the same as a missing list. Undo
+  before saving preserves the original bytes. Keep this rule for all
+  saves, including New Palette and Undo after Delete Category.
+  (Owner's decision T5-3 B, December 7, 2026.)
+
+- **Water rendering in Moonglow's own shaders.** The owner stopped
+  this optimization on December 2, 2026, after two timings failed the
+  clock check. The two steps used WGSL override constants `CLEAR` and
+  `LINEAR`, then a separate Clear for each effect. The branch
+  `own-water-merge` and its timings remain archived outside the
+  repository. The water benchmark is separate.
+
+- **The 18 review questions for 5.16.0.** The owner answered
+  [all 18 questions](adversarial-review-5-16.md#questions-for-the-owner).
+  The changes landed on `ar516-rulings` on December 5, 2026.
+  Measuring grass regrowth during a drag in Area Properties remains
+  open under Frames.
 
 - **The scene is resolved once in a frame that copies the framebuffer, not
   twice** (the orchestrator's ruling, 2026-12-12; read, not a fault): the
