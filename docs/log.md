@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Checked** [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3) in Moonglow Viewer 0.10.1. For five bitmap names, both text and compiled models and both shader choices, all 20 pictures agreed with the game's 16-character lookup. This completes the [custom creature checks](deferred.md#settled-as-it-is-by-decision-or-by-design).
+
 * **Fixed** [conversation settings in Twine](manual/06-conversations.md#writing-conversations-elsewhere) (review V7). The import and export code in [Twine 2.12.1](https://github.com/klembot/twinejs/releases/tag/2.12.1) discarded the extra object in `StoryData`. After two trips through that code, a new conversation kept both scripts, both delays and the zoom setting from a comment in the story stylesheet.
 
 * **Checked** [the plugin types](manual/16-writing-plugins.md#types-in-your-editor) with Luau 0.750 and [luau-lsp 1.71.0](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.71.0). The server offered 16 members of `ctx`, flagged a misspelled method and cleared the error after the correction. Run the test with `cargo test -p mg-plugin --test plugins the_editor_checks_calls -- --ignored` with `luau-analyze` on the path.

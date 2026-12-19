@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:23:49Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:24:19Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -588,30 +588,6 @@ Nothing open.
   of mesh `alpha` 0.7 (no design for client runs on see-through meshes is
   in the repository to name it in). (the client pictures' audit,
   2026-11-29) (S)
-- **Custom creatures from the Vault and CEP** (a builder's report,
-  [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
-  fixed against the content itself. Two of its four rules are settled in
-  the client: a supermodel's animation scaled by `setanimationscale`
-  plays at the product of each link's scale but the owner's (since
-  2026-11-02; `batch6_supermodel_chain`, [the findings](findings.md),
-  "An animation played through a chain of supermodels is scaled by each
-  link"), and a bitmap name over 16 characters is cut to 16 for its
-  TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
-  of its first 16; [the log](log.md), the entry "Compile Models and
-  `mg pack --compile-models` compile a mesh of more than 21,845
-  faces..."). A third, the blank lines among ASCII skin weights, is
-  settled by the client and read as it reads them
-  ([the findings](findings.md#blank-lines-among-a-text-skins-weights)).
-  A body part drawn only where the base has its node (`mg_preview`'s
-  `Composed`, `hangs`) is the client's too (2026-12-01,
-  [the findings](findings.md#custom-creatures-rules-read-in-the-client-2026-12-01)).
-  The reporter's "stopped
-  animating" (Mindwitness) wasn't seen as such: here it animated, with
-  its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
-  in the part's own PLT is the client's (2026-11-10,
-  `part_textures_look`, row F). Waiting: the model viewer's own check of
-  names over 16 characters (the Moonglow Viewer session's). The Mindwitness's
-  pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer to
   renderer:** unexplained when filed; a cause since shown for what was drawn,
@@ -1367,6 +1343,34 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Custom creatures from the Vault and CEP** (a builder's report,
+  [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
+  fixed against the content itself. Two of its four rules are settled in
+  the client: a supermodel's animation scaled by `setanimationscale`
+  plays at the product of each link's scale but the owner's (since
+  2026-11-02; `batch6_supermodel_chain`, [the findings](findings.md),
+  "An animation played through a chain of supermodels is scaled by each
+  link"), and a bitmap name over 16 characters is cut to 16 for its
+  TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
+  of its first 16; [the log](log.md), the entry "Compile Models and
+  `mg pack --compile-models` compile a mesh of more than 21,845
+  faces..."). A third, the blank lines among ASCII skin weights, is
+  settled by the client and read as it reads them
+  ([the findings](findings.md#blank-lines-among-a-text-skins-weights)).
+  A body part drawn only where the base has its node (`mg_preview`'s
+  `Composed`, `hangs`) is the client's too (2026-12-01,
+  [the findings](findings.md#custom-creatures-rules-read-in-the-client-2026-12-01)).
+  The reporter's "stopped
+  animating" (Mindwitness) wasn't seen as such: here it animated, with
+  its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
+  in the part's own PLT is the client's (2026-11-10,
+  `part_textures_look`, row F). The Mindwitness's pose was dropped by the
+  owner on 2026-11-29. Checked in Moonglow Viewer 0.10.1 on 2026-12-19.
+  `mgv info` found the TGA by the first 16 characters. The card's picture
+  with a 20-character bitmap name matched the one with 16, byte for
+  byte, in both shader modes and with text and compiled models.
+  Changing character 16 gave the other TGA. A missing name gave neither.
 
 - **View › Wrap Lines** (BR98). The command starts without a shortcut.
   Assign one in Options › Keyboard. The same command works in scripts
