@@ -24,7 +24,7 @@ fn reserve(root: &Path) -> io::Result<PathBuf> {
     // On Windows canonicalize adds a verbatim path prefix that some
     // interpreters cannot use as the working directory or script path.
     let root = std::path::absolute(root)?;
-    let mut builder = fs::DirBuilder::new();
+    let builder = &mut fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;

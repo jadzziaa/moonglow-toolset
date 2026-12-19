@@ -101,7 +101,7 @@ impl<'a> OnFailure<'a> {
             name.to_string_lossy(),
             std::process::id()
         ));
-        let mut builder = fs::DirBuilder::new();
+        let builder = &mut fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
