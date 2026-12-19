@@ -1490,15 +1490,17 @@ fn tab_menu_from_a_script_returns_the_keys_and_can_be_rebound() {
     popup_item(&h, "Convert Indentation to Tabs");
     h.key_press(egui::Key::Escape);
     settle(&mut h);
-    h.state_mut().settings.key_bindings.insert("tab-menu".into(), vec!["Alt+V".into()]);
+    // The script still has the keyboard. On macOS, Option with a letter
+    // types into the script, so use a function key on all three systems.
+    h.state_mut().settings.key_bindings.insert("tab-menu".into(), vec!["Alt+F9".into()]);
     tab_menu_key(&mut h);
     assert!(!has_menu_row(&h, "Close All"));
-    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::V);
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F9);
     settle(&mut h);
     popup_item(&h, "Rename…").click();
     settle(&mut h);
     assert!(h.state().rename.is_some());
-    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::V);
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F9);
     settle(&mut h);
     assert!(!has_menu_row(&h, "Close All"));
 }
