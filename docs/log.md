@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Corrected** the [script editor](manual/07-scripts.md#the-script-editor) highlighting for `TRUE` and `FALSE` (#74). Both now follow the Constant color. Engine types still follow the Keyword color.
+
 * **Reviewed** [deferred work](deferred.md). Removed six completed entries and moved four to the settled section. The Viewer cache setup, empty palette lists, water optimization decision and 18 review answers remain documented there.
 
 * **Fixed** [Rotate Area](manual/04-areas.md#tiles) so the player start turns with its tile and keeps its height. Undo restores the start and its facing with the area.
