@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Checked [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) inside a private Toolset Flatpak with a compatible Viewer executable and an authored model. Explained where [Options](manual/10-options.md#moonglow-viewer) can find it. Host launch still needs an owner decision.
+
 * Checked [plugins in the window](manual/15-plugins.md) on a private Linux display, including the file filters, event handlers, menus, settings and fixes. Confirmed that the Python example runs only after approval and its fix can be undone. [Deferred](deferred.md) now lists the two platforms left to check.
 
 * Added [external programs](manual/15-plugins.md#external-programs) in [plugin API 0.17](plugins/CHANGES.md#017). Updated the [architecture](PLAN.md), [proposal](plugin-proposal.md), [command line](manual/11-command-line.md), [author guide](manual/16-writing-plugins.md), [protocol](manual/17-plugin-api.md#programs) and [examples](plugins/README.md). A save refusal now stands if a handler fails after making it.

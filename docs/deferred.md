@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:29:32Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:44:04Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -997,16 +997,15 @@ File › Project. What is left:
 
 ## Release and packaging
 
-- **Open in Moonglow Viewer from the Toolset's Flatpak** (deferred:
-  real unintended consequences). The Toolset's Flatpak cannot start a
-  program outside its sandbox, and its sandbox does not see the PATH or
-  `~/.local/bin` of the host. Thus Moonglow finds no Viewer there, and
-  the item is not on the menus (an Options path inside the sandbox
-  still works). To start the Viewer from there, Moonglow would run
-  `flatpak-spawn --host`, and the manifest would need
-  `--talk-name=org.freedesktop.Flatpak`, which lets the Toolset run any
-  program on the host: a change of the sandbox for the owner to rule
-  on. Size S. The owner's ruling T6 (Toolset 5.21).
+- **Starting the host Viewer from the Toolset Flatpak** needs the
+  owner's decision under T6 (Toolset 5.21). Giving the Toolset
+  `--talk-name=org.freedesktop.Flatpak` for `flatpak-spawn --host`
+  would allow it to run any host program. The manifest has no such
+  permission. The [Options path](manual/10-options.md#moonglow-viewer)
+  works inside the sandbox. On Linux a private test of the Toolset's
+  search, export and launch found no host Viewer, then started a Viewer
+  built for the same runtime at the chosen path. It opened the scratch
+  model with its texture. (S)
 - **Open in Moonglow Viewer, run only here: Windows and macOS**
   (waiting on a machine). The search order of each platform is unit
   tested on Linux (`open_in_viewer.rs`), and the stand-in tests run on
