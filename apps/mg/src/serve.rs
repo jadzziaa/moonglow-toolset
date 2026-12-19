@@ -997,11 +997,30 @@ mod tests {
     use mg_resman::ResKey;
 
     /// Ctrl+C under nested servers (`mg watch --serve --test` runs the
-    /// tests' server inside the served one) and across a restart: one
-    /// test, since the guard is process-wide.
+    /// tests' server inside the served one) and across a restart.
     #[test]
     fn ctrl_c_is_kept_for_the_outer_server_and_across_a_restart() {
+        // Both the server count and Ctrl+C belong to the process. A
+        // parallel test can start a server, or take our simulated Ctrl+C.
+        const CHILD: &str = "MG_TEST_SERVE_INTERRUPT_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let test = "serve::tests::ctrl_c_is_kept_for_the_outer_server_and_across_a_restart";
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
         let serving = || SERVING.load(Ordering::SeqCst) > 0;
+        assert!(!serving());
+        assert!(!interrupted());
         // A nested guard ending keeps the outer one serving.
         let outer = Serving::start();
         {
