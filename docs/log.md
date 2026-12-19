@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Shiny water with Shaders off keeps the gray of the rippling procedure and reads the DDS opacity. [Findings](findings.md) records the new client controls and the last of the 24 static pairs. Removed that comparison from [Deferred](deferred.md).
+
 * Listed Lock Notes with the other plugin examples. The example tests check every link and the API version in the author guide. Recorded the prerequisite for the in-app index.
 
 * Checked texture replacements, static material order and fog over water in the Linux client. Updated [the findings](findings.md#a-texture-replacement-on-a-mesh-with-a-material), [the blueprint manual](manual/05-blueprints.md) and [the deferred list](deferred.md).

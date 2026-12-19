@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:42:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:14:02Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2734,10 +2734,12 @@ draws a picture of the image's own (a pale swirl of it, not the gray).
   `tdod_custom_shaders_look` with `MG_FOUNTAIN_OVERRIDE`, `shadows.rs`
   with `MG_SEE_THROUGH_OVERRIDE`: the client's water painted by
   patched `fswater` programs). That is the game's `fswater`'s picture
-  (the Shaders switch on): Moonglow's own water, which draws the water
-  opaque and sees no floor under it, keeps the gray (`TextureEntry`'s
-  `lost`; test `moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`),
-  its pictures the same as before pixel for pixel.
+  (the Shaders switch on). With the switch off Moonglow keeps the
+  procedure's flat gray but takes the opacity from the center of the
+  smallest mip in the same DDS. It blends the water over the scene
+  without the depth refraction of the game's shader. Tested with a blue
+  DDS whose finer mips are opaque, over a red card
+  (`moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`).
 - **Wiki:** missing.
 
 ### A material's Specularity and Roughness on the game's programs
@@ -3483,13 +3485,13 @@ its `std::sort`'s over its whole texture list).
   draw the same: `tti01_iceclear` reflects an environment map and keeps its
   own alpha, read in Moonglow's shader only) since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
-  same pictures drawn again, Shaders on 85 of 85 (computed: 24 + 24 + 24
-  + 13); off 84 of 84 read, 1 not readable: the rule was made from 72 of
-  them and altered after the 13 others, so agreement with them is no test
-  of it. The one is `static`'s pair 17, a static card behind static
-  water, the [deferred list](deferred.md)'s "Static water and a static
-  card". Replayed 2026-11-29 at b78c80d6, e9f82cbb and e89c9cd0, whose
-  picture of `static` with the Shaders off is the same byte for byte; and
+  same pictures drawn again, Shaders on 85 of 85 (24 + 24 + 24 + 13),
+  off 84 of 84 read, with one unreadable at the time. The rule was
+  made from 72 of them and altered after the 13 others. They cannot
+  serve as independent predictions. The last was `static`'s pair 17,
+  a static card behind static water. Replayed 2026-11-29 at b78c80d6,
+  e9f82cbb and e89c9cd0, whose pictures of `static` with the Shaders
+  off are the same byte for byte, and
   at 797a8fcd, the same file still. Pair 16, the card before the water,
   is the client's since 2026-11-30, read off by the red: Moonglow's own
   water with `transparencyhint` was drawn with the see-through meshes'
@@ -3500,12 +3502,17 @@ its `std::sort`'s over its whole texture list).
   (all 83 of ttr01's water meshes have the hint, and 2,013 of the 2,915
   of the stock tiles, counted 2026-11-30). A soft edge before it now lies
   over what is under the water, darker where that is darker, as with the
-  Shaders on. No stock water mesh of alpha 1 has a soft part (with the
-  Shaders off and the default reflection: its texture names a
-  `bumpyshinytexture`, so its alpha is the reflection's; placeables whose
-  `Reflection` is overridden were not checked), so its soft parts are
-  only custom content's. Nothing with the Shaders on changed: the
-  replay's picture and three views' are the same files.
+  Shaders on. On December 19 a new run of `batch10_static_against_soft`
+  with plain and marked water confirmed the order in pairs 16 and 17.
+  The front card keeps its red over water, while the back card shows
+  through with a much darker red. With Shaders off, the old gray
+  material hid the back card. Reading the smallest mip's alpha even
+  on meshes of alpha 1 and blending the water last gave a red channel
+  of 58 over water against 117 on the ground in pair 17. The two
+  control patches on water alone can differ in brightness because
+  the floor shows through. The test checks each for a neutral color.
+  All 24 pairs agree on both paths. The picture with Shaders on
+  stayed byte for byte the same.
   Moonglow's own water of mesh `alpha` under 1 (ttu01's 80 water meshes,
   2 other tiles' of the stock ones) goes after them too since 2026-11-30,
   keeping its blending: no game picture, code read only (with the Shaders
@@ -3516,8 +3523,8 @@ its `std::sort`'s over its whole texture list).
   Test `moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card`. The record of what the client drew first is
   `client_render/see_through_client.txt`, made by
   `tools/nwclient/see_through_table.py` from the client runs' logs,
-  and the tests hold Moonglow (and a client's picture) to it, pair 17
-  as known. A card that was not drawn would give no mixed
+  and the tests hold Moonglow and the client's picture to it.
+  A card that was not drawn would give no mixed
   pixels either, which reads as the nearer one first: the tests look for
   each card's own color where the other does not stand. Tests
   `see_through_kinds_are_drawn_in_one_list`,
@@ -3741,7 +3748,8 @@ road 69% and 16%, its splotch 3% and 33%, its tree leaves 39% and 2%.
   0.264 with the Shaders switch on since 2026-11-26 (0.002 before, its
   floor hidden by the rippling procedure's gray: [A DDS with a
   rippling procedure loses its picture](#a-dds-with-a-rippling-procedure-loses-its-picture));
-  Moonglow's own water, with it off, hides its floor as before. Test
+  Moonglow's own water now lets the floor show through according to
+  the smallest mip's opacity. The water itself takes no shadow. Test
   `grass_and_see_through_receivers_are_darkened_in_the_shadow`.
 - **Wiki:** "Model Shadows" says what casts; not what receives.
 

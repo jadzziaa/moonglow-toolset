@@ -470,7 +470,16 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     var tex = vec4<f32>(1.0);
     var env_level = 0.0;
     if (has_texture) {
-        tex = textureSampleGrad(tex0, samp0, uv, duv1, duv2);
+        if (draws[this_draw].water.z > 1.5) {
+            // Compressed rippling water keeps the fallback's flat gray.
+            // Use the same center sample of the smallest mip as fswater.
+            // Blend over the scene directly here, without depth refraction.
+            let clarity = textureSampleLevel(tex0, samp0, vec2<f32>(0.5), 20.0).a;
+            color.a = color.a * clarity;
+            tex = vec4<f32>(vec3<f32>(72.0 / 255.0), 1.0);
+        } else {
+            tex = textureSampleGrad(tex0, samp0, uv, duv1, duv2);
+        }
         if (draws[this_draw].material.w < 0.5) {
             tex.a = 1.0;
         }

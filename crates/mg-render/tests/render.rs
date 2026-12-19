@@ -8023,6 +8023,15 @@ impl OwnWaterRig {
         // (A DDS with the rippling procedure: Moonglow's water draws it gray.)
         let blue = mg_image::Rgba { width: 8, height: 8, data: [0, 0, 255, 200].repeat(64) };
         let dds = mg_image::encode::compress(&blue, mg_image::Format::Bc3, true, false);
+        // A reflective surface without a hint, and an opaque mean
+        // in the DDS header. Its coarsest mip still admits the card.
+        let mut reflective = dds.clone();
+        reflective.alpha_mean = Some(1.0);
+        assets.textures.insert("reflective".into(), reflective);
+        assets.txis.insert(
+            "reflective".into(),
+            txi(&format!("{water}proceduretype arturo\ndistort 1\nbumpyshinytexture chrome1\n")),
+        );
         assets.textures.insert("rippled".into(), dds);
         assets
             .txis
@@ -8117,12 +8126,12 @@ fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
         let mut rig = OwnWaterRig::new(&gpu, samples);
         for shaders in [false, true] {
             for card in [("plain", 0.5), ("soft", 1.0)] {
-                for bitmap in ["pool", "rippled"] {
+                for (bitmap, hint) in [("pool", 1), ("rippled", 1), ("reflective", 0)] {
                     for statics in [true, false] {
                         for card_near in [true, false] {
                             let p = OwnWaterPair {
                                 card,
-                                water: (bitmap, 1.0, 1),
+                                water: (bitmap, 1.0, hint),
                                 card_near,
                                 statics,
                                 shaders,
@@ -8131,6 +8140,16 @@ fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
                             };
                             let [both, card, water] = p.overlap(&gpu, &mut rig);
                             assert!(!same_color(card, water), "{}", p.context());
+                            if !card_near && bitmap != "pool" {
+                                // The water takes its alpha from the coarsest mip.
+                                // Its gray must still show, with the red behind it.
+                                assert!(
+                                    both[0] > water[0] + 8 && both[0] < card[0] - 8,
+                                    "{}: {both:?}, card {card:?}, water {water:?}",
+                                    p.context()
+                                );
+                                continue;
+                            }
                             let expected = if card_near { card } else { water };
                             assert!(
                                 same_color(both, expected),
@@ -8160,9 +8179,9 @@ fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
 /// after the see-through meshes as that of alpha 1, keeping its blending:
 /// a soft card before it hides it, and one behind it is seen through it.
 /// (Static, it went among them by its texture's mean, before a soft card's
-/// lower one: the card was laid over it, and one under it was hidden.) No
-/// game picture is behind this: the code of the Shaders on was read alone
-/// (`late`, and its comment on the Shrine of Umberlee's water).
+/// lower one: the card was laid over it, and one under it was hidden.)
+/// See `client_render`'s `material_means` for the client control with water
+/// of mesh alpha 0.7.
 #[test]
 fn moonglow_s_own_water_of_alpha_under_1_is_drawn_after_the_see_through_meshes() {
     let Some(gpu) = gpu() else { return };
@@ -8193,9 +8212,11 @@ fn moonglow_s_own_water_of_alpha_under_1_is_drawn_after_the_see_through_meshes()
                     // (The water blended over the card: the water over the
                     // wall, and what the card changes of the wall by what
                     // the water leaves of it.)
+                    let alpha = if bitmap == "rippled" { 200.0 / 255.0 } else { 1.0 };
+                    let through = 1.0 - alpha * p.water.1;
                     let over: [u8; 4] = std::array::from_fn(|k| {
                         let changed = f32::from(card[k]) - f32::from(wall[k]);
-                        (f32::from(water[k]) + 0.3 * changed).round().clamp(0.0, 255.0) as u8
+                        (f32::from(water[k]) + through * changed).round().clamp(0.0, 255.0) as u8
                     });
                     assert!(!same_color(over, water), "{}: {over:?}", p.context());
                     assert!(
@@ -8311,12 +8332,22 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     let water = "bumpmaptexture shinywater\nproceduretype arturo\ndistort 1\n";
     // (A blue DDS, and the procedure's gray as a texture of its own.)
     let blue = mg_image::Rgba { width: 8, height: 8, data: [0, 0, 255, 200].repeat(64) };
-    let dds = mg_image::encode::compress(&blue, mg_image::Format::Bc3, true, false);
+    let mut dds = mg_image::encode::compress(&blue, mg_image::Format::Bc3, true, false);
+    // Only the coarsest mip carries the intended opacity. Sampling any
+    // finer level would completely hide the background.
+    assert!(dds.mips.len() > 1);
+    let coarsest = dds.mips.len() - 1;
+    for mip in &mut dds.mips[..coarsest] {
+        for block in mip.chunks_exact_mut(16) {
+            block[..2].fill(255);
+            block[2..8].fill(0);
+        }
+    }
     assets.textures.insert("pool".into(), dds);
     assets.txis.insert("pool".into(), txi(water));
     let g = 72u8;
-    let gray = mg_image::Rgba { width: 4, height: 4, data: [g, g, g, 255].repeat(16) };
-    assets.textures.insert("grayp".into(), gray.into_texture(false));
+    let gray = mg_image::Rgba { width: 4, height: 4, data: [g, g, g, 200].repeat(16) };
+    assets.textures.insert("grayp".into(), gray.into_texture(true));
     assets.txis.insert("grayp".into(), txi(water));
     // (`fswater` paints its texture's picture.)
     assets.shaders.insert(
@@ -8368,9 +8399,8 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
 }
 
-/// Moonglow's own water draws a texture's gray under a name of its own
-/// (the texture's name and a mark): drawing it counts as drawing the
-/// texture, which is not let go of while the water is on screen.
+/// Even when the fallback draws gray, the water needs the texture's
+/// opacity. Keep the texture in memory while the water is on screen.
 #[test]
 fn moonglow_s_own_water_keeps_its_texture_while_drawn() {
     let Some(gpu) = gpu() else { return };

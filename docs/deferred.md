@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:05:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:14:02Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -543,25 +543,6 @@ Nothing open.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
-- **Static water and a static card** (`batch10_static_against_soft`,
-  pair 17, Shaders off): the red card behind the water is not seen through
-  it, where the client shows it: Moonglow's own water is opaque, whatever
-  the order (drawn before it or after, the pixels are the same). To be
-  fixed by the owner's word (2026-11-30), separately: still open. The test
-  holds the pair by name and fails when it reads as the client's, which
-  it can't while the water is neither green nor see-through (the patched
-  `fswater` is the Shaders on's). Pair 16, the card before the water, is
-  fixed (2026-11-30): water with the hint goes after the see-through
-  meshes ([the findings](findings.md), "See-through meshes of every kind
-  go in one list"). The client's picture is `client.png` of the reading
-  `batch10_static_s` (retail, not in the repository; its sha256
-  7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
-  No game picture holds water of mesh `alpha` under 1: a client
-  run's card for it would be a soft card behind and before static water
-  of mesh `alpha` 0.7 (no design for client runs on see-through meshes is
-  in the repository to name it in). (the client pictures' audit,
-  2026-11-29) (S)
-
 - **With the game's shaders, pictures of some areas differ from renderer to
   renderer:** unexplained when filed; a cause since shown for what was drawn,
   below. Measured on one machine (Radeon RX 9070 XT, RADV, Mesa 26.3.1,

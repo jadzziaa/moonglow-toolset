@@ -241,11 +241,9 @@ struct Picture {
     ripple: Option<(f32, f32)>,
     /// It is water (`bumpmaptexture shinywater`): waves cross it.
     water: bool,
-    /// Shiny water whose picture the rippling procedure loses (a DDS):
-    /// the texture Moonglow's own water draws it with, the flat gray
-    /// ([`LOST_RIPPLE_GRAY`]), where the game's `fswater` reads the
-    /// picture whole ([`procedure_picture`]).
-    lost: Option<Arc<TextureEntry>>,
+    /// Compressed shiny water with the rippling procedure. The fallback
+    /// uses its gray color and the original picture's coarsest alpha.
+    gray_water: bool,
 }
 
 /// Whether the game's shiny water is drawn with its own programs
@@ -655,15 +653,9 @@ struct Surface {
     /// The mesh's ambient, diffuse and self-illumination colors, linear
     /// (worked out for every mesh of every frame, they were seen).
     linear: [Vec3; 3],
-    /// Shiny water whose picture the rippling procedure loses, as
-    /// Moonglow's own water draws it: of the texture's gray
-    /// ([`Picture::lost`]).
-    own: Option<Arc<Surface>>,
+    /// As [`Picture::gray_water`]. Both shader paths bind the original image.
+    gray_water: bool,
 }
-
-/// What a texture's name is given to stand for its gray
-/// ([`Picture::lost`]) in a material's key: no resource's name has it.
-const LOST_SUFFIX: &str = "\u{1}lost";
 
 /// What a model's [`Surface`]s are kept by: the model, and of the
 /// instance its texture renames, its environment map (and whether that
@@ -1265,16 +1257,9 @@ impl Cache {
     }
 }
 
-/// A texture as `cache` keeps it, read as [`Renderer::texture`] reads it
-/// but nothing loaded (a material's textures are kept while it is): a lost
-/// picture's name ([`LOST_SUFFIX`]) finds its texture's.
+/// A material keeps the textures it binds.
 fn kept_texture(cache: &Cache, name: &str) -> Option<Arc<TextureEntry>> {
-    match cache.textures.get(name) {
-        Some(t) => t.clone(),
-        None => (name.strip_suffix(LOST_SUFFIX))
-            .and_then(|base| kept_texture(cache, base))
-            .and_then(|t| t.lost.clone()),
-    }
+    cache.textures.get(name).cloned().flatten()
 }
 
 /// What a view keeps from one of its frames to the next
@@ -2143,25 +2128,14 @@ fn load_texture(
                 cube: true,
                 ripple: None,
                 water: false,
-                lost: None,
+                gray_water: false,
             });
             return Some(TextureEntry { picture, own_mean: 1.0 });
         }
     }
     let read = || {
         let t = assets.texture_kept(name, palettes)?;
-        // (Shiny water that the procedure would draw gray: Moonglow's own
-        // water draws that gray, as it did before the game's `fswater` was
-        // given the picture whole.)
-        let lost = (t.txi.arturo() && t.txi.water() && t.texture.format != mg_image::Format::Rgba8)
-            .then(|| {
-                let gray =
-                    crate::LoadedTexture { texture: lost_ripple_picture(), txi: t.txi.clone() };
-                let picture = Arc::new(texture_picture(gpu, name, gray, role, None)?);
-                Some(Arc::new(TextureEntry { picture, own_mean: 1.0 }))
-            })
-            .flatten();
-        texture_picture(gpu, name, t, role, lost).map(Arc::new)
+        texture_picture(gpu, name, t, role).map(Arc::new)
     };
     let picture = match image {
         Some(image) => pictures.get_or_read(PictureKey::new(gpu, image, role), read)?,
@@ -2244,21 +2218,12 @@ fn replaced_material(
     out
 }
 
-/// The flat gray of a picture the rippling procedure loses
-/// ([`LOST_RIPPLE_GRAY`], opaque).
-fn lost_ripple_picture() -> mg_image::Texture {
-    let g = LOST_RIPPLE_GRAY;
-    let data = [g, g, g, 255].repeat(16);
-    mg_image::Rgba { width: 4, height: 4, data }.into_texture(false)
-}
-
 /// A texture read, uploaded with what is known of it.
 fn texture_picture(
     gpu: &Gpu,
     name: &str,
     mut t: crate::LoadedTexture,
     role: Role,
-    lost: Option<Arc<TextureEntry>>,
 ) -> Option<Picture> {
     // (Its alpha mean, from the picture as read.)
     let plt = crate::assets::split_colors(name).1.is_some();
@@ -2309,7 +2274,7 @@ fn texture_picture(
         filtering: Filtering::of(&t.txi),
         ripple,
         water: t.txi.water(),
-        lost,
+        gray_water: t.txi.water() && t.txi.arturo() && t.texture.format != mg_image::Format::Rgba8,
     })
 }
 
@@ -2353,12 +2318,6 @@ impl Role {
         self == Role::Picture && blending != mg_image::txi::Blending::Additive && !plt
     }
 }
-
-/// The gray Moonglow's own water draws shiny water in where the rippling
-/// procedure would lose its picture (a DDS), opaque: the gray a lost
-/// picture was drawn in before the client's was read (item 6), kept for
-/// that water alone, which the client draws with `fswater` instead.
-pub(crate) const LOST_RIPPLE_GRAY: u8 = 72;
 
 /// The picture a DDS with the rippling procedure is drawn with, its own
 /// lost as the client loses it: mid-gray at half alpha, whatever the
@@ -3509,9 +3468,7 @@ impl Renderer {
             .model
             .meshes
             .iter()
-            .map(|mesh| {
-                self.surface(gpu, assets, &mesh.material, inst, scene_env, key.values, false)
-            })
+            .map(|mesh| self.surface(gpu, assets, &mesh.material, inst, scene_env, key.values))
             .collect();
         let surfaces: Arc<[Surface]> = made.into_iter().collect::<Option<_>>()?;
         if self.cache.surfaces.len() >= SURFACES_KEPT {
@@ -3523,8 +3480,6 @@ impl Renderer {
 
     /// A mesh's surface, for an instance of its model; `None` while a
     /// texture of it is being read ([`Renderer::read_textures_apart`]).
-    /// `lost`: as Moonglow's own water draws it ([`Surface::own`]).
-    #[allow(clippy::too_many_arguments)]
     fn surface(
         &mut self,
         gpu: &Gpu,
@@ -3533,7 +3488,6 @@ impl Renderer {
         inst: &Instance,
         scene_env: Option<&str>,
         values: u32,
-        lost: bool,
     ) -> Option<Surface> {
         let replaced_mat;
         let mat = match inst.replaced.as_deref() {
@@ -3550,7 +3504,7 @@ impl Renderer {
         // (A mesh that names none takes the instance's texture
         // for those, under the empty name: a body part's own.)
         let unnamed = || inst.textures.as_ref().and_then(|t| t.get("")).map(String::as_str);
-        let mut names: [Option<String>; SLOTS] = std::array::from_fn(|i| {
+        let names: [Option<String>; SLOTS] = std::array::from_fn(|i| {
             let named =
                 slots.names[i].as_deref().or_else(|| if i == 0 { unnamed() } else { None })?;
             let n = inst.textures.as_ref().and_then(|t| t.get(named)).map_or(named, String::as_str);
@@ -3596,11 +3550,6 @@ impl Renderer {
                 let _ = self.texture_read(gpu, assets, &env, Role::Picture);
             }
             return None;
-        }
-        // (Its own water's: the texture's gray, under a name of its own.)
-        if lost {
-            read[0] = read[0].as_ref().and_then(|t| t.lost.clone());
-            names[0] = names[0].take().map(|n| n + LOST_SUFFIX);
         }
         let tex = read[0].clone();
         let bound: [bool; SLOTS] = std::array::from_fn(|i| read[i].is_some());
@@ -3688,11 +3637,8 @@ impl Renderer {
         let water_material = water_env.map(|env| {
             (self.material_group(gpu, assets, &(key.0.clone(), env, key.2)), water_cube)
         });
-        let own = (!lost && tex.as_ref().is_some_and(|t| t.lost.is_some()))
-            .then(|| self.surface(gpu, assets, mat, inst, scene_env, values, true).map(Arc::new))
-            .flatten();
         Some(Surface {
-            own,
+            gray_water: tex.as_ref().is_some_and(|t| t.gray_water),
             water_material,
             linear: [lin(mat.ambient), lin(mat.diffuse), lin(mat.emissive)],
             material: self.material_group(gpu, assets, &key),
@@ -3702,7 +3648,7 @@ impl Renderer {
             blending,
             decal,
             ripple: tex.as_ref().and_then(|t| t.ripple),
-            water: tex.as_ref().is_some_and(|t| t.water),
+            water,
             has_alpha,
             // (Where its bitmap names an MTR, the client's static buckets
             // take the image of the bitmap's own name, and 1 where there is
@@ -3744,9 +3690,6 @@ impl Renderer {
         };
         if let Some(t) = self.cache.textures.get(name) {
             return stamped(t);
-        }
-        if let Some(base) = name.strip_suffix(LOST_SUFFIX) {
-            return self.texture(gpu, assets, base, role).and_then(|t| t.lost.clone());
         }
         // (A texture that breaks what reads it is none, as on the threads
         // that read them apart.)
@@ -4351,14 +4294,6 @@ impl Renderer {
                 for (j, (mesh, surface)) in
                     inst.model.meshes.iter().zip(surfaces.iter()).enumerate()
                 {
-                    // (Shiny water Moonglow's own water draws: in the gray
-                    // the rippling procedure leaves of a DDS.)
-                    let surface = match &surface.own {
-                        Some(own) if game_frame.is_none() || !self.water_now || inst.unlit => {
-                            own.as_ref()
-                        }
-                        _ => surface,
-                    };
                     // (Its place among the scene's meshes.)
                     let place = places;
                     places += 1;
@@ -4821,6 +4756,14 @@ impl Renderer {
                             game_drawn = true;
                         }
                     }
+                    // The fallback also runs if a game program failed. Its
+                    // rippling DDS uses the coarsest mip for opacity, even
+                    // with a reflection or an opaque mean in the header.
+                    let pass = if pass == Pass::Opaque && surface.gray_water && !cut_out {
+                        Pass::Blend
+                    } else {
+                        pass
+                    };
                     let normal = if is_sky || fade_color.is_some() || inst.unlit {
                         Mat4::IDENTITY
                     } else {
@@ -4878,7 +4821,12 @@ impl Renderer {
                         ],
                         water: {
                             let (far, fast) = surface.ripple.unwrap_or((0.0, 0.0));
-                            [far, fast, flag(surface.water), 0.0]
+                            [
+                                far,
+                                fast,
+                                if surface.gray_water { 2.0 } else { flag(surface.water) },
+                                0.0,
+                            ]
                         },
                         uv_turn: {
                             let m = texture_turn(inst, mat);

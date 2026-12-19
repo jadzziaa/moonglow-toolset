@@ -269,7 +269,7 @@ fn let_go_in(cache: &mut Cache, gone: &HashSet<String>, drawn_at: &[u32]) -> Has
     }
     cache.pictures.prune();
     let binds_gone = |key: &super::MaterialKey| {
-        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(texture_of(n)))
+        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(n.as_str()))
     };
     let mats: HashSet<u32> =
         cache.materials.iter().filter(|(key, _)| binds_gone(key)).map(|(_, &i)| i).collect();
@@ -292,18 +292,11 @@ fn last_drawn_in<'a>(cache: &'a Cache, drawn_at: &[u32]) -> HashMap<&'a str, u32
     for (key, &i) in &cache.materials {
         let at = drawn_at.get(i as usize).copied().unwrap_or(0);
         for name in key.0.iter().flatten().chain([&key.1]) {
-            let e = last.entry(texture_of(name)).or_default();
+            let e = last.entry(name.as_str()).or_default();
             *e = (*e).max(at);
         }
     }
     last
-}
-
-/// The texture a material key's name binds: a texture's gray, as
-/// Moonglow's own water draws it, is under the texture's name and
-/// [`super::LOST_SUFFIX`], and kept in the texture's entry.
-fn texture_of(name: &str) -> &str {
-    name.strip_suffix(super::LOST_SUFFIX).unwrap_or(name)
 }
 
 #[cfg(test)]

@@ -1470,7 +1470,7 @@ fn batch9_static_tile_alpha_mean() {
             eprintln!(
                 "{side:22} {label:40} nearer {near}: {mixed:4} mixed, alone {each:?}, {read} first, client's record {recorded} ({verdict}: {predicted})"
             );
-            failed.extend(against_record(side, i, read, recorded, &[]));
+            failed.extend(against_record(side, i, read, recorded));
         }
     }
     eprintln!("{}", dir.display());

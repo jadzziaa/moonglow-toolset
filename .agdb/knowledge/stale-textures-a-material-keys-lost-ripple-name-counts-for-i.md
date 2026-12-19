@@ -1,17 +1,17 @@
 ---
 type: Gotcha
-title: "Stale textures: a material key's lost-ripple name counts for its texture"
-description: "Moonglow's own water binds a texture's gray under name + LOST_SUFFIX in its material key; kept.rs credits and lets go of such names as the base texture, or a drawn water texture went stale and its tile blinked."
+title: Fallback water binds the real ripple texture for opacity and eviction
+description: "A made-up texture name once let visible water go stale. The fallback now draws gray in WGSL and samples the smallest real mip, so its material key needs no suffix or special eviction logic."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-05T08:30:33Z }
-touches: [crates/mg-render/src/renderer/kept.rs]
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:12:28Z }
+touches: [crates/mg-render/src/renderer/kept.rs, crates/mg-render/src/shader.wgsl]
 asks:
-  - "Why did Moonglow's own water tile blink after 30 seconds?"
-  - How does the stale texture eviction treat LOST_SUFFIX names?
-  - Which texture does a lost-ripple material key stand for?
-fingerprint: v2-3abde51805358487
+  - Why did a water tile blink after 30 seconds?
+  - What happened to LOST_SUFFIX and texture_of in the stale texture cache?
+  - Why sample a DDS at the center when drawing its ripple in gray?
+fingerprint: v3-e35d11fceef66faa.825c04886165bd8f/66fbb4119cf751e0/13359ffb920c650c.491eb5b68da80a7c
 created: 2026-12-05
 author: augustaugur
 ---
-Moonglow's own water (Shaders off, render() without copies, unlit instances) draws a shiny-water texture's gray (TextureEntry::lost) through a material whose key names the texture as "name\u{1}lost" (renderer.rs LOST_SUFFIX). No cache.textures entry has that name; the real entry is "name". Once surfaces are cached nothing calls texture(name), so its own used stamp stops too. Before review 5.16 (RN1), kept.rs's last_drawn credited the frame's stamp to the suffixed name only, so the drawn texture went stale after STALE_AFTER and, past the stale budget (256 MB on integrated GPUs), was let go while on screen: the tile vanished for some frames while the texture was read again, and the suffixed material stayed (binds_gone did not match it), holding the old gray outside texture_memory. Now kept.rs maps every key name through texture_of (strip LOST_SUFFIX) in last_drawn_in (used by both last_drawn and let_go_in) and in binds_gone. Test: render.rs moonglow_s_own_water_keeps_its_texture_while_drawn. kept_texture in renderer.rs follows the same rule.
+Moonglow once bound a synthetic gray image under the texture's name plus LOST_SUFFIX. When cached draws stopped asking for the base texture, eviction missed the association, freed the visible texture under memory pressure and left the gray bound. A stopgap stripped the suffix from every lookup. On December 19, pair 17 in batch10_static_against_soft showed that this opaque gray also hid a red card under the water. The fallback now binds the real DDS by its ordinary name, draws the flat RGB in WGSL, and blends using the alpha at the center of the smallest mip. This keeps per-image accounting, eviction and the normal material key in agreement. See the render tests moonglow_s_own_water_keeps_its_texture_while_drawn and moonglow_s_own_water_draws_a_lost_ripple_in_its_gray. Shaders on still uses fswater unchanged.
