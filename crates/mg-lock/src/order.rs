@@ -109,13 +109,13 @@ pub enum Taking {
 /// an ancestor holds it so; refused where an ancestor shares it and it is
 /// asked for alone (nobody upgrades), and where a lock of a later place is
 /// held. A lock is named there as [`entry`] gives; a name held without a
-/// place (not in [`ORDER`], no `@rank`) is passed over. The display is
-/// only ever held alone.
+/// place (not in [`ORDER`], no `@rank`) is passed over. The display and each GPU
+/// slot are only ever held alone.
 pub fn check(name: &str, rank: u32, alone: bool, held: &[String]) -> Result<Taking, String> {
     let has = |n: &str| held.iter().any(|h| h == n);
     let me = entry(name, rank);
     if has(&me) {
-        if alone && name != "display" && !has(&format!("{me}-alone")) {
+        if alone && !matches!(name, "display" | "gpu") && !has(&format!("{me}-alone")) {
             return Err(if name == "quiet" {
                 crate::quiet::NOT_ALONE.to_string()
             } else {

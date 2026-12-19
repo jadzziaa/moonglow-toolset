@@ -3,8 +3,9 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:43:12Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:50:10Z }
 sources:
+  - { id: gpu, resource: "apps/mg/src/lock.rs, crates/mg-lock/src/slots.rs, docs/locks.md" }
   - { id: lsp, resource: "apps/mg/src/lsp.rs, Server::scan and initialize" }
   - { id: editors, resource: "Linux editor checks with mg 5.32.0, Neovim 0.11.5 and 0.13.0, Helix 25.07.1, December 18, 2026" }
 ---
@@ -694,6 +695,7 @@ full protocol is in the source tree's `docs/locks.md`:
 mg lock hold quiet -- ./measure.sh        # the machine to itself: a timing run
 mg lock share quiet -- ./build-all.sh     # an ordinary heavy run
 mg lock hold display -- ./drive-client.sh # the off-screen display
+mg lock hold gpu -- ./render.sh           # one GPU slot
 mg lock share --file ~/work/library.lock --name library -- ./render.sh
 ```
 
@@ -702,6 +704,12 @@ mg lock share --file ~/work/library.lock --name library -- ./render.sh
   others, and waits while a quiet run holds the machine.
 - **`hold display`** takes the off-screen display that the game client
   and Aurora are driven on. It shares the quiet lock first.
+- **`hold gpu`** shares the quiet lock, then reserves one GPU slot for
+  the command. The default is four slots. Set `MG_TEST_GPUS` to the same
+  positive number for every run to change the limit. A nested `hold gpu`
+  uses the same slot. Run one GPU job at a time inside it. If you need
+  the display, take it first. If the slot files are unavailable, the
+  command does not start.
 - **`--file PATH --name NAME`** takes any lock file, shared or alone. The
   name gives its place in the order that the locks are taken in: quiet,
   display, rules, plugin, library, gpu. A name of your own needs
@@ -720,8 +728,9 @@ mg lock share --file ~/work/library.lock --name library -- ./render.sh
   (`MOONGLOW_LOCKS_HELD`). So a `mg lock` or a test run inside it does
   not wait for its own parent.
 - **How long the lock lasts.** On Linux and macOS, the lock lasts as long
-  as the command and what it starts. The command's exit status is the
-  exit status of `mg lock`.
+  as the command and any child that keeps the lock descriptors open.
+  On Windows, `mg lock` holds the locks until the command exits.
+  The command's exit status is the exit status of `mg lock`.
 
 ## Following a project as you edit
 

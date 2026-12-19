@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Added** [`mg lock hold gpu`](locks.md#any-lock-file-and-mg-lock) to reserve one GPU slot for a [command](manual/11-command-line.md#the-machines-locks-mg-lock). Nested holds reuse the slot.
+
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
 
 * **Fixed** Shift+Insert and Paste in [desktop windows](manual/02-main-window.md). Keyboard commands in a text field's menu now go to the window that opened it.

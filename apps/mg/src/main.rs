@@ -366,8 +366,9 @@ enum Cmd {
     /// as tools/locks.sh does: `mg lock hold quiet -- CMD` (the machine
     /// alone, for a timing run), `mg lock share quiet -- CMD` (an ordinary
     /// heavy run), `mg lock hold display -- CMD` (the off-screen display),
-    /// or a lock file by its name (`mg lock share --file PATH --name
-    /// library -- CMD`). It waits while the lock is held, saying so, up to
+    /// `mg lock hold gpu -- CMD` (one GPU slot), or a lock file by its name
+    /// (`mg lock share --file PATH --name library -- CMD`).
+    /// It waits while the lock is held, saying so, up to
     /// MOONGLOW_LOCK_WAIT seconds, and refuses past that with status 2;
     /// the command is told what is held (MOONGLOW_LOCKS_HELD).
     Lock(lock::LockArgs),
