@@ -203,14 +203,16 @@ impl TwoDa {
         // it are not.)
         let mut labeled = 0;
         for line in lines {
-            let mut cells = split_cells(line, width + 1);
             // The first cell is the row label, which the game ignores.
-            if !cells.is_empty() {
-                cells.remove(0);
-            }
-            padding.take(width - cells.len())?;
-            cells.resize(width, None);
-            t.rows.push(cells);
+            // Each cell takes at least one byte in the line. Make room for
+            // the rest only once the short row has passed the padding check.
+            let mut row = Vec::with_capacity(width.min(line.len()));
+            row.extend(cells(line).skip(1).take(width));
+            let missing = width - row.len();
+            padding.take(missing)?;
+            row.reserve_exact(missing);
+            row.resize(width, None);
+            t.rows.push(row);
             if !line.is_empty() {
                 labeled = t.rows.len();
             }
@@ -325,6 +327,8 @@ impl TwoDa {
         columns.push(name.to_string());
         self.set_columns(columns)?;
         for row in &mut self.rows {
+            // One column in a wide table must not double every row.
+            row.reserve_exact(1);
             row.push(None);
         }
         Ok(())
@@ -433,6 +437,17 @@ impl TwoDa {
         if TwoDa::parse(original, codepage).is_ok_and(|t| t == *self) {
             return Ok(original.to_vec());
         }
+        self.to_bytes_in_layout(codepage, original)
+    }
+
+    /// Write with the widths, row labels and line ends of another file.
+    /// Use [`Self::to_bytes_like`] to keep the original bytes when the
+    /// table may still match that file.
+    pub fn to_bytes_in_layout(
+        &self,
+        codepage: Codepage,
+        original: &[u8],
+    ) -> Result<Vec<u8>, TwoDaError> {
         let layout = Layout::of(original);
         let widths = Widths::of(original, codepage);
         self.write(codepage, layout, &widths)
@@ -556,10 +571,11 @@ impl TwoDa {
             out += end;
         }
         debug_assert!(out.len() <= measured.bytes);
-        codepage
-            .encode(&out)
-            .map(|bytes| bytes.into_owned())
-            .ok_or_else(|| self.unencodable(codepage))
+        match codepage.encode(&out) {
+            Some(std::borrow::Cow::Borrowed(_)) => Ok(out.into_bytes()),
+            Some(std::borrow::Cow::Owned(bytes)) => Ok(bytes),
+            None => Err(self.unencodable(codepage)),
+        }
     }
 
     /// The first of the table's texts with a character `codepage` lacks
@@ -809,6 +825,27 @@ mod tests {
             assert!(
                 t.write_size(cp, Some(&original)) >= t.to_bytes_like(cp, &original).unwrap().len()
             );
+        }
+    }
+
+    #[test]
+    fn a_wide_table_needs_only_one_more_cell_per_row_for_a_new_column() {
+        let width = 1025;
+        let mut text = "2DA V2.0\n\n".to_owned();
+        for i in 0..width {
+            text += &format!(" c{i}");
+        }
+        text += "\n0";
+        text += &" x".repeat(width);
+        text += "\n1\n";
+        let mut table = TwoDa::parse(text.as_bytes(), Codepage::default()).unwrap();
+        table.add_row();
+        assert!(table.rows.iter().all(|r| r.capacity() == width));
+        table.add_column("Extra").unwrap();
+        for row in &table.rows {
+            assert_eq!(row.len(), width + 1);
+            assert_eq!(row.capacity(), row.len());
+            assert_eq!(row[width], None);
         }
     }
 

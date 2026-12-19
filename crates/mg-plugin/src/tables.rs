@@ -226,14 +226,19 @@ fn grid_table(
             let data = t.data.borrow();
             let cp = codepage();
             let file = t.file.as_deref();
-            // Writing in the original layout may compare the table with
-            // the original, then pad every row to its widest cells.
-            let check =
-                file.map(|f| TwoDa::parse_size(f, cp)).transpose().or_else(fail)?.unwrap_or(0);
-            let writing = t.charge.reserve(check)?;
-            writing.more(data.write_size(cp, file).saturating_sub(check))?;
+            // Even one wide cell can make a realigned copy much larger
+            // than the file we actually return. Edits may have been undone.
+            if let Some(original) = file {
+                let _reading = t.charge.reserve(TwoDa::parse_size(original, cp).or_else(fail)?)?;
+                if TwoDa::parse(original, cp).is_ok_and(|parsed| &parsed == data.as_ref()) {
+                    return lua.create_string(original);
+                }
+            }
+            // The assembled text and its encoding can coexist. The
+            // comparison with the original has already given its space back.
+            let _writing = t.charge.reserve(data.write_size(cp, file).saturating_mul(2))?;
             let bytes = match file {
-                Some(file) => data.to_bytes_like(cp, file),
+                Some(file) => data.to_bytes_in_layout(cp, file),
                 None => data.to_bytes(cp),
             };
             lua.create_string(bytes.or_else(fail)?)
@@ -566,14 +571,27 @@ impl Talk {
         let mut data = self.data.borrow_mut();
         let end = data.entries.len().max(index + 1);
         let old = data.entries.get(index).map_or(0, line_bytes);
-        let new = LINE * (end - data.entries.len()) + line_bytes(&entry);
+        let mut grow = end.saturating_sub(data.entries.capacity());
+        let new = LINE * grow + line_bytes(&entry);
         let reserved = self.charge.reserve(new.saturating_sub(old))?;
+        // Allow a run of adds to grow in chunks, charging even the
+        // unused lines. A single edit can still take the last free line.
+        if grow == 1 {
+            let spare = (data.entries.len() / 2).min(1024);
+            if spare != 0 && reserved.more(LINE * spare).is_ok() {
+                grow += spare;
+            }
+        }
         this.raw_set("lines", end)?;
         self.charge.absorb(reserved);
         if new < old {
             self.charge.replace(old, new)?;
         }
         if data.entries.len() < end {
+            if grow > 0 {
+                let extra = data.entries.capacity() - data.entries.len() + grow;
+                data.entries.reserve_exact(extra);
+            }
             data.entries.resize(end, TlkEntry::default());
         }
         data.entries[index] = entry;
@@ -855,6 +873,47 @@ mod tests {
         let space = budget.remaining();
         lua.load("t:set(0, {text='new', sound='hello'})").exec().unwrap();
         assert_eq!(budget.remaining(), space + 100 - 3 - 5);
+    }
+
+    #[test]
+    fn a_talk_table_charges_its_spare_lines_but_needs_none_to_grow() {
+        let lua = Lua::new();
+        let budget = Rc::new(Budget::default());
+        tables(&lua, &budget);
+        lua.load("t = talk.new() t:add('a') t:add('b')").exec().unwrap();
+        let before = budget.remaining();
+        lua.load("t:add('c')").exec().unwrap();
+        assert_eq!(budget.remaining(), before - 2 * LINE - 1);
+        lua.load("t:add('d')").exec().unwrap();
+        assert_eq!(budget.remaining(), before - 2 * LINE - 2);
+        let _other = budget.hold(budget.remaining() - LINE - 1).unwrap();
+        lua.load("t:add('e') assert(t.lines == 5 and t:get(4).text == 'e')").exec().unwrap();
+        assert_eq!(budget.remaining(), 0);
+    }
+
+    #[test]
+    fn an_unchanged_file_needs_no_space_to_realign_its_columns() {
+        let lua = Lua::new();
+        let budget = Rc::new(Budget::default());
+        let file = format!("2DA V2.0\n\n A B\n0  {} y\n{}", "x".repeat(1024), "1 x y\n".repeat(16));
+        let (table, charge) = parse_grid(&budget, file.as_bytes()).unwrap();
+        charge.more(file.len()).unwrap();
+        let t = grid_table(&lua, Arc::new(table), Some(file.as_bytes()), charge, true).unwrap();
+        lua.globals().set("grid", t).unwrap();
+        lua.globals().set("file", file).unwrap();
+        let _other = budget.hold(budget.remaining() - 4096).unwrap();
+        lua.load(
+            r#"
+            assert(grid:write() == file)
+            grid:set(1, "A", "z")
+            assert(not pcall(function() grid:write() end))
+            grid:set(1, "A", "x")
+            assert(grid:write() == file)
+        "#,
+        )
+        .exec()
+        .unwrap();
+        assert_eq!(budget.remaining(), 4096);
     }
 
     #[test]
