@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:56:48Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -195,15 +195,35 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   - a mesh's replaced vertices bound once for a run of draws, and their
     see-through draws bounded;
   - an area's scene settled by counts as objects come and go;
-  - held, not dropped: the framebuffer's copy filling the depth alone
-    where no program reads the color. The water benchmark now completes
-    at 12 and 288 frames. At the zoom limit the camera could rest with
-    wheel input still pending. The test now waits for both to settle.
-    Comparing this change to the framebuffer against the original
-    renderer still needs a separate timing run.
+  - We kept the depth-only copy on hold because the gain in the
+    overview did not repeat. Where no program needs the color,
+    we tried copying depth alone.
+    We left the color attachment out of the copy pass entirely.
+    Two trials on December 19 each used eight alternating pairs
+    per scene at 3440 by 1440. We counted the copies in every
+    frame. All 88 picture pairs matched byte for byte. In the
+    overview with 160 fires and no water, at 4× MSAA, the quickest
+    tenth of GPU times fell by 0.04 ms in the median pair at 600
+    frames and 0.01 ms at 1,000. The second result missed the
+    0.02 ms minimum. In the close view both trials gained 0.03 ms
+    at 4× and 0.05 at 8×. In the 8× overview only five pairs
+    in each trial met the clock requirement of 5 percent, one
+    short of the six required.
+    In a separate check of the overview at 2,500 frames,
+    the median saving at 4× was 0.01 ms in eight pairs. At 8×
+    it was 0.02 ms in seven pairs. The paired sign-flip test gave
+    one-sided p-values of 0.109 and 0.031. Both exceeded
+    the 0.02 limit. At 8× the CPU encoded the frame 0.02 ms
+    faster. GPU time on the hard-particle controls stayed
+    unchanged in the median pair. We kept each trial separate.
+    A different GPU might settle whether the change is worth keeping.
+    The water test now waits for both the zoom and the wheel
+    input to settle. It ran at 12 and 288 frames.
 
-  Deferred because their gain was not shown, and the owner dropped them
-  as they were. (M each) (Phase 1, November 2026)
+  The seven dropped items need a new reason to try each one.
+  The owner dropped them as they were. The depth copy remains
+  on hold. (Phase 1, November 2026)
+
 - **The largest areas in full view:**
   On December 19, the ground walkmesh began sharing corners of the
   same color within a tile. The game shaders also skip two calculations
