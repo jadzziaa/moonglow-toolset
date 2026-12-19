@@ -709,7 +709,7 @@ mod tests {
             recording.finish()
         };
         let refused = check(game(&[other.clone(), target.clone()]), false);
-        assert_ne!(refused, check(game(&[other.clone()]), true));
+        assert_ne!(refused, check(game(std::slice::from_ref(&other)), true));
         assert_ne!(refused, check(game(&[target, other]), true));
     }
 
