@@ -1,9 +1,9 @@
 ---
 type: Proposal
 title: 'Plugins: a proposal'
-description: The decision record of Moonglow's plugins, proposed and accepted 2026-10-03 - what plugins are for, the principles, safety, the runtimes compared and why sandboxed Luau, the decisions and what was not proposed - with what shipped noted beside it. The API as it is now is in the manual and the API change list.
+description: The decision record of Moonglow's plugins, proposed and accepted 2026-10-03 - what plugins are for, the principles, safety, the runtimes compared and why sandboxed Luau, the decisions and what was not proposed - with what shipped noted beside it. The API as it is now is in the manual and the API change list. Includes the separate approval for external programs.
 tags: [plugins, proposal, luau, api, decision]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-02T11:14:42Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:27:36Z }
 ---
 
 # Plugins: a proposal
@@ -22,7 +22,7 @@ not the description of the API and not the list of what is planned:
   plugin's own tests, settings, a project's own plugins, a resource's own
   events around a save, and events on objects placed or pasted and on
   what a wizard makes; API 0.5 (3.3.0) more menus, settings and events;
-  and API 0.6 (not yet in a release) exporters, importers, wizards and
+  and API 0.6 exporters, importers, wizards and
   panels ([below](#api-06-exporters-importers-wizards-and-panels-2026-11-02)).
   For users:
   [Plugins](manual/15-plugins.md). For authors:
@@ -35,18 +35,18 @@ not the description of the API and not the list of what is planned:
 
 ## Summary
 
-- **A plugin is a folder**: a manifest that says what it adds, and
-  script files that do it. No compiling, nothing to install beside it.
+- **A plugin is a folder.** Its manifest lists what it adds. A Luau
+  plugin contains scripts. Since API 0.17 the folder can instead hold
+  a separate program. Its interpreter may need installation.
 - **Plugins add things Moonglow already has kinds of**: menu commands and
   checks for Verify Module first; import and export formats, wizards,
   panels and area tools were proposed for later. (Shipped: commands,
   checks and events; exporters, importers, wizards and panels with API
   0.6. Area tools are not built.)
-- **A plugin never edits the module itself.** It reads a snapshot and
-  hands back a list of edits; Moonglow checks them and applies them as
-  one undo step, as it does for its own editors. Untouched data stays
-  byte for byte.
-- **Plugins are sandboxed.** They can read the open module and the game
+- **The API works on a snapshot.** Moonglow checks the edits and
+  applies them as one undo step. It cannot undo changes an external
+  program makes directly to files.
+- **Scripts are sandboxed.** They can read the open module and the game
   data, propose edits, ask the user questions, and read or write a file
   the user picks in a dialog. They cannot reach the network or other
   programs, or files of their own choosing. (As proposed for 0.1, a
@@ -56,16 +56,16 @@ not the description of the API and not the list of what is planned:
   each only after the user allows it.)
 - **The API is defined once, as a protocol** (named requests carrying
   plain data), and runs the same in the application and in `mg` (so a
-  plugin's checks run in CI). A sandboxed script runtime speaks it first;
-  external programs in any language could speak it later. (Shipped: the
-  script runtime. External programs are not started.)
+  plugin's checks run in CI). Sandboxed scripts shipped first.
+  [External programs](#external-programs) use the same API through
+  JSON-RPC as of API 0.17.
 - **Most of the work was in Moonglow, not in the plugin runtime**: its
   menus, keys, checks and formats were closed lists. Opening them was
   groundwork that paid off without plugins too (a table of the window's
   commands, edits as JSON with `mg set` and `mg apply`, one way to apply
   a change, background jobs, the doctor's checks as a catalog).
 
-The runtime is Luau (the Lua dialect built for running untrusted
+The script runtime is Luau (the Lua dialect built for running untrusted
 scripts), embedded.
 
 ## What it is for
@@ -175,15 +175,13 @@ that carried enabled plugins installed a trojan (April 2026).
   in the log and taken back with it by one Undo. A save is not an edit:
   it writes what the user sees, so around a save a plugin only reads.
   It may warn (the user is asked before anything is written), refuse
-  (the save stops, saying why) and offer a fix the user makes; a plugin
-  that fails or runs out of time is a warning, never a refusal, so a
-  broken plugin can't keep a module from being saved. What a plugin
-  makes itself fires no event.
+  (the save stops, saying why) and offer a fix the user makes. A failure
+  or a timeout gives a warning. A refusal already made stands even if
+  the plugin then fails. What a plugin makes itself fires no event.
 
-External programs (the later tier, not started) cannot be sandboxed on
-every system. They would be marked as running with the user's rights,
-enabled one by one, and never come with a project without that being
-said.
+External programs cannot be sandboxed on every system. Moonglow
+identifies each one, explains that it runs with the user's rights and
+asks for permission separately, including for programs in a project.
 
 **License.** Script plugins run inside a GPL program through its API;
 by the FSF's reading they should carry a GPL-compatible license when
@@ -216,51 +214,24 @@ Luau's is the better proven. JavaScript's syntax is nearer NWScript's
 and more builders may know it. Either is workable; both is twice the
 upkeep.
 
-## External programs: the design (2026-11-01)
+## External programs
 
-The second tier, designed and not yet built (the deferred list's
-"Plugins, beyond API 0.4"). A plugin whose code is a program of its own
-(Python, Nim, a shell script) speaks to Moonglow over its standard input
-and output, so that a team's own tools in any language plug in, with
-their own libraries and debugger.
+API 0.17 implements the second tier of the November 2026 design. A
+program can offer commands, checks, settings and events. A separate
+answer allows the exact plugin files and the resolved interpreter at
+the plugin's location. The command line also accepts a file digest for
+one run. The [user guide](manual/15-plugins.md#external-programs) covers
+the rights this grants and what the digest covers.
 
-- **The manifest.** `[plugin] runtime = "external"` and `program =
-  "tool.py"` (a file of the plugin's folder) with `interpreter`
-  (`"python3"`, found on the PATH) where the file is no executable;
-  everything else as a script plugin's: `[command]`, `[check]`,
-  `[event]`, `[setting]`, the same ids and keys. Refused under an `api`
-  before the version that brings it.
-- **The protocol** is the API, not a second one: JSON-RPC 2.0 framed as
-  the language server's is (`Content-Length` headers; `mg lsp` has the
-  framing), one process for one job, started when the job begins and
-  ended when it does. Moonglow sends `run` (`{ kind: "command" | "check" |
-  "event", id, selection, open, settings, event }`); the program calls
-  back the API by its names as the reference writes them, `{ method:
-  "ctx.module:gff", params: ["guard.utc"] }`, `"ctx.edit:set"`,
-  `"ctx.ui:form"`, and answers `run` with what a handler returns (a
-  label, findings with fixes recorded through `"ctx.fix"` handles). So
-  one reference serves both tiers, and the test that holds it to the
-  code holds the protocol too.
-- **The sandbox it can't have.** A program runs with the user's rights:
-  no system sandboxes a process the same way everywhere. So an external
-  plugin is marked as such everywhere it shows (Manage Plugins, the
-  project's question: "runs as a program of yours, with your rights"),
-  is enabled only by its own question, never by Allow All, and a
-  project's is never allowed by a yes to the same files elsewhere (its
-  digest says it is the same file, not what the interpreter it names
-  does). Its edits still come back as data and go in through
-  `Moonglow::apply`, as one step of Undo.
-- **Limits** as a script's where they can be kept (the time an event
-  has; a job's edits all or none; nothing written outside the module but
-  through `ctx.hak` and `folder:write`, by the same questions), and the
-  process killed when the job is canceled or out of time.
-- **Tests.** `mg plugin test` runs an external plugin's tests as a
-  script plugin's; CI runs one example written in Python against each
-  platform's `python3`.
+Each job runs one program from a private copy of the plugin. The host
+sends `run` with the API, plugin, kind, id, selection, open resources,
+values, settings and event. The program calls back through JSON-RPC on
+the same objects a Luau plugin uses. For a batch of resources it advances
+with `ctx.event:next`. The program must answer once and exit successfully
+for edits to take effect. A save refusal survives a later failure.
 
-Built in that order: the manifest and the process with `run` and
-`ctx.log`, then the reading half of the API (`ctx.module`, `ctx.game`),
-then edits, questions and checks' fixes, then events. M.
+See the [protocol](manual/17-plugin-api.md#programs) and the
+[Python example](plugins/examples/program-tags).
 
 ## API 0.6: exporters, importers, wizards and panels (2026-11-02)
 

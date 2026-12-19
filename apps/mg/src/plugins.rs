@@ -1,7 +1,7 @@
 //! `mg plugin`: plugins from the command line, and in a build pipeline.
-//! They run as in the window: sandboxed, on the module as it is on disk,
-//! their edits applied as one command. Questions a plugin asks are
-//! answered from the arguments.
+//! Scripts run in the Luau sandbox. A program needs separate approval.
+//! Each reads the module as it is on disk. The command line answers
+//! questions and applies the edits from a job as one command.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -13,7 +13,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use mg_edit::{Command, Workspace};
 use mg_module::Module;
 use mg_module::doctor::Severity;
-use mg_plugin::{Answer, FieldKind, Host, Input, Level, Plugin, PluginError, Question};
+use mg_plugin::project::Trust;
+use mg_plugin::{Answer, FieldKind, Host, Input, Level, Plugin, PluginError, Question, Runtime};
 use mg_resman::GameInstall;
 use mg_rules::GameData;
 use serde_json::json;
@@ -27,6 +28,159 @@ pub(crate) fn plugins_in(dir: &Path) -> Vec<Result<Plugin, PluginError>> {
     } else {
         mg_plugin::discover(dir)
     }
+}
+
+/// Catches Ctrl+C, a TERM and the terminal closing, once for the process, where a program
+/// may run (`programs`): a signal then stops the program jobs under way (each its process
+/// group and its staged folder, as any stopped job) and `mg` ends with a failure, applying
+/// and saving nothing more. With no program job under way it ends `mg` at once, as the
+/// signal would have. Nothing is caught for scripts alone. (`mg serve` and `mg watch` run no
+/// plugin, so no other handler is there; if one is, this does nothing.)
+fn catch_signals(programs: bool) {
+    static CAUGHT: std::sync::Once = std::sync::Once::new();
+    if programs {
+        CAUGHT.call_once(|| {
+            let _ = ctrlc::set_handler(|| {
+                if !mg_plugin::external::interrupt() {
+                    std::process::exit(130);
+                }
+            });
+        });
+    }
+}
+
+/// Whether a signal stopped a program job: `mg` then ends with a failure.
+pub(crate) fn interrupted() -> bool {
+    mg_plugin::external::interrupted()
+}
+
+/// An error if a signal stopped a program job: what was to follow (`then`) does not.
+fn not_interrupted(then: &str) -> Result<()> {
+    if interrupted() { Err(anyhow!("interrupted: {then}")) } else { Ok(()) }
+}
+
+/// The permission of an external program (API 0.17) for one run: `ID=sha256:DIGEST`,
+/// for each program (repeatable). An external plugin is a program of its own: not
+/// sandboxed, it runs with your rights. Nothing else allows one: not `--yes`, not
+/// `--allow-project-plugins`, not `mg plugin allow` without `--external`, not an answer
+/// for the same files elsewhere. A program named on the command line is allowed only
+/// by this, for the files whose digest `mg plugin list` says; a project's own program
+/// only by `mg plugin allow PROJECT ID --external`.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub(crate) struct Pins {
+    /// Let ONE external program run this once: ID=sha256:DIGEST, as `mg plugin
+    /// list` shows it (repeatable, one for each program; it must match the
+    /// files exactly). The program is no script: it is not sandboxed and
+    /// runs with your rights. Only a program in a folder named on this command
+    /// line takes it; a project's own is allowed by `mg plugin allow
+    /// PROJECT ID --external`.
+    #[arg(long = "allow-external", value_name = "ID=sha256:DIGEST", value_parser = pin_of)]
+    pub allow_external: Vec<String>,
+}
+
+/// A pin as given: an id and the digest `sha256:` and 64 lower-case hexadecimal digits.
+fn pin_of(text: &str) -> Result<String, String> {
+    let (id, digest) = text.split_once('=').ok_or("give it as ID=sha256:DIGEST")?;
+    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
+    if id.is_empty() || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("the plugin's id comes before the =".into());
+    }
+    if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err("the digest is sha256: and 64 lower-case hexadecimal digits".into());
+    }
+    Ok(text.to_string())
+}
+
+/// The pin that allows this snapshot of a program, for `--allow-external`.
+fn pin_text(p: &Plugin) -> String {
+    format!("{}={}", p.manifest.id, p.code_digest().unwrap_or_default())
+}
+
+/// Gives each pin to the one external plugin it names, among those named on the
+/// command line: refused if it names none, a script (not a program), or two
+/// plugins of that id, if two plugins named share an external one's id, if a
+/// pin is given twice, or if the files do not match the digest. A pin is for
+/// the snapshot that runs: nothing here reads any stored answer.
+fn pin_named(plugins: &mut [Plugin], pins: &[String]) -> Result<()> {
+    for p in plugins.iter().filter(|p| p.manifest.is_external()) {
+        let id = &p.manifest.id;
+        if plugins.iter().filter(|q| q.manifest.id == *id).count() > 1 {
+            bail!("{id}: two of the plugins named have this id, one an external program: name one");
+        }
+    }
+    // (All of them looked at before any is given: one wrong allows none.)
+    let mut given: Vec<&str> = Vec::new();
+    for pin in pins {
+        let Some((id, _)) = pin.split_once('=') else {
+            bail!("--allow-external {pin}: give it as ID=sha256:DIGEST");
+        };
+        if given.contains(&id) {
+            bail!("--allow-external {id}: given twice");
+        }
+        given.push(id);
+    }
+    for pin in pins {
+        let id = pin.split_once('=').map_or("", |(id, _)| id);
+        let Some(p) = plugins.iter_mut().find(|p| p.manifest.id == id) else {
+            bail!("--allow-external {id}: no plugin named on this command line has that id");
+        };
+        if !p.manifest.is_external() {
+            bail!("--allow-external {id}: not an external program (a script is sandboxed)");
+        }
+        let digest = p.code_digest().unwrap_or_default();
+        if *pin != format!("{id}={digest}") {
+            bail!(
+                "--allow-external {pin}: the files of {id} do not match this digest (they are \
+                 {digest}): nothing was allowed"
+            );
+        }
+        p.pin_program(pin).map_err(|e| anyhow!("--allow-external {pin}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Why an external program may not run: it is not allowed by itself, whatever else is
+/// said of its plugin. None: it is no program, or it is allowed.
+fn program_refused(p: &Plugin) -> Option<String> {
+    if !p.manifest.is_external() || p.program_trust().is_some_and(Trust::runs) {
+        return None;
+    }
+    let id = &p.manifest.id;
+    Some(format!(
+        "{id} is an external program: it is not sandboxed and runs with your rights, and \
+         only an answer for that program alone lets it run. It did not run. Allow this \
+         one run with --allow-external {}",
+        pin_text(p)
+    ))
+}
+
+/// A pin covers the files alone. Report the interpreter found on PATH in
+/// the command's notes, including in JSON mode.
+fn note_interpreter(p: &Plugin, out: &mut Output) {
+    if let Some(interpreter) = p.program_interpreter() {
+        out.note(format!("{} uses {}", p.manifest.id, interpreter.display()));
+    }
+}
+
+/// Every program among `plugins` is allowed, or the first that is not is the error.
+fn programs_allowed(plugins: &[Plugin]) -> Result<()> {
+    match plugins.iter().find_map(program_refused) {
+        Some(why) => bail!("{why}"),
+        None => Ok(()),
+    }
+}
+
+/// The plugins the command line names (`dirs`), each folder's own or those in it,
+/// with the pins given to the programs among them: any program not allowed is an
+/// error, as one not allowed that is named is never a plugin skipped in silence.
+fn load_named(dirs: &[PathBuf], pins: &[String], out: &mut Output) -> Result<Vec<Plugin>> {
+    let mut plugins = load_plugins_from_dirs(dirs)?;
+    pin_named(&mut plugins, pins)?;
+    programs_allowed(&plugins)?;
+    for p in &plugins {
+        note_interpreter(p, out);
+    }
+    Ok(plugins)
 }
 
 /// What a plugin is told of the module's NWSync content
@@ -306,22 +460,48 @@ fn answers(out: &mut Output) -> mg_plugin::project::Answers {
 /// `mg plugin allow`: allows a project's own plugins as they are now (or,
 /// `deny`, keeps them off), as the window's question does: the answer kept
 /// in Moonglow's own folder, by the project, the plugin and its content.
-/// No ids: every one of the project's.
-pub(crate) fn allow(project: &Path, ids: &[String], deny: bool) -> Result<Output> {
+/// No ids: every one of the project's scripts. A program (API 0.17) is
+/// never among them: it runs with your rights, so it is answered for one
+/// at a time, by its id, with `external`, and kept apart from the scripts'.
+pub(crate) fn allow(project: &Path, ids: &[String], deny: bool, external: bool) -> Result<Output> {
     let root = crate::project_root(project)?;
     let file = mg_module::project_file::ProjectFile::read(&root);
-    let found: Vec<Plugin> = mg_plugin::project::discover(&root, &file)
+    let mut found: Vec<Plugin> = mg_plugin::project::discover(&root, &file)
         .into_iter()
         .map(|f| f.plugin.map_err(|e| anyhow!("{e}")))
         .collect::<Result<_>>()?;
     if let Some(id) = ids.iter().find(|id| !found.iter().any(|p| p.manifest.id == **id)) {
         bail!("{}: the project has no plugin {id}", root.display());
     }
+    if external {
+        return allow_program(&root, &mut found, ids, deny);
+    }
+    if let Some(p) = found.iter().find(|p| p.manifest.is_external() && ids.contains(&p.manifest.id))
+    {
+        bail!(
+            "{id} is an external program: it runs with your rights, and is answered for by \
+             itself: mg plugin allow PROJECT {id} --external{}",
+            if deny { " --deny" } else { "" },
+            id = p.manifest.id
+        );
+    }
     let path = mg_plugin::project::answers_path()
         .context("Moonglow's data folder is not known: nowhere to keep the answer")?;
     let mut out = Output::default();
     let mut done = Vec::new();
+    let mut programs = Vec::new();
     for p in found.iter().filter(|p| ids.is_empty() || ids.contains(&p.manifest.id)) {
+        if p.manifest.is_external() {
+            // (No answer is kept for it: a yes to scripts is no yes to a program.)
+            programs.push(p.manifest.id.clone());
+            out.note(format!(
+                "{id} is an external program (runs with your rights, not sandboxed): not \
+                 answered for here, allow it by itself with `mg plugin allow PROJECT {id} \
+                 --external`",
+                id = p.manifest.id
+            ));
+            continue;
+        }
         mg_plugin::project::decide(&path, &root, p, !deny).map_err(|e| anyhow!("{e}"))?;
         let m = &p.manifest;
         let said = if deny { "denied" } else { "allowed" };
@@ -331,6 +511,53 @@ pub(crate) fn allow(project: &Path, ids: &[String], deny: bool) -> Result<Output
         );
     }
     out.json = json!({ "project": root.display().to_string(), "plugins": done });
+    if let serde_json::Value::Object(o) = &mut out.json
+        && !programs.is_empty()
+    {
+        o.insert("programs_not_answered".into(), json!(programs));
+    }
+    Ok(out)
+}
+
+/// `mg plugin allow PROJECT ID --external`: the answer for one program of the project
+/// (never several, never by default), kept in its own file in Moonglow's data folder
+/// with the program's files, the interpreter found and the project's place.
+fn allow_program(root: &Path, found: &mut [Plugin], ids: &[String], deny: bool) -> Result<Output> {
+    let [id] = ids else {
+        bail!(
+            "--external answers for one program at a time: name its id (`mg plugin list \
+             --project` shows them)"
+        );
+    };
+    let mut same = found.iter_mut().filter(|p| p.manifest.id == *id);
+    let (Some(p), None) = (same.next(), same.next()) else {
+        bail!("{}: two plugins of the project have the id {id}", root.display());
+    };
+    if !p.manifest.is_external() {
+        bail!("{id} is no external program: `mg plugin allow` without --external answers for it");
+    }
+    let path = mg_plugin::external::answers_path()
+        .context("Moonglow's data folder is not known: nowhere to keep the answer")?;
+    p.answer_program(&path, Some(root), !deny).map_err(|e| anyhow!("{id}: {e}"))?;
+    let m = &p.manifest;
+    let (program, digest) = (p.program_description().unwrap_or_default(), p.code_digest());
+    let said = if deny { "denied" } else { "allowed" };
+    let digest = digest.unwrap_or_default();
+    let mut out = Output::new(json!({
+        "project": root.display().to_string(),
+        "plugins": [{
+            "id": m.id, "version": m.version, "digest": digest, "allow": !deny,
+            "external": true, "program": program,
+        }],
+    }));
+    out.line(format!("{}\t{} {}\t{said}\t{program}\t{digest}", m.id, m.name, m.version));
+    if !deny {
+        out.note(format!(
+            "{} runs as a program of yours, with your rights, whenever this project's checks, \
+             events and commands call it: only these files, this interpreter, this project",
+            m.name
+        ));
+    }
     Ok(out)
 }
 
@@ -339,7 +566,9 @@ pub(crate) fn allow(project: &Path, ids: &[String], deny: bool) -> Result<Output
 pub(crate) fn prune() -> Result<Output> {
     let path = mg_plugin::project::answers_path()
         .context("Moonglow's data folder is not known: no answers to prune")?;
-    let gone = mg_plugin::project::prune(&path).map_err(|e| anyhow!("{e}"))?;
+    let mut gone = mg_plugin::project::prune(&path).map_err(|e| anyhow!("{e}"))?;
+    let programs = path.with_file_name(mg_plugin::external::ANSWERS_FILE);
+    gone.extend(mg_plugin::external::prune(&programs).map_err(|e| anyhow!("{e}"))?);
     let mut out = Output::default();
     for a in &gone {
         let said = if a.allow { "allowed" } else { "denied" };
@@ -441,7 +670,10 @@ fn setting_json(d: &mg_plugin::SettingDecl, value: &mg_plugin::SettingValue) -> 
 }
 
 /// `mg plugin list`: what each plugin is and adds; with `project`, also
-/// the project's own plugins, as the builder allowed them.
+/// the project's own plugins, as the builder allowed them. A program (API
+/// 0.17) says so, with the program run, its files' digest and how it is
+/// allowed: by `--allow-external ID=DIGEST` for one run (a folder named), or
+/// `mg plugin allow PROJECT ID --external` (the project's own).
 pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
     let mut out = Output::default();
     let mut all = Vec::new();
@@ -465,8 +697,8 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
             }
             for f in found {
                 match f.plugin {
-                    Ok(p) => {
-                        let t = answers.trust(&root, &p);
+                    Ok(mut p) => {
+                        let t = project_trust(&answers, &root, &mut p, &mut out);
                         found_all.push((Ok(p), Some(t)));
                     }
                     Err(e) => out.note(format!("warning: {e}")),
@@ -492,6 +724,23 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
                         m.version,
                         p.dir.display()
                     ));
+                    // A program: said first, with what it is run as and the digest
+                    // that allows these very files.
+                    let program = program_json(&p, trust.is_some());
+                    if let Some(program) = &program {
+                        out.line(format!(
+                            "\truntime\texternal program: not sandboxed, runs with your rights\t{}",
+                            program["description"].as_str().unwrap_or_default()
+                        ));
+                        out.line(format!(
+                            "\tdigest\t{}",
+                            program["digest"].as_str().unwrap_or_default()
+                        ));
+                        out.line(match program["allow_with"].as_str() {
+                            Some(with) => format!("\tallow\t{with}"),
+                            None => format!("\tallow\tmg plugin allow PROJECT {} --external", m.id),
+                        });
+                    }
                     for c in &m.commands {
                         let on: Vec<String> = c.targets.iter().map(|t| t.name()).collect();
                         let on = if on.is_empty() {
@@ -598,6 +847,12 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
                         })).collect::<Vec<_>>(),
                         "project": project,
                     }));
+                    // (A script's JSON is as it was: only a program has these keys.)
+                    if let (Some(program), Some(serde_json::Value::Object(o))) =
+                        (program, all.last_mut())
+                    {
+                        o.insert("program".into(), program);
+                    }
                 }
                 Err(e) => out.note(format!("warning: {e}")),
             }
@@ -605,6 +860,23 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
     }
     out.json = json!({ "plugins": all });
     Ok(out)
+}
+
+/// What `mg plugin list` says of a program (API 0.17), none for a script: the file run,
+/// its interpreter as found, the digest of its files and, for a folder named (not a
+/// project's own), the pin that allows these files for one run.
+fn program_json(p: &Plugin, project: bool) -> Option<serde_json::Value> {
+    let Runtime::External { interpreter } = &p.manifest.runtime else { return None };
+    let pin = pin_text(p);
+    let allow_with = (!project).then(|| format!("--allow-external {pin}"));
+    Some(json!({
+        "file": p.manifest.entry,
+        "interpreter": interpreter,
+        "description": p.program_description(),
+        "digest": p.code_digest(),
+        "allowed": p.program_trust().map(|t| t.runs()),
+        "allow_with": allow_with,
+    }))
 }
 
 /// When a panel is drawn again, as its manifest's `refresh` says.
@@ -635,6 +907,10 @@ pub(crate) fn check(dirs: &[PathBuf]) -> Result<Output> {
             let checked: Vec<(String, Vec<String>)> = match archives(dir) {
                 Ok(packages) => (packages.iter())
                     .map(|package| {
+                        // (A program is not started to look at it.)
+                        if package.manifest.is_external() {
+                            return (package.manifest.id.clone(), Vec::new());
+                        }
                         let host = Rc::new(CliHost::default());
                         let faults = match package.inspect(host) {
                             Ok(faults) => faults,
@@ -663,9 +939,20 @@ pub(crate) fn check(dirs: &[PathBuf]) -> Result<Output> {
             let (name, faults) = match found {
                 Ok(p) => {
                     let host = Rc::new(CliHost::default());
-                    let mut faults = match mg_plugin::inspect(&p, host) {
-                        Ok(faults) => faults,
-                        Err(e) => vec![e.to_string()],
+                    // (A program is never started to check it: its manifest read and its
+                    // tests' files only.)
+                    let mut faults = if p.manifest.is_external() {
+                        out.note(format!(
+                            "{}: an external program: its manifest and tests' files read, \
+                             nothing run",
+                            p.manifest.id
+                        ));
+                        Vec::new()
+                    } else {
+                        match mg_plugin::inspect(&p, host) {
+                            Ok(faults) => faults,
+                            Err(e) => vec![e.to_string()],
+                        }
                     };
                     // (And its own tests' files, read, not run.)
                     faults.extend(mg_plugin::test_faults(&p));
@@ -689,24 +976,56 @@ pub(crate) fn check(dirs: &[PathBuf]) -> Result<Output> {
 /// fixture module (or `module`), with the game's data where there is a
 /// game. A line a test, a summary; failing if a test fails or there are
 /// none.
-pub(crate) fn test(gi: Option<&GameInstall>, dir: &Path, module: Option<&Path>) -> Result<Output> {
+pub(crate) fn test(
+    gi: Option<&GameInstall>,
+    dir: &Path,
+    module: Option<&Path>,
+    pins: &[String],
+) -> Result<Output> {
     if dir.join("plugin.cfg").is_file() {
-        return test_one(gi, dir, module);
+        let mut plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+        pin_named(std::slice::from_mut(&mut plugin), pins)?;
+        programs_allowed(std::slice::from_ref(&plugin))?;
+        catch_signals(plugin.manifest.is_external());
+        return test_one(gi, &plugin, module);
     }
     // A folder of plugins: each one's that has tests, its lines under its
-    // id; failing if one fails, or none has tests.
+    // id; failing if one fails, or none has tests. A program of them with tests
+    // that is not allowed by a pin is not run: it fails.
     let mut out = Output::default();
     let mut all = Vec::new();
+    let mut loaded = Vec::new();
+    let mut order = Vec::new();
     for d in mg_plugin::folders(dir) {
-        let Ok(p) = Plugin::load(&d) else {
-            out.note(format!("warning: {}: its plugin.cfg does not read", d.display()));
-            continue;
+        match Plugin::load(&d) {
+            Ok(p) => {
+                order.push(Ok(loaded.len()));
+                loaded.push(p);
+            }
+            Err(_) => order.push(Err(d)),
+        }
+    }
+    pin_named(&mut loaded, pins)?;
+    catch_signals(loaded.iter().any(|p| p.manifest.is_external()));
+    for at in order {
+        not_interrupted("the rest of the plugins' tests did not run")?;
+        let p = match at {
+            Ok(i) => &loaded[i],
+            Err(d) => {
+                out.note(format!("warning: {}: its plugin.cfg does not read", d.display()));
+                continue;
+            }
         };
-        if mg_plugin::test_files(&p).is_empty() {
+        if mg_plugin::test_files(p).is_empty() {
             out.note(format!("{}: no tests", p.manifest.id));
             continue;
         }
-        let one = test_one(gi, &d, module)?;
+        if let Some(why) = program_refused(p) {
+            out.note(format!("{}: {why}", p.manifest.id));
+            out.failed = true;
+            continue;
+        }
+        let one = test_one(gi, p, module)?;
         for l in one.text {
             out.line(format!("{}\t{l}", p.manifest.id));
         }
@@ -718,17 +1037,18 @@ pub(crate) fn test(gi: Option<&GameInstall>, dir: &Path, module: Option<&Path>) 
         out.failed |= one.failed;
         all.push(one.json);
     }
-    if all.is_empty() {
+    // (A program refused is no plugin without tests: it failed, said above.)
+    if all.is_empty() && !out.failed {
         bail!("{}: no plugin there has tests (tests/*.toml)", dir.display());
     }
     out.json = json!({ "plugins": all });
     Ok(out)
 }
 
-/// `mg plugin test` of one plugin's folder.
-fn test_one(gi: Option<&GameInstall>, dir: &Path, module: Option<&Path>) -> Result<Output> {
-    let plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+/// `mg plugin test` of one plugin, loaded (and, a program, allowed) already.
+fn test_one(gi: Option<&GameInstall>, plugin: &Plugin, module: Option<&Path>) -> Result<Output> {
     let mut out = Output::default();
+    note_interpreter(plugin, &mut out);
     let notes = RefCell::new(Output::default());
     let game = |m: &Module, root: Option<&Path>| -> Result<Option<GameData>, String> {
         let mut said = notes.borrow_mut();
@@ -765,7 +1085,9 @@ fn test_one(gi: Option<&GameInstall>, dir: &Path, module: Option<&Path>) -> Resu
             }
         }
     };
-    let results = mg_plugin::run_tests(&plugin, module, &game);
+    let results = mg_plugin::run_tests(plugin, module, &game);
+    // (A program stopped fails the tests it was in, and starts none after.)
+    not_interrupted("its program was stopped")?;
     // (Each once: a hak not found is said of each fixture read.)
     for n in notes.into_inner().notes {
         if !out.notes.contains(&n) {
@@ -818,9 +1140,14 @@ fn test_one(gi: Option<&GameInstall>, dir: &Path, module: Option<&Path>) -> Resu
 /// not written.
 pub(crate) fn pack(dir: &Path, output: Option<&Path>) -> Result<Output> {
     let plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
-    let faults = match mg_plugin::inspect(&plugin, Rc::new(CliHost::default())) {
-        Ok(faults) => faults,
-        Err(e) => vec![e.to_string()],
+    // (A program is packed unrun: it is never started to check it.)
+    let faults = if plugin.manifest.is_external() {
+        Vec::new()
+    } else {
+        match mg_plugin::inspect(&plugin, Rc::new(CliHost::default())) {
+            Ok(faults) => faults,
+            Err(e) => vec![e.to_string()],
+        }
     };
     if let Some(fault) = faults.first() {
         bail!("{}: {fault}", plugin.manifest.id);
@@ -936,6 +1263,8 @@ pub(crate) struct What<'a> {
     pub was: Option<&'a Path>,
     /// What made the objects or resources (`--by`).
     pub by: Option<&'a str>,
+    /// The external programs allowed for this run (`--allow-external`).
+    pub pins: &'a [String],
 }
 
 /// The settings of a plugin for a run on a module: what the module's
@@ -1056,9 +1385,15 @@ pub(crate) fn run(
     hak_dir: Option<&Path>,
     dry_run: bool,
 ) -> Result<Output> {
-    let plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+    let mut plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+    // (A program runs only as `--allow-external` allows these files, before anything
+    // is opened or read for it.)
+    pin_named(std::slice::from_mut(&mut plugin), what.pins)?;
+    programs_allowed(std::slice::from_ref(&plugin))?;
+    catch_signals(plugin.manifest.is_external());
     let m = crate::open_module(module)?;
     let mut notes = Output::default();
+    note_interpreter(&plugin, &mut notes);
     let (game, nwsync) = game_for(gi, &m, &mut notes);
     // (The edits are shown in the module's own letters, as the plugin
     // wrote them.)
@@ -1096,6 +1431,7 @@ pub(crate) fn run(
     let settings = settings_for(&plugin, &m, what.settings, &mut notes)?;
     let input = Input {
         selection: what.selection.clone(),
+        budget: plugin.manifest.is_external().then_some(mg_plugin::external::BATCH_BUDGET),
         settings: Some(settings),
         haks: haks_for(gi, &m, &nwsync),
         nwsync,
@@ -1113,18 +1449,22 @@ pub(crate) fn run(
             let event = event_for(&plugin, what.id, &m, what)?;
             // (What is selected names the objects, not ctx.selection; one
             // that runs at once has its time budget, as in the window.)
-            let budget = event.kind.at_once().then_some(mg_plugin::EVENT_BUDGET);
+            let budget = event.kind.at_once().then_some(mg_plugin::EVENT_BUDGET).or(input.budget);
             let input = Input { selection: Default::default(), budget, ..input };
             mg_plugin::run_event(&plugin, what.id, &event, input, host.clone())
         }
     };
+    // (A program stopped by a signal changes nothing, though it answered first.)
+    not_interrupted("its program was stopped and nothing was changed")?;
     let outcome = match outcome {
         Ok(o) => o,
         Err(e) => {
             // What it logged before it failed belongs with the failure.
             let log: Vec<String> =
                 host.log.borrow().iter().map(|(_, text)| format!("\n  {text}")).collect();
-            bail!("{e}{}", log.concat());
+            let refusals: String =
+                e.refusals().map(|s| format!("\n  refused: {}: {}", s.resource, s.text)).collect();
+            bail!("{e}{refusals}{}", log.concat());
         }
     };
     host.answered()?;
@@ -1201,7 +1541,7 @@ pub(crate) fn run(
     let cmd = Command::new(outcome.label, outcome.edits);
     let module = m.clone();
     // (Its save asks the project's own plugins, as `mg set`'s does.)
-    let guard = save_guard(gi, &m, &[], &mut notes)?;
+    let guard = save_guard(gi, &m, &[], &[], &mut notes)?;
     let ran = super::edits::run(
         Workspace::new(m),
         cmd,
@@ -1327,6 +1667,8 @@ pub(crate) struct JobArgs {
     /// Say what it would do; change and write nothing.
     #[arg(long)]
     pub dry_run: bool,
+    #[command(flatten)]
+    pub pins: Pins,
 }
 
 /// What `--select` and `--open` name, as the plugin's selection.
@@ -1369,6 +1711,7 @@ impl JobArgs {
             settings: &self.setting,
             was: None,
             by: None,
+            pins: &self.pins.allow_external,
         })
     }
 }
@@ -1384,7 +1727,10 @@ pub(crate) fn export(
     to: &Path,
     job: &JobArgs,
 ) -> Result<Output> {
-    let plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+    let mut plugin = Plugin::load(dir).map_err(|e| anyhow!("{e}"))?;
+    pin_named(std::slice::from_mut(&mut plugin), &job.pins.allow_external)?;
+    programs_allowed(std::slice::from_ref(&plugin))?;
+    catch_signals(plugin.manifest.is_external());
     let Some(decl) = plugin.manifest.exporters.iter().find(|c| c.id == id) else {
         bail!(
             "{} has no exporter {id:?} (it has: {})",
@@ -1394,6 +1740,7 @@ pub(crate) fn export(
     };
     let m = crate::open_module(module)?;
     let mut notes = Output::default();
+    note_interpreter(&plugin, &mut notes);
     let (game, nwsync) = game_for(gi, &m, &mut notes);
     let host = Rc::new(job.host()?);
     let selection = job.selection()?;
@@ -1416,7 +1763,9 @@ pub(crate) fn export(
     if decl.folder && !job.dry_run {
         std::fs::create_dir_all(to).with_context(|| format!("{}", to.display()))?;
     }
-    let outcome = match mg_plugin::run_export(&plugin, id, to, input, host.clone()) {
+    let outcome = mg_plugin::run_export(&plugin, id, to, input, host.clone());
+    not_interrupted("its program was stopped and nothing was written")?;
+    let outcome = match outcome {
         Ok(o) => o,
         Err(e) => {
             let log: Vec<String> =
@@ -1467,45 +1816,110 @@ pub(crate) fn export(
 /// project's own (those allowed, or with `project` all of them).
 pub(crate) struct Chosen<'a> {
     pub dirs: &'a [PathBuf],
+    /// Every script of the project runs (`--allow-project-plugins`), but no program.
     pub project: bool,
+    /// The programs among `dirs` allowed for this run (`--allow-external`).
+    pub pins: &'a [String],
 }
 
-/// The project's plugins that run: as the builder allowed them, or every
-/// one (`all`); each that does not is said.
-fn project_plugins(m: &Module, all: bool, named: &[Plugin], out: &mut Output) -> Vec<Plugin> {
+/// What the builder answered for one of the project's plugins. A script's is read from
+/// the answers about scripts. A program's (API 0.17) only from its own answer, kept
+/// apart for that program, its files, its interpreter and this project (never a yes
+/// to scripts, to the same files elsewhere or to every plugin); one that can't be
+/// read allows nothing, and is said.
+fn project_trust(
+    answers: &mg_plugin::project::Answers,
+    root: &Path,
+    p: &mut Plugin,
+    out: &mut Output,
+) -> Trust {
+    if !p.manifest.is_external() {
+        return answers.trust(root, p);
+    }
+    let read = match mg_plugin::external::answers_path() {
+        Some(path) => p.read_program_answer(&path, Some(root)),
+        None => Err("Moonglow's data folder is not known".to_string()),
+    };
+    if let Err(e) = read {
+        out.note(format!(
+            "warning: {}: {e}: this external program is not allowed until its answer reads",
+            p.manifest.id
+        ));
+    }
+    p.program_trust().cloned().unwrap_or(Trust::Unasked)
+}
+
+enum ProjectJobs {
+    Verify { all_scripts: bool },
+    Save,
+}
+
+fn handles_save(p: &Plugin) -> bool {
+    use mg_plugin::EventKind as K;
+    p.manifest.events.iter().any(|e| matches!(e.on, K::ResourceSaving | K::ResourceSaved))
+}
+
+/// Verify explains all skipped plugins. A save reports only a program
+/// guard whose approval changed or could not be checked.
+fn project_plugins(
+    m: &Module,
+    jobs: ProjectJobs,
+    named: &[Plugin],
+    out: &mut Output,
+) -> Vec<Plugin> {
     let Some(root) = project_of(m) else { return Vec::new() };
     let file = &m.project_file;
-    let answers = answers(out);
+    let saving = matches!(jobs, ProjectJobs::Save);
+    let mut quiet = Output::default();
+    let answers = answers(if saving { &mut quiet } else { out });
     let mut run = Vec::new();
     for f in mg_plugin::project::discover(root, file) {
-        let p = match f.plugin {
+        let mut p = match f.plugin {
             Ok(p) => p,
             Err(e) => {
-                out.note(format!("warning: the project's plugin {}: {e}", f.dir.display()));
+                if !saving {
+                    out.note(format!("warning: the project's plugin {}: {e}", f.dir.display()));
+                }
                 continue;
             }
         };
-        let id = &p.manifest.id;
-        if named.iter().any(|n| n.manifest.id == *id) {
-            out.note(format!("{id}: the one --plugins names runs, not the project's"));
+        if saving && !handles_save(&p) {
             continue;
         }
-        let t = answers.trust(root, &p);
-        if all || t.runs() {
+        let id = p.manifest.id.clone();
+        if named.iter().any(|n| n.manifest.id == id) {
+            if !saving {
+                out.note(format!("{id}: the one --plugins names runs, not the project's"));
+            }
+            continue;
+        }
+        let program = p.manifest.is_external();
+        let t = project_trust(&answers, root, &mut p, out);
+        if t.runs() || (!program && matches!(jobs, ProjectJobs::Verify { all_scripts: true })) {
             run.push(p);
             continue;
         }
+        if saving && !(program && matches!(t, Trust::Changed { .. })) {
+            continue;
+        }
         let why = match t {
-            mg_plugin::project::Trust::Denied => "you said no to it".to_string(),
-            mg_plugin::project::Trust::Changed { was } => {
-                format!("it changed since you allowed it (version {was})")
-            }
+            Trust::Denied => "you said no to it".to_string(),
+            Trust::Changed { was } => format!("it changed since you allowed it (version {was})"),
             _ => "you have not allowed it".to_string(),
         };
+        let how = if program {
+            format!(
+                "it is an external program, which runs with your rights, so it is allowed by \
+                 itself: `mg plugin allow PROJECT {id} --external`; --allow-project-plugins \
+                 never allows one"
+            )
+        } else {
+            "Moonglow asks when the project is opened, and `mg plugin allow` answers; \
+             --allow-project-plugins runs every one, in a build pipeline"
+                .to_string()
+        };
         out.note(format!(
-            "the project's plugin {id} {} did not run: {why} (Moonglow asks when the project \
-             is opened, and `mg plugin allow` answers; --allow-project-plugins runs every one, \
-             in a build pipeline)",
+            "the project's plugin {id} {} did not run: {why} ({how})",
             p.manifest.version
         ));
     }
@@ -1538,8 +1952,9 @@ pub(crate) fn findings(
     declared: &mut Vec<String>,
 ) -> Result<Vec<mg_plugin::Found>> {
     let mut all = Vec::new();
-    let mut plugins = load_plugins_from_dirs(chosen.dirs)?;
-    let theirs = project_plugins(m, chosen.project, &plugins, out);
+    let mut plugins = load_named(chosen.dirs, chosen.pins, out)?;
+    let theirs =
+        project_plugins(m, ProjectJobs::Verify { all_scripts: chosen.project }, &plugins, out);
     plugins.extend(theirs);
     // (The checks they declare, by the ids findings carry: what `--fix`
     // may name.)
@@ -1549,6 +1964,7 @@ pub(crate) fn findings(
     if plugins.is_empty() {
         return Ok(all);
     }
+    catch_signals(plugins.iter().any(|p| p.manifest.is_external()));
     let (game, nwsync) = game_for(Some(gi), m, &mut Output::default());
     let haks = haks_for(Some(gi), m, &nwsync);
     {
@@ -1560,12 +1976,19 @@ pub(crate) fn findings(
                 }
                 let host = Rc::new(CliHost::default());
                 let input = Input {
+                    budget: plugin
+                        .manifest
+                        .is_external()
+                        .then_some(mg_plugin::external::BATCH_BUDGET),
                     settings: Some(settings.clone()),
                     nwsync: nwsync.clone(),
                     haks: haks.clone(),
                     ..Input::new(m.clone(), game.clone())
                 };
-                match mg_plugin::run_check(&plugin, &check.id, input, host.clone()) {
+                let ran = mg_plugin::run_check(&plugin, &check.id, input, host.clone());
+                // (Not a finding of the check: the verify ends, which fixes nothing.)
+                not_interrupted("a program was stopped and the checks ended")?;
+                match ran {
                     Ok(found) => all.extend(found),
                     Err(e) => all.push(plugin.check_failed(&check.id, &e).into()),
                 }
@@ -1599,19 +2022,17 @@ pub(crate) fn save_guard(
     gi: Option<&GameInstall>,
     m: &Module,
     dirs: &[PathBuf],
+    pins: &[String],
     out: &mut Output,
 ) -> Result<Option<SaveGuard>> {
-    let mut plugins = load_plugins_from_dirs(dirs)?;
-    // (A project's plugin not allowed is not said here: `mg verify` says so.)
-    let theirs = project_plugins(m, false, &plugins, &mut Output::default());
+    let mut plugins = load_named(dirs, pins, out)?;
+    let theirs = project_plugins(m, ProjectJobs::Save, &plugins, out);
+    plugins.retain(handles_save);
     plugins.extend(theirs);
-    use mg_plugin::EventKind as K;
-    plugins.retain(|p| {
-        p.manifest.events.iter().any(|e| matches!(e.on, K::ResourceSaving | K::ResourceSaved))
-    });
     if plugins.is_empty() {
         return Ok(None);
     }
+    catch_signals(plugins.iter().any(|p| p.manifest.is_external()));
     let mut with = Vec::new();
     for p in plugins {
         let settings = settings_for(&p, m, &[], out)?;
@@ -1653,14 +2074,22 @@ impl SaveGuard {
                 let host = Rc::new(CliHost::default());
                 let input = Input {
                     settings: Some(settings.clone()),
-                    budget: kind.at_once().then_some(mg_plugin::EVENT_BUDGET),
+                    budget: kind.at_once().then_some(mg_plugin::EVENT_BUDGET).or_else(|| {
+                        plugin.manifest.is_external().then_some(mg_plugin::external::BATCH_BUDGET)
+                    }),
                     nwsync: self.nwsync.clone(),
                     haks: haks.clone(),
                     ..Input::new(now.clone(), self.game.clone())
                 };
-                match mg_plugin::run_event(plugin, &e.id, &event, input, host.clone()) {
+                let ran = mg_plugin::run_event(plugin, &e.id, &event, input, host.clone());
+                // (The save then does not go on: `before` ends it, `after` has nothing more.)
+                if interrupted() {
+                    return said;
+                }
+                match ran {
                     Ok(o) => said.extend(o.said.into_iter().map(|s| (name.clone(), s))),
                     Err(err) => {
+                        said.extend(err.refusals().map(|s| (name.clone(), s)));
                         out.note(format!("warning: {name} could not check the save: {err}"))
                     }
                 }
@@ -1682,6 +2111,7 @@ impl SaveGuard {
         out: &mut Output,
     ) -> Result<Vec<serde_json::Value>> {
         let said = self.run(mg_plugin::EventKind::ResourceSaving, was, now, out);
+        not_interrupted("not saved: a program was stopped")?;
         let line = |(name, s): &(String, mg_plugin::Said)| {
             let fix = s.fix.as_ref().map(|f| format!(" (fix: {})", f.label)).unwrap_or_default();
             format!("{name}: {}: {}{fix}", s.resource, s.text)

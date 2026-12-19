@@ -2956,6 +2956,7 @@ dependencies = [
 name = "mg-plugin"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "fastrand",
  "mg-2da",
  "mg-core",
@@ -2973,6 +2974,7 @@ dependencies = [
  "mlua",
  "png",
  "regex-lite",
+ "rustix 1.1.5",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

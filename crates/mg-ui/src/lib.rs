@@ -98,6 +98,7 @@ pub mod param_sets;
 pub mod plugin_events;
 pub mod plugin_kinds;
 mod plugin_pages;
+pub mod plugin_programs;
 pub mod plugins;
 pub mod prefabs;
 pub mod problems;
@@ -1952,6 +1953,10 @@ pub struct Moonglow {
     /// run): a file of Moonglow's own folder, never a project's
     /// (`mg_plugin::project::answers_path`). None: kept for this run only.
     pub plugin_answers: Option<PathBuf>,
+    /// Where the answers about external programs are kept, a file of their
+    /// own beside it (`mg_plugin::external::answers_path`). None: no
+    /// program can be allowed.
+    pub program_answers: Option<PathBuf>,
     /// Where the values of plugins' settings of scope `user` are kept,
     /// shared with `mg` (`plugin-settings.json` in Moonglow's data
     /// folder); `None` (the tests): in Moonglow's settings alone.
@@ -2409,6 +2414,7 @@ impl Moonglow {
             plugins: Default::default(),
             plugin_dir: None,
             plugin_answers: None,
+            program_answers: None,
             plugin_values: None,
             no_plugins: false,
             keymap_stale: false,
@@ -3139,6 +3145,7 @@ impl Moonglow {
         creature_wizard::window(self, ui.ctx());
         plugins::replace_window(self, ui.ctx());
         plugins::project_window(self, ui.ctx());
+        plugin_programs::window(self, ui.ctx());
         plugins::settings_window(self, ui.ctx());
         plugins::remove_window(self, ui.ctx());
         jobs::window(self, ui.ctx());
@@ -6560,7 +6567,8 @@ impl Moonglow {
                     .flat_map(|p| {
                         (p.manifest.checks.iter())
                             .map(|c| {
-                                (p.check_id(&c.id), format!("{}: {}", p.manifest.name, c.title))
+                                let name = plugin_programs::shown_name(&p.manifest);
+                                (p.check_id(&c.id), format!("{name}: {}", c.title))
                             })
                             .collect::<Vec<_>>()
                     })
@@ -8956,11 +8964,19 @@ impl Moonglow {
         }
         // The enabled plugins' checks run with the doctor's, each with its
         // settings.
-        let plugins: Vec<(mg_plugin::Plugin, mg_plugin::Settings)> = self
+        let checking: Vec<mg_plugin::Plugin> = self
             .enabled_plugins()
             .into_iter()
             .filter(|p| !p.manifest.checks.is_empty())
-            .map(|p| (p.clone(), self.plugin_settings(p)))
+            .cloned()
+            .collect();
+        let plugins: Vec<(mg_plugin::Plugin, mg_plugin::Settings)> = checking
+            .into_iter()
+            .filter_map(|p| {
+                let p = self.cleared_to_run(p)?;
+                let settings = self.plugin_settings(&p);
+                Some((p, settings))
+            })
             .collect();
         // What is left out: Options › Verify's and the project's
         // (`[verify] skip`).

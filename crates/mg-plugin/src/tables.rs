@@ -194,7 +194,7 @@ pub(crate) fn twoda_api(lua: &Lua, held: &Rc<Budget>, sh: &Rc<Shared>) -> mlua::
         lua.create_function(move |lua, name: String| {
             let name = name.trim_end_matches(".2da");
             let read = |n: &str| game.as_deref().and_then(|g| g.table(n).ok());
-            let out = lua.create_table()?;
+            let out = column_map(lua)?;
             for (column, kind) in mg_module::doctor::column_kinds_as_named(name, &read) {
                 let kind = match kind {
                     ColumnKind::StrRef => LuaValue::String(lua.create_string("strref")?),
@@ -244,6 +244,16 @@ pub(crate) fn twoda_api(lua: &Lua, held: &Rc<Budget>, sh: &Rc<Shared>) -> mlua::
     Ok(api)
 }
 
+/// Empty column maps have the same JSON type as populated ones.
+fn column_map(lua: &Lua) -> mlua::Result<Table> {
+    use crate::external::values;
+    let map = lua.create_table()?;
+    if lua.app_data_ref::<values::ForProgram>().is_some() {
+        values::mark_map(lua, &map)?;
+    }
+    Ok(map)
+}
+
 /// `mg.twoda.describe(text, scripts)`: a table's description
 /// ([`mg_module::table_desc`]) read from its file's text; `scripts` gives
 /// the sources of the scripts whose constants it names, by name. Ask for
@@ -262,7 +272,7 @@ fn describe(
     let out = lua.create_table()?;
     out.set("rows", description.rows.clone())?;
     out.set("notes", description.notes.clone())?;
-    let columns = lua.create_table()?;
+    let columns = column_map(lua)?;
     for (name, column) in &description.columns {
         let kind = match &column.kind {
             Kind::Text => "text".to_string(),

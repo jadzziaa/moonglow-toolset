@@ -3,7 +3,7 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T02:38:30Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:27:36Z }
 ---
 
 # Moonglow Toolset: Architecture and Record of the Phases
@@ -152,7 +152,7 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-module` | module workspace: open/save, working copy, palettes, reference graph, verify and the content doctor, build, import/export, haks/TLK, nasher projects |
 | `mg-edit` | editor core: the undoable workspace, commands with their inverses, edits as JSON (no UI) |
 | `mg-nui` | NUI windows: the JUI document and its settings, the checks against the stock `nw_inc_nui` API and what the client does, and the generated opener and event scripts (`mg nui`; the manual's `18-nui-creator.md`) |
-| `mg-plugin` | plugins: manifests, and a sandboxed Luau runtime in which a plugin's commands and checks read a module and hand back edits and findings (the API in `docs/manual/17-plugin-api.md`; the decisions in `docs/plugin-proposal.md`) |
+| `mg-plugin` | plugin manifests, the Luau sandbox and [approved external programs](manual/15-plugins.md#external-programs). Both use the same [API](manual/17-plugin-api.md) for module snapshots, edits and findings. See [plugin decisions](plugin-proposal.md). |
 | `mg-serve` | the game's headless server run on a module: private unless asked, a user directory of the caller's, its log followed, its console on a pipe (`mg serve`, `mg test`, the engine tests) |
 | `mg-render` | renderer: scene, materials and maps, EE lighting (matched to the client), offscreen mode, animation, skinning, animated and dangly meshes, particles, the game's camera (`Camera::game`), presenting to a window (`present`: `Presenter`, `Screen`), the game's programs and the renderer's own drawn on wgpu's OpenGL back end as on the others |
 | `mg-preview` | blueprint previews: part-based and single-model creatures with equipment, wings and tails, PLT colors (a creature drawn from its looks as values, `DressedLook`, into which a blueprint is read: a game client's way in); items; placeables; doors (the renderer's half, `compose`, is the default feature `render`: without it, no mg-render); what a module uses of its haks, the walk from its resources (`usage`, the feature `usage`: it reads modules, with mg-module and mg-ssf; `mg` and the window turn it on, the viewer leaves it off) |

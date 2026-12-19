@@ -1,11 +1,11 @@
-//! Plugins: folders with a manifest (`plugin.cfg`) and Luau scripts that
-//! add commands and checks to Moonglow (`docs/plugin-proposal.md`).
+//! A plugin declares its commands and checks in `plugin.cfg`.
+//! Luau scripts run in a sandbox. An [external] program runs with
+//! the user's rights and needs separate permission.
 //!
-//! A plugin never changes a module itself. Its code runs in a sandbox (no
-//! files, no network, no other programs) on a snapshot of the module, and
-//! what it hands back is data: the edits it made, for the host to apply as
-//! one undoable command, or a check's findings. The host is the window or
-//! `mg`; both use this crate the same way.
+//! Both read a snapshot and send edits or findings back through the
+//! same API. The window and `mg` apply a successful job's edits as one
+//! command. A program can also change files outside the API. Undo has
+//! no control over those changes.
 //!
 //! - [`Plugin::load`] and [`discover`] read manifests, running nothing.
 //! - [`run_command`] and [`run_check`] run a plugin's code for one job.
@@ -17,6 +17,7 @@
 //!   and run only once the builder allows them; [`settings`]: the values
 //!   a plugin keeps.
 
+pub mod external;
 mod files;
 mod kept;
 mod kinds;
@@ -37,7 +38,7 @@ use std::sync::Arc;
 
 pub use manifest::{
     API, APIS, CheckDecl, CommandDecl, EventDecl, EventKind, ExporterDecl, ImporterDecl, LayerDecl,
-    Manifest, PanelDecl, PanelPlace, RESOURCE_TARGETS, Scope, SettingDecl, SettingKind,
+    Manifest, PanelDecl, PanelPlace, RESOURCE_TARGETS, Runtime, Scope, SettingDecl, SettingKind,
     SettingValue, Target, WizardDecl, is_color, path_title,
 };
 use mg_core::{ResRef, ResType};
@@ -67,6 +68,14 @@ pub enum PluginError {
     /// Its code failed: what it said, and where.
     #[error("{plugin}: {message}")]
     Script { plugin: String, message: String },
+    /// A handler refused the save before failing. Its other results,
+    /// including any edits offered as fixes, are discarded.
+    #[error("{cause} (the plugin had already refused the save)")]
+    Refused {
+        refusals: Vec<(ResKey, String)>,
+        #[source]
+        cause: Box<PluginError>,
+    },
     #[error("{0}: canceled")]
     Canceled(String),
     /// An archive that is no plugin's, or one that could not be
@@ -78,7 +87,25 @@ pub enum PluginError {
 impl PluginError {
     /// Whether it was stopped for its time.
     pub fn ran_out(&self) -> bool {
-        matches!(self, PluginError::Script { message, .. } if message.starts_with(OUT_OF_TIME))
+        match self {
+            Self::Script { message, .. } => message.starts_with(OUT_OF_TIME),
+            Self::Refused { cause, .. } => cause.ran_out(),
+            _ => false,
+        }
+    }
+
+    /// Any refusals the user must still hear when this job fails.
+    pub fn refusals(&self) -> impl Iterator<Item = Said> + '_ {
+        let reports: &[_] = match self {
+            Self::Refused { refusals, .. } => refusals,
+            _ => &[],
+        };
+        reports.iter().map(|(resource, text)| Said {
+            resource: *resource,
+            text: text.clone(),
+            refused: true,
+            fix: None,
+        })
     }
 }
 
@@ -94,6 +121,8 @@ pub struct Plugin {
     /// copy: what the builder allowed (by its digest) is what runs,
     /// whatever its folder holds later. None: it runs from its folder.
     pub frozen: Option<Frozen>,
+    // Programs run from a snapshot, including installed ones.
+    program: Option<external::Program>,
 }
 
 /// A plugin's files as they were read, with the digest that names them
@@ -143,7 +172,18 @@ impl Plugin {
                 format!("its entry {} is not in the folder", manifest.entry),
             ));
         }
-        Ok(Plugin { dir: dir.to_path_buf(), manifest, frozen: None })
+        if manifest.is_external() {
+            let mut plugin = Self::load_project(dir)?;
+            if plugin.manifest != manifest {
+                return Err(PluginError::Manifest(
+                    shown,
+                    "the plugin changed as it was read".into(),
+                ));
+            }
+            plugin.frozen = None;
+            return Ok(plugin);
+        }
+        Ok(Plugin { dir: dir.to_path_buf(), manifest, frozen: None, program: None })
     }
 
     /// Reads a project's plugin in folder `dir` whole (its files as an
@@ -160,7 +200,13 @@ impl Plugin {
         if !frozen.files.contains_key(&manifest.entry) {
             return Err(fault(format!("its entry {} is not in the folder", manifest.entry)));
         }
-        Ok(Plugin { dir: dir.to_path_buf(), manifest, frozen: Some(frozen) })
+        if matches!(manifest.runtime, Runtime::External { interpreter: None })
+            && frozen.files.get(&manifest.entry).is_some_and(|bytes| bytes.starts_with(b"#!"))
+        {
+            return Err(fault("name an interpreter for the program in plugin.cfg".into()));
+        }
+        let program = external::Program::new(&manifest.runtime, &frozen);
+        Ok(Plugin { dir: dir.to_path_buf(), manifest, frozen: Some(frozen), program })
     }
 
     /// A project's plugin's digest, by which it is allowed.
@@ -173,6 +219,9 @@ impl Plugin {
     /// (the same files and rule, read again: it runs from its folder).
     /// None: its folder could not be read.
     pub fn code_digest(&self) -> Option<String> {
+        if let Some(p) = &self.program {
+            return Some(p.digest().to_owned());
+        }
         match &self.frozen {
             Some(f) => Some(f.digest.clone()),
             None => package::files_of(&self.dir).ok().map(|files| Frozen::new(files).digest),
@@ -1035,7 +1084,7 @@ pub use kinds::{
 /// Runs code typed into the plugin console on a module, with `mg` (the
 /// API) and `ctx` (as a command's handler gets it) at hand: what it
 /// returns goes to the log, its edits come back like a command's. The
-/// code is sandboxed as a plugin's is, and can `require` no files.
+/// console uses the Luau sandbox and can `require` no files.
 pub fn run_console(code: &str, input: Input, host: Rc<dyn Host>) -> Result<Outcome, PluginError> {
     runtime::run_console(code, input, host)
 }
@@ -1046,8 +1095,9 @@ pub fn api_names() -> Vec<String> {
     runtime::api_names()
 }
 
-/// Loads a plugin's code and compares what it registers with what its
-/// manifest declares: the faults, as text (none: the two agree).
+/// Returns any differences between a script's registrations and its manifest.
+/// Programs declare everything in the manifest. Inspection returns an empty
+/// list without starting the program.
 pub fn inspect(plugin: &Plugin, host: Rc<dyn Host>) -> Result<Vec<String>, PluginError> {
     runtime::inspect(runtime::source_of(plugin), &plugin.manifest, host)
 }

@@ -290,6 +290,12 @@ impl Shared {
         self.ran_out.get()
     }
 
+    /// Charge a program for its run, including the interpreter, from
+    /// process creation. Freezing and staging its files are the host's work.
+    pub(crate) fn program_started(&self) {
+        self.deadline.set(self.budget.map(|b| std::time::Instant::now() + b));
+    }
+
     /// Whether the job is to stop: canceled, or out of time.
     pub(crate) fn stopped(&self) -> bool {
         self.host.cancelled() || self.out_of_time()
@@ -426,6 +432,7 @@ impl Shared {
 /// texts by language number, with `strref`. Each struct's table knows
 /// where it is (`path`).
 fn plain(lua: &Lua, s: &Struct, path: &GffPath) -> mlua::Result<Table> {
+    use crate::external::values;
     let t = lua.create_table()?;
     for f in &s.fields {
         let label = f.label.to_string_lossy();
@@ -437,14 +444,17 @@ fn plain(lua: &Lua, s: &Struct, path: &GffPath) -> mlua::Result<Table> {
             Value::Short(v) => LuaValue::Number(f64::from(*v)),
             Value::Dword(v) => LuaValue::Number(f64::from(*v)),
             Value::Int(v) => LuaValue::Number(f64::from(*v)),
-            Value::Dword64(v) => LuaValue::Number(*v as f64),
-            Value::Int64(v) => LuaValue::Number(*v as f64),
+            Value::Dword64(v) => values::number(lua, i128::from(*v))?,
+            Value::Int64(v) => values::number(lua, i128::from(*v))?,
             Value::Float(v) => LuaValue::Number(f64::from(*v)),
             Value::Double(v) => LuaValue::Number(*v),
             Value::String(b) | Value::ResRef(b) => LuaValue::String(text(b)?),
             Value::Void(b) => LuaValue::String(lua.create_string(b)?),
             Value::LocString(ls) => {
                 let l = lua.create_table()?;
+                if lua.app_data_ref::<values::ForProgram>().is_some() {
+                    values::mark_map(lua, &l)?;
+                }
                 if !ls.strref.is_none() {
                     l.raw_set("strref", f64::from(ls.strref.0))?;
                 }
@@ -598,7 +608,7 @@ fn typed(ty: FieldType, v: &LuaValue, old: Option<&Value>) -> Result<Value, Stri
 /// `{ type = "list", value = {} }`, is an empty table, which reads as an
 /// object: it is made the empty list it stands for.
 fn json_of(lua: &Lua, v: LuaValue) -> mlua::Result<serde_json::Value> {
-    fn lists(v: &mut serde_json::Value) {
+    fn typed_fields(v: &mut serde_json::Value) {
         match v {
             serde_json::Value::Object(o) => {
                 let empty = o.get("type").and_then(|t| t.as_str()) == Some("list")
@@ -606,14 +616,29 @@ fn json_of(lua: &Lua, v: LuaValue) -> mlua::Result<serde_json::Value> {
                 if empty {
                     o.insert("value".into(), serde_json::Value::Array(Vec::new()));
                 }
-                o.values_mut().for_each(lists);
+                // The typed constructors take decimal text too. Turn it
+                // back into an integer here, where JSON can represent
+                // the whole range, including in an inserted struct.
+                if let Some(s) = o.get("value").and_then(|v| v.as_str()) {
+                    let n = match o.get("type").and_then(|t| t.as_str()) {
+                        Some("dword64") => {
+                            s.trim().parse::<u64>().ok().map(serde_json::Number::from)
+                        }
+                        Some("int64") => s.trim().parse::<i64>().ok().map(serde_json::Number::from),
+                        _ => None,
+                    };
+                    if let Some(n) = n {
+                        o.insert("value".into(), serde_json::Value::Number(n));
+                    }
+                }
+                o.values_mut().for_each(typed_fields);
             }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(lists),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(typed_fields),
             _ => {}
         }
     }
     let mut json: serde_json::Value = lua.from_value(v)?;
-    lists(&mut json);
+    typed_fields(&mut json);
     Ok(json)
 }
 
@@ -718,7 +743,13 @@ fn reader(lua: &Lua, sh: &Rc<Shared>, game: bool) -> mlua::Result<Table> {
                     }
                 }
             };
-            lua.to_value(&json.or_else(|e| fail(format!("{key}: {e}")))?)
+            use crate::external::values;
+            let json = json.or_else(|e| fail(format!("{key}: {e}")))?;
+            if lua.app_data_ref::<values::ForProgram>().is_some() {
+                values::raw(lua, &json)
+            } else {
+                lua.to_value(&json)
+            }
         })?,
     )?;
     let s = sh.clone();
@@ -2168,6 +2199,27 @@ pub(crate) fn handler(lua: &Lua, registry: &str, kind: &str, id: &str) -> mlua::
     }
 }
 
+/// A Luau job registers its handler in the entry script. A program has
+/// no entry script. It calls only the API built by the same machine.
+fn job(
+    plugin: &Plugin,
+    sh: &Rc<Shared>,
+    registry: &str,
+    kind: &'static str,
+    id: &str,
+) -> mlua::Result<(Lua, Function)> {
+    if plugin.manifest.is_external() {
+        let lua = start(None, sh)?;
+        sh.deadline.set(None);
+        let f = crate::external::handler(&lua, plugin, sh, kind, id)?;
+        Ok((lua, f))
+    } else {
+        let lua = start(Some(&plugin.manifest.entry), sh)?;
+        let f = handler(&lua, registry, kind, id)?;
+        Ok((lua, f))
+    }
+}
+
 pub(crate) fn run_command(
     plugin: &Plugin,
     decl: &CommandDecl,
@@ -2178,8 +2230,7 @@ pub(crate) fn run_command(
     sh.may_copy.set(true);
     sh.may_claim.set(true);
     let run = || -> mlua::Result<String> {
-        let lua = start(Some(&plugin.manifest.entry), &sh)?;
-        let f = handler(&lua, "mg.commands", "command", &decl.id)?;
+        let (lua, f) = job(plugin, &sh, "mg.commands", "command", &decl.id)?;
         let made: LuaValue = f.call(context(&lua, &sh, about(plugin))?)?;
         // What it calls the change: `return { label = … }`, or its title.
         let label = match &made {
@@ -2410,8 +2461,7 @@ pub(crate) fn run_event(
         })
     };
     let run = || -> mlua::Result<Option<String>> {
-        let lua = start(Some(&plugin.manifest.entry), &sh)?;
-        let f = handler(&lua, "mg.events", "event", &decl.id)?;
+        let (lua, f) = job(plugin, &sh, "mg.events", "event", &decl.id)?;
         let ctx = context(&lua, &sh, about(plugin))?;
         if kind == crate::EventKind::ResourceSaving {
             ctx.set("fix", fix_maker(&lua, &sh, &records)?)?;
@@ -2421,6 +2471,42 @@ pub(crate) fn run_event(
             ctx.set("event", event)?;
             return label_of(f.call::<LuaValue>(ctx)?);
         }
+        if plugin.manifest.is_external() {
+            // A large save is one job and one program. Send the names once,
+            // and advance to the next matching resource only on request.
+            let event = event_table(&lua, &sh, happened, Some(keys[0]), &objects, &said, &records)?;
+            let count = keys.len();
+            event.set("count", count)?;
+            event.set("index", 1)?;
+            ctx.set("event", event)?;
+            let mut rest = happened.clone();
+            rest.resources.clear();
+            let (shared, reports, fixes) = (sh.clone(), said.clone(), records.clone());
+            let checked = Rc::new(std::cell::Cell::new(1));
+            let current = checked.clone();
+            let mut more = keys.into_iter().enumerate().skip(1);
+            ctx.set(
+                "_next_event",
+                lua.create_function_mut(move |lua, ()| {
+                    let Some((i, key)) = more.next() else { return Ok(None) };
+                    let next = event_table(lua, &shared, &rest, Some(key), &[], &reports, &fixes)?;
+                    next.set("resources", LuaValue::Nil)?;
+                    next.set("made", LuaValue::Nil)?;
+                    next.set("index", i + 1)?;
+                    next.set("count", count)?;
+                    current.set(i + 1);
+                    Ok(Some(next))
+                })?,
+            )?;
+            let label = label_of(f.call::<LuaValue>(ctx)?)?;
+            if checked.get() < count && !said.borrow().iter().any(|s| s.refused) {
+                return fail(format!(
+                    "the program checked {} of {count} resources. Call ctx.event:next for each remaining resource",
+                    checked.get()
+                ));
+            }
+            return Ok(label);
+        }
         let mut label = None;
         for key in &keys {
             let event = event_table(&lua, &sh, happened, Some(*key), &objects, &said, &records)?;
@@ -2429,12 +2515,27 @@ pub(crate) fn run_event(
         }
         Ok(label)
     };
-    let label = run().map_err(|e| failed(plugin, &sh, e))?;
+    // A refusal is binding as soon as the plugin makes it. If it fails on
+    // a later resource, the save must still stop. No fix leaves a failed job.
+    let with_refusals = |error| {
+        let refusals: Vec<_> = said
+            .borrow()
+            .iter()
+            .filter(|s| s.refused)
+            .map(|s| (s.resource, s.text.clone()))
+            .collect();
+        if refusals.is_empty() {
+            error
+        } else {
+            PluginError::Refused { refusals, cause: Box::new(error) }
+        }
+    };
+    let label = run().map_err(|e| with_refusals(failed(plugin, &sh, e)))?;
     if host.cancelled() {
-        return Err(PluginError::Canceled(plugin.manifest.name.clone()));
+        return Err(with_refusals(PluginError::Canceled(plugin.manifest.name.clone())));
     }
     let refuse = |message: String| {
-        Err(PluginError::Script { plugin: plugin.manifest.name.clone(), message })
+        Err(with_refusals(PluginError::Script { plugin: plugin.manifest.name.clone(), message }))
     };
     if !kind.edits() && !sh.edits.borrow().is_empty() {
         return refuse(format!(
@@ -2676,8 +2777,7 @@ pub(crate) fn run_check(
     sh.no_set.set(Some("a check only reads: ctx.settings:set is for commands and events"));
     let records: Rc<RefCell<Fixes>> = Rc::default();
     let run = || -> mlua::Result<Vec<Found>> {
-        let lua = start(Some(&plugin.manifest.entry), &sh)?;
-        let f = handler(&lua, "mg.checks", "check", &decl.id)?;
+        let (lua, f) = job(plugin, &sh, "mg.checks", "check", &decl.id)?;
         let ctx = context(&lua, &sh, about(plugin))?;
         ctx.set("fix", fix_maker(&lua, &sh, &records)?)?;
         let made: LuaValue = f.call(ctx)?;
@@ -2736,6 +2836,10 @@ pub(crate) fn inspect(
     manifest: &Manifest,
     host: Rc<dyn Host>,
 ) -> Result<Vec<String>, PluginError> {
+    // Checking a manifest never gives permission to start a program.
+    if manifest.is_external() {
+        return Ok(Vec::new());
+    }
     let mut input = Input::new(mg_module::Module::new(), None);
     input.budget = Some(crate::EVENT_BUDGET);
     let sh = shared_in(files, &manifest.name, input, &host);

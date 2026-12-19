@@ -74,7 +74,7 @@ fn fault<T>(message: impl Into<String>) -> Result<T, PluginError> {
 /// (`.git`, `.DS_Store`), and macOS's `__MACOSX`. A name that could lead
 /// out of the folder it is unpacked to, or that some system cannot have
 /// as a file's name, is an error.
-fn parts(name: &str) -> Result<Option<Vec<String>>, String> {
+pub(crate) fn parts(name: &str) -> Result<Option<Vec<String>>, String> {
     // (A backslash is a separator to Windows, whatever wrote the archive.)
     let name = name.replace('\\', "/");
     let bad = |why: &str| Err(format!("the entry {name:?} {why}"));
@@ -502,6 +502,11 @@ fn files_read(
             }
             if kind.is_dir() {
                 walk(&path, base, out)?;
+            } else if !kind.is_file() {
+                return Err(std::io::Error::other(format!(
+                    "{} is not a regular file",
+                    path.display()
+                )));
             } else if let Ok(inside) = path.strip_prefix(base) {
                 let name: Vec<_> =
                     inside.components().map(|c| c.as_os_str().to_string_lossy()).collect();

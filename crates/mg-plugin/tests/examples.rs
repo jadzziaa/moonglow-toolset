@@ -81,6 +81,7 @@ fn every_example_registers_what_it_declares() {
             "example.lock-notes",
             "example.module-overview",
             "example.pick-tint",
+            "example.program-tags",
             "example.set-local",
             "example.store-markup",
             "example.store-wizard",
@@ -804,7 +805,8 @@ fn the_nwsync_example_runs() {
 /// The reference lists every name of the API, as the code builds it.
 #[test]
 fn the_reference_names_the_whole_api() {
-    let names = api_names();
+    let mut names = api_names();
+    names.extend(mg_plugin::external::EVENT_NAMES.map(String::from));
     assert!(names.len() > 40, "{names:?}");
     let reference = std::fs::read_to_string(docs().join("manual/17-plugin-api.md")).unwrap();
     let missing: Vec<&String> =

@@ -124,6 +124,33 @@ jobs:
         if: runner.os == 'Linux'
         # ALSA for sound playback (rodio).
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Python 3 for the program plugin tests
+        # The tests of program plugins (mg-plugin's `programs`, mg's plugin
+        # tests, the transport tests) run Python scripts and skip where there
+        # is no Python 3. Not MOONGLOW_REQUIRE_CORPUS: it also fails the tests
+        # that need a game install. The check below fails the job instead.
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: python3 beside python.exe
+        # Windows has python.exe, and the tests run `python3` (the example
+        # plugin's interpreter). A hard link in the same folder, not a copy:
+        # Python finds its libraries by where the executable is.
+        if: runner.os == 'Windows'
+        run: |
+          $dir = $env:pythonLocation
+          if (-not (Test-Path "$dir\python.exe")) { throw "no python.exe in $dir" }
+          if (-not (Test-Path "$dir\python3.exe")) {
+            New-Item -ItemType HardLink -Path "$dir\python3.exe" -Target "$dir\python.exe" | Out-Null
+          }
+      - name: Python 3 found as the tests look for it
+        shell: bash
+        run: |
+          set -euo pipefail
+          py='import sys; print(sys.executable, sys.version.split()[0]); sys.exit(sys.version_info[0] != 3)'
+          python3 -c "$py"
+          # mg's plugin tests name `python` for the interpreter on Windows.
+          if [ "$RUNNER_OS" = Windows ]; then python -c "$py"; fi
       - name: Build the tests
         # Exclude mg-corpus-tests: its tests require a local game install or
         # oracle tools and skip on CI runners (the Lint job still checks them

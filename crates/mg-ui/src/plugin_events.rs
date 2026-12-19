@@ -139,12 +139,30 @@ impl Host for AtOnce {
 }
 
 /// The enabled plugins with a handler of an event of `kind`, each with its
-/// settings: the plugin, the handler's id, its settings.
-fn handlers(app: &Moonglow, kind: EventKind) -> Vec<(Plugin, String, mg_plugin::Settings)> {
+/// settings: the plugin, the handler's id, its settings. (An external
+/// program only as it is allowed now: the caller runs them at once.)
+fn handlers(app: &mut Moonglow, kind: EventKind) -> Vec<(Plugin, String, mg_plugin::Settings)> {
+    handlers_with(app, kind, |_| {})
+}
+
+fn handlers_with(
+    app: &mut Moonglow,
+    kind: EventKind,
+    mut blocked: impl FnMut(&str),
+) -> Vec<(Plugin, String, mg_plugin::Settings)> {
+    let wanted: Vec<Plugin> = (app.enabled_plugins().into_iter())
+        .filter(|p| p.manifest.events.iter().any(|e| e.on == kind))
+        .cloned()
+        .collect();
     let mut out = Vec::new();
-    for p in app.enabled_plugins() {
+    for p in wanted {
+        let name = p.manifest.name.clone();
+        let Some(p) = app.cleared_to_run(p) else {
+            blocked(&name);
+            continue;
+        };
         for e in p.manifest.events.iter().filter(|e| e.on == kind) {
-            out.push((p.clone(), e.id.clone(), app.plugin_settings(p)));
+            out.push((p.clone(), e.id.clone(), app.plugin_settings(&p)));
         }
     }
     out
@@ -299,34 +317,45 @@ pub(crate) fn hold_save(app: &mut Moonglow, then: Action) -> bool {
     if std::mem::take(&mut app.plugins.save.cleared) {
         return false;
     }
-    let wanted = handlers(app, EventKind::ResourceSaving);
-    if wanted.is_empty() {
+    let mut heard = Vec::new();
+    let wanted = handlers_with(app, EventKind::ResourceSaving, |name| {
+        heard.push(Heard {
+            plugin: name.to_string(),
+            resource: None,
+            text: "Could not check the save. The program no longer has permission to run.".into(),
+            refused: false,
+            fix: None,
+        });
+    });
+    if wanted.is_empty() && heard.is_empty() {
         return false;
     }
     let Some((module, event)) = saving(app, EventKind::ResourceSaving) else { return false };
     if event.resources.is_empty() {
         return false;
     }
-    let mut heard = Vec::new();
     for (plugin, id, settings) in wanted {
         let name = plugin.manifest.name.clone();
-        match run_at_once(app, &plugin, &id, &event, module.clone(), settings) {
-            Ok(outcome) => heard.extend(outcome.said.into_iter().map(|s| Heard {
-                plugin: name.clone(),
-                resource: Some(s.resource),
-                text: s.text,
-                refused: s.refused,
-                fix: s.fix,
-            })),
-            // (A plugin that can't check refuses nothing.)
-            Err(e) => heard.push(Heard {
-                plugin: name.clone(),
-                resource: None,
-                text: format!("could not check the save: {}", why(&e)),
-                refused: false,
-                fix: None,
-            }),
-        }
+        let reports = match run_at_once(app, &plugin, &id, &event, module.clone(), settings) {
+            Ok(outcome) => outcome.said,
+            Err(e) => {
+                heard.push(Heard {
+                    plugin: name.clone(),
+                    resource: None,
+                    text: format!("could not check the save: {}", why(&e)),
+                    refused: false,
+                    fix: None,
+                });
+                e.refusals().collect()
+            }
+        };
+        heard.extend(reports.into_iter().map(|s| Heard {
+            plugin: name.clone(),
+            resource: Some(s.resource),
+            text: s.text,
+            refused: s.refused,
+            fix: s.fix,
+        }));
     }
     if heard.is_empty() {
         return false;

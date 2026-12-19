@@ -903,6 +903,7 @@ fn main() -> eframe::Result<()> {
             // starts without them).
             moonglow.plugin_dir = mg_ui::recovery::data_dir().map(|d| d.join("plugins"));
             moonglow.plugin_answers = mg_ui::plugins::answers_path();
+            moonglow.program_answers = mg_ui::plugin_programs::answers_path();
             moonglow.plugin_values = mg_ui::plugins::values_path();
             moonglow.no_plugins = line.no_plugins;
             moonglow.load_plugins();

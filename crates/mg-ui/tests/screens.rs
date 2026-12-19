@@ -9614,6 +9614,81 @@ fn plugin_kinds() {
     shoot(&mut h, &dir, "plugin-kinds-window");
 }
 
+/// The question about an external program and the Plugins tab with one, in
+/// `target/test-output/screens-programs/`, at a usual and at the least
+/// size: a project with a script and a program of its own (the scripts'
+/// question, then the program's), then installed ones, one whose
+/// interpreter is not there. Nothing is allowed, so no program starts.
+#[test]
+#[ignore]
+fn external_programs() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-programs");
+    let project = dir.join("project");
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    m.save_as(&mg_module::ModuleLocation::Folder(project.clone())).unwrap();
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/plugins/examples/builder-tags");
+    let script = project.join("plugins/builder-tags");
+    std::fs::create_dir_all(&script).unwrap();
+    for file in ["plugin.cfg", "main.luau"] {
+        std::fs::copy(example.join(file), script.join(file)).unwrap();
+    }
+    let program = |at: std::path::PathBuf, id: &str, name: &str, interpreter: &str| {
+        std::fs::create_dir_all(at.join("files")).unwrap();
+        let cfg = format!(
+            "[plugin]\nid = \"{id}\"\nname = \"{name}\"\nversion = \"1.2.0\"\napi = \"0.17\"\n\
+             license = \"GPL-3.0-or-later\"\ndescription = \"Makes the server's loot tables \
+             from the team's spreadsheet.\"\nruntime = \"external\"\n\
+             program = \"files/loot.py\"\ninterpreter = \"{interpreter}\"\n\n\
+             [command]\nid = \"make\"\ntitle = \"Make Loot Tables\"\n\n\
+             [event]\nid = \"opened\"\non = \"module-opened\"\n"
+        );
+        std::fs::write(at.join("plugin.cfg"), cfg).unwrap();
+        std::fs::write(at.join("files/loot.py"), "raise SystemExit(1)\n").unwrap();
+    };
+    program(project.join("plugins/loot"), "test.loot", "Loot Tables", "python3");
+    program(dir.join("plugins/loot"), "test.installed-loot", "Loot Tables", "python3");
+    program(dir.join("plugins/lost"), "test.lost", "Lost Tables", "mg-no-such-interpreter");
+    for (size, word) in
+        [(egui::vec2(1100.0, 800.0), "normal"), (mg_ui::LEAST_WINDOW_SIZE, "narrow")]
+    {
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.plugin_dir = Some(dir.join("plugins"));
+        app.plugin_answers = Some(dir.join(format!("{word}-scripts.toml")));
+        app.program_answers = Some(dir.join(format!("{word}-programs.toml")));
+        app.load_plugins();
+        app.open_module(&project);
+        app.palette_dock = false;
+        let mut h = Harness::builder()
+            .with_size(size)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run();
+        shoot(&mut h, &dir, &format!("{word}-project-scripts"));
+        h.get_by_label("Decide Later").click();
+        h.run();
+        shoot(&mut h, &dir, &format!("{word}-project-program"));
+        h.get_by_label("Decide Later").click();
+        h.run();
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Plugins));
+        h.run_steps(4);
+        shoot(&mut h, &dir, &format!("{word}-manage-plugins"));
+        h.get_by_label("This Project's Plugins").scroll_to_me();
+        h.run_steps(4);
+        shoot(&mut h, &dir, &format!("{word}-manage-project-plugins"));
+        for (id, name) in [("test.installed-loot", "installed"), ("test.lost", "no-interpreter")] {
+            h.state_mut().enable_plugin(id, true);
+            h.run();
+            shoot(&mut h, &dir, &format!("{word}-question-{name}"));
+            h.get_by_label("Decide Later").click();
+            h.run();
+        }
+        assert!(h.state().enabled_plugins().is_empty(), "nothing was allowed");
+    }
+}
+
 /// A project's plugins (the builder-tags example in a project's
 /// `plugins/`): the question when it is opened (`project-plugins-ask`),
 /// the Plugins tab with it allowed (`project-plugins-window`), and its

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:17:42Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:29:32Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -756,43 +756,21 @@ contribution itself states as not done or not checked.
     the same day, the terrain shader to be offered under MIT. Nothing is
     built: waits on the owner's word to start M1, and on dafena's answer
     (a license and an export, which the owner asks for).
-  - **Not tried in the application on a desktop:** the folder and the
-    hak question were driven through the UI harness and `mg`, not with
-    the real file dialogs (the file dialog of `open_file` filters by
-    the extensions asked for; that filter was not seen on a desktop
-    either); nor were a project's plugins' question (and Allow All, the
-    folder looked at while open), the settings' form (the kinds of 0.5,
-    Choose… for a folder, Tidy Up; rendered as `plugin-settings` and
-    `plugin-settings-kinds`), the menus of 0.5 (tiles, categories,
-    groups, tabs, the script editor, Find References, Advanced Search),
-    Verify's fixes (a fix that asks, Fix All, Undo) and the events of
-    3.3.0 (Save As, the makers, Manage Plugins' time), and what API 0.6
-    added (File › Export's and Import's submenus, the save dialog's
-    filter of an exporter's kind of file, a wizard's pages, a panel
-    docked beside the area; rendered as `plugin-export-menu`,
-    `plugin-wizard-check`, `plugin-wizard-page`, `plugin-panel`): all
-    driven through the UI harness. Waits on a desktop session. (S)
   - **An in-app plugin index** waits on API 1.0, after outside authors
     have shipped plugins against 0.x (the [owner's fifth decision and
     version rule](plugin-proposal.md)). The [repository list](plugins/README.md)
     covers the examples. Install from File can replace a plugin. Remove
     covers those installed from a file. A folder copied in by hand is
     deleted by hand. (M)
-  - **External programs** as plugins (a protocol over standard input and
-    output, for Python or Nim): designed (the
-    [proposal](plugin-proposal.md#external-programs-the-design-2026-11-01):
-    JSON-RPC over standard input and output, the reference's names as
-    its methods, marked as running with the user's rights), not built:
-    left for its own round, after this one's S items, in the owner's
-    order of the brief ("last, if room remains"). (M)
-  - **The window with plugins was run on Linux only:** the application
-    itself was driven on an off-screen display there (plugins installed
-    from archives listed and enabled, a command as a background job, a
-    form answered, Undo, a check in Verify Module, the enabled plugins
-    kept over a restart, `--no-plugins`), and the rest through the UI
-    harness. On Windows and macOS the tests pass in CI, but nobody has
-    used plugins in the window there; and the file dialog of Install
-    from File was not driven anywhere (the harness answers for it). (S)
+  - **Plugins in the window on Windows and macOS** still need a run on
+    each system. On Linux the off-screen desktop checks include the real
+    file and folder dialogs and their filters, hak approval, the project
+    question, settings and Tidy Up, all the shortcut menus, Verify fixes
+    and Undo, Save As, the creation events and the time limit. They also
+    cover import, export, a wizard and a panel beside the area. The
+    [Python example](plugins/README.md) was tried with and without
+    permission, including a fix in Verify and Undo. Check how each
+    system finds the interpreter and stops a canceled job too. (S)
   - **A finding that covers a missing hak's errors** (`covers = { hak =
     "name" }`, The Domains of Dread's request for API 0.13): Verify was
     to count the missing-resource errors that a missing hak causes under
@@ -1144,6 +1122,14 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **External programs in plugin API 0.17.** The [separate
+  permission](manual/15-plugins.md#external-programs) covers commands,
+  checks and events. A program runs with the user's rights. A project's
+  Allow All covers only scripts. The [protocol](manual/17-plugin-api.md#programs)
+  uses one process per job. The [Python example](plugins/examples/program-tags)
+  finds and fixes tags. A refusal made before a failing save handler
+  stopped now holds for both programs and scripts.
 
 - **CPU time in the inn and marsh (Moonglow Client request 11,
   December 19).** Keep the current threads and particle work. In 60

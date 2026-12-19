@@ -604,6 +604,9 @@ fn values_written_by_hand_are_read_as_meant() {
             })
             local copy = ctx.module:raw("guard.utc")
             copy.SkillList = { type = "list", value = {} }
+            copy.Maximum = mg.dword64("18446744073709551615")
+            copy.Minimum = mg.int64("-9223372036854775808")
+            ctx.edit:set("guard.utc", "Wide", mg.dword64("9007199254740993"))
             -- A localized string with its type, from either shape.
             copy.LastName = mg.locstring({ [0] = "Stone", [4] = "Stein", strref = 9 })
             copy.Description = mg.locstring(ctx.module:raw("guard.utc").FirstName.value)
@@ -634,6 +637,9 @@ fn values_written_by_hand_are_read_as_meant() {
     assert_eq!(classes[1].get("KnownList0"), Some(&Value::List(Vec::new())));
     let copy = ws.module.gff(&key("copy.utc")).unwrap().unwrap();
     assert_eq!(copy.root.get("SkillList"), Some(&Value::List(Vec::new())));
+    assert_eq!(copy.root.get("Maximum"), Some(&Value::Dword64(u64::MAX)));
+    assert_eq!(copy.root.get("Minimum"), Some(&Value::Int64(i64::MIN)));
+    assert_eq!(guard.root.get("Wide"), Some(&Value::Dword64((1 << 53) + 1)));
     assert_eq!(copy.root.list("ClassList").unwrap().len(), 2);
     let mut name = LocString::from_strref(StrRef(9));
     name.strings = vec![(LocStringKey(0), b"Stone".to_vec()), (LocStringKey(4), b"Stein".to_vec())];
@@ -2192,3 +2198,5 @@ fn placed_comments_follow_each_plugin_call_and_replay_once() {
         assert_eq!(read(&mut ws, gic, "Comment"), "Y");
     }
 }
+#[path = "programs.rs"]
+mod programs;
