@@ -2,6 +2,10 @@
 
 ## 2026-12-19
 
+* Checked the draw order in the Prelude and Chapter 1 with both
+  shader settings. Moved the [renderer comparison](deferred.md) to
+  the settled list.
+
 * Rechecked NUI scroll bars against the Linux client at 10, 30 and 60 frames a second. Short text presses can miss every frame. The two choices about speed and row snapping remain in [Deferred](deferred.md#nui-creator).
 
 * Added Linux Steam and GOG locations to [Getting started](manual/01-getting-started.md)

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:25:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:43:51Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -533,38 +533,6 @@ Nothing open.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
-- **With the game's shaders, pictures of some areas differ from renderer to
-  renderer:** unexplained when filed; a cause since shown for what was drawn,
-  below. Measured on one machine (Radeon RX 9070 XT, RADV, Mesa 26.3.1,
-  2026-11-30), Prelude's and Chapter 1's 118 areas, two cameras, day and
-  night, fog off and on, 1, 4 and 8 samples, 640 by 400, in the unchanged
-  build and also under `RADV_DEBUG=nohiz`: one scene drawn by four renderers
-  of one process gives pictures that differ between them in 22 areas of that
-  run (`estate`, `hodge_estate`, `map_m1q4a`, `b`, `c`, `e`, `g`, `h`, `i`,
-  `j`, `l` and `o`, `mapm1q2h2`, `prisonfourthflr`, `prisonmainfloor`,
-  `prisonsecondflr`, `prisonthirdfloor`, `thepeninsula`, `thoms`,
-  `townhouse1`, `warehouse`, `zoo`), more at 4 and 8 samples than at 1; other
-  areas (`map_m1q4d`, `f`, `m` and `n`, `siril`) did between processes in a
-  first run and not in this one, so an area can vary unseen. It is seen with a
-  sky and without one. Between two processes of the unchanged build, 308 of
-  5,448 settings differ, by at most 37 pixels and a step of 42. One scene and
-  several renderers are enough to see it; whether building the scene adds to
-  it is not measured. With Shaders off and `nohiz` none of 11,769 differed.
-  After the sky's fix (the [log](log.md), 2026-11-30), in the normal mode, the
-  pictures that are off the one of `nohiz` in settings where that is one
-  picture are 54 and 8 of the two draws of each setting (241 to 271 before);
-  those outside the 22 areas, 12 and 0, are in `map_m1q4m` and `map_m1q4f`.
-  **After the order of draws** (the [log](log.md), 2026-11-30): the game's
-  solid draws were sorted by pipeline ids and materials' places, which differ
-  from renderer to renderer, so of two surfaces in one place the winner did.
-  Sorted by content, six renderers of each of three processes draw one picture
-  in all 1,848 settings of 40 areas under `nohiz` (the old order: 430 differ,
-  in 27 areas). The 39 pictures after an area of many lights are mended (the
-  lights' atlas laid out afresh, the [log](log.md), 2026-12-12). What stays: the 78 other areas,
-  Moonglow's other draws and the normal mode without `nohiz` were not drawn
-  anew. Open for those. Deferred because the fix it was seen beside is another
-  fault, and finding its cause is work of its own. (M, the sky's fix, November
-  2026)
 - **The client tests rest on the camera fitted before the client's was read.**
   The client's camera is read ([findings](findings.md#the-clients-camera-read):
   45 degrees, the entry view 20 m at 50, a script's camera exactly as given,
@@ -1225,6 +1193,19 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Draw order across renderers.** The solid draws follow their content
+  and the renderer lays out the light atlas afresh. Sorting coplanar
+  draws by address could change which surface showed. An earlier
+  area's lights could change the next picture too. The checks on
+  December 19, 2026 covered all 118 areas of the Prelude and Chapter 1
+  at 640 by 400. Each of six renderers drew an overview and a closer
+  view, day and night, with fog, sky and the game's shaders each on
+  and off, at 1, 4 and 8 samples. For each sample count two processes
+  used `RADV_DEBUG=nohiz` and two used normal settings, one of those
+  drawing the modules and areas in reverse order. Every pixel agreed
+  within each of the 11,328 settings on the Radeon RX 9070 XT. The
+  sky switch changes the scene only where the area has a sky.
 
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
