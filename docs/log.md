@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Fixed** the order of overlapping [rippling water](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture) when Moonglow draws the water itself. Checked the picture with and without instancing on Vulkan and OpenGL.
+
 * **Fixed** the color of materials that leave a uniform unset when two shader pairs use identical source under different names. In [both game comparisons](findings.md#a-materials-specularity-and-roughness-on-the-games-programs) the unset cards drew blue on one pair and black on the other.
 
 * Measured [plugin layer placement](deferred.md#settled-as-it-is-by-decision-or-by-design) with both shader settings. The models already share their pose at rest.

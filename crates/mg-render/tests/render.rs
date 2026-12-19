@@ -8478,6 +8478,53 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
 }
 
+/// A red pool lies between two instances of one reflective ripple.
+/// The meshes are at different depths, but their centers coincide
+/// in the picture. The coarsest mip of the DDS lets
+/// the pool show through even though the header says the water is solid.
+#[test]
+fn the_nearer_ripple_stays_in_front_of_a_pool_between_two_instances() {
+    let Some(gpu) = gpu() else { return };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.6, 1.0),
+        target: Vec3::Z,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let far = standing_quad(&gpu, "reflective", Vec3::new(0.0, 0.12, 1.0), 0.1);
+    let near = Instance::new(
+        far.model.clone(),
+        Mat4::from_translation(Vec3::new(0.0, -0.24, 0.0)) * far.transform,
+    );
+    let pool = standing_quad(&gpu, "soft", Vec3::Z, 0.11);
+    let scene = Scene {
+        instances: vec![far, pool, near],
+        area: AreaLight { ambient: Vec3::ONE, ..Default::default() },
+        background: [0.0; 3],
+        ..Default::default()
+    };
+    for samples in [1, 4] {
+        let OwnWaterRig { mut assets, mut renderer, .. } = OwnWaterRig::new(&gpu, samples);
+        assets
+            .txis
+            .insert("soft".into(), mg_image::txi::Txi::parse(b"bumpmaptexture shinywater\n"));
+        renderer.game_water = false;
+        for shaders in [false, true] {
+            renderer.game_shaders = shaders;
+            renderer.instancing = false;
+            let separate = renderer.render_image(&gpu, &assets, &scene, &camera, 128, 128);
+            let [red, green, blue, _] = separate.pixel(64, 64);
+            renderer.instancing = true;
+            let batched = renderer.render_image(&gpu, &assets, &scene, &camera, 128, 128);
+            assert!(red > green && red > blue, "red pool behind the ripple");
+            assert_eq!(renderer.drawn.game, 0);
+            assert_eq!(renderer.drawn.meshes, 6);
+            assert!(separate.data == batched.data, "{samples} samples, shaders {shaders}");
+        }
+    }
+}
+
 /// Even when the fallback draws gray, the water needs the texture's
 /// opacity. Keep the texture in memory while the water is on screen.
 #[test]

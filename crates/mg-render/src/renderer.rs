@@ -4766,6 +4766,9 @@ impl Renderer {
                     // rippling DDS uses the coarsest mip for opacity, even
                     // with a reflection or an opaque mean in the header.
                     let pass = if pass == Pass::Opaque && surface.gray_water && !cut_out {
+                        // This mesh was solid when we projected the other
+                        // blended meshes. Compare them all in screen space.
+                        bounds = bounds.map(|b| screen_box(on_screen, &b));
                         Pass::Blend
                     } else {
                         pass

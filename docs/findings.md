@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T18:18:09Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T19:10:28Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2816,6 +2816,15 @@ draws a picture of the image's own (a pale swirl of it, not the gray).
   without the depth refraction of the game's shader. Tested with a blue
   DDS whose finer mips are opaque, over a red card
   (`moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`).
+  When the DDS header gives an opaque mean and the surface reflects,
+  Moonglow learns only at this step that it must blend the water.
+  It projects the mesh's box onto the screen before deciding which
+  draws can go together. In
+  `the_nearer_ripple_stays_in_front_of_a_pool_between_two_instances`
+  a red pool shows through the nearer of two copies of a ripple.
+  Comparing the three boxes in different coordinate systems let the
+  renderer draw both copies together and hide the red. Drawing the
+  meshes separately and in batches now gives the same picture.
 - **Wiki:** missing.
 
 ### A material's Specularity and Roughness on the game's programs
