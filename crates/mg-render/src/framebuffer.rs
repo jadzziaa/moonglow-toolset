@@ -5,10 +5,10 @@
 //! [`crate::Targets`]: made late, in a full video memory, textures land in
 //! the system's), and filled only in a frame that has a draw reading them.
 //!
-//! One full-screen draw resolves the multisampled colour (the mean of its
-//! samples, as the hardware's resolve) and the depth into an `R32Float`
-//! texture (WebGPU resolves no depth, and a depth format read as a float
-//! texture is not one to lean on across backends). The depth is taken
+//! One full-screen draw averages the color samples and resolves depth
+//! into an `R32Float` texture. On OpenGL, where wgpu can refuse that
+//! color attachment, the draw writes `Depth32Float` through the depth
+//! attachment instead. Both are read as floats. The depth is taken
 //! where in the pixel the client reads it with as many samples
 //! ([`client_depth_read`]): the pixel's middle without anti-aliasing,
 //! one sample of its own pattern with it, which none of Moonglow's
@@ -102,7 +102,7 @@ pub struct Copies {
     pub(crate) alive: std::sync::Arc<()>,
 }
 
-/// The depth copy's format.
+/// The depth copy's color format outside OpenGL.
 pub(crate) const DEPTH_COPY: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
 /// The vertex program of a draw over the whole target (one triangle, of
@@ -177,6 +177,17 @@ fn msaa_body(samples: u32) -> String {
     body
 }
 
+// wgpu does not report R32Float as renderable on some OpenGL adapters.
+// A Depth32Float attachment has the same precision and can still be
+// read as a non-filterable float texture (DEPTH_READ).
+fn copy_format(device: &wgpu::Device) -> wgpu::TextureFormat {
+    if device.adapter_info().backend == wgpu::Backend::Gl {
+        wgpu::TextureFormat::Depth32Float
+    } else {
+        DEPTH_COPY
+    }
+}
+
 impl Copies {
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -201,7 +212,7 @@ impl Copies {
         };
         Copies {
             color: make("framebuffer colour", format),
-            depth: make("framebuffer depth", DEPTH_COPY),
+            depth: make("framebuffer depth", copy_format(device)),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             alive: Default::default(),
         }
@@ -211,11 +222,17 @@ impl Copies {
 /// The draw that fills the copies, for a target's format and samples.
 #[derive(Debug)]
 pub(crate) struct Copier {
+    depth_attachment: bool,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
 }
 
-pub(crate) fn source(samples: u32) -> String {
+pub(crate) fn source(samples: u32, depth_attachment: bool) -> String {
+    let (out, value) = if depth_attachment {
+        ("@builtin(frag_depth) depth: f32", "d")
+    } else {
+        ("@location(1) depth: vec4<f32>", "vec4<f32>(d, 0.0, 0.0, 1.0)")
+    };
     let (color, depth, sum) = if samples > 1 {
         ("texture_multisampled_2d<f32>", depth_read_type(samples), msaa_body(samples))
     } else {
@@ -229,13 +246,13 @@ pub(crate) fn source(samples: u32) -> String {
     format!(
         "@group(0) @binding(0) var color: {color};
 @group(0) @binding(1) var depth: {depth};
-struct Out {{ @location(0) color: vec4<f32>, @location(1) depth: vec4<f32> }}
+struct Out {{ @location(0) color: vec4<f32>, {out} }}
 {vs}@fragment fn fs(@builtin(position) p: vec4<f32>) -> Out {{
     // (OpenGL's rows: the copy's first row is the picture's last.)
     var at = vec2<i32>(p.xy);
     at.y = i32(textureDimensions(color).y) - 1 - at.y;
     {sum}
-    return Out(c, vec4<f32>(d, 0.0, 0.0, 1.0));
+    return Out(c, {value});
 }}
 "
     )
@@ -243,9 +260,11 @@ struct Out {{ @location(0) color: vec4<f32>, @location(1) depth: vec4<f32> }}
 
 impl Copier {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat, samples: u32) -> Copier {
+        let depth_format = copy_format(device);
+        let depth_attachment = depth_format.is_depth_stencil_format();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("framebuffer copy"),
-            source: wgpu::ShaderSource::Wgsl(source(samples).into()),
+            source: wgpu::ShaderSource::Wgsl(source(samples, depth_attachment).into()),
         });
         let multisampled = samples > 1;
         let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
@@ -270,6 +289,7 @@ impl Copier {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let targets = [Some(format.into()), Some(DEPTH_COPY.into())];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("framebuffer copy"),
             layout: Some(&pipeline_layout),
@@ -283,15 +303,21 @@ impl Copier {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(format.into()), Some(DEPTH_COPY.into())],
+                targets: if depth_attachment { &targets[..1] } else { &targets },
             }),
             primitive: Default::default(),
-            depth_stencil: None,
+            depth_stencil: depth_attachment.then_some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });
-        Copier { pipeline, layout }
+        Copier { pipeline, layout, depth_attachment }
     }
 
     /// Builds the bind group sampling `color` and `depth` for [`copy_with`](Self::copy_with).
@@ -335,9 +361,20 @@ impl Copier {
                 depth_slice: None,
             })
         };
+        let colors = [attach(&copies.color), attach(&copies.depth)];
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("framebuffer copy"),
-            color_attachments: &[attach(&copies.color), attach(&copies.depth)],
+            color_attachments: if self.depth_attachment { &colors[..1] } else { &colors },
+            depth_stencil_attachment: self.depth_attachment.then_some(
+                wgpu::RenderPassDepthStencilAttachment {
+                    view: &copies.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                },
+            ),
             ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);

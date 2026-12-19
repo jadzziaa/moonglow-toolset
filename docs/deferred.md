@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:35:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -150,16 +150,17 @@ Size: S (an hour or two), M (a day or so), L (several days).
 
 ## Persistent-world scale
 
-- **Other machines:** budgets were measured on the development machine
-  alone: a Ryzen 9 9950X with a Radeon RX 9070 XT and, since the
-  [performance audit](performance-audit.md) of 2026-11-01, its CPU's
-  integrated Radeon (2 compute units, weaker than most laptops') as the
-  stand-in for weaker hardware. Not measured: an Intel integrated GPU,
-  Direct3D 12's heaps on Windows, macOS. Not seen either: the game
-  client's black of a custom shader's normal map without tangents on
-  Windows and macOS (the stock include normalizing a zero tangent; read
-  on Linux, `reading_tangents`; Moonglow draws the same black on CI's
-  Direct3D 12 and Metal). (S, waits on a builder's machine)
+- **Other machines.** The original measurements used a Ryzen 9 9950X
+  with a Radeon RX 9070 XT and its integrated Radeon (two compute units,
+  the [performance audit](performance-audit.md) of November 1, 2026).
+  The December 19 [frame measurements](#frames-a-steady-144-a-second)
+  used a Ryzen 7 5800X3D and a Radeon RX 6950 XT. An Intel integrated
+  GPU, Direct3D 12's heaps on Windows and macOS still need measurements.
+  Seeing the game client's black normal map from a custom shader without
+  tangents on Windows and macOS also needs those machines. On Linux
+  `reading_tangents` showed the stock include normalizing a zero tangent.
+  Moonglow draws the same black on CI's Direct3D 12 and Metal.
+  (S, waits on a builder's machine)
 
 ## Frames (a steady 144 a second)
 
@@ -944,16 +945,16 @@ contribution itself states as not done or not checked.
     to it: `pick_adapter` repeats wgpu 30's order of adapter kinds and
     the app checks the surface. A later wgpu that orders otherwise is
     not followed by itself: look at it at the next wgpu bump. (S)
-  - **OpenGL is not offered, and is tried on one machine.** The
-    renderer draws on wgpu's OpenGL back end (`WGPU_BACKEND=gl`): its
-    93 picture tests pass on Mesa radeonsi, and the three causes of the
-    failures are guarded without OpenGL. What stays open: NVIDIA and
-    Intel drivers, Windows and GLES are untried (waiting on machines to
-    try them on); whether Options offers OpenGL among the backends in
-    the adapter pick, and the wording of the fallback message where it
-    is taken (the owner's decision); and anti-aliasing on OpenGL, which
-    draws one sample a pixel until wgpu-hal makes multisampled textures
-    there (waiting on wgpu). (S each)
+  - **OpenGL on other machines and in Options.** On December 19 the
+    renderer passed all 161 picture tests on Mesa radeonsi (OpenGL
+    and GLES), Mesa llvmpipe (core, compatibility and GLES) and RADV
+    (Vulkan). The [depth copy and readback](framebuffer-proposal.md)
+    and [2D reflections](shaders-proposal.md) cover the failures seen
+    here. Use `WGPU_BACKEND=gl` to try OpenGL. NVIDIA, Intel, Windows
+    and native mobile GLES still need their own machines. Whether to
+    offer OpenGL in Options and how to describe a fallback are the
+    owner's decisions. Anti-aliasing waits for multisampled textures
+    in wgpu-hal's OpenGL backend. (S each)
 
 ## Documentation
 

@@ -1005,8 +1005,8 @@ const FB_NAMES: [&str; 2] = ["texFBColor", "texFBDepth"];
 /// sampler, then the depth and its.
 const FB_BINDING: u32 = 7;
 
-/// The framebuffer's entries of group 1's layout: the colour filtered, the
-/// depth (`R32Float`) not.
+/// The framebuffer's entries of group 1's layout. Filter the color and
+/// read the depth at the nearest pixel (Depth32Float on GL, R32Float elsewhere).
 fn fb_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
         binding,

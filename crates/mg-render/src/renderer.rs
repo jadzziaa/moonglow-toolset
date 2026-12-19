@@ -72,7 +72,16 @@ pub(crate) const DEPTH_FIRST_BIAS: wgpu::DepthBiasState =
 /// Moonglow's own shaders, each as wgpu is given it: the frame's uniforms
 /// (`frame.wgsl`, [`FrameUniform`]'s fields, the one `Frame` of the three)
 /// and its own source.
-pub(crate) const LIT_WGSL: &str = concat!(include_str!("frame.wgsl"), include_str!("shader.wgsl"));
+pub(crate) const LIT_WGSL: &str = concat!(
+    "const SAMPLER_BIAS: bool = false;\n",
+    include_str!("frame.wgsl"),
+    include_str!("shader.wgsl")
+);
+pub(crate) const LIT_SOFTWARE_GL: &str = concat!(
+    "const SAMPLER_BIAS: bool = true;\n",
+    include_str!("frame.wgsl"),
+    include_str!("shader.wgsl")
+);
 pub(crate) const PARTICLE_WGSL: &str =
     concat!(include_str!("frame.wgsl"), include_str!("particle.wgsl"));
 pub(crate) const LINE_WGSL: &str = concat!(include_str!("frame.wgsl"), include_str!("line.wgsl"));
@@ -1453,7 +1462,9 @@ impl BuiltinPipelines {
     ) -> BuiltinPipelines {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("lit"),
-            source: wgpu::ShaderSource::Wgsl(LIT_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(
+                if crate::gpu::software_gl(device) { LIT_SOFTWARE_GL } else { LIT_WGSL }.into(),
+            ),
         });
         let uniform = |binding, dynamic| wgpu::BindGroupLayoutEntry {
             binding,

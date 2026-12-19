@@ -342,6 +342,49 @@ fn displace(
     return start - step * current;
 }
 
+struct Surface {
+    spec0: f32,
+    rough: f32,
+}
+
+fn env_bias(rough: f32) -> f32 {
+    return clamp(rough * 30.0 - 1.0, 0.0, 10.0);
+}
+
+fn specularity(uv: vec2<f32>, duv1: vec2<f32>, duv2: vec2<f32>,
+               env_mapped: bool, env_level: f32, watery: bool) -> Surface {
+    let spec_mapped = draws[this_draw].maps.y > 0.5;
+    let rough_mapped = draws[this_draw].maps.z > 0.5;
+    var spec0 = 0.04;
+    if (draws[this_draw].material.x > 0.0) {
+        spec0 = draws[this_draw].material.x;
+    } else if (spec_mapped) {
+        spec0 = textureSampleGrad(tex_spec, samp0, uv, duv1, duv2).r;
+    } else if (env_mapped) {
+        spec0 = mix(0.04, 0.98, min(env_level * 8.0, 1.0));
+    }
+    let env_rough = mix(0.55, 0.125, min(env_level * 2.5, 1.0));
+    var rough = 0.55;
+    if (draws[this_draw].material.y > 0.0) {
+        rough = draws[this_draw].material.y;
+    } else if (rough_mapped) {
+        rough = textureSampleGrad(tex_rough, samp0, uv, duv1, duv2).r;
+    } else if (spec_mapped) {
+        rough = mix(0.125, 0.55, (1.0 - spec0) * (1.0 - spec0));
+        if (env_mapped) {
+            rough = min(rough, env_rough);
+        }
+    } else if (env_mapped) {
+        rough = env_rough;
+    }
+    // (Water shines: smooth, and mirror enough to show the sky.)
+    if (watery) {
+        spec0 = max(spec0, 0.25);
+        rough = min(rough, 0.15);
+    }
+    return Surface(spec0, rough);
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var c = shade(in, front);
@@ -364,8 +407,6 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     let env_mapped = draws[this_draw].params.y > 0.5;
     let has_texture = draws[this_draw].params.z > 0.5;
     let normal_mapped = draws[this_draw].maps.x > 0.5;
-    let spec_mapped = draws[this_draw].maps.y > 0.5;
-    let rough_mapped = draws[this_draw].maps.z > 0.5;
     let height_mapped = draws[this_draw].maps.w > 0.5;
     let nm_variant = draws[this_draw].maps2.w > 0.5;
     let surface_n = normalize(select(-in.normal_view, in.normal_view, front));
@@ -444,27 +485,8 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     let ddir1 = dpdx(env_dir);
     let ddir2 = dpdy(env_dir);
 
-    // Every `discard` here is followed by a `return`: a discarded fragment
-    // that went on running (as WGSL has it, and as Metal's
-    // `discard_fragment` does) wrote its depth on Metal, so a see-through
-    // mesh's solid part hid what was behind the whole of it
-    // (`a_see_through_edge_does_not_hide_the_ground_behind_it`, on macOS).
-    // Nothing after takes a derivative, so nothing is lost by stopping.
-    var color = vec4<f32>(1.0, 1.0, 1.0, clamp(draws[this_draw].diffuse.a, 0.0, 1.0));
-    if (env_mapped && color.a <= draws[this_draw].params.x) {
-        discard;
-        return vec4<f32>(0.0);
-    }
-
-    // The sky fade: its colour times its texture, blended over the sky by
-    // the texture's alpha, as the client's `fst` draws it with the fog's
-    // colour as `globalColor` (`reading_sky_fade`: `skyblurpoly`'s band is
-    // white with its alpha falling off; its red, 1 there, made the band
-    // solid).
-    if (draws[this_draw].extra.z > 0.5) {
-        let t = textureSampleGrad(tex0, samp0, uv, duv1, duv2);
-        return vec4<f32>(draws[this_draw].diffuse.rgb * t.rgb, t.a);
-    }
+    let initial_alpha = clamp(draws[this_draw].diffuse.a, 0.0, 1.0);
+    var color = vec4<f32>(1.0, 1.0, 1.0, initial_alpha);
 
     // Base texture.
     var tex = vec4<f32>(1.0);
@@ -504,6 +526,42 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
         } else if (fx_colors) {
             color.a = color.a * in.color.a;
         }
+    }
+
+    let watery = draws[this_draw].water.z > 0.5;
+    // On software OpenGL, scaling explicit gradients gives a different
+    // reflection on normal maps than the game's implicit level with bias.
+    // Read it while all four fragments can still supply derivatives. Leave
+    // that work until after the alpha and lighting tests on other adapters.
+    var surface: Surface;
+    var reflection: vec3<f32>;
+    if (SAMPLER_BIAS) {
+        surface = specularity(uv, duv1, duv2, env_mapped, env_level, watery);
+        reflection = textureSampleBias(tex_env, samp_env, env_uv, env_bias(surface.rough)).rgb;
+    }
+
+    // Every `discard` here is followed by a `return`: a discarded fragment
+    // that went on running (as WGSL has it, and as Metal's
+    // `discard_fragment` does) wrote its depth on Metal, so a see-through
+    // mesh's solid part hid what was behind the whole of it
+    // (`a_see_through_edge_does_not_hide_the_ground_behind_it`, on macOS).
+    // Nothing after takes a derivative, so nothing is lost by stopping.
+    if (env_mapped && initial_alpha <= draws[this_draw].params.x) {
+        discard;
+        return vec4<f32>(0.0);
+    }
+
+    // The sky fade multiplies its color by its texture, blended over the sky by
+    // the texture's alpha, as the client's `fst` draws it with the fog's
+    // color as `globalColor` (`reading_sky_fade`: `skyblurpoly`'s band is
+    // white with its alpha falling off; its red, 1 there, made the band
+    // solid).
+    if (draws[this_draw].extra.z > 0.5) {
+        let t = textureSampleGrad(tex0, samp0, uv, duv1, duv2);
+        return vec4<f32>(draws[this_draw].diffuse.rgb * t.rgb, t.a);
+    }
+
+    if (!env_mapped) {
         if (!fx_mask && color.a <= draws[this_draw].params.x) {
             discard;
             return vec4<f32>(0.0);
@@ -553,7 +611,6 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     // Water: small waves crossing it tip its surface this way and that, so
     // what it reflects (the environment, the lights) moves over it. Waves
     // of Moonglow's own, standing in for Enhanced Edition's water shader.
-    let watery = draws[this_draw].water.z > 0.5;
     if (watery) {
         // Where the fragment is in the world: waves there run on from tile
         // to tile (by its texture coordinates, each tile had its own).
@@ -598,33 +655,11 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
 
     // Material values (SetupSpecularity).
     let albedo = color.rgb * draws[this_draw].diffuse.rgb;
-    var spec0 = 0.04;
-    if (draws[this_draw].material.x > 0.0) {
-        spec0 = draws[this_draw].material.x;
-    } else if (spec_mapped) {
-        spec0 = textureSampleGrad(tex_spec, samp0, uv, duv1, duv2).r;
-    } else if (env_mapped) {
-        spec0 = mix(0.04, 0.98, min(env_level * 8.0, 1.0));
+    if (!SAMPLER_BIAS) {
+        surface = specularity(uv, duv1, duv2, env_mapped, env_level, watery);
     }
-    let env_rough = mix(0.55, 0.125, min(env_level * 2.5, 1.0));
-    var rough = 0.55;
-    if (draws[this_draw].material.y > 0.0) {
-        rough = draws[this_draw].material.y;
-    } else if (rough_mapped) {
-        rough = textureSampleGrad(tex_rough, samp0, uv, duv1, duv2).r;
-    } else if (spec_mapped) {
-        rough = mix(0.125, 0.55, (1.0 - spec0) * (1.0 - spec0));
-        if (env_mapped) {
-            rough = min(rough, env_rough);
-        }
-    } else if (env_mapped) {
-        rough = env_rough;
-    }
-    // (Water shines: smooth, and mirror enough to show the sky.)
-    if (watery) {
-        spec0 = max(spec0, 0.25);
-        rough = min(rough, 0.15);
-    }
+    let spec0 = surface.spec0;
+    let rough = surface.rough;
     var metal = clamp(10.0 * spec0 - 0.4, 0.0, 1.0);
     if (draws[this_draw].material.z > 0.0) {
         metal = draws[this_draw].material.z;
@@ -720,10 +755,6 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
         specular = acc.specular * (r2 * 0.25) / (n_dot_v * (1.0 - k) + k);
     }
     let env_spec = mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough));
-    // The roughness's bias over the derivatives' level (a bias of b is the
-    // derivatives times 2^b); none for a cube map, whose bias the game
-    // clamps to 0.
-    let bias = exp2(clamp(rough * 30.0 - 1.0, 0.0, 10.0));
     var env_sample: vec3<f32>;
     if (draws[this_draw].extra.x > 0.5) {
         // Cube maps: the reflected view in world space.
@@ -734,8 +765,13 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
         let size = f32(textureDimensions(tex_env_cube).x);
         let level = cube_level(r, ddir1, ddir2, size);
         env_sample = lin(textureSampleLevel(tex_env_cube, samp_env, r, level).rgb);
+    } else if (SAMPLER_BIAS && !watery) {
+        env_sample = lin(reflection);
     } else {
+        // Water tips the normal after discards. Use the still surface's
+        // derivatives there too. A bias of b scales them by 2^b.
         let at = env_coords(n, in.pos_view);
+        let bias = exp2(env_bias(rough));
         env_sample = lin(textureSampleGrad(tex_env, samp_env, at, denv1 * bias, denv2 * bias).rgb);
     }
     specular = specular + (ambient + diffuse) * env_sample * ao * env_spec;

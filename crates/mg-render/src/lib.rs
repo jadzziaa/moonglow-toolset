@@ -55,6 +55,7 @@ pub use renderer::{
 pub fn wgsl_sources() -> Vec<(String, String)> {
     let mut out = vec![
         ("shader".to_string(), renderer::LIT_WGSL.to_string()),
+        ("shader_software_gl".into(), renderer::LIT_SOFTWARE_GL.into()),
         ("particle".into(), renderer::PARTICLE_WGSL.into()),
         ("line".into(), renderer::LINE_WGSL.into()),
         ("shadow_cast".into(), shadow::CAST.into()),
@@ -62,9 +63,11 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
         ("present".into(), present::draw_source(wgpu::TextureFormat::Bgra8Unorm)),
         ("present_srgb".into(), present::draw_source(wgpu::TextureFormat::Bgra8UnormSrgb)),
     ];
+    out.push(("watch_gl".into(), watch::source(1, true)));
+    out.push(("framebuffer_gl".into(), framebuffer::source(1, true)));
     for samples in SAMPLE_COUNTS {
-        out.push((format!("framebuffer_{samples}"), framebuffer::source(samples)));
-        out.push((format!("watch_{samples}"), watch::source(samples)));
+        out.push((format!("framebuffer_{samples}"), framebuffer::source(samples, false)));
+        out.push((format!("watch_{samples}"), watch::source(samples, false)));
         out.push((format!("shadow_volume_depth_{samples}"), volume::copy_source(samples)));
         for lights in [false, true] {
             for stencil in [false, true] {

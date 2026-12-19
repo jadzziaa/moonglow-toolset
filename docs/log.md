@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Recorded the [OpenGL depth targets and picture readback](framebuffer-proposal.md), the [reflection check](shaders-proposal.md) and the [drivers left to check](deferred.md).
+
 * Clarified the [plugin memory limits](manual/17-plugin-api.md#limits) and [row edits](plugins/CHANGES.md#017). Explained [mixed lists and script constants](manual/03-modules.md#a-tables-description). Recorded the remaining choice of limit in [Deferred](deferred.md).
 
 * Checked [creature statistics](deferred.md) against the engine and Aurora. The editor now has a test that opening a level 30 wizard’s Statistics keeps all 20 base hit points and leaves the blueprint unchanged.

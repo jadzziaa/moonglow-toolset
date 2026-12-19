@@ -455,14 +455,19 @@ fn emitters_render() {
     let rm = mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
     let dir = mg_testkit::scratch_dir("render-particles");
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
-    // The tile's bolts are 0.2 m strips with a thin line in them, seen from
-    // across the whole tile: a few pixels.
     for (name, min_changed) in [("plc_i05", 500), ("tsw01_a03_01", 20)] {
         let Ok(data) = rm.get_named(name, mg_core::ResType::MDL) else { continue };
         let model = Arc::new(Model::read(&data).unwrap());
         let gm = Arc::new(GpuModel::new(&gpu, model.clone()));
-        let mut camera = framing(&gm);
-        camera.eye = camera.target + (camera.eye - camera.target) * 1.6;
+        let camera = if name == "tsw01_a03_01" {
+            // Face the bolts in the northeast recess. From across the tile
+            // the pillar hides all but a few pixels at one sample per pixel.
+            Camera::orbit(Vec3::new(3.3, 3.3, 1.1), 4.5, 30f32.to_radians(), 10f32.to_radians())
+        } else {
+            let mut camera = framing(&gm);
+            camera.eye = camera.target + (camera.eye - camera.target) * 1.6;
+            camera
+        };
         let mut p = mg_render::particles::Particles::new(&model);
         for _ in 0..30 {
             p.update(&model, None, 0.0, 0.1, &gm.rest, Mat4::IDENTITY);
@@ -6317,7 +6322,9 @@ fn a_see_through_mesh_is_drawn_in_two_parts_by_its_programs() {
             Instance::new(model("ground"), at(Vec3::new(0.0, -5.5, 0.5), 6.0)),
         ];
         if plant {
-            instances.push(Instance::new(model("plant"), at(plant_at, 0.5)));
+            // Keep the center sample inside the opaque texels even with
+            // anisotropic filtering at this angle.
+            instances.push(Instance::new(model("plant"), at(plant_at, 1.0)));
         }
         let scene = Scene {
             instances,
@@ -11386,6 +11393,47 @@ fn the_startup_check_passes_and_fails_where_nothing_is_drawn() {
     assert!(opened.is_ok(), "{:?}", opened.err());
 }
 
+/// The watch tells the last depth before the far plane from the plane
+/// itself, including on GL where it copies the four floats as bits.
+#[test]
+fn the_watch_distinguishes_the_last_depth_before_the_far_plane() {
+    use mg_render::watch::{COLUMNS, Expected, ROWS, Sampler};
+    let Some(gpu) = gpu() else { return };
+    let targets = mg_render::Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1, COLUMNS, ROWS);
+    let mut sampler = Sampler::new(&gpu, 1);
+    for depth in [1.0_f32, 0.0, 1.0_f32.next_down(), 1.0] {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("watch at a known depth"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &targets.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(depth),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        }));
+        gpu.submit([encoder.finish()]);
+        let n = (COLUMNS * ROWS) as usize;
+        sampler.look(&gpu, &targets, Expected(vec![true; n]), 0.0);
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let read = sampler.take(&gpu).unwrap();
+        assert_eq!(read.counted(), (n, if depth < 1.0 { n } else { 0 }), "{depth}");
+        assert_eq!(read.colors, vec![[1.0, 0.0, 1.0]; n]);
+    }
+}
+
 /// The watch's look at a target's depth (four samples a pixel, as the area
 /// view's): the points of a ground seen are drawn, the sky's are not, and
 /// the expectation of the same camera says the same points; with the
@@ -11497,25 +11545,59 @@ fn the_watch_reads_what_the_gpu_drew_where_it_was_expected() {
     assert!(!sampler.busy() && !sampler.give_up(&gpu, 1e6), "none under way");
 }
 
-/// Moonglow's own shaders (each WGSL source the renderer makes, at one
-/// sample a pixel and the area view's four) written in HLSL as wgpu's
-/// Direct3D 12 backend writes them for FXC (shader model 5.1, its binding
-/// map), every entry point, a vertex stage with each fragment stage of
-/// its module: what naga can't write, Direct3D 12 can't draw, and this
-/// shows on every platform. Where `MOONGLOW_D3DCOMPILER` names Microsoft's
-/// `d3dcompiler_47.dll`, FXC compiles them too, under Wine
-/// (`tools/dx12/fxc.sh`). In `target/test-output/hlsl/own/`.
+/// Write every entry point as Direct3D 12 does, including a vertex stage
+/// with each fragment stage it can be paired with. Check both FXC's 5.1
+/// and the shader models wgpu can give DXC. When the compilers are at
+/// hand, also compile the result under Wine, checking the signatures on
+/// the DXC objects as we do for the game's shaders.
 #[test]
 fn moonglow_s_own_shaders_are_written_in_hlsl_as_direct3d_12_writes_them() {
     use mg_testkit::hlsl;
+    use naga::back::hlsl::ShaderModel;
+
+    let mut models = vec![ShaderModel::V5_1];
+    models.extend_from_slice(hlsl::DXC_SHADER_MODELS);
+    for model in models {
+        let fxc = model == ShaderModel::V5_1;
+        let name = if fxc { "FXC" } else { "DXC" };
+        let version = model.to_str();
+        let root = if fxc { "hlsl/own".into() } else { format!("hlsl/own/dxc-{version}") };
+        let dir = mg_testkit::output_dir(&root);
+        let written = own_hlsl(&dir, model);
+        let compiler = if fxc { hlsl::d3dcompiler() } else { hlsl::dxc_dir() };
+        let Some(compiler) = compiler else {
+            eprintln!("{name} unavailable, {version} written only");
+            continue;
+        };
+        let compiled = if fxc {
+            hlsl::fxc(&compiler, &dir, &written)
+        } else {
+            hlsl::dxc(&compiler, &dir, &written)
+        }
+        .unwrap();
+        assert_eq!(compiled.len(), written.len());
+        let failed: Vec<String> = compiled
+            .iter()
+            .filter(|c| !c.ok)
+            .map(|c| format!("{}: {}", c.file.display(), c.message))
+            .collect();
+        assert!(failed.is_empty(), "{name} at {version} failed: {failed:#?}");
+        eprintln!("{name} at {version}: {} of {} compiled", compiled.len(), written.len());
+    }
+}
+
+fn own_hlsl(
+    dir: &std::path::Path,
+    model: naga::back::hlsl::ShaderModel,
+) -> Vec<(std::path::PathBuf, String, String)> {
+    use mg_testkit::hlsl;
     use naga::ShaderStage;
-    let dir = mg_testkit::output_dir("hlsl/own");
     let mut failures = Vec::new();
     let mut written = Vec::new();
     for (name, source) in mg_render::wgsl_sources() {
         let module =
             naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let options = hlsl::options(&hlsl::groups_of(&module));
+        let options = hlsl::options_at(&hlsl::groups_of(&module), model);
         let entries: Vec<(ShaderStage, String)> =
             module.entry_points.iter().map(|e| (e.stage, e.name.clone())).collect();
         let fragments: Vec<&String> =
@@ -11538,7 +11620,7 @@ fn moonglow_s_own_shaders_are_written_in_hlsl_as_direct3d_12_writes_them() {
                     Ok((text, ep)) => {
                         let file = dir.join(format!("{label}.hlsl"));
                         std::fs::write(&file, text).unwrap();
-                        written.push((file, ep, hlsl::profile(*stage).to_string()));
+                        written.push((file, ep, hlsl::profile_at(*stage, model)));
                     }
                     Err(e) => failures.push(format!("{label}: {e}")),
                 }
@@ -11548,20 +11630,7 @@ fn moonglow_s_own_shaders_are_written_in_hlsl_as_direct3d_12_writes_them() {
     assert!(failures.is_empty(), "not written in HLSL: {failures:#?}");
     assert!(written.len() >= 20, "{} written", written.len());
     eprintln!("{} stages written in HLSL, in {}", written.len(), dir.display());
-    let Some(dll) = hlsl::d3dcompiler() else {
-        eprintln!("not compiled: MOONGLOW_D3DCOMPILER names no d3dcompiler_47.dll");
-        return;
-    };
-    let compiled = hlsl::fxc(&dll, &dir, &written).unwrap();
-    for c in &compiled {
-        eprintln!("{} {} ms {}", if c.ok { "OK  " } else { "FAIL" }, c.ms, c.file.display());
-    }
-    let failed: Vec<String> = compiled
-        .iter()
-        .filter(|c| !c.ok)
-        .map(|c| format!("{}: {}", c.file.display(), c.message))
-        .collect();
-    assert!(failed.is_empty(), "FXC failed: {failed:#?}");
+    written
 }
 
 /// Moonglow's own shaders (each WGSL source the renderer makes, at one

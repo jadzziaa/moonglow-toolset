@@ -4,7 +4,7 @@ title: "Renderer on wgpu's OpenGL back end: three causes and their guards"
 description: "Why mg-render failed 37-40 of its 93 picture tests on WGPU_BACKEND=gl and what keeps each cause out (depth read as float, std430 storage, one sample on GL via Gpu::samples), and why mg-ui's tests' device needs graphics_setup's limits on GL."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-19T14:36:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:35:38Z }
 touches: ["crates/mg-render/src/gpu.rs:samples", "crates/mg-render/src/framebuffer.rs:DEPTH_READ", crates/mg-shader/src/layout.rs, "crates/mg-shader/src/link.rs:split_module", "crates/mg-render/tests/render.rs:moonglow_s_own_shaders_are_written_in_glsl_as_opengl_writes_them", "crates/mg-ui/src/lib.rs:graphics_setup"]
 asks:
   - Why does the renderer draw black or nothing on OpenGL?
@@ -12,10 +12,12 @@ asks:
   - Why are draw values padded to 16 bytes in split_uniforms?
   - Why do the shaders bind depth as float instead of texture_depth_2d?
   - Why do mg-ui tests panic with too many StorageBuffers in VERTEX on GL?
-fingerprint: v2-8205941671ee9e4c
+fingerprint: v3-07b5743456a5cc70.cd0282246527017f.a01c458590cfd52a.b1dc4887a450e84b.86f587f3c6a19869/dd621f1d1e8cc7f3/532d054e78c2b338.5498f4bd734579c1.dca4d34e58ef280f
 created: 2026-11-19
 author: augustaugur
 ---
+Rechecked December 19, 2026. A core GL context can omit the color_buffer_float extension even where the API has floating point targets. wgpu-hal 30 then omits R32Float and Rgba32Float render attachments. Use Depth32Float for the framebuffer copy and Rgba32Uint for the watch on all GL contexts. The watch writes the four floats by bit pattern. Clear with the bits of 1.0 too, since clearing to integer 1 would count a missing draw as nearer than the far plane. All 161 renderer tests and eight texture tests passed on Radeon GL and GLES, llvmpipe core, compatibility and GLES, and RADV Vulkan. See also the software GL readback note.
+
 Measured 2026-11-19 on Mesa radeonsi (iGPU, the one EGL gives), wgpu/naga 30.0.1. Finding: moonglow-client docs/research/opengl-fallback.md.
 
 1. Depth read by textureLoad: naga's GLSL writer makes a depth texture a shadow sampler and refuses texelFetch ("WGSL `textureLoad` from depth textures is not supported in GLSL"). The four readers (framebuffer copies, shadow darkening, volume depth copy, watch) declare `framebuffer::depth_read_type` and bind `framebuffer::DEPTH_READ` (float, not filterable). Shadow maps keep texture_depth_2d: they are sampled with comparison, which GLSL has. Guard: render.rs writes every `wgsl_sources()` module in GLSL (no GPU needed).

@@ -296,10 +296,6 @@ impl Watch {
     }
 }
 
-/// The look's format: the depth, and the picture's colour (as drawn,
-/// resolved) at each point.
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-
 /// Looks are waited for ([`wait_for_looks`]).
 static WAIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -315,16 +311,18 @@ pub fn wait_for_looks(on: bool) {
 /// How long a look may wait for the GPU before it is given up, seconds.
 pub const LOST: f64 = 5.0;
 
-pub(crate) fn source(samples: u32) -> String {
+pub(crate) fn source(samples: u32, integer: bool) -> String {
+    let scalar = if integer { "u32" } else { "f32" };
     let depth = crate::framebuffer::depth_read_type(samples);
     let vs = crate::framebuffer::FULLSCREEN_VS;
     format!(
         "@group(0) @binding(0) var depth: {depth};
 @group(0) @binding(1) var color: texture_2d<f32>;
-{vs}@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+{vs}@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<{scalar}> {{
     let size = vec2<f32>(textureDimensions(depth));
     let at = vec2<i32>(p.xy / vec2<f32>({COLUMNS}.0, {ROWS}.0) * size);
-    return vec4<f32>(textureLoad(depth, at, 0).x, textureLoad(color, at, 0).rgb);
+    let value = vec4<f32>(textureLoad(depth, at, 0).x, textureLoad(color, at, 0).rgb);
+    return bitcast<vec4<{scalar}>>(value);
 }}
 "
     )
@@ -415,15 +413,36 @@ pub struct Sampler {
     pending: Option<Pending>,
 }
 
+/// A point the draw misses must read as far away. The first channel
+/// holds the depth and the other three hold the color. On GL all four
+/// hold the bits of the floats, even when only the clear reached them.
+fn grid_clear(format: wgpu::TextureFormat) -> wgpu::Color {
+    if format == wgpu::TextureFormat::Rgba32Uint {
+        let one = f64::from(1.0_f32.to_bits());
+        wgpu::Color { r: one, g: one, b: one, a: one }
+    } else {
+        wgpu::Color::WHITE
+    }
+}
+
 impl Sampler {
     /// For targets of `samples` samples a pixel, as the device gives
     /// them ([`Gpu::samples`]: one on OpenGL).
     pub fn new(gpu: &Gpu, samples: u32) -> Sampler {
         let samples = gpu.samples(samples);
         let device = &gpu.device;
+        // wgpu may omit RGBA32Float as a render target on GL. Write the
+        // four floats' bits to integer channels there. Readback needs
+        // the same bytes, especially at the far end of the depth range.
+        let integer = device.adapter_info().backend == wgpu::Backend::Gl;
+        let format = if integer {
+            wgpu::TextureFormat::Rgba32Uint
+        } else {
+            wgpu::TextureFormat::Rgba32Float
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("watch"),
-            source: wgpu::ShaderSource::Wgsl(source(samples).into()),
+            source: wgpu::ShaderSource::Wgsl(source(samples, integer).into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("watch"),
@@ -468,7 +487,7 @@ impl Sampler {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(FORMAT.into())],
+                targets: &[Some(format.into())],
             }),
             primitive: Default::default(),
             depth_stencil: None,
@@ -482,7 +501,7 @@ impl Sampler {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -534,7 +553,7 @@ impl Sampler {
                     view: &self.grid,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        load: wgpu::LoadOp::Clear(grid_clear(self.texture.format())),
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -620,6 +639,20 @@ mod tests {
     use super::*;
 
     const GRID: usize = (COLUMNS * ROWS) as usize;
+
+    #[test]
+    fn a_point_missed_by_the_watch_draw_reads_as_the_far_plane() {
+        for format in [wgpu::TextureFormat::Rgba32Uint, wgpu::TextureFormat::Rgba32Float] {
+            let clear = grid_clear(format);
+            for channel in [clear.r, clear.g, clear.b, clear.a] {
+                let value = match format {
+                    wgpu::TextureFormat::Rgba32Uint => f32::from_bits(channel as u32),
+                    _ => channel as f32,
+                };
+                assert_eq!(value, 1.0);
+            }
+        }
+    }
 
     fn look(expected: usize, drawn: usize, at: f64) -> Observation {
         Observation { expected, drawn, ready: true, at, ..Default::default() }
