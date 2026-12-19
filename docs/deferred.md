@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:44:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:17:04Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -647,9 +647,10 @@ Nothing open.
   30 on Statistics, and its challenge rating counts 30). Moonglow keeps
   the stored hit points and rates them as Build does, so such a creature
   can rate one lower in Moonglow's Creature Properties than in Aurora's.
-  Deferred for its unintended consequences: a form that changes the file
-  as it opens marks the blueprint changed and rewrites a field the
-  builder did not touch. Doing it waits on the owner's word.
+  The editor test opens Statistics on this wizard and checks every
+  field, the Undo history and the saved state. Raising the number on
+  open would mark the blueprint changed and rewrite a field the builder
+  left alone. That change waits on the owner's word.
   ([the note](research/notes_creature_cr.md#what-creature-properties-shows),
   the epic undead report, 2026-12-04)
 
