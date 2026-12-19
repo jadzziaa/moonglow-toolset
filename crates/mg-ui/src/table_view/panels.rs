@@ -582,6 +582,24 @@ fn cell_body(
             false => commit = true,
         }
     }
+    // Keep the fault and any unambiguous correction next to Value.
+    // A long list of choices can extend well below the fold.
+    let mut here = super::row_faults(faults, row).iter().filter(|f| f.column == column);
+    if let Some(f) = here.next() {
+        said(ui, &f.message, t.error);
+        // Until a draft is committed, the fault describes the old text.
+        let typed = doc.cell_typed.as_ref().is_some_and(|c| c.cell == (row, column));
+        if !typed
+            && here.next().is_none()
+            && let Some((v, d)) = value.as_deref().zip(described)
+            && let Some(fix) = d.kind.name_fix(v)
+        {
+            let button = mg_uikit::KitButton::new(None, format!("Set to {fix}"));
+            if ui.add(button).on_hover_text("Replace the name with its value").clicked() {
+                set = Some(Some(fix));
+            }
+        }
+    }
     // The value's name, by its column's kind.
     let doc = &app.tables[at];
     let files = doc.described.as_ref();
@@ -720,9 +738,6 @@ fn cell_body(
     }
     if let Some(n) = described.and_then(|d| d.note.as_deref()) {
         note(ui, n);
-    }
-    if let Some(f) = super::row_faults(faults, row).iter().find(|f| f.column == column) {
-        said(ui, &f.message, t.error);
     }
     if let Some(text) = new_line {
         let line =

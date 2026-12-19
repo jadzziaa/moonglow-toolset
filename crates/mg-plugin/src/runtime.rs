@@ -1589,7 +1589,7 @@ fn api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
     }
     let held = sh.budget_held.clone();
     mg.set("image", lua.create_function(move |lua, args| crate::files::image(lua, &held, args))?)?;
-    mg.set("twoda", crate::tables::twoda_api(lua, &sh.budget_held, sh.game.clone())?)?;
+    mg.set("twoda", crate::tables::twoda_api(lua, &sh.budget_held, sh)?)?;
     mg.set("tlk", crate::tables::tlk_api(lua, &sh.budget_held)?)?;
     mg.set("vars", vars_api(lua, sh)?)?;
     mg.set("nwsync", nwsync_api(lua, sh)?)?;

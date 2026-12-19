@@ -614,6 +614,22 @@ fn same(cell: &str, value: &str) -> bool {
     }
 }
 
+/// The entry `name` names: the one spelled so, else, its ASCII case aside,
+/// the first of those that have it where all of them have one value. None
+/// for no entry, and for names of different values (`Fire` and `FIRE` are
+/// two, and `fire` is neither's).
+fn entry_named<'e>(entries: &'e [Entry], name: &str) -> Option<&'e Entry> {
+    let pick = |is: &dyn Fn(&Entry) -> bool| {
+        let mut found = entries.iter().filter(|e| is(e));
+        let first = found.next()?;
+        found.all(|e| same(&e.value, &first.value)).then_some(first)
+    };
+    if name.is_empty() || whole(name).is_some() || name.parse::<f64>().is_ok() {
+        return None;
+    }
+    pick(&|e| e.name == name).or_else(|| pick(&|e| e.name.eq_ignore_ascii_case(name)))
+}
+
 impl Kind {
     /// The entries of a list or of flags.
     pub fn entries(&self) -> &[Entry] {
@@ -677,6 +693,33 @@ impl Kind {
             Some(width) => Some(format!("0x{bits:0width$X}")),
             None => Some(bits.to_string()),
         }
+    }
+
+    /// The value a cell holds a name in place of, where that is all that is
+    /// wrong with it: a list's name (that of an entry, its case aside where
+    /// no other entry of another value has it) or the names of flags
+    /// joined by `|` (each one flag, none of them zero), as the column writes
+    /// its values (`flags_cell`). `None` for a cell that is not wrong, for any
+    /// number (a float too), for a list of values of the builder's own, for
+    /// a name the column lacks or two entries of different values share, and
+    /// where the value would leave the cell wrong.
+    pub fn name_fix(&self, cell: &str) -> Option<String> {
+        if !matches!(self, Kind::List { other: false, .. } | Kind::Flags { .. }) {
+            return None;
+        }
+        cell_fault(self, cell, None, TalkTables::default())?;
+        let fix = match self {
+            Kind::Flags { entries } => {
+                let mut bits = 0;
+                for part in cell.split('|') {
+                    let flag = entry_named(entries, part.trim())?;
+                    bits |= whole(&flag.value).filter(|v| *v != 0)?;
+                }
+                self.flags_cell(bits, Some(cell))?
+            }
+            _ => entry_named(self.entries(), cell.trim())?.value.clone(),
+        };
+        cell_fault(self, &fix, None, TalkTables::default()).is_none().then_some(fix)
     }
 
     /// In a few words, for a column's tip.
@@ -1556,5 +1599,210 @@ require = "Cures"
         assert!(d.notes.is_empty(), "{:?}", d.notes);
         let ref_kind = d.columns.iter().find(|(n, _)| n == "Ref").map(|(_, c)| &c.kind);
         assert_eq!(ref_kind, Some(&Kind::Row("cls_feat".into())));
+    }
+
+    fn entries(pairs: &[(&str, &str)]) -> Vec<Entry> {
+        pairs.iter().map(|(n, v)| Entry { name: n.to_string(), value: v.to_string() }).collect()
+    }
+
+    fn list(pairs: &[(&str, &str)]) -> Kind {
+        Kind::List { entries: entries(pairs), other: false }
+    }
+
+    fn flags(pairs: &[(&str, &str)]) -> Kind {
+        Kind::Flags { entries: entries(pairs) }
+    }
+
+    /// What `name_fix` offers for each cell, and that what it offers clears
+    /// the fault it was offered for.
+    #[track_caller]
+    fn offered(kind: &Kind, cells: &[(&str, Option<&str>)]) {
+        for (cell, want) in cells {
+            let got = kind.name_fix(cell);
+            assert_eq!(got.as_deref(), *want, "{cell:?}");
+            if let Some(fix) = got {
+                assert!(cell_fault(kind, cell, None, TalkTables::default()).is_some(), "{cell:?}");
+                assert_eq!(cell_fault(kind, &fix, None, TalkTables::default()), None, "{fix:?}");
+            }
+        }
+    }
+
+    /// A list's cell that holds a name in place of its value (the Cell
+    /// panel's "Set to 1"): the value as the list writes it, for a name
+    /// spelled so, or whatever its ASCII case where the list has one value
+    /// for it.
+    #[test]
+    fn a_list_s_name_is_offered_its_value() {
+        let k = list(&[("Sphere", "0"), ("Cone", "1"), ("Cube", "0x02")]);
+        offered(
+            &k,
+            &[
+                ("Cone", Some("1")),
+                ("Cube", Some("0x02")),
+                ("  Cone ", Some("1")),
+                ("cone", Some("1")),
+                ("CUBE", Some("0x02")),
+                ("sPhErE", Some("0")),
+            ],
+        );
+        // A name the list lacks, an empty cell, a list with nothing in it.
+        offered(
+            &k,
+            &[("Nope", None), ("Con", None), ("Cone Cube", None), ("", None), ("  ", None)],
+        );
+        offered(&list(&[]), &[("Cone", None)]);
+        // A value the list has is no fault: nothing to fix.
+        offered(&k, &[("1", None), ("0x01", None), ("0X02", None)]);
+        // (A text value: the name offers it; the value as the cell has it
+        // is right already.)
+        offered(
+            &list(&[("Hot", "Fire")]),
+            &[("hot", Some("Fire")), ("Fire", None), ("FIRE", None)],
+        );
+    }
+
+    /// Two spellings of a name that differ only in case are two values:
+    /// the one written exactly is meant, and a third is not guessed; where
+    /// both come to one value, either is it.
+    #[test]
+    fn a_name_two_cases_of_which_differ_is_not_guessed() {
+        let k = list(&[("Fire", "3"), ("FIRE", "4"), ("Wall", "5"), ("WALL", "0x05")]);
+        offered(
+            &k,
+            &[
+                ("Fire", Some("3")),
+                ("FIRE", Some("4")),
+                ("fire", None),
+                ("fIRE", None),
+                ("Wall", Some("5")),
+                ("WALL", Some("0x05")),
+                // (Both are 5: the first's text.)
+                ("wall", Some("5")),
+            ],
+        );
+        let k = flags(&[("Fire", "1"), ("FIRE", "2"), ("Red", "4")]);
+        offered(&k, &[("Fire", Some("1")), ("FIRE | red", Some("6")), ("fire | Red", None)]);
+    }
+
+    /// No number is a name: a cell of one, a float or a number beyond the
+    /// list is the builder's to correct; a list that takes values of the
+    /// builder's own has no fault to fix.
+    #[test]
+    fn a_number_is_never_replaced_by_a_name() {
+        let k = list(&[("Sphere", "0"), ("Cone", "1"), ("Small", "1.67")]);
+        offered(
+            &k,
+            &[
+                ("7", None),
+                ("-1", None),
+                ("0x7", None),
+                ("1.5", None),
+                ("1e3", None),
+                ("2.0", None),
+            ],
+        );
+        let k = Kind::List { entries: entries(&[("Cone", "1")]), other: true };
+        offered(&k, &[("Cone", None), ("cone", None), ("Anything", None)]);
+        // The other kinds have no name to put by a value.
+        let (int, row) = (Kind::Int { min: Some(0), max: Some(4) }, Kind::Row("classes".into()));
+        offered(&int, &[("Two", None), ("9", None)]);
+        offered(&row, &[("Two", None)]);
+        offered(&Kind::Text, &[("Two", None)]);
+    }
+
+    /// Flags written by their names (`Red | Blue`): each part a flag of the
+    /// column, the cell the flags together, as the cell's own way of
+    /// writing them.
+    #[test]
+    fn flags_named_are_offered_as_their_bits_together() {
+        // A numeric-looking name is ambiguous even between two other names.
+        offered(
+            &flags(&[("Red", "1"), ("4", "2"), ("3.0", "8")]),
+            &[("Red | 4", None), ("Red | 3.0", None)],
+        );
+        let k = flags(&[
+            ("None", "0"),
+            ("Red", "0x01"),
+            ("Green", "0x02"),
+            ("Blue", "0x04"),
+            ("Both", "0x03"),
+        ]);
+        offered(
+            &k,
+            &[
+                ("Red | Blue", Some("0x05")),
+                ("Red|Blue", Some("0x05")),
+                ("red | BLUE", Some("0x05")),
+                (" Green ", Some("0x02")),
+                ("Blue | Red", Some("0x05")),
+                ("Red | Red", Some("0x01")),
+                ("Red | Both", Some("0x03")),
+                ("Red|Green|Blue", Some("0x07")),
+            ],
+        );
+        // A part that is no flag, an empty part, no part; zero, as a part
+        // or alone (an empty cell is not the fix of a fault); a number.
+        offered(
+            &k,
+            &[
+                ("Red | Purple", None),
+                ("Red |", None),
+                ("| Red", None),
+                ("Red || Blue", None),
+                ("Purple", None),
+                ("None", None),
+                ("Red | None", None),
+                ("", None),
+                ("5", None),
+                ("0x5", None),
+                ("0x18", None),
+                ("Red | 4", None),
+            ],
+        );
+    }
+
+    /// The sum is written as the column's flags are: hexadecimal as wide as
+    /// the widest of them, else decimal; the highest bit is a bit.
+    #[test]
+    fn flags_named_are_written_as_the_column_writes_them() {
+        let wide = flags(&[("Red", "0x0001"), ("Green", "0x0002"), ("Top", "0x80000000")]);
+        offered(
+            &wide,
+            &[
+                ("Red | Green", Some("0x00000003")),
+                ("Top | Red", Some("0x80000001")),
+                ("Top", Some("0x80000000")),
+            ],
+        );
+        let plain = flags(&[("Red", "1"), ("Green", "2")]);
+        offered(&plain, &[("Red | Green", Some("3")), ("green", Some("2"))]);
+        let mixed = flags(&[("Red", "0x1"), ("Green", "2"), ("Blue", "0x0004")]);
+        offered(&mixed, &[("Red | Green", Some("0x0003"))]);
+    }
+
+    /// A description's own fault is cleared by what it offers, in the table
+    /// as `Description::faults` reads it.
+    #[test]
+    fn what_a_name_is_offered_is_no_fault_in_the_table() {
+        let d = Description::parse(DESCRIPTION, &script).unwrap();
+        let mut t = table("  Shape\n0 cone\n1 Cube\n2 nope\n");
+        let rows_of = |_: &str| -> Option<usize> { None };
+        let faults = |t: &TwoDa| d.faults(t, &rows_of, TalkTables::default());
+        let kind = &d.column("Shape").unwrap().kind;
+        let found = faults(&t);
+        assert_eq!(
+            found.iter().map(|f| (f.row, f.column)).collect::<Vec<_>>(),
+            [(0, 0), (1, 0), (2, 0)]
+        );
+        let fixes: Vec<Option<String>> =
+            found.iter().map(|f| kind.name_fix(t.cell(f.row, f.column).unwrap())).collect();
+        assert_eq!(fixes, [Some("1".to_string()), Some("0x02".to_string()), None]);
+        for (f, fix) in found.iter().zip(fixes) {
+            if let Some(fix) = fix {
+                t.set(f.row, f.column, Some(fix)).unwrap();
+            }
+        }
+        let left: Vec<_> = faults(&t).iter().map(|f| (f.row, f.column)).collect();
+        assert_eq!(left, [(2, 0)]);
     }
 }

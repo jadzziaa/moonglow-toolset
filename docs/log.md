@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Added** one-step corrections for list and flag names entered in place of values in the [2DA editor](manual/03-modules.md). In [plugin API 0.16](manual/17-plugin-api.md), a plugin can ask `d:faults(t, nil, true)` to check string references against the talk tables the job started with. Earlier calls keep their behavior.
+
 * **Fixed** duplicate reads and uploads when several materials use the same picture. In the GPU test, ten materials and the picture itself used one read and one texture. Separate copies used eleven times the texture memory for the same pixels. A material keeps its own sort order.
 
 * **Fixed** resource recordings for talk tables, language choices and reads of particular layers. Search and Verify report the same dependencies with cold and warm caches. Tests include a changed lower hak, a missing table, a cached shader and a loaded talk table edited in place.

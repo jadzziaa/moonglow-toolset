@@ -7,11 +7,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mg_2da::TwoDa;
-use mg_module::doctor::ColumnKind;
+use mg_module::Module;
+use mg_module::doctor::{ColumnKind, TalkTables};
 use mg_tlk::{Tlk, TlkEntry};
 use mlua::{Lua, ObjectLike, Table, Value as LuaValue};
 
-use crate::runtime::{Budget, codepage, fail};
+use crate::runtime::{Budget, Shared, codepage, fail};
 
 type This = LuaValue;
 
@@ -168,14 +169,11 @@ pub(crate) fn twoda(
     Ok(out)
 }
 
-/// `mg.twoda`: tables made and read; `game`, the job's game data, by
-/// which `kinds` knows a table by the column that names it too.
-pub(crate) fn twoda_api(
-    lua: &Lua,
-    held: &Rc<Budget>,
-    game: Option<Arc<mg_rules::GameData>>,
-) -> mlua::Result<Table> {
+/// `mg.twoda`: tables made and read; `sh`, the job, whose game data lets
+/// `kinds` know a table by the column that names it too.
+pub(crate) fn twoda_api(lua: &Lua, held: &Rc<Budget>, sh: &Rc<Shared>) -> mlua::Result<Table> {
     let api = lua.create_table()?;
+    let game = sh.game.clone();
     let h = held.clone();
     api.set(
         "parse",
@@ -223,14 +221,38 @@ pub(crate) fn twoda_api(
             Ok(out)
         })?,
     )?;
-    api.set("describe", lua.create_function(describe)?)?;
+    // A job can replace module.ifo, but its game still has the original
+    // talk tables. Hold the matching IFO without copying or parsing it.
+    let info = sh.ws.borrow().module.shared(&Module::info_key()).cloned();
+    let game = sh.game.clone();
+    let counts = std::cell::OnceCell::new();
+    let tables = Rc::new(move || {
+        *counts.get_or_init(|| {
+            let mut original = Module::new();
+            if let Some(bytes) = &info {
+                original.set(Module::info_key(), bytes.clone());
+            }
+            talk_tables(&original, game.as_deref())
+        })
+    });
+    api.set(
+        "describe",
+        lua.create_function(move |lua, args: (String, Option<Table>)| {
+            describe(lua, tables.clone(), args)
+        })?,
+    )?;
     Ok(api)
 }
 
 /// `mg.twoda.describe(text, scripts)`: a table's description
 /// ([`mg_module::table_desc`]) read from its file's text; `scripts` gives
-/// the sources of the scripts whose constants it names, by name.
-fn describe(lua: &Lua, (text, scripts): (String, Option<Table>)) -> mlua::Result<Table> {
+/// the sources of the scripts whose constants it names, by name. Ask for
+/// the job's talk table counts only on the first explicit string check.
+fn describe(
+    lua: &Lua,
+    tables: Rc<dyn Fn() -> TalkTables>,
+    (text, scripts): (String, Option<Table>),
+) -> mlua::Result<Table> {
     use mg_module::table_desc::{Description, Kind};
     let script = |name: &str| -> Option<Vec<u8>> {
         let source: mlua::LuaString = scripts.as_ref()?.get(name).ok()?;
@@ -266,32 +288,62 @@ fn describe(lua: &Lua, (text, scripts): (String, Option<Table>)) -> mlua::Result
     let d = description;
     out.set(
         "faults",
-        lua.create_function(move |lua, (_, table, lengths): (This, Table, Option<Table>)| {
-            // (The table as it is now: what its `write` gives.)
-            let bytes: mlua::LuaString = table.call_method("write", ())?;
-            let t = TwoDa::parse(&bytes.as_bytes(), codepage()).or_else(fail)?;
-            let rows_of = |name: &str| -> Option<usize> { lengths.as_ref()?.get(name).ok()? };
-            let found = lua.create_table()?;
-            let tlk = mg_module::doctor::TalkTables::default();
-            for f in d.faults(&t, &rows_of, tlk) {
-                // (Strings are not looked up here: a plugin has no talk
-                // table to hold them to.)
-                if matches!(d.column(&t.columns()[f.column]).map(|c| &c.kind), Some(Kind::StrRef))
-                    && f.message.contains("doesn't exist")
-                {
-                    continue;
+        lua.create_function(
+            move |lua, (_, table, lengths, strings): (This, Table, Option<Table>, LuaValue)| {
+                // (API 0.16: whether a string's number is held to the job's
+                // talk tables. A number or a string is an error.)
+                let strings = match strings {
+                    LuaValue::Nil => false,
+                    LuaValue::Boolean(b) => b,
+                    other => {
+                        return fail(format!(
+                            "strings is true, false or nil, not a {}",
+                            other.type_name()
+                        ));
+                    }
+                };
+                // (The table as it is now: what its `write` gives.)
+                let bytes: mlua::LuaString = table.call_method("write", ())?;
+                let t = TwoDa::parse(&bytes.as_bytes(), codepage()).or_else(fail)?;
+                let rows_of = |name: &str| -> Option<usize> { lengths.as_ref()?.get(name).ok()? };
+                let found = lua.create_table()?;
+                // (Unasked, strings are not looked up: none is said to be missing.)
+                let tlk = if strings { tables() } else { UNCOUNTED };
+                for f in d.faults(&t, &rows_of, tlk) {
+                    let fault = lua.create_table()?;
+                    fault.set("row", f.row)?;
+                    fault.set("column", t.columns()[f.column].as_str())?;
+                    fault.set("value", t.cell(f.row, f.column))?;
+                    fault.set("message", f.message)?;
+                    found.push(fault)?;
                 }
-                let fault = lua.create_table()?;
-                fault.set("row", f.row)?;
-                fault.set("column", t.columns()[f.column].as_str())?;
-                fault.set("value", t.cell(f.row, f.column))?;
-                fault.set("message", f.message)?;
-                found.push(fault)?;
-            }
-            Ok(found)
-        })?,
+                Ok(found)
+            },
+        )?,
     )?;
     Ok(out)
+}
+
+/// The talk tables no string is counted by: none is said to be missing.
+const UNCOUNTED: TalkTables = TalkTables { base: 0, custom: Some(TalkTables::UNCOUNTED) };
+
+/// The talk tables of the job's game and module, as the doctor counts
+/// strings by them: `dialog.tlk`'s count (0 with no game or none read),
+/// and the module's custom table's, if it names one: none when it names
+/// none (a blank name is none), uncounted where the module's name can't be
+/// read or its table isn't in the game's data.
+fn talk_tables(module: &Module, game: Option<&mg_rules::GameData>) -> TalkTables {
+    let base = game.map_or(0, |g| g.tlk().entries.len());
+    let named = module.custom_tlk();
+    let custom = match named {
+        Ok(None) => None,
+        Ok(Some(name)) if name.trim().is_empty() => None,
+        Ok(Some(_)) => Some(
+            (game.and_then(|g| g.custom_tlk())).map_or(TalkTables::UNCOUNTED, |t| t.entries.len()),
+        ),
+        Err(_) => Some(TalkTables::UNCOUNTED),
+    };
+    TalkTables { base, custom }
 }
 
 /// The codepage of a talk table's text: its language's, in the game's.

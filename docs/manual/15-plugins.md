@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
 ---
 
 # Plugins
@@ -18,7 +18,7 @@ that Moonglow does not have. A plugin can add:
 A plugin is a folder with a few text files. Anyone can write one
 ([Writing plugins](16-writing-plugins.md)).
 
-**Plugins are experimental.** The plugin API (version 0.15) may change in a
+**Plugins are experimental.** The plugin API (version 0.16) may change in a
 later release, as the people who write plugins try it.
 
 - A plugin written for an older version of the API runs. Each version

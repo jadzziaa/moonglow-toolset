@@ -3,13 +3,13 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.15. The API is experimental. A later release may change it. The
+API 0.16. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -31,7 +31,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.15"`. |
+| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.16"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -709,7 +709,16 @@ It gives:
 | `d.columns` | The kind of each described column, by name: `"text"`, `"int"`, `"float"`, `"list"`, `"flags"`, `"strref"`, `"script"`, or `"row:"` and the name of a table. |
 | `d.notes` | What the description said that was not understood. |
 | `d:name(column, value)` | The name of a value in a list, or the names of the flags that it has. Nil where it has none. |
-| `d:faults(twoda, lengths)` | The cells of `twoda` that are not what the description says, each `{ row, column, value, message }`. `lengths` gives how many rows the tables that it names have (`{ classes = 42 }`). Moonglow does not hold cells to a table that is not given. Moonglow does not look up strings. |
+| `d:faults(twoda, lengths?, strings?)` | The cells that disagree with the description, each `{ row, column, value, message }`. Give the row counts of the tables you want to check in `lengths` (for example, `{ classes = 42 }`). Set `strings` to `true` to check string numbers against the talk tables (since API 0.16). |
+
+For example, `d:faults(t, nil, true)` checks the `strref` columns against
+the game's and the module's talk tables. A number past the last string
+is a fault. So is a custom string number if the module names no custom
+talk table. Moonglow skips the count for a named table it could not
+load and for a game with no strings loaded. It checks the tables the
+job started with. If your plugin is making its own strings, leave
+`strings` out or give `false`. Moonglow still checks that each number
+is valid as a number.
 
 A `tlk` comes from `mg.tlk.parse(bytes)` or from `mg.tlk.new(language?)`
 (since Moonglow

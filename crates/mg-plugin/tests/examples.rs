@@ -1043,6 +1043,10 @@ local mg = require("@moonglow")
 mg.command("count", function(ctx: mg.Context)
     local n: mg.Value = mg.int(7)
     ctx.log:info(tostring(n.value))
+    local d = mg.twoda.describe("")
+    local t = mg.twoda.new({"Name"})
+    d:faults(t)
+    d:faults(t, nil, true)
 end)
 "#;
     let check = |source: &str| {
@@ -1060,6 +1064,8 @@ end)
     assert!(ok, "{message}");
     let (ok, message) = check(&script.replace(":info", ":ifno"));
     assert!(!ok && message.contains("ifno"), "{message}");
+    let (ok, message) = check(&script.replace("nil, true", "nil, 1"));
+    assert!(!ok && message.contains("boolean"), "{message}");
 }
 
 /// The editor's type file is Luau that loads, and has every name too.

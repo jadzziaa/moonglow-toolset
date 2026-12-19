@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:08:22Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -915,9 +915,6 @@ contribution itself states as not done or not checked.
   - **No list to install or update from:** plugins come as files; the
     proposal has an index with API 1.0. Remove is for what Install from
     File installed; a folder copied in by hand is deleted by hand. (M)
-  - **The 2DA editor's faults with fixes:** the 2DA editor is another
-    package's this round; its faults offer no fix yet. Waits on that
-    work. (S)
   - **External programs** as plugins (a protocol over standard input and
     output, for Python or Nim): designed (the
     [proposal](plugin-proposal.md#external-programs-the-design-2026-11-01):
@@ -933,12 +930,6 @@ contribution itself states as not done or not checked.
     harness. On Windows and macOS the tests pass in CI, but nobody has
     used plugins in the window there; and the file dialog of Install
     from File was not driven anywhere (the harness answers for it). (S)
-  - **A table's description's `faults` looks no strings up**
-    (`mg.twoda.describe`): a `strref` column's string is not held to a
-    talk table, which would come from the plugin host. The last of the
-    2DA editor's entry (the rest done in the deferred sprint,
-    2026-11-02); left because `crates/mg-plugin` was another package's
-    that round, not begun. (S)
   - **A finding that covers a missing hak's errors** (`covers = { hak =
     "name" }`, The Domains of Dread's request for API 0.13): Verify was
     to count the missing-resource errors that a missing hak causes under
@@ -1966,6 +1957,9 @@ is not taken for a new gap.
   but Mark as Used, there already; the tileset editor's faults are of a
   tileset being made, edited in its own fields. Fixes of different
   checks are made one at a time, or a check's all at once (Fix All).
+  The 2DA editor can replace a list or flag name with its one value
+  in the Cell panel. It leaves unknown names, bad numbers and missing
+  references to the builder.
 
 - **What a resource's own events are not for** (the deferred list's
   "Plugins, beyond API 0.4", 2026-11-01): a save of what is no resource

@@ -719,6 +719,261 @@ fn a_flags_list_is_ticked_by_the_keys() {
     assert_eq!(table_of(&h, id).get(0, "Mask"), Some("0x6"), "Red unticked");
 }
 
+/// The Cell panel's name-for-value fix (the deferred list's "2DA editor's
+/// faults with fixes"): what the described columns of [`name_fix_harness`]
+/// hold, by row: a list's name (alias, exact, case variants that disagree
+/// and that don't, no such name, numbers), a list that takes values of its
+/// own, flags by their names (hex width, decimal, zero, a part unknown, a
+/// number), and a column that is no list.
+const NAME_FIX_DESCRIPTION: &str = r#"
+[columns.Shape]
+kind = "list"
+values = { Sphere = 0, Cone = 1, Cube = "0x02", Fire = 3, FIRE = 4, Wall = 5, WALL = 5 }
+
+[columns.Mask]
+kind = "flags"
+values = { None = 0, Red = "0x01", Green = "0x02", Blue = "0x04" }
+
+[columns.Dec]
+kind = "flags"
+values = { Low = 1, High = 2 }
+
+[columns.Free]
+kind = "list"
+values = { Small = 1, Large = 5 }
+other = true
+
+[columns.Level]
+kind = "int"
+min = 0
+max = 4
+"#;
+
+/// The rows' cells, Shape, Mask, Dec, Free, Level (empty: `****`).
+const NAME_FIX_ROWS: [[&str; 5]; 17] = [
+    ["cone", "", "", "", ""],
+    ["Cube", "", "", "", ""],
+    ["fire", "", "", "", ""],
+    ["FIRE", "", "", "", ""],
+    ["wall", "", "", "", ""],
+    ["Nope", "", "", "", ""],
+    ["7", "", "", "", ""],
+    ["1.5", "", "", "", ""],
+    ["", "", "", "Medium", ""],
+    ["", "Red | Blue", "", "", ""],
+    ["", "Red|green", "", "", ""],
+    ["", "None", "", "", ""],
+    ["", "Red | Purple", "", "", ""],
+    ["", "0x18", "", "", ""],
+    ["", "", "Low | High", "", ""],
+    ["", "", "", "", "Two"],
+    ["Cub", "", "", "", ""],
+];
+
+/// What the Cell panel offers for each of [`NAME_FIX_ROWS`]' cells that
+/// holds something: (row, column, the button's words). Shape is column 1,
+/// Mask 2, Dec 3, Free 4, Level 5.
+const NAME_FIX_OFFERED: [(usize, usize, Option<&str>); 17] = [
+    // A name of its list, in a case the list has no other of: its value.
+    (0, 1, Some("Set to 1")),
+    // The value as the list writes it.
+    (1, 1, Some("Set to 0x02")),
+    // Two values that differ in case, neither written exactly: not guessed.
+    (2, 1, None),
+    // (Written exactly: that one.)
+    (3, 1, Some("Set to 4")),
+    // Two spellings of one value.
+    (4, 1, Some("Set to 5")),
+    // No such name; a number the list lacks; a float.
+    (5, 1, None),
+    (6, 1, None),
+    (7, 1, None),
+    // A list that takes values of its own has no fault.
+    (8, 4, None),
+    // Flags: as wide as the column's own, decimal where its are, no zero,
+    // no part unknown, no number.
+    (9, 2, Some("Set to 0x05")),
+    (10, 2, Some("Set to 0x03")),
+    (11, 2, None),
+    (12, 2, None),
+    (13, 2, None),
+    (14, 3, Some("Set to 3")),
+    // No list at all.
+    (15, 5, None),
+    // Text that is no name yet.
+    (16, 1, None),
+];
+
+/// The app with [`NAME_FIX_ROWS`] open as a file's table, described beside
+/// it, its Cell panel showing (`scratch`: the folder's name, one for each test).
+fn name_fix_harness(root: &std::path::Path, scratch: &str) -> (Harness<'static, Moonglow>, u32) {
+    let dir = mg_testkit::scratch_dir(scratch);
+    std::fs::write(dir.join("nasher.cfg"), "").unwrap();
+    let file = dir.join("my_names.2da");
+    let cell = |c: &str| match (c.is_empty(), c.contains(' ')) {
+        (true, _) => "****".to_string(),
+        (_, true) => format!("\"{c}\""),
+        _ => c.to_string(),
+    };
+    let mut text = String::from("2DA V2.0\r\n\r\n  Label Shape Mask Dec Free Level\r\n");
+    for (i, row) in NAME_FIX_ROWS.iter().enumerate() {
+        let cells: Vec<String> = row.iter().map(|c| cell(c)).collect();
+        text.push_str(&format!("{i} r{i} {}\r\n", cells.join(" ")));
+    }
+    std::fs::write(&file, text).unwrap();
+    std::fs::write(dir.join("my_names.2da.toml"), NAME_FIX_DESCRIPTION).unwrap();
+    let mut h = harness(game_app(root, None), 1280.0, 800.0);
+    h.run_steps(3);
+    let id = mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+    h.run_steps(4);
+    // (The description's folder is walked on a thread of its own.)
+    settle(&mut h);
+    (h, id)
+}
+
+/// Selects a cell of the table `id` and lets the Cell panel follow.
+fn name_fix_select(h: &mut Harness<'_, Moonglow>, id: u32, row: usize, column: usize) {
+    h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap().go_to(row, column);
+    settle(h);
+}
+
+/// The words of the Cell panel's "Set to …" button, where it is there.
+fn name_fix_offered(h: &Harness<'_, Moonglow>) -> Option<String> {
+    h.query_all_by_role(egui::accesskit::Role::Button)
+        .filter_map(|n| n.accesskit_node().label())
+        .find(|l| l.starts_with("Set to "))
+}
+
+/// A cell that holds a name where its described list or flags hold a
+/// value is offered that value: a button under the fault, for a name that
+/// is no guess, and for nothing else.
+#[test]
+fn a_name_in_a_described_cell_is_offered_its_value() {
+    let root = mg_testkit::corpus!();
+    let (mut h, id) = name_fix_harness(&root, "ui-table-name-fix-offered");
+    for (row, column, want) in NAME_FIX_OFFERED {
+        name_fix_select(&mut h, id, row, column);
+        let cell = table_of(&h, id).cell(row, column).map(str::to_string);
+        assert_eq!(name_fix_offered(&h).as_deref(), want, "row {row}, column {column}: {cell:?}");
+    }
+    // A cell not changed by being looked at.
+    assert_eq!(table_of(&h, id).get(0, "Shape"), Some("cone"));
+}
+
+/// The button is the choosers' own edit: one change, taken back by Undo
+/// (the name again, the button with it) and made again by Redo; flags go
+/// in as the column writes them.
+#[test]
+fn a_name_s_fix_is_one_step_undone_and_redone() {
+    let root = mg_testkit::corpus!();
+    let (mut h, id) = name_fix_harness(&root, "ui-table-name-fix-undo");
+    for (row, column, name, fix, now) in [
+        (0, 1, "Shape", "1", "Set to 1"),
+        (9, 2, "Mask", "0x05", "Set to 0x05"),
+        (14, 3, "Dec", "3", "Set to 3"),
+    ] {
+        let was = table_of(&h, id).get(row, name).unwrap().to_string();
+        name_fix_select(&mut h, id, row, column);
+        h.get_by_label(now).click();
+        settle(&mut h);
+        assert_eq!(table_of(&h, id).get(row, name), Some(fix), "{name} set");
+        assert_eq!(name_fix_offered(&h), None, "{name}: nothing left to fix");
+        for fault in ["none of the column", "not a set of flags"] {
+            assert!(h.query_by_label_contains(fault).is_none(), "{name}: no fault");
+        }
+        tool(&h, "Undo").click();
+        settle(&mut h);
+        assert_eq!(table_of(&h, id).get(row, name), Some(was.as_str()), "{name} undone");
+        name_fix_select(&mut h, id, row, column);
+        assert_eq!(name_fix_offered(&h).as_deref(), Some(now), "{name}: offered again");
+        tool(&h, "Redo").click();
+        settle(&mut h);
+        assert_eq!(table_of(&h, id).get(row, name), Some(fix), "{name} set again");
+        // (Taken back, so that the next is the table's only change.)
+        tool(&h, "Undo").click();
+        settle(&mut h);
+    }
+    assert_eq!(table_of(&h, id).get(0, "Shape"), Some("cone"), "all taken back");
+}
+
+/// Text typed in the Value field and not set yet is not the cell: the
+/// button waits for it (it would set the value of the cell as it was),
+/// and comes back with the cell as it is, where the text is let go of or
+/// the cell is changed.
+#[test]
+fn a_name_s_fix_waits_for_the_text_typed_in_the_value() {
+    let root = mg_testkit::corpus!();
+    let (mut h, id) = name_fix_harness(&root, "ui-table-name-fix-typed");
+    name_fix_select(&mut h, id, 0, 1);
+    assert_eq!(name_fix_offered(&h).as_deref(), Some("Set to 1"));
+    cell_value(&h).click();
+    settle(&mut h);
+    h.event(egui::Event::Text("x".into()));
+    settle(&mut h);
+    assert_eq!(name_fix_offered(&h), None, "text typed: no button");
+    assert_eq!(table_of(&h, id).get(0, "Shape"), Some("cone"), "nothing set by typing");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(name_fix_offered(&h).as_deref(), Some("Set to 1"), "text let go of: the button");
+    // The cell changed under the panel: the button is for what it holds now.
+    {
+        let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+        doc.edit.set(0, 1, Some("Cube".into())).unwrap();
+    }
+    settle(&mut h);
+    assert_eq!(name_fix_offered(&h).as_deref(), Some("Set to 0x02"), "not the stale value");
+    assert_eq!(table_of(&h, id).get(0, "Shape"), Some("Cube"));
+    // And where the cell has none to offer, none is left over.
+    {
+        let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+        doc.edit.set(0, 1, Some("1".into())).unwrap();
+    }
+    settle(&mut h);
+    assert_eq!(name_fix_offered(&h), None, "a value: nothing to fix");
+}
+
+/// Capture the choices and the Value field while typing.
+#[test]
+#[ignore = "set MG_NAME_FIX_PICTURES to the folder for the ten Cell panel pictures"]
+fn name_fix_pictures() {
+    let out = std::env::var_os("MG_NAME_FIX_PICTURES")
+        .filter(|v| !v.is_empty())
+        .expect("set MG_NAME_FIX_PICTURES to a folder");
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let root = mg_testkit::corpus!();
+    mg_testkit::gpu::hold();
+    let (mut h, id) = name_fix_harness(&root, "ui-table-name-fix-pictures");
+    let states: [(&str, usize, usize); 9] = [
+        ("01-list-alias", 0, 1),
+        ("02-list-exact-hex", 1, 1),
+        ("03-list-case-conflict", 2, 1),
+        ("04-list-no-such-name", 5, 1),
+        ("05-list-number", 6, 1),
+        ("06-list-own-values", 8, 4),
+        ("07-flags-names", 9, 2),
+        ("08-flags-zero", 11, 2),
+        ("09-flags-decimal", 14, 3),
+    ];
+    let mut written = 0;
+    for (name, row, column) in states {
+        name_fix_select(&mut h, id, row, column);
+        let image = h.render().expect("render");
+        image.save(out.join(format!("{name}.png"))).unwrap();
+        written += 1;
+    }
+    // The Value being typed in: the button, where there is one, is not.
+    name_fix_select(&mut h, id, 0, 1);
+    cell_value(&h).click();
+    settle(&mut h);
+    h.event(egui::Event::Text("x".into()));
+    settle(&mut h);
+    let image = h.render().expect("render");
+    image.save(out.join("10-list-alias-typed.png")).unwrap();
+    written += 1;
+    assert_eq!(written, 10, "every picture was written to {}", out.display());
+}
+
 /// A talk table kept in the module (a `.tlk` among its resources) is
 /// edited and saved with it: into the module, not a file of its own.
 #[test]

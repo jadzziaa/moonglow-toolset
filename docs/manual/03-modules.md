@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
 sources:
   - id: folder-save
     resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
@@ -3562,7 +3562,16 @@ Undo, or by a change made elsewhere), what you typed goes to the cell's
 new place. If the cell itself is gone, Moonglow lets go of what you
 typed. It never puts it in the cell that took its number.
 
-Under the Value are the column's name, its kind in words, and its
+If you typed a name where a list requires its value, the Cell panel
+can offer the correction. For example, if the name `Cone` stands for
+`1`, click **Set to 1**. One Undo puts `Cone` back. For flags, you can
+give several names together, such as `Red | Blue`. Each must name a
+nonzero flag. Moonglow looks for the spelling you used first. If it
+cannot find it, it ignores the case of the letters A to Z and offers a
+correction only if the matches agree. It leaves numbers, unknown names,
+and missing references for you to correct.
+
+The panel also shows the column's name, its kind in words, and its
 choosers:
 
 - A list's values and a flags column's flags are one list of rows, each

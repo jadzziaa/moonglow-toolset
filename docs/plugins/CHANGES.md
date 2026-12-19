@@ -3,7 +3,7 @@ type: Changelog
 title: Plugin API changes
 description: What changed in each version of the plugin API, and what a plugin written for the version before has to change.
 tags: [plugins, api, changelog]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:43:34Z }
 ---
 
 # Plugin API changes
@@ -13,6 +13,17 @@ Moonglow runs a plugin only if it has that API; while the API is at 0.x,
 each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
+
+## 0.16
+
+Plugins written for 0.15 and earlier keep working. Set `api = "0.16"`
+to use the new argument to `d:faults`, where `d` is a description from
+`mg.twoda.describe`.
+
+- `d:faults(t, lengths, true)` checks string numbers in the described
+  columns against the job's talk tables. Give `nil` for `lengths` if you
+  have no row counts to pass. Omit the last argument or give `false`
+  to check the numbers without looking them up, as before.
 
 ## 0.15
 
