@@ -149,11 +149,17 @@ fn reorder(g: &mut Gff, ours: &Gff, map: &Numbers) -> Option<()> {
         let nodes = g.root.list_mut(k.list())?;
         let original = std::mem::take(nodes);
         nodes.extend_from_slice(dialog::nodes(ours, k));
+        let mut filled = vec![false; nodes.len()];
         for (n, slot) in original.into_iter().zip(&map[k as usize]) {
             let i = (*slot)? as usize;
             if i == nodes.len() {
                 nodes.push(n);
             } else {
+                // Matched lines occupy distinct slots of ours. Appended
+                // lines are consecutive in their original storage order.
+                if std::mem::replace(filled.get_mut(i)?, true) {
+                    return None;
+                }
                 *nodes.get_mut(i)? = n;
             }
         }
@@ -206,7 +212,8 @@ pub(super) fn aligned(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<[Gff; 3]> 
     }
     for k in KINDS {
         let [bs, os, ts] = [&b, &o, &t].map(|g| dialog::nodes(g, k));
-        if bs.len() != os.len() || ts.len() < os.len() {
+        let additions = dialog::nodes(theirs, k).len().checked_sub(dialog::nodes(base, k).len())?;
+        if bs.len() != os.len() || ts.len() != os.len().checked_add(additions)? {
             return None;
         }
         for ((bn, on), tn) in bs.iter().zip(os).zip(ts) {
