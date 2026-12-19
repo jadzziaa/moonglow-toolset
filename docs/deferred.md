@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:18:14Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:25:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -527,9 +527,10 @@ Nothing open.
   origins, an object's meshes in its model's order with those of
   `transparencyhint` after the others, more than 16 of those in
   libstdc++'s `std::sort` order (textures of one mean among the static
-  ones: "Settled"). Grass is put among the dynamic objects by its own
-  depth, after the static meshes: how the client orders grass against
-  them was not read. Each see-through mesh of alpha 1 costs two draws.
+  ones: "Settled"). Grass goes after the static meshes, as the client
+  drew it over three kinds of static card on December 19 (see
+  [the findings](findings.md#see-through-meshes-of-every-kind-go-in-one-list)).
+  Each see-through mesh of alpha 1 costs two draws.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)

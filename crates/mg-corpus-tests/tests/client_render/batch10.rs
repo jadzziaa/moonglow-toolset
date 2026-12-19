@@ -18,6 +18,9 @@ use super::batch8d::{as_refs, project, reference_camera};
 use super::readings::{INVISIBLE, Reading, enter, placeables_with, print_log};
 use super::*;
 
+#[path = "grass_order.rs"]
+mod grass_order;
+
 // ---------------------------------------------------------------------------
 // See-through meshes by their kind.
 

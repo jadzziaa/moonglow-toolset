@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:14:02Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:25:55Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3529,8 +3529,25 @@ its `std::sort`'s over its whole texture list).
   each card's own color where the other does not stand. Tests
   `see_through_kinds_are_drawn_in_one_list`,
   `static_see_through_meshes_go_by_their_textures_alpha_means`,
-  `equal_keys_go_in_std_sort_s_order`. Grass is put after the static
-  meshes, by its own depth: the client's order for it was not read.
+  `equal_keys_go_in_std_sort_s_order`.
+- **Grass over translucent static meshes** (December 19, 2026).
+  The client draws grass after these meshes. In the rural tileset,
+  a horizontal red card above a black floor let us tell the orders
+  apart. The grass shader gave each blade green at half opacity.
+  Over the low card a single blade left about 63 red and 128 green.
+  Red drawn last would leave about 125 red. The high card hid the
+  grass behind it, as a check.
+  We tried mesh alpha, a translucent DDS and a transparency hint.
+  Three client pictures of each kind gave 534 pixels of grass over
+  red in the low sample, none in reverse and 5,401 clear red pixels
+  in the high sample. Moonglow agreed on the order. The number of
+  blades over the sample differed. This checks order, not tuft placement.
+  `batch10::grass_order::static_cards_and_grass` checks Moonglow and
+  saves the three test modules. For a replay, set `MG_GRASS_ORDER` to
+  the folder holding the three `client_reading_grass_order_*` folders,
+  each with the client's pictures `client_0.png` through `client_2.png`
+  at 1280 by 800. Keep the pictures separate from the current run's
+  output.
 - **Wiki:** missing.
 
 ### The client makes an uncompressed texture's levels by plain means

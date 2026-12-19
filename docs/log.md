@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Recorded [grass over translucent static meshes](findings.md#see-through-meshes-of-every-kind-go-in-one-list) from the three rural client cases and added the replay check.
+
 * Corrected repeat hak exports and plugin Undo so they clean up a temporary hard link even when rename leaves it in place. Recorded both offline [NWSync checks](deferred.md#nwsync-content-read) and the remaining test with a game download.
 
 * Added the second failed control for a [stock tile's keyed windows at night](deferred.md). The five percent limit and the renderer's default stand.
