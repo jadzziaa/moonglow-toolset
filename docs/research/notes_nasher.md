@@ -32,6 +32,9 @@ Moonglow writes as the same text.
      trimmed, and the result is read back.
    - Under a key named `Bearing` or `Orientation`, a value that rounds to
      -π becomes +π.
+   - nasher 1.2.2 writes a value that rounds to zero from below as `-0.0`.
+     With squattingmonk/nasher#134 it is `0.0`, as Moonglow writes it (the
+     corpus test skips the divergence: `without_negative_zero`).
    - Integers are left alone.
 4. **The text is written** with Nim's `pretty()` and a final newline:
    - two spaces of indent and `"key": value`;
@@ -39,15 +42,17 @@ Moonglow writes as the same text.
    - Nim's string escapes: `\n \b \f \t \r \" \\`, `\u000b` for vertical tab,
      and other control characters as `\u00XX` with uppercase hex. `/` and
      non-ASCII characters are written as they are, in UTF-8.
-5. **Floats print with C's `%.16g`**, as nasher's build of Nim does:
-   - 16 significant digits, trailing zeros dropped;
-   - scientific notation below 1e-4 and from 1e16, with an exponent of at
-     least two digits (`1e-05`, `1e+20`);
-   - `.0` added when the result has neither a point nor an exponent.
-
-   So 95.9779 prints as `95.97790000000001`. `nwn_gff` itself, built with a
-   newer Nim, prints the shortest digits instead (`95.9779`, `1e+17`, `1e-8`),
-   but nasher re-prints its output.
+5. **Floats print as the Nim that built nasher prints them.** nasher
+   re-prints `nwn_gff`'s output, so its own build decides:
+   - nasher's releases (1.2.2 is built with Nim 2.4.0) print the shortest
+     digits that read back, as `nwn_gff` does (`95.9779`, `1e+17`,
+     `1e-8`). Moonglow writes this (`mg_core::nim::float`).
+   - nasher built with Nim 1 or 2.0 (as 1.1.3 was) prints C's `%.16g`:
+     16 significant digits, trailing zeros dropped, scientific below 1e-4
+     and from 1e16 (`1e-05`, `1e+20`), `.0` added when there is neither a
+     point nor an exponent. So 95.9779 prints as `95.97790000000001`, about
+     one rounded float in 17. squattingmonk/nasher#134 has such a build
+     print as the releases do (`nimPreviewFloatRoundtrip`).
 
 What `nwn_gff` puts into the JSON:
 - **Field types:** each field is `{"type": ..., "value": ...}`.
