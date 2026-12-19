@@ -115,6 +115,10 @@ impl Assets for Wrapped {
 
 /// A card facing up whose bitmap is `bitmap`.
 fn card(gpu: &Gpu, bitmap: &str) -> Arc<GpuModel> {
+    painted_card(gpu, bitmap, None, 1.0)
+}
+
+fn painted_card(gpu: &Gpu, bitmap: &str, material: Option<&str>, alpha: f32) -> Arc<GpuModel> {
     let mut mesh = Mesh {
         diffuse: [1.0; 3],
         ambient: [1.0; 3],
@@ -130,13 +134,95 @@ fn card(gpu: &Gpu, bitmap: &str) -> Arc<GpuModel> {
         ..Default::default()
     };
     mesh.textures[0] = Some(bitmap.into());
+    mesh.material = material.map(str::to_owned);
     let mut root = Node::new("card", NodeKind::Dummy);
     root.children = vec![1];
     let mut plane = Node::new("plane", NodeKind::Mesh(Box::new(mesh)));
     plane.parent = Some(0);
+    plane.controllers.push(mg_mdl::Controller::constant("alpha", &[alpha]));
     let nodes = vec![root, plane];
     let model = Model { name: "card".into(), animation_scale: 1.0, nodes, ..Default::default() };
     Arc::new(GpuModel::new(gpu, Arc::new(model)))
+}
+
+/// Dressed in red by its material, the near card still sorts by the
+/// original bitmap. Changing only that bitmap's mean changes whether the
+/// blue card behind can be seen. Neither the green image nor the image
+/// beside the material should ever be uploaded.
+#[test]
+fn the_bitmap_a_material_hides_supplies_only_its_mean() {
+    let Some(gpu) = gpu() else { return };
+    let mut scene = row(&gpu, &[]);
+    for (name, mtr, z) in [("old", Some("paint"), 0.5), ("blue", None, 0.0)] {
+        let model = painted_card(&gpu, name, mtr, 0.5);
+        let mut placed = Instance::new(model, Mat4::from_translation(Vec3::Z * z));
+        placed.receives_shadows = true;
+        scene.instances.push(placed);
+    }
+    for apart in [false, true] {
+        let files = Files::default();
+        files.mtr("paint", "texture0 red\n");
+        files.mtr("old", "texture0 wrong\n");
+        for (name, color) in
+            [("red", RED), ("blue", BLUE), ("old", GREEN), ("wrong", GREEN), ("paint", GREEN)]
+        {
+            files.image(name, color);
+        }
+        let txi = |name, mean| {
+            files
+                .0
+                .lock()
+                .unwrap()
+                .files
+                .insert(key(name, ResType::TXI), format!("alphamean {mean}\n").into_bytes());
+        };
+        txi("blue", 0.6);
+        let rm = files.load_order();
+        let mut r = renderer(&gpu);
+        if apart {
+            r.read_textures_apart(&gpu, Some(Arc::new(Wrapped(rm.clone()))));
+            r.textures_apart = true;
+        }
+        let mut sample = |mean| {
+            txi("old", mean);
+            r.clear_textures();
+            let pixels = draw_to_its_end(&mut r, &gpu, rm.as_ref(), &scene);
+            assert_eq!(r.texture_memory().textures, 2);
+            assert_eq!(pixels, draw_to_its_end(&mut r, &gpu, rm.as_ref(), &scene));
+            let p = 4 * (64 * 128 + 64);
+            <[u8; 3]>::try_from(&pixels[p..p + 3]).unwrap()
+        };
+        let behind = sample(0.3);
+        let hidden = sample(0.9);
+        assert!(behind[2] > hidden[2] + 50, "apart {apart}: {behind:?} {hidden:?}");
+        assert!(behind[0] > 80 && hidden[0] > 80);
+        assert_eq!(files.reads("old"), 2);
+        assert_eq!((files.reads("paint"), files.reads("wrong")), (0, 0));
+    }
+}
+
+/// A roughness of zero and a normal bent toward the eye used to
+/// give zero times infinity. The ambient red must survive even where
+/// the normal was facing away.
+#[test]
+fn a_zero_roughness_map_leaves_the_ambient_light() {
+    let Some(gpu) = gpu() else { return };
+    for normal in [[255, 0, 0, 255], [0, 255, 0, 255]] {
+        let files = Files::default();
+        files.image("red", RED);
+        files.image("zero", [0, 0, 0, 255]);
+        files.image("normal", normal);
+        files.mtr("flat", "renderhint NormalAndSpecMapped\ntexture0 red\ntexture1 normal\ntexture2 zero\ntexture3 zero\n");
+        let mut scene = row(&gpu, &["flat"]);
+        scene.area.ambient = Vec3::X;
+        let image = draw(&mut renderer(&gpu), &gpu, files.load_order().as_ref(), &scene);
+        let p = 4 * (64 * 128 + 64);
+        assert!(
+            image[p] > 150 && image[p] > image[p + 1].saturating_add(100),
+            "{normal:?} gave {:?}",
+            &image[p..p + 4]
+        );
+    }
 }
 
 /// A row of cards, a bitmap each.

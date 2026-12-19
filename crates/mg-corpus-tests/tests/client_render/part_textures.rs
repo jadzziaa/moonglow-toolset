@@ -1089,7 +1089,7 @@ fn flat_palette([r, g, b]: [u8; 3]) -> Vec<u8> {
 }
 
 /// An 8×8 PLT all of `layer`.
-fn flat_plt(layer: u8) -> Vec<u8> {
+pub(super) fn flat_plt(layer: u8) -> Vec<u8> {
     let mut f = b"PLT V1  ".to_vec();
     for v in [10u32, 0, 8, 8] {
         f.extend(v.to_le_bytes());

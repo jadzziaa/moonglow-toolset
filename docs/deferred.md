@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:17:18Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:42:15Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -402,20 +402,6 @@ Nothing open.
   client (its built-in server) would settle it. (S) (waits on a Windows
   machine and a Mac)
 
-- **Texture replacements on meshes with materials, unmeasured
-  edges** (GitHub issue 59, 2026-12-03; waiting on a client run, which
-  needs clearance before the client is started). Moonglow now draws the
-  issue's seventeen cards as the game does
-  ([findings](findings.md#a-texture-replacement-on-a-mesh-with-a-material)),
-  but `part_textures_renamed_look` (`client_render`) has no rows for
-  them, and these are chosen from the rule, not measured: a replacement
-  of a normal, specular, or roughness map name does nothing; a new name
-  that is an MTR brings all its slots and parameters, and one with no
-  `texture0` (filtered out by `mg_preview::replaced`, which keeps the
-  old texture) does not make the mesh lose its `materialname` material;
-  every mesh of an object with a replacement loses its `materialname`
-  material, not only the mesh that the replacement names; a mesh that
-  loses one takes a material named like its bitmap.
 - **The frame budget of the game's shaders (M3 of [the shaders
   proposal](shaders-proposal.md)):** what the Shaders switch, on by
   default, leaves over the budget or unchecked. (from M3, 2026-10-21) (An area's first look: since 2026-11-02 the pipelines a module's
@@ -557,19 +543,6 @@ Nothing open.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
-- **A static MTR mesh's mean, the cases no run covers** (`see_through_fresh`
-  and `see_through_mtr`, 2026-12-01; [the findings](findings.md),
-  "See-through meshes of every kind go in one list"): the mesh goes by the
-  mean of the image of its bitmap's own name, as the client's. Not seen in
-  the client: a TXI's `alphamean`, an own image of TGA, PLT or DXT1,
-  shiny water (`iwd01_water01`, of its own kind), a renamed bitmap,
-  `materialname` and a dynamic holder.
-  Waiting on a client run. (S)
-- **A dynamic see-through mesh and static water, unsettled**
-  (`see_through_fresh`, test 11): neither rule came out by the test's own
-  measure, which the area's fog breaks in Moonglow's picture too
-  (`see_through_fresh_fog`). A run of the same scene with the fog off would
-  read it by the measure; it waits on a word. (S)
 - **Static water and a static card** (`batch10_static_against_soft`,
   pair 17, Shaders off): the red card behind the water is not seen through
   it, where the client shows it: Moonglow's own water is opaque, whatever

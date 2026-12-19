@@ -1182,6 +1182,9 @@ pub struct Renderer {
 #[derive(Default)]
 struct Cache {
     textures: HashMap<String, Option<Arc<TextureEntry>>>,
+    /// The mean of the mesh's original bitmap where a material supplies
+    /// a different picture. Only the number is kept, never a GPU image.
+    bitmap_means: HashMap<String, f32>,
     /// Total GPU bytes held across loaded entries in [`Cache::textures`],
     /// an image several of them share counted once.
     textures_bytes: u64,
@@ -2179,15 +2182,19 @@ fn load_texture(
 /// names no other, else read apart.
 fn own_image_mean(assets: &dyn Assets, name: &str, palettes: &crate::Palettes, read: f32) -> f32 {
     let (base, colors) = crate::assets::split_colors(name);
-    let mean = |t: &crate::LoadedTexture| client_alpha_mean(&t.texture, &t.txi, colors.is_some());
     let Some(mtr) = assets.material(base) else { return 1.0 };
     match &mtr.textures[0] {
         Some(t) if !t.eq_ignore_ascii_case(base) => {
-            let own = assets.texture_kept(&crate::assets::plain_name(base), palettes);
-            own.as_ref().map_or(1.0, mean)
+            plain_mean(assets, base, palettes, colors.is_some())
         }
         _ => read,
     }
+}
+
+/// The image of the bitmap itself, bypassing any identically named material.
+fn plain_mean(assets: &dyn Assets, base: &str, palettes: &crate::Palettes, plt: bool) -> f32 {
+    let own = assets.texture_kept(&crate::assets::plain_name(base), palettes);
+    own.as_ref().map_or(1.0, |t| client_alpha_mean(&t.texture, &t.txi, plt))
 }
 
 /// A mesh's material under its object's texture replacements
@@ -2205,9 +2212,9 @@ fn own_image_mean(assets: &dyn Assets, name: &str, palettes: &crate::Palettes, r
 ///
 /// A `materialname` material is lost after any replacement on the
 /// object, even one of a name the mesh does not have: issue 59's client
-/// runs show it (cards i, j, k, n, p), but where the client does it is
-/// not traced. Its mesh then takes a material named like its bitmap,
-/// where there is one (as with no replacement): unmeasured.
+/// runs show it (cards i, j, k, n, p). Its mesh then takes a material
+/// named like its bitmap, if present. See the field and script controls
+/// in `client_render::see_through_fresh::replaced_materials`.
 fn replaced_material(
     assets: &dyn Assets,
     mat: &crate::model::Material,
@@ -2216,7 +2223,15 @@ fn replaced_material(
     let mut out = crate::model::Material { mtr: None, ..mat.clone() };
     let Some(bitmap) = mat.texture.as_deref() else { return out };
     let Some(new) = replaced.get(&bitmap.to_ascii_lowercase()) else { return out };
-    if assets.material(new).is_some() {
+    if bitmap.eq_ignore_ascii_case(new) {
+        return out;
+    }
+    if let Some(m) = assets.material(new) {
+        // The new material supplies the other slots. Its empty slot 0
+        // keeps the old bitmap itself, bypassing that bitmap's MTR.
+        if m.textures[0].is_none() {
+            out.texture = Some(crate::assets::plain_name(bitmap));
+        }
         out.mtr = Some(new.clone());
         return out;
     }
@@ -2430,14 +2445,24 @@ struct Waiting;
 /// A texture asked of the threads that read them apart.
 struct Ask {
     name: String,
-    role: Role,
     /// The reader's era as it was asked for ([`TextureReader::era`]).
     era: u64,
+    /// None for the bitmap's mean alone.
+    upload: Option<Upload>,
+}
+
+struct Upload {
+    role: Role,
     /// What it is read from, as the frame's source says
     /// ([`Assets::image_name`]).
     image: Option<String>,
     /// The images of the cache it was asked for, which it may share.
     pictures: Arc<Pictures>,
+}
+
+enum ReadTexture {
+    Picture(Option<Arc<TextureEntry>>),
+    Mean(f32),
 }
 
 /// What reads textures apart: threads that take names and give back what
@@ -2447,9 +2472,12 @@ struct TextureReader {
     /// Its source ([`Assets::source`]), whose textures alone it reads.
     source: u64,
     ask: std::sync::mpsc::Sender<Ask>,
-    read: std::sync::mpsc::Receiver<(String, u64, Option<Arc<TextureEntry>>)>,
+    read: std::sync::mpsc::Receiver<(String, u64, ReadTexture)>,
     /// The names asked for and not yet read.
     asked: std::collections::HashSet<String>,
+    /// A name can be wanted as both a picture and the original bitmap
+    /// of a mesh drawn with a different picture.
+    means: std::collections::HashSet<String>,
     /// How many have been taken.
     taken: u64,
     /// Bumped as the textures are forgotten: what was read before is
@@ -2480,7 +2508,7 @@ impl Drop for TextureReader {
 
 impl std::fmt::Debug for TextureReader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TextureReader").field("asked", &self.asked.len()).finish_non_exhaustive()
+        f.debug_struct("TextureReader").field("asked", &self.pending()).finish_non_exhaustive()
     }
 }
 
@@ -2517,7 +2545,7 @@ impl TextureReader {
                             Ok(rx) => rx.recv(),
                             Err(_) => return,
                         };
-                        let Ok(Ask { name, role, era, image, pictures }) = ask else { return };
+                        let Ok(Ask { name, era, upload }) = ask else { return };
                         if stopped.load(std::sync::atomic::Ordering::Relaxed) {
                             return;
                         }
@@ -2535,12 +2563,23 @@ impl TextureReader {
                         let kept = palettes.lock().map(|p| p.clone()).unwrap_or_default();
                         // (A texture that breaks what reads it is none, as
                         // a model that does is left out.)
-                        let entry = crate::guard::guarded(&name, || {
-                            let assets = assets.as_ref();
-                            load_texture(&gpu, assets, &name, image, &pictures, &kept, role)
-                                .map(Arc::new)
-                        })
-                        .flatten();
+                        let assets = assets.as_ref();
+                        let entry = if let Some(Upload { role, image, pictures }) = upload {
+                            ReadTexture::Picture(
+                                crate::guard::guarded(&name, || {
+                                    load_texture(&gpu, assets, &name, image, &pictures, &kept, role)
+                                        .map(Arc::new)
+                                })
+                                .flatten(),
+                            )
+                        } else {
+                            ReadTexture::Mean(
+                                crate::guard::guarded(&name, || {
+                                    plain_mean(assets, &name, &kept, false)
+                                })
+                                .unwrap_or(1.0),
+                            )
+                        };
                         if give.send((name, era, entry)).is_err() {
                             return;
                         }
@@ -2564,6 +2603,7 @@ impl TextureReader {
             ask,
             read,
             asked: Default::default(),
+            means: Default::default(),
             taken: 0,
             era: 0,
             eras,
@@ -2573,11 +2613,16 @@ impl TextureReader {
         })
     }
 
+    fn pending(&self) -> usize {
+        self.asked.len() + self.means.len()
+    }
+
     /// Forgets what was asked: what is read of it is dropped.
     fn forget(&mut self) {
         self.era += 1;
         self.eras.store(self.era, std::sync::atomic::Ordering::Relaxed);
         self.asked.clear();
+        self.means.clear();
         if let Ok(mut palettes) = self.palettes.lock() {
             *palettes = Arc::default();
         }
@@ -3528,6 +3573,20 @@ impl Renderer {
                 }
             }
         }
+        // Read this alongside the pictures. These surfaces can be shared by
+        // static and dynamic instances, whichever appears first.
+        let original = if mat.mtr.is_some() && slots.mtr.is_some() && mat.texture != slots.names[0]
+        {
+            match mat.texture.as_deref().map_or(Ok(1.0), |n| self.bitmap_mean(assets, n)) {
+                Ok(mean) => Some(mean),
+                Err(Waiting) => {
+                    waiting = true;
+                    None
+                }
+            }
+        } else {
+            None
+        };
         if waiting {
             // (The environment maps it may reflect asked for with them: the
             // area's, the object's.)
@@ -3649,9 +3708,10 @@ impl Renderer {
             // take the image of the bitmap's own name, and 1 where there is
             // none: `see_through_fresh`, `see_through_mtr` (2026-12-01),
             // `batch10_static_against_soft`.)
-            alpha_mean: tex
-                .as_ref()
-                .map_or(1.0, |t| if bitmap_names_mtr { t.own_mean } else { t.alpha_mean }),
+            alpha_mean: original.unwrap_or_else(|| {
+                tex.as_ref()
+                    .map_or(1.0, |t| if bitmap_names_mtr { t.own_mean } else { t.alpha_mean })
+            }),
             reflects,
             // (An environment-mapped texture's alpha is its reflectivity.)
             cut: cut && !env_mapped,
@@ -3723,18 +3783,44 @@ impl Renderer {
                 if r.asked.insert(name.to_string()) {
                     let _ = r.ask.send(Ask {
                         name: name.to_string(),
-                        role,
                         era: r.era,
-                        // A custom source that fails to resolve an alias can
-                        // still load this name without sharing it.
-                        image: crate::guard::guarded(name, || assets.image_name(name)).flatten(),
-                        pictures: self.cache.pictures.clone(),
+                        upload: Some(Upload {
+                            role,
+                            // A custom source that fails to resolve an alias can
+                            // still load this name without sharing it.
+                            image: crate::guard::guarded(name, || assets.image_name(name))
+                                .flatten(),
+                            pictures: self.cache.pictures.clone(),
+                        }),
                     });
                 }
                 Err(Waiting)
             }
             _ => Ok(self.texture(gpu, assets, name, role)),
         }
+    }
+
+    /// A material with its own texture0 can leave a bitmap unread. The
+    /// client's static buckets still go by that bitmap, even when its name
+    /// is also the material's (`material_means` in `client_render`).
+    fn bitmap_mean(&mut self, assets: &dyn Assets, name: &str) -> Result<f32, Waiting> {
+        if let Some(&mean) = self.cache.bitmap_means.get(name) {
+            return Ok(mean);
+        }
+        if let Some(r) = &mut self.reader
+            && self.textures_apart
+            && r.source == self.source
+        {
+            if r.means.insert(name.to_string()) {
+                let _ = r.ask.send(Ask { name: name.to_string(), era: r.era, upload: None });
+            }
+            return Err(Waiting);
+        }
+        let mean =
+            crate::guard::guarded(name, || plain_mean(assets, name, &self.cache.palettes, false))
+                .unwrap_or(1.0);
+        self.cache.bitmap_means.insert(name.to_string(), mean);
+        Ok(mean)
     }
 
     /// Where textures are read apart from ([`Renderer::textures_apart`]):
@@ -3802,7 +3888,7 @@ impl Renderer {
     /// an area's opening two steps, 80 ms, longer than its reading).
     pub fn textures_still_read(&mut self) -> usize {
         self.take_textures();
-        self.reader.as_ref().map_or(0, |r| r.asked.len())
+        self.reader.as_ref().map_or(0, TextureReader::pending)
     }
 
     /// Takes the game's pipelines made apart since the last frame now, not
@@ -3824,14 +3910,14 @@ impl Renderer {
     pub fn take_finished(&mut self) -> usize {
         self.game.poll();
         self.take_textures();
-        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
+        self.reader.as_ref().map_or(0, TextureReader::pending) + self.game.busy()
     }
 
     /// How much is being read and made apart (the textures asked for, the
     /// game's pipelines), as [`Renderer::take_finished`] last saw it and
     /// with what was asked since: what a window's work under way counts.
     pub fn still_finishing(&self) -> usize {
-        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
+        self.reader.as_ref().map_or(0, TextureReader::pending) + self.game.busy()
     }
 
     /// Takes the textures read apart since the last frame.
@@ -3842,11 +3928,18 @@ impl Renderer {
             if era != r.era {
                 continue;
             }
-            r.asked.remove(&name);
-            r.taken += 1;
-            if let Some(e) = &entry {
-                e.used.store(self.kept.now, std::sync::atomic::Ordering::Relaxed);
+            match &entry {
+                ReadTexture::Picture(e) => {
+                    r.asked.remove(&name);
+                    if let Some(e) = e {
+                        e.used.store(self.kept.now, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                ReadTexture::Mean(_) => {
+                    r.means.remove(&name);
+                }
             }
+            r.taken += 1;
             taken.push((name, entry));
         }
         // (Into its source's cache, drawn from now or not; none where
@@ -3859,7 +3952,12 @@ impl Renderer {
         };
         if let Some(cache) = cache {
             for (name, entry) in taken {
-                cache.insert_texture(name, entry);
+                match entry {
+                    ReadTexture::Picture(texture) => cache.insert_texture(name, texture),
+                    ReadTexture::Mean(mean) => {
+                        cache.bitmap_means.insert(name, mean);
+                    }
+                }
             }
         }
     }
@@ -6548,7 +6646,9 @@ mod tests {
             (&'static str, &'static str),
             (&'static str, Option<&'static str>),
         );
-        let rows: [Row; 15] = [
+        let rows: [Row; 17] = [
+            ("c", Some("m_sep"), ("c", "n"), ("c!", Some("n"))),
+            ("c", Some("m_sep"), ("c", "c"), ("c", None)),
             ("e", None, ("e", "green"), ("green", None)),
             ("b", None, ("b", "green"), ("b", None)),
             ("c", None, ("c", "green"), ("c", None)),

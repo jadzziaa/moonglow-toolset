@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-13T01:24:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:42:15Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1753,36 +1753,39 @@ is `default` too, the area's, not `chrome1`.
 ### A texture replacement's new name: its material, or the old texture kept
 
 `ReplaceObjectTexture` (and the `TextureReplace` field it saves) draws
-the new name through its material: an MTR of the name with a
-`texture0` is drawn with that texture over a TGA or PLT of the name.
-Where the new name has nothing to draw (an MTR with no `texture0`, even
-beside a TGA of the name, or no resource at all) the client keeps the
-old texture. A body part's own name, put on the part's meshes that name
+the new name through its material. An MTR of the name with a
+`texture0` supplies that texture even beside a TGA or PLT of the name.
+Without a `texture0` it supplies the material over the old bitmap's
+own image. A missing resource leaves the bitmap and its same-name
+material in place. Both can drop a separate `materialname`, as the
+[next test](#a-texture-replacement-on-a-mesh-with-a-material) shows.
+A body part's own name, put on the part's meshes that name
 another texture, is drawn the other way: without its material, its PLT
-(`part_textures_look`, row J). Creatures and placeables are alike.
+(`part_textures_look`, row J). This holds for creatures and dynamic placeables.
 
 - **Checked:** `part_textures_renamed_look` (2026-11-25; six chests
   and six placeable boxes renamed by the script call, beside Moonglow's
   field), and `part_textures_look`'s row J again (group `GHIJKL`).
 - **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced`,
-  `Lookup::renames_to_a_picture`); a part's own name marked
+  `Lookup::has_replacement`); a part's own name marked
   `mg_image::plt::plain_name` in `creature.rs` (`every_mesh_in`), which
   the renderer's `image_of` draws without its MTR.
 - **Wiki:** missing.
 
 ### A texture replacement on a mesh with a material
 
-A replacement (`ReplaceObjectTexture`, or the `TextureReplace` field)
-reaches only a mesh's own bitmap: never its material's `texture0`, nor
-the material's name. Its new name is asked for as a material first; if
-there is an MTR of that name, it becomes the mesh's material and its
-texture is drawn. Otherwise the new picture becomes the mesh's own
-bitmap, but a material named like the old bitmap is still the mesh's,
-and its `texture0` wins over the new picture: the replacement shows
-nothing. A material named by `materialname` is lost after any
-replacement on the object, even one of a name the mesh does not have;
-the mesh is then drawn in its own bitmap (or in the new picture, where
-the bitmap was replaced).
+A static placeable ignores texture replacements. On a dynamic
+placeable `ReplaceObjectTexture` and the `TextureReplace` field act on
+the mesh's bitmap. A new material (MTR) supplies its own maps and
+parameters. If it omits `texture0` it draws the old bitmap's plain
+image, even when there is a material of the old name. A new picture
+can still be hidden by the old bitmap's same-name material. Replacing
+a normal, specular or roughness map by name leaves that map alone.
+
+A nonempty replacement drops the materials named with `materialname`
+on **all** meshes of the dynamic object, including when the new name
+is missing or no mesh has the old name. A material named for the
+bitmap can take over.
 
 The table has the colors of GitHub issue 59's seventeen cards (a flat
 square, `selfillumcolor 1 1 1`, a red bitmap of its own name; green,
@@ -1810,26 +1813,24 @@ whose `texture0` is yellow with no TGA of its own name.
 | p | separate, `texture0` blue | a name nothing uses to green | red |
 | q | same, `texture0` blue | a name nothing uses to green | blue |
 
-- **Checked:** by the reporter of GitHub issue 59, in the unmodified
-  Linux client (2026-12), with ASCII and compiled models, by the field
-  and by the script call alike. Not run by Moonglow's own client tests.
-  The rule for same-name materials and for a new name that is a
-  material was read in the client by the reporter (`Gob::ReplaceTexture`,
-  `Material::ReplaceTexture`, `Material::BindAllStandardTextures`). The
-  loss of a `materialname` material (cards i, j, k, n, p) is an
-  observation of those runs only: where the client does it is not
-  traced. Not measured: replacements of normal and specular maps, a
-  new name that is an MTR with no `texture0`, a model with more than
-  one mesh, and Windows.
-- **Moonglow:** `crates/mg-render/src/renderer.rs` (`replaced_material`,
-  through `Instance::replaced`), filled by `mg_preview::replaced`
-  (`Part::replaced`). A plain-picture replacement does not rename the
-  normal, specular, or roughness slots (the client renames only the
-  first texture); a new name that is an MTR brings all its slots and
-  parameters. Both are read from the rule, not measured.
-  `crates/mg-preview/tests/previews.rs`
-  (`texture_replacements_on_materials_look_as_in_the_game`) draws the
-  seventeen cards with Moonglow's shader and the game's.
+- **Checked:** the reporter's Linux results for these 17 cards and
+  Moonglow's 40-card `client_render` test `replaced_materials`
+  (2026-12-19, Linux). The same colors came back three times each for
+  ASCII and compiled models, by field and by script. The two meshes
+  on one object lost their separate materials together. Four static
+  controls kept their original colors. A shader that shows one channel
+  of each map, and a parameter that changes its output, distinguish a
+  new material from a change of diffuse image alone. One prediction
+  was corrected after the run. With both kinds of old material, an
+  empty new one showed the original red image. A second set of
+  controls confirmed the difference from a missing new name, which
+  showed the old bitmap's blue material.
+- **Moonglow:** `mg-preview` (`replacements`) keeps the object's pairs
+  apart from the editor's own renames. `mg-render` (`replaced_material`)
+  applies the object's pairs before looking up the material's slots.
+  `replaced_moonglow` checks both shader choices. With Shaders off the
+  map-reading shader does not run. Those cards show the diffuse color,
+  including the card with a zero roughness map.
 - **Wiki:** missing.
 
 ### Flails, a rider's shield, the chain's scale and a bodak's tail, read in one run
@@ -3420,25 +3421,35 @@ before it) asked the three cases the first left, with an own image of mean
 as `texture0`, names no `texture0`, or has no `transparency` (the mesh
 `transparencyhint 1`). In all three the client drew the card before the
 one of 0.6 and after the one of 0.8, as the own image's mean has it; 1 would have
-put it first in both, 0 or 0.5 last in both. The run does not cover: a mean
-of a texture's TXI (`alphamean`), an image of TGA, PLT or DXT1, shiny
-water (a static mesh of its own kind), a renamed bitmap, `materialname`
-and a dynamic holder. (Of an own image that is a PLT Moonglow takes 0.5,
-as of any PLT: our own rule here, not seen in the client.) Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
-and static water (patched `fswater`): two of the four pairs' overlaps
-failed the test's own measure of a mixed color, so no rule is taken from
-it. Those overlaps, read after the run, are within 2 of 255 of the water
-laid over a copy in which the card is already drawn, and 14 or more off
-in one color from the card drawn after the water or not seen: what that rule predicts, but a
-reading made afterwards. The client's picture has the area's fog and
-Moonglow's, from which the measure was tried, has none. Drawn again with
-it (`see_through_fresh_fog`, no client run, the limits as they were),
-Moonglow's picture gives 0 mixed pixels for the two pairs that give 580
-and 609 without it: the measure fails under fog whatever the order, in
-Moonglow's order too, so it can't be read there. In that picture the
-four pairs' colors (both cards alone, the overlap) are the client's
-within 1 of 255, read after the run: the rule isn't contradicted, and
-nothing is changed by it; the test's verdict stays neither. Still untested is the order of
+put it first in both, 0 or 0.5 last in both. Two more sets of 40 pairs
+(`client_render`, `material_means`, 2026-12-19) varied the bitmap,
+`materialname` and `texture0` independently. A separate material still
+left the original bitmap in charge of the order. A mean of 0.3 on the
+bitmap put the card after 0.6 even with 0.9 on the visible picture.
+Changing only the bitmap's mean to 0.9 put it first. A missing bitmap,
+a 24-bit TGA and a PLT on an uncolored placeable all went before 0.6.
+A 32-bit TGA with alpha 77 went after. DXT1 headers and TXI
+`alphamean` overrode the visible pixels. An attempted rename on a
+static placeable left the original order. A dynamic holder followed
+the static card. Shiny water went after the card at mesh `alpha` 1
+and 0.7.
+
+The Icewind Dale water `iwd01_water01` in `doiwd.hak` uses
+`vslit_nm` and `fslit_nm`. Its DDS mean of about 0.924 placed it before
+0.90 and after 0.95. This held with a diagnostic material and with
+the game's material. Against the nearer card alone, all 24 overlaps
+predicted to hide the other card matched exactly at the center
+(median of 9 by 9 pixels). The other 24 differed by 11 to 24 steps
+out of 255 in at least one channel. Three captures per scene.
+
+The four pairs of dynamic mesh against static water in
+`see_through_fresh` had been unreadable under fog. On December 19 the
+same test gave 0, 0, 0 and 0 mixed pixels under fog. With only `GetFog`
+returning zero it gave 0, 580, 0 and 609 in each of three captures.
+The original thresholds now identify water drawn over the copy that
+includes the dynamic mesh. The other 36 pairs kept their results.
+
+Still untested is the order of
 static textures of one mean: Moonglow takes the depth's (the client's is
 its `std::sort`'s over its whole texture list).
 

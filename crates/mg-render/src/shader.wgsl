@@ -692,6 +692,11 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
         a = a * 2.0 * smoothstep(0.0, 2.0, n_dot_l * 0.8 + 0.2);
         n_dot_l = max(n_dot_l, 0.0);
         acc.diffuse = acc.diffuse + c * a;
+        // A smooth surface has no rough lobe. At grazing angles the
+        // reciprocal below can be infinite even though its weight is zero.
+        if (r2 == 0.0) {
+            continue;
+        }
         let v_dot_h = sqrt(dot(v, l) * 0.5 + 0.5);
         let n_dot_h = clamp((n_dot_l + n_dot_v) * 0.5 / max(v_dot_h, 1e-4), 0.0, 1.0);
         let den = n_dot_h * n_dot_h * (r2 - 1.0) + 1.0;
@@ -701,7 +706,10 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
 
     var ambient = acc.ambient * draws[this_draw].ambient.rgb;
     let diffuse = acc.diffuse * draws[this_draw].diffuse.rgb;
-    var specular = acc.specular * (r2 * 0.25) / (n_dot_v * (1.0 - k) + k);
+    var specular = vec3<f32>(0.0);
+    if (r2 > 0.0) {
+        specular = acc.specular * (r2 * 0.25) / (n_dot_v * (1.0 - k) + k);
+    }
     let env_spec = mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough));
     // The roughness's bias over the derivatives' level (a bias of b is the
     // derivatives times 2^b); none for a cube map, whose bias the game
