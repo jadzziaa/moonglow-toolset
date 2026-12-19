@@ -192,7 +192,7 @@ impl Module {
         }
         let crate::Stacked { missing: missing_haks, wrong: wrong_haks, nwsync } =
             self.stack(&mut game.resman, install);
-        let found = talk::of_module(self, &game.resman, &install.tlk_dirs(), Some(game.language));
+        let found = talk::of_module(self, &game.resman, &install.tlk_dirs(), Some(game.language()));
         let (talk, tlk) = found.read();
         game.set_custom_tlk(tlk);
         game.invalidate();

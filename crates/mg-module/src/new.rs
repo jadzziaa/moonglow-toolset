@@ -69,7 +69,7 @@ fn resref(s: &str) -> ResRef {
 }
 
 fn english(game: &GameData, text: &str) -> Result<LocString, NewError> {
-    let bytes = game.language.codepage().encode(text).ok_or_else(|| {
+    let bytes = game.language().codepage().encode(text).ok_or_else(|| {
         NewError::Invalid(format!("{text:?} cannot be written in the game's codepage"))
     })?;
     Ok(LocString::from_text(Language::ENGLISH, Gender::Male, bytes.into_owned()))
@@ -289,7 +289,7 @@ pub fn tilesets(game: &GameData) -> Vec<TilesetChoice> {
         .into_iter()
         .filter_map(|resref| {
             let data = game.resman.get(&ResKey::new(resref, ResType::SET)).ok()?;
-            let set = Tileset::parse(&data, game.language.codepage()).ok()?;
+            let set = Tileset::parse(&data, game.language().codepage()).ok()?;
             let name = game
                 .string(set.general.display_name)
                 .filter(|s| !s.is_empty() && !set.general.display_name.is_none())
@@ -487,7 +487,7 @@ pub fn add_area(
         .get(&ResKey::new(spec.tileset, ResType::SET))
         .map_err(|e| res_error(&set_name, e))?;
     let set =
-        Tileset::parse(&data, game.language.codepage()).map_err(|e| res_error(&set_name, e))?;
+        Tileset::parse(&data, game.language().codepage()).map_err(|e| res_error(&set_name, e))?;
     add_area_of(module, game, spec, &set, rng)
 }
 
@@ -682,7 +682,7 @@ impl AreaDefaults {
             audio: AreaAudio::default(),
         };
         let Ok(data) = game.resman.get_named("areag", ResType::INI) else { return d };
-        let ini = Ini::parse(&game.language.codepage().decode(&data));
+        let ini = Ini::parse(&game.language().codepage().decode(&data));
         let Some(s) = ini.section(&tileset.to_string()) else { return d };
         let int = |k: &str| s.int(k).unwrap_or(0);
         d.env_scheme = usize::try_from(int("EnvScheme")).unwrap_or(0);

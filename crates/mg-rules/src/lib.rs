@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 static NEXT_GAME_DATA_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -235,6 +235,35 @@ fn differing(mine: &[mg_tlk::TlkEntry], theirs: &[mg_tlk::TlkEntry]) -> Vec<u32>
     })
 }
 
+/// The layer a recording ([`GameData::record`]) names for the talk tables,
+/// `dialog.tlk` and the module's (`custom.tlk`, whatever its file's name),
+/// which no layer of the resources holds.
+pub const TALK_TABLES: &str = "talk tables";
+
+/// A number of all a talk table holds, the same in every build and on
+/// every machine: a recording's of it, which a caller may keep on disk.
+/// Every number goes in little endian and every text after its length, so
+/// no two tables' bytes run together alike.
+fn talk_hash(tlk: &Tlk) -> u64 {
+    let mut h = mg_core::fnv::Fnv1a::new();
+    h.write(&tlk.language.0.to_le_bytes());
+    h.write(&(tlk.entries.len() as u64).to_le_bytes());
+    for e in &tlk.entries {
+        // (Every field named: one added is not left out unseen.)
+        let mg_tlk::TlkEntry { flags, text, sound, volume_variance, pitch_variance, sound_length } =
+            e;
+        h.write(&flags.to_le_bytes());
+        for bytes in [text, sound] {
+            h.write(&(bytes.len() as u64).to_le_bytes());
+            h.write(bytes);
+        }
+        h.write(&volume_variance.to_le_bytes());
+        h.write(&pitch_variance.to_le_bytes());
+        h.write(&sound_length.to_bits().to_le_bytes());
+    }
+    h.finish()
+}
+
 /// The custom talk-table lines that changed: those listed, and every one
 /// from `from` on (where the table grew or shrank).
 struct Changed {
@@ -268,8 +297,13 @@ enum Looked {
 pub struct GameData {
     pub resman: ResMan,
     pub language: Language,
+    /// The talk tables, read through [`talk_table`](Self::talk_table)
+    /// alone (a recording notes them there), each with its
+    /// [`talk_hash`] once a recording asked for it.
     tlk: Arc<Tlk>,
+    tlk_hash: OnceLock<u64>,
     custom_tlk: Option<Tlk>,
+    custom_tlk_hash: OnceLock<u64>,
     /// Tables looked up so far, found or not: a missing table is asked for
     /// again and again (per candidate feat in a level-up).
     tables: RwLock<HashMap<ResRef, Looked>>,
@@ -320,13 +354,18 @@ pub fn encoding_table(table: &TwoDa, own: Codepage) -> Option<Codepage> {
     (chars != base).then(|| Codepage::table(chars))
 }
 
+fn encoding_source(resman: &ResMan) -> (ResKey, Option<usize>) {
+    let key = ResKey::new(ResRef::from_str("encoding").expect("a resref"), ResType::TWODA);
+    let layer = (resman.copies(&key).into_iter())
+        .find(|&i| resman.layers()[i].priority != mg_resman::priority::MODULE);
+    (key, layer)
+}
+
 /// The codepage of the game's text with these resources: `own`, or the
 /// table of an `encoding.2da` among them. (From a hak or below, not the
 /// module file's own: the game does not read that one.)
 pub fn encoding_of(resman: &ResMan, own: Codepage) -> Codepage {
-    let key = ResKey::new(ResRef::from_str("encoding").expect("a resref"), ResType::TWODA);
-    let layer = (resman.copies(&key).into_iter())
-        .find(|&i| resman.layers()[i].priority != mg_resman::priority::MODULE);
+    let (key, layer) = encoding_source(resman);
     layer
         .and_then(|i| resman.get_in(i, &key).ok())
         // (Read as the language's own text: it is plain numbers.)
@@ -400,7 +439,9 @@ impl GameData {
             resman,
             language: tlk.language,
             tlk,
+            tlk_hash: OnceLock::new(),
             custom_tlk: None,
+            custom_tlk_hash: OnceLock::new(),
             tables: RwLock::new(HashMap::new()),
             choices: RwLock::new(HashMap::new()),
             marked: RwLock::new(HashMap::new()),
@@ -417,8 +458,17 @@ impl GameData {
     /// ([`ResMan::record`]): what a picture or a list was made from, for
     /// a cache keyed by it. A table kept from before notes its read
     /// again, and the lists made from tables (choices, appearances,
-    /// properties) and the codepage are made again while it is under
-    /// way, so each notes what it reads. The talk tables are not noted.
+    /// properties) are made again while it is under way. The codepage
+    /// notes its source even when cached. A talk table read is noted whole,
+    /// by a number of all it holds, in the layer [`TALK_TABLES`]:
+    /// `dialog.tlk`, and the module's as `custom.tlk` (a miss where the
+    /// module has none). A choice by language notes just the language
+    /// number as `language.txt` in that same layer.
+    ///
+    /// This covers reads through the game data and its resource manager.
+    /// A caller must account for its other inputs, including arguments,
+    /// its own module, files sought on disk outside the resource manager
+    /// and results it kept without reading their sources here.
     pub fn record(&self) -> mg_resman::Recording<'_> {
         self.resman.record()
     }
@@ -431,6 +481,7 @@ impl GameData {
     /// Sets (or clears) the module's custom talk table.
     pub fn set_custom_tlk(&mut self, tlk: Option<Tlk>) {
         self.custom_tlk = tlk;
+        self.custom_tlk_hash = OnceLock::new();
         // (The lists name rows by its strings.)
         self.choices.get_mut().expect("choice cache poisoned").clear();
         self.marked.get_mut().expect("marked cache poisoned").clear();
@@ -467,6 +518,7 @@ impl GameData {
         if changed.lines.is_empty() && old == new {
             return false;
         }
+        self.custom_tlk_hash = OnceLock::new();
         // (The lists name rows by its strings: those that read a line that
         // changed are made again. A list marked by appearance is kept by
         // its texts, so a list made again is another's.)
@@ -483,8 +535,26 @@ impl GameData {
         true
     }
 
+    /// The module's custom talk table, if it has one.
     pub fn custom_tlk(&self) -> Option<&Tlk> {
-        self.custom_tlk.as_ref()
+        self.talk_table(true)
+    }
+
+    /// The module's talk table (`custom`) or `dialog.tlk`, noted in the
+    /// recordings under way ([`record`](Self::record)).
+    fn talk_table(&self, custom: bool) -> Option<&Tlk> {
+        let (name, tlk, hash) = if custom {
+            ("custom", self.custom_tlk.as_ref(), &self.custom_tlk_hash)
+        } else {
+            ("dialog", Some(&*self.tlk), &self.tlk_hash)
+        };
+        // (The whole table is gone through once, and only for a recording.)
+        if self.resman.recording() {
+            let key = ResKey::new(ResRef::from_str(name).expect("a resref"), ResType::TLK);
+            let hash = tlk.map(|t| *hash.get_or_init(|| talk_hash(t)));
+            self.resman.note_memory(&key, TALK_TABLES, hash);
+        }
+        tlk
     }
 
     /// Puts another `dialog.tlk` in place of the one read (a plugin's
@@ -492,12 +562,13 @@ impl GameData {
     pub fn set_tlk(&mut self, tlk: Tlk) {
         self.language = tlk.language;
         self.tlk = Arc::new(tlk);
+        self.tlk_hash = OnceLock::new();
         self.invalidate();
     }
 
     /// `dialog.tlk`.
     pub fn tlk(&self) -> &Tlk {
-        &self.tlk
+        self.talk_table(false).expect("dialog.tlk is always there")
     }
 
     /// Forgets cached tables (call after the resource stack changes, e.g.
@@ -513,6 +584,16 @@ impl GameData {
         self.revision.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// The language of the game. Use this in a recorded lookup, even
+    /// when the text comes from a field rather than a talk table.
+    pub fn language(&self) -> Language {
+        if self.resman.recording() {
+            let key = ResKey::parse("language", ResType::TXT).expect("a resref");
+            self.resman.note_memory(&key, TALK_TABLES, Some(u64::from(self.language.0)));
+        }
+        self.language
+    }
+
     /// The codepage of the game's text: the language's, or the table of a
     /// module's `encoding.2da` (EE 1.87: the character each of the 256
     /// bytes stands for, shipped with fonts to match, for a language the
@@ -521,14 +602,19 @@ impl GameData {
     /// again after
     /// [`invalidate`](Self::invalidate).
     pub fn codepage(&self) -> Codepage {
-        // (Worked out again while a recording is under way, which notes
-        // the encoding table read: [`record`](Self::record).)
-        if let Some(c) = *self.codepage.read().expect("codepage poisoned")
-            && !self.resman.recording()
-        {
+        if let Some(c) = *self.codepage.read().expect("codepage poisoned") {
+            if self.resman.recording() {
+                self.language();
+                // A choice list can ask for the codepage on every row.
+                // Record the lookup without parsing the same file again.
+                let (key, layer) = encoding_source(&self.resman);
+                if let Some(i) = layer {
+                    self.resman.note_read_in(i, &key);
+                }
+            }
             return c;
         }
-        let codepage = encoding_of(&self.resman, self.language.codepage());
+        let codepage = encoding_of(&self.resman, self.language().codepage());
         *self.codepage.write().expect("codepage poisoned") = Some(codepage);
         codepage
     }
@@ -562,7 +648,9 @@ impl GameData {
             if self.resman.recording() {
                 // (And the encoding table it was read by.)
                 self.resman.note_read(&key);
-                self.codepage();
+                if !matches!(l, Looked::Missing(_)) {
+                    self.codepage();
+                }
             }
             return looked(l);
         }
@@ -586,12 +674,10 @@ impl GameData {
         if strref.is_none() {
             return None;
         }
-        let tlk = if strref.is_custom() {
+        if strref.is_custom() {
             note_lines(&[strref.index()]);
-            self.custom_tlk.as_ref()?
-        } else {
-            &self.tlk
-        };
+        }
+        let tlk = self.talk_table(strref.is_custom())?;
         tlk.text_in(strref, self.codepage())
     }
 
@@ -629,13 +715,17 @@ impl GameData {
     /// token keeps every byte, and text kept in another codepage than its
     /// language's stays as it is.
     pub fn locstring_bytes(&self, s: &LocString) -> Option<Vec<u8>> {
-        let own = || s.get(self.language, Gender::Male);
+        let language = self.language();
+        let own = || s.get(language, Gender::Male);
         let table = || {
-            let tlk = if s.strref.is_custom() { self.custom_tlk.as_ref()? } else { &self.tlk };
+            if s.strref.is_none() {
+                return None;
+            }
+            let tlk = self.talk_table(s.strref.is_custom())?;
             tlk.get(s.strref).map(|e| e.text.as_slice())
         };
         // (As `elsewhere`: English first, else the language first by number.)
-        let elsewhere = || s.elsewhere_bytes(self.language).map(|(_, b)| b);
+        let elsewhere = || s.elsewhere_bytes(language).map(|(_, b)| b);
         own()
             .filter(|b| !b.is_empty())
             .or_else(|| table().filter(|b| !b.is_empty()))
@@ -665,9 +755,12 @@ impl GameData {
         let label_col = cols.label.and_then(|c| t.column(c));
         let resref = ResRef::from_str(table).map_err(|_| RulesError::BadName(table.into()))?;
         let key = (resref, name_col, label_col);
-        // (The table read above is noted in a recording: the list is
-        // made of it and the talk tables alone.)
-        if let Some((made, lines)) = self.choices.read().expect("choice cache poisoned").get(&key) {
+        // (Made again while a recording is under way: it notes the talk
+        // tables its rows are named by.)
+        if !self.resman.recording()
+            && let Some((made, lines)) =
+                self.choices.read().expect("choice cache poisoned").get(&key)
+        {
             note_lines(lines);
             return Ok(made.clone());
         }
@@ -682,9 +775,9 @@ impl GameData {
                 })
                 .collect::<Vec<Choice>>()
         });
-        let out = Arc::new(out);
-        self.choices.write().expect("choice cache poisoned").insert(key, (out.clone(), lines));
-        Ok(out)
+        // (Made again under a recording, with the list kept.)
+        let mut kept = self.choices.write().expect("choice cache poisoned");
+        Ok(kept.entry(key).or_insert_with(|| (Arc::new(out), lines)).0.clone())
     }
 }
 
@@ -866,6 +959,275 @@ mod tests {
         let missed =
             |r: &&Read| matches!(r, Read::Miss { key, .. } if key.to_string() == "nothing.2da");
         assert_eq!(reads.iter().filter(missed).count(), 1, "{reads:?}");
+    }
+
+    #[test]
+    fn a_kept_table_notes_the_same_sources_even_when_missing() {
+        for table in ["encoding", "nothing"] {
+            let gd = encoded(Language::ENGLISH, true, false);
+            let read = || {
+                let r = gd.record();
+                assert_eq!(gd.table(table).is_ok(), table == "encoding");
+                r.finish()
+            };
+            let cold = read();
+            assert_eq!(cold, read());
+            if table == "nothing" {
+                assert!(matches!(cold.as_slice(), [mg_resman::Read::Miss { .. }]));
+            }
+        }
+    }
+
+    #[test]
+    fn the_language_of_embedded_text_is_a_dependency() {
+        let mut text = LocString::from_strref(StrRef::NONE);
+        text.set_text(Language::ENGLISH, Gender::Male, "Mine");
+        text.set_text(Language::GERMAN, Gender::Male, "Mein");
+        let read = |language, expected: &str| {
+            let gd = encoded(language, false, false);
+            let r = gd.record();
+            assert_eq!(gd.locstring_bytes(&text).as_deref(), Some(expected.as_bytes()));
+            let bytes = r.finish();
+            let r = gd.record();
+            assert_eq!(gd.locstring(&text).as_deref(), Some(expected));
+            let decoded = r.finish();
+            let r = gd.record();
+            gd.codepage();
+            (bytes, decoded, r.finish())
+        };
+        let en = read(Language::ENGLISH, "Mine");
+        let de = read(Language::GERMAN, "Mein");
+        assert_ne!(en.0, de.0);
+        assert_ne!(en.1, de.1);
+        assert_ne!(en.2, de.2);
+    }
+
+    /// What a recording of `read` notes of the talk tables: each one's
+    /// name, and its number where it is there.
+    fn talk_noted(gd: &GameData, read: impl FnOnce(&GameData)) -> Vec<(String, Option<u64>)> {
+        use mg_resman::{Part, Read, Source};
+        let r = gd.record();
+        read(gd);
+        let mut noted: Vec<_> = (r.finish().into_iter())
+            .filter_map(|r| match r {
+                Read::Hit { key, layer, source, above, part, .. }
+                    if key.restype == ResType::TLK =>
+                {
+                    assert_eq!((layer.as_str(), above, part), (TALK_TABLES, 0, Part::Whole));
+                    let Source::Memory { hash } = source else { panic!("{source:?}") };
+                    Some((key.to_string(), Some(hash)))
+                }
+                Read::Miss { key, .. } if key.restype == ResType::TLK => {
+                    Some((key.to_string(), None))
+                }
+                _ => None,
+            })
+            .collect();
+        noted.sort();
+        noted
+    }
+
+    /// A recording notes the talk table a string was read from, whole,
+    /// however it was read; not one that was not read.
+    #[test]
+    fn a_recording_notes_the_talk_tables_read() {
+        let gd = data();
+        let dialog = [("dialog.tlk".to_string(), Some(talk_hash(&gd.tlk)))];
+        let custom = [("custom.tlk".to_string(), Some(talk_hash(gd.custom_tlk.as_ref().unwrap())))];
+        let by = LocString::from_strref;
+        assert_eq!(talk_noted(&gd, |gd| drop(gd.string(StrRef(1)))), dialog);
+        assert_eq!(talk_noted(&gd, |gd| drop(gd.string(StrRef::custom(0)))), custom);
+        assert_eq!(talk_noted(&gd, |gd| assert_eq!(gd.tlk().entries.len(), 2)), dialog);
+        assert_eq!(talk_noted(&gd, |gd| assert!(gd.custom_tlk().is_some())), custom);
+        for (strref, noted) in [(StrRef(1), &dialog), (StrRef::custom(0), &custom)] {
+            assert_eq!(talk_noted(&gd, |gd| assert!(gd.locstring(&by(strref)).is_some())), noted);
+            let bytes = |gd: &GameData| assert!(gd.locstring_bytes(&by(strref)).is_some());
+            assert_eq!(talk_noted(&gd, bytes), noted);
+        }
+        // A row past the end: the table was read, and has none.
+        assert_eq!(talk_noted(&gd, |gd| assert_eq!(gd.string(StrRef(99)), None)), dialog);
+        // No reference, or text of the string's own: no table read.
+        let mut own = by(StrRef(1));
+        own.set_text(Language::ENGLISH, Gender::Male, "Mine");
+        let none = talk_noted(&gd, |gd| {
+            assert_eq!(gd.string(StrRef::NONE), None);
+            assert_eq!(gd.locstring(&by(StrRef::NONE)), None);
+            assert_eq!(gd.locstring_bytes(&by(StrRef::NONE)), None);
+            assert_eq!(gd.locstring(&own).as_deref(), Some("Mine"));
+            assert_eq!(gd.locstring_bytes(&own).as_deref(), Some(&b"Mine"[..]));
+            assert_eq!(gd.shown_in(&own, Language::ENGLISH), "Mine");
+        });
+        assert!(none.is_empty(), "{none:?}");
+    }
+
+    /// Without a recording no table is gone through for its number; with
+    /// one, only a table read, and once.
+    #[test]
+    fn a_talk_table_s_number_is_made_for_a_recording_alone() {
+        let gd = data();
+        gd.string(StrRef(1));
+        gd.string(StrRef::custom(0));
+        assert!(gd.tlk().entries.len() + gd.custom_tlk().unwrap().entries.len() > 0);
+        assert_eq!((gd.tlk_hash.get(), gd.custom_tlk_hash.get()), (None, None));
+        talk_noted(&gd, |gd| drop(gd.string(StrRef(1))));
+        assert_eq!(gd.tlk_hash.get(), Some(&talk_hash(&gd.tlk)));
+        assert_eq!(gd.custom_tlk_hash.get(), None, "not read");
+    }
+
+    /// The module's talk table missing, set, brought up to date (or not
+    /// changed) and taken away: what is noted follows it, and the same
+    /// table is the same wherever it is.
+    #[test]
+    fn the_custom_talk_table_noted_follows_its_changes() {
+        let mut gd = data();
+        let noted = |gd: &GameData| {
+            let mut noted = talk_noted(gd, |gd| drop(gd.string(StrRef::custom(0))));
+            assert_eq!(noted.len(), 1, "{noted:?}");
+            let (name, hash) = noted.remove(0);
+            assert_eq!(name, "custom.tlk");
+            hash
+        };
+        let first = gd.custom_tlk().unwrap().clone();
+        gd.set_custom_tlk(None);
+        assert_eq!(noted(&gd), None);
+        gd.set_custom_tlk(Some(first.clone()));
+        let set = noted(&gd);
+        assert!(set.is_some());
+        assert_eq!(noted(&data()), set, "another game data's");
+        // Nothing changed: the number kept, the same.
+        assert!(!gd.update_custom_tlk(&first));
+        assert_eq!(gd.custom_tlk_hash.get().copied(), set);
+        assert_eq!(noted(&gd), set);
+        // A line changed that is not the one read; a line added; back.
+        let mut more = first.clone();
+        more.entries.push(TlkEntry::text("Added"));
+        assert!(gd.update_custom_tlk(&more));
+        let added = noted(&gd);
+        more.entries[1] = TlkEntry::text("Typed");
+        assert!(gd.update_custom_tlk(&more));
+        let typed = noted(&gd);
+        assert!(added != set && typed != set && typed != added);
+        assert!(gd.update_custom_tlk(&first));
+        assert_eq!(noted(&gd), set);
+        // Another language's, the same lines; then none.
+        assert!(gd.update_custom_tlk(&Tlk { language: Language::GERMAN, ..first }));
+        assert_ne!(noted(&gd), set);
+        gd.set_custom_tlk(None);
+        assert_eq!(noted(&gd), None);
+        // `dialog.tlk` put in place of another.
+        let dialog = |gd: &GameData| talk_noted(gd, |gd| drop(gd.string(StrRef(1))));
+        let before = dialog(&gd);
+        let mut other = gd.tlk().clone();
+        gd.set_tlk(other.clone());
+        assert_eq!(dialog(&gd), before, "the same lines");
+        other.entries[0] = TlkEntry::text("Another");
+        gd.set_tlk(other);
+        assert_ne!(dialog(&gd), before);
+    }
+
+    /// Lists kept from before a recording note the talk tables that name
+    /// their rows, as lists made under it do, and stay the lists kept.
+    #[test]
+    fn a_recording_notes_the_talk_tables_a_kept_list_was_made_of() {
+        let game = || {
+            let mut gd = crate::test_game(&[
+                ("baseitems", "label PropColumn\n0 sword 0\n"),
+                ("itemprops", "c0\n0 1\n1 1\n"),
+                (
+                    "itempropdef",
+                    "Name Label SubTypeResRef CostTableResRef Param1ResRef\n\
+                     0 0 A things 0 ****\n1 16777216 B **** 0 ****\n",
+                ),
+                ("things", "Name Label\n0 0 A\n1 16777216 B\n"),
+            ]);
+            let table = |text: &str| Tlk {
+                language: Language::ENGLISH,
+                entries: vec![TlkEntry::text(text)],
+            };
+            gd.set_tlk(table("Stock"));
+            gd.set_custom_tlk(Some(table("Custom")));
+            gd
+        };
+        let cols = ChoiceColumns { name: Some("Name"), label: Some("Label") };
+        type Make<'a> = &'a dyn Fn(&GameData) -> Vec<String>;
+        let lists: [Make<'_>; 3] = [
+            &|gd| gd.choices("things", cols).unwrap().into_iter().map(|c| c.text).collect(),
+            &|gd| gd.available_properties(0).into_iter().map(|t| t.name).collect(),
+            &|gd| {
+                let t = gd.property_type(0).unwrap();
+                gd.property_subtypes_by_name(&t, 0).iter().map(|c| c.text.clone()).collect()
+            },
+        ];
+        for (n, list) in lists.iter().enumerate() {
+            let all = |gd: &GameData| {
+                let r = gd.record();
+                let mut names = list(gd);
+                names.sort();
+                assert_eq!(names, ["Custom", "Stock"], "list {n}");
+                r.finish()
+            };
+            let (cold, warm) = (game(), game());
+            list(&warm);
+            let reads = all(&cold);
+            assert_eq!(all(&warm), reads, "list {n}");
+            assert_eq!(all(&cold), reads, "list {n}");
+            let tables = talk_noted(&warm, |gd| drop(list(gd)));
+            let names: Vec<&str> = tables.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(names, ["custom.tlk", "dialog.tlk"], "list {n}");
+        }
+        let gd = game();
+        let kept = gd.choice_list("things", cols).unwrap();
+        talk_noted(&gd, |gd| drop(gd.choice_list("things", cols)));
+        assert!(Arc::ptr_eq(&kept, &gd.choice_list("things", cols).unwrap()));
+    }
+
+    /// A talk table's number: of every field and of where each text ends,
+    /// and the same in every build (worked out from the bytes written).
+    #[test]
+    fn a_talk_table_s_number_is_of_all_it_holds() {
+        let entry = TlkEntry {
+            flags: 7,
+            text: b"ab".to_vec(),
+            sound: b"c".to_vec(),
+            volume_variance: 1,
+            pitch_variance: 2,
+            sound_length: 0.0,
+        };
+        let table = |entries: Vec<TlkEntry>| Tlk { language: Language::ENGLISH, entries };
+        let of = |e: TlkEntry| talk_hash(&table(vec![e]));
+        let base = of(entry.clone());
+        assert_eq!(of(entry.clone()), base);
+        let mut bytes = Vec::new();
+        bytes.extend([0, 0, 0, 0]);
+        bytes.extend([1, 0, 0, 0, 0, 0, 0, 0]);
+        bytes.extend([7, 0, 0, 0]);
+        bytes.extend([2, 0, 0, 0, 0, 0, 0, 0, b'a', b'b']);
+        bytes.extend([1, 0, 0, 0, 0, 0, 0, 0, b'c']);
+        bytes.extend([1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        let mut h = mg_core::fnv::Fnv1a::new();
+        h.write(&bytes);
+        assert_eq!(base, h.finish());
+
+        let others = [
+            TlkEntry { flags: 6, ..entry.clone() },
+            TlkEntry { text: b"aB".to_vec(), ..entry.clone() },
+            TlkEntry { sound: b"d".to_vec(), ..entry.clone() },
+            TlkEntry { text: b"a".to_vec(), sound: b"bc".to_vec(), ..entry.clone() },
+            TlkEntry { volume_variance: 3, ..entry.clone() },
+            TlkEntry { pitch_variance: 3, ..entry.clone() },
+            // (Equal as numbers, not the same bits.)
+            TlkEntry { sound_length: -0.0, ..entry.clone() },
+        ];
+        let mut hashes: Vec<u64> = others.into_iter().map(of).collect();
+        hashes.push(base);
+        hashes.push(talk_hash(&table(vec![])));
+        hashes.push(talk_hash(&table(vec![entry.clone(), TlkEntry::default()])));
+        hashes.push(talk_hash(&table(vec![TlkEntry::default(), entry.clone()])));
+        hashes.push(talk_hash(&Tlk { language: Language::GERMAN, entries: vec![entry] }));
+        let all = hashes.len();
+        hashes.sort_unstable();
+        hashes.dedup();
+        assert_eq!(hashes.len(), all);
     }
 
     #[test]

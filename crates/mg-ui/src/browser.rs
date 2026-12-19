@@ -950,15 +950,9 @@ pub(crate) enum EditTable {
 /// its file, where that is the builder's own (not one of the game's).
 fn haks_with(app: &Moonglow, key: ResKey) -> Vec<(String, std::path::PathBuf)> {
     let (Some(game), Some(install)) = (&app.game, &app.install) else { return Vec::new() };
-    let mut layers: Vec<_> = game.resman.layers().iter().collect();
-    layers.sort_by_key(|l| std::cmp::Reverse(l.priority));
-    layers
-        .into_iter()
-        .filter_map(|l| {
-            let name = l.label.strip_prefix("hak:")?;
-            if !l.container.contains(&key) {
-                return None;
-            }
+    (game.resman.copies(&key).into_iter())
+        .filter_map(|i| {
+            let name = game.resman.layers()[i].label.strip_prefix("hak:")?;
             let path = install.find_hak(name)?;
             (!path.starts_with(&install.root)).then(|| (name.to_string(), path))
         })
@@ -1313,10 +1307,8 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
                         }
                     }
                 }
-                if !rm
-                    .layers()
-                    .get(f.source)
-                    .is_some_and(|l| l.label == *f.layer && l.container.contains(&f.key))
+                if rm.layers().get(f.source).is_none_or(|l| l.label != *f.layer)
+                    || !rm.contains_in(f.source, &f.key)
                 {
                     out.failed = Some(format!("{} is no longer available from {}", f.key, f.layer));
                     return out;

@@ -91,18 +91,16 @@ pub fn layered_from(
     codepage: Codepage,
     start: usize,
 ) -> Option<Layered> {
-    if !rm.layers().get(start)?.container.contains(key) {
+    let at = rm.copies(key);
+    if !at.contains(&start) {
         return None;
     }
     let mut copies = Vec::new();
-    for layer in &rm.layers()[start..] {
-        if !layer.container.contains(key) {
-            continue;
-        }
+    for i in at.into_iter().filter(|&i| i >= start) {
         // A copy the game can't read (past 2 GiB) hides the ones below.
-        let Ok(data) = layer.container.read(key) else { break };
+        let Ok(data) = rm.get_in(i, key) else { break };
         let Ok(t) = TwoDa::parse(&data, codepage) else { break };
-        copies.push((layer.label.clone(), t));
+        copies.push((rm.layers()[i].label.clone(), t));
     }
     let top = &copies.first()?.1;
     let cells = (0..top.len())
@@ -195,6 +193,44 @@ mod tests {
         empty.add(priority::KEY, "nothing", LayerClass::Key, MemContainer::new());
         assert!(layered_from(&empty, &key, Codepage::default(), 0).is_none());
         assert!(layered(&empty, &key, Codepage::default()).is_none());
+    }
+
+    /// A recording sees each copy read, the lower ones too, and none
+    /// under one that doesn't parse (it hides them).
+    #[test]
+    fn a_recording_sees_every_copy_read() {
+        use mg_resman::Read;
+        let key = ResKey::new(ResRef::from_str("things").unwrap(), ResType::TWODA);
+        let noted = |low: &str, game: &str| {
+            let mut rm = ResMan::new();
+            layer(&mut rm, priority::KEY, "game", game);
+            layer(&mut rm, priority::HAK, "low.hak", low);
+            layer(&mut rm, priority::HAK_USER, "top.hak", "  Label\n0 Rock\n");
+            let r = rm.record();
+            let copies = layered_from(&rm, &key, Codepage::default(), 0).unwrap().copies.len();
+            let reads = r.finish();
+            let from: Vec<String> = (reads.iter())
+                .filter_map(|r| match r {
+                    Read::Hit { layer, .. } => Some(layer.clone()),
+                    _ => None,
+                })
+                .collect();
+            (copies, from, reads)
+        };
+        let (copies, from, reads) = noted("  Label\n0 Oak\n", "  Label\n0 Elm\n");
+        assert_eq!((copies, from), (3, ["game", "low.hak", "top.hak"].map(String::from).to_vec()));
+        assert_ne!(noted("  Label\n0 Oak\n", "  Label\n0 Ash\n").2, reads, "the lowest copy");
+        // (Its first line is no table's.)
+        let mut rm = ResMan::new();
+        layer(&mut rm, priority::KEY, "game", "  Label\n0 Elm\n");
+        let mut bad = MemContainer::new();
+        bad.insert(key, b"no table".to_vec());
+        rm.add(priority::HAK, "bad.hak", LayerClass::Erf, bad);
+        let r = rm.record();
+        assert!(layered(&rm, &key, Codepage::default()).is_none());
+        let reads = r.finish();
+        assert!(reads.iter().all(|r| !matches!(r, Read::Hit { layer, .. } if layer == "game")));
+        assert!(reads.iter().any(|r| matches!(r, Read::Hit { layer, .. } if layer == "bad.hak")));
     }
 
     #[test]

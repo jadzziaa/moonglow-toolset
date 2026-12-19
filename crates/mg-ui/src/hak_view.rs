@@ -704,15 +704,15 @@ struct Held(std::sync::Arc<mg_rules::GameData>);
 
 impl mg_resman::Container for LayerOf {
     fn contains(&self, key: &ResKey) -> bool {
-        self.game.0.resman.layers()[self.at].container.contains(key)
+        self.game.0.resman.contains_in(self.at, key)
     }
 
     fn read(&self, key: &ResKey) -> Result<std::borrow::Cow<'_, [u8]>, mg_resman::ResError> {
-        self.game.0.resman.layers()[self.at].container.read(key)
+        self.game.0.resman.get_in(self.at, key)
     }
 
     fn keys(&self) -> Box<dyn Iterator<Item = ResKey> + '_> {
-        self.game.0.resman.layers()[self.at].container.keys()
+        Box::new(self.game.0.resman.keys_in(self.at))
     }
 
     fn len(&self) -> usize {

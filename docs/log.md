@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Fixed** resource recordings for talk tables, language choices and reads of particular layers. Search and Verify report the same dependencies with cold and warm caches. Tests include a changed lower hak, a missing table, a cached shader and a loaded talk table edited in place.
+
 * Updated the notes on GPU shutdown. The gallery now drains its queue of old models and joins its worker at shutdown. Both reader pools already join when dropped. Each of the two former crash cases passed 12 runs in its own process.
 
 * **Checked** [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3) in Moonglow Viewer 0.10.1. For five bitmap names, both text and compiled models and both shader choices, all 20 pictures agreed with the game's 16-character lookup. This completes the [custom creature checks](deferred.md#settled-as-it-is-by-decision-or-by-design).

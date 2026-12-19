@@ -7100,11 +7100,11 @@ impl Moonglow {
                 ));
             }
             let in_layers = |hak: bool| {
-                game.resman.layers().iter().any(|l| {
-                    let is_hak = mg_resman::priority::is_hak(l.priority);
-                    let below = l.priority < mg_resman::priority::MODULE;
-                    (if hak { is_hak } else { below }) && l.container.contains(key)
-                })
+                let found = game.resman.find_where(key, |l| match hak {
+                    true => mg_resman::priority::is_hak(l.priority),
+                    false => l.priority < mg_resman::priority::MODULE,
+                });
+                found.is_some()
             };
             if !self.settings.no_hak_warning && in_layers(true) {
                 warnings.push(format!("{key}: a hak has it too, and the game uses the hak's"));

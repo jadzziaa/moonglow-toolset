@@ -812,10 +812,9 @@ impl<'a> Walk<'a> {
         let Ok(t) = self.game.table(&table.to_string()) else { return };
         let tables = self.tables.get_or_insert_with(|| {
             let rm = &self.game.resman;
-            (rm.layers().iter())
-                .flat_map(|l| l.container.keys())
-                .filter(|k| k.restype == ResType::TWODA)
-                .map(|k| k.resref)
+            (rm.keys_where(|_| true))
+                .filter(|(_, k)| k.restype == ResType::TWODA)
+                .map(|(_, k)| k.resref)
                 .collect()
         });
         let mut named = Vec::new();

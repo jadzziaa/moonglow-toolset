@@ -583,7 +583,7 @@ impl Portraits {
             let name = k.resref.as_bytes();
             name.len() > 3 && name[..3].eq_ignore_ascii_case(b"po_")
         };
-        let game_keys = game.resman.layers().iter().flat_map(|l| l.container.keys());
+        let game_keys = game.resman.keys_where(|_| true).map(|(_, k)| k);
         let module_keys = ws.into_iter().flat_map(|ws| {
             [ResType::DDS, ResType::TGA].into_iter().flat_map(|t| ws.module.keys_of(t).copied())
         });

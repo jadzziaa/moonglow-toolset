@@ -12,6 +12,10 @@
 //! what is noted. With no recording under way a read costs one atomic
 //! load more.
 //!
+//! What a result was made from that no layer holds (the talk tables, which
+//! `GameData` keeps itself) is noted by its keeper
+//! ([`ResMan::note_memory`]).
+//!
 //! A recording sees the stack's reads from every thread, its own work's
 //! and any other's meanwhile: what it gives may hold reads the result
 //! did not need (an extra miss or hit, which only changes a key that
@@ -23,6 +27,7 @@
 //! change between Rust releases: a caller may keep them on disk (Moonglow
 //! Viewer's gallery does) and find them again after an update.
 
+use std::collections::BTreeSet;
 use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,11 +43,13 @@ pub enum Read {
     /// A resource found in the layer labeled `layer` ([`MODULE_LABEL`](crate::MODULE_LABEL)
     /// for the module being edited, read through [`ResMan::get_over`]).
     /// `above` is a number of the names of the layers searched before it:
-    /// it changes when one of them gains the resource.
+    /// it changes when one of them gains the resource (0 for what the
+    /// stack does not hold: [`ResMan::note_memory`]).
     Hit { key: ResKey, layer: String, class: LayerClass, source: Source, above: u64, part: Part },
     /// A resource looked for and not found (for a texture: not in one
     /// class of layers), with a number of the whole stack's names: it
-    /// changes when a layer gains the resource.
+    /// changes when a layer gains the resource (0 for what the stack does
+    /// not hold: [`ResMan::note_memory`]).
     Miss { key: ResKey, stack: u64 },
     /// A list made from the layers' names, with a number of the whole
     /// stack's names.
@@ -59,7 +66,8 @@ pub enum Source {
     /// [listing](crate::Container::listing) (0 for others).
     File { path: PathBuf, size: u64, modified: u128, listing: u64 },
     /// Bytes held in memory (a module's unsaved files), which have no
-    /// file to name: a hash of them.
+    /// file to name: a hash of them, or of what was read from them
+    /// ([`ResMan::note_memory`]).
     Memory { hash: u64 },
 }
 
@@ -96,10 +104,7 @@ pub struct Recording<'a> {
 impl Recording<'_> {
     /// Ends the recording: what it saw, sorted, each once.
     pub fn finish(self) -> Vec<Read> {
-        let mut reads = std::mem::take(&mut *lock(&self.recorder.reads));
-        reads.sort();
-        reads.dedup();
-        reads
+        std::mem::take(&mut *lock(&self.recorder.reads)).into_iter().collect()
     }
 }
 
@@ -116,7 +121,9 @@ impl Drop for Recording<'_> {
 /// (the layers can't change while it is under way: it borrows the stack).
 #[derive(Debug)]
 pub(crate) struct Recorder {
-    reads: Mutex<Vec<Read>>,
+    // A long list can look up thousands of strings in the same table.
+    // Keep only distinct reads while the recording is open.
+    reads: Mutex<BTreeSet<Read>>,
     names: Vec<OnceLock<u64>>,
     listings: Vec<OnceLock<u64>>,
 }
@@ -156,7 +163,7 @@ impl ResMan {
     pub fn record(&self) -> Recording<'_> {
         let n = self.layers.len();
         let recorder = Arc::new(Recorder {
-            reads: Mutex::new(Vec::new()),
+            reads: Mutex::new(BTreeSet::new()),
             names: (0..n).map(|_| OnceLock::new()).collect(),
             listings: (0..n).map(|_| OnceLock::new()).collect(),
         });
@@ -185,6 +192,26 @@ impl ResMan {
         }
     }
 
+    /// Notes, in the recordings under way, a read of something kept outside
+    /// the stack, whole and in memory: `hash` a number of all it holds (the
+    /// same in every build, as a caller may keep it on disk), `None` where
+    /// there is none. `layer` says who keeps it: a name no layer of the
+    /// stack has. No layer is searched for it, so the stack's names are no
+    /// part of what is noted.
+    pub fn note_memory(&self, key: &ResKey, layer: &str, hash: Option<u64>) {
+        self.note(|_| match hash {
+            Some(hash) => Read::Hit {
+                key: *key,
+                layer: layer.into(),
+                class: LayerClass::Directory,
+                source: Source::Memory { hash },
+                above: 0,
+                part: Part::Whole,
+            },
+            None => Read::Miss { key: *key, stack: 0 },
+        });
+    }
+
     pub(crate) fn note(&self, make: impl Fn(&Recorder) -> Read) {
         if !self.recording() {
             return;
@@ -192,7 +219,7 @@ impl ResMan {
         let list = self.recordings.list.read().unwrap_or_else(PoisonError::into_inner);
         for r in list.iter() {
             let read = make(r);
-            lock(&r.reads).push(read);
+            lock(&r.reads).insert(read);
         }
     }
 
@@ -516,6 +543,32 @@ mod tests {
         assert_eq!(one(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(one(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(one(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    /// Something kept outside the stack is noted as its keeper says, not
+    /// as a layer's resource of the same name, and whatever the layers are.
+    #[test]
+    fn what_is_kept_outside_the_stack_is_noted_by_its_own_number() {
+        let mut rm = ResMan::new();
+        let k = key("custom", ResType::TLK);
+        rm.note_memory(&k, "kept", Some(1));
+        let of = |rm: &ResMan, hash| noted(rm, |rm| rm.note_memory(&k, "kept", hash));
+        let (one, none) = (of(&rm, Some(1)), of(&rm, None));
+        assert_eq!(
+            one,
+            [Read::Hit {
+                key: k,
+                layer: "kept".into(),
+                class: LayerClass::Directory,
+                source: Source::Memory { hash: 1 },
+                above: 0,
+                part: Part::Whole,
+            }]
+        );
+        assert_eq!(none, [Read::Miss { key: k, stack: 0 }]);
+        assert_ne!(of(&rm, Some(2)), one);
+        rm.add(priority::KEY, "base", LayerClass::Key, mem(&[("custom", ResType::TLK, b"t")]));
+        assert_eq!((of(&rm, Some(1)), of(&rm, None)), (one, none));
     }
 
     #[test]

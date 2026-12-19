@@ -760,7 +760,7 @@ fn blueprint_name_bytes(kind: BlueprintKind, s: &Struct, game: &GameData) -> Vec
 /// the entry's `STRREF`.
 fn talk_table_name(kind: BlueprintKind, s: &Struct, game: &GameData) -> Option<u32> {
     let l = s.locstring(kind.name_field())?;
-    if l.get(game.language, mg_core::Gender::Male).is_some_and(|t| !t.is_empty()) {
+    if l.get(game.language(), mg_core::Gender::Male).is_some_and(|t| !t.is_empty()) {
         return None;
     }
     game.string(l.strref).filter(|t| !t.is_empty())?;
@@ -849,18 +849,18 @@ pub fn own_entries(module: &Module, kind: BlueprintKind) -> Vec<(ResRef, Palette
 fn hak_blueprints(module: &Module, game: &GameData, kind: BlueprintKind) -> Vec<(ResRef, Gff)> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    let haks = game.resman.layers().iter().filter(|l| mg_resman::priority::is_hak(l.priority));
-    for layer in haks {
-        let mut keys: Vec<_> =
-            layer.container.keys().filter(|k| k.restype == kind.restype()).collect();
-        keys.sort();
-        for key in keys {
-            if module.contains(&key) || !seen.insert(key) {
-                continue;
-            }
-            if let Some(g) = layer.container.read(&key).ok().and_then(|d| Gff::read(&d).ok()) {
-                out.push((key.resref, g));
-            }
+    let rm = &game.resman;
+    // (Sorted by layer, the highest first, then by name.)
+    let mut keys: Vec<_> = (rm.keys_where(|l| mg_resman::priority::is_hak(l.priority)))
+        .filter(|(_, k)| k.restype == kind.restype())
+        .collect();
+    keys.sort();
+    for (layer, key) in keys {
+        if module.contains(&key) || !seen.insert(key) {
+            continue;
+        }
+        if let Some(g) = rm.get_in(layer, &key).ok().and_then(|d| Gff::read(&d).ok()) {
+            out.push((key.resref, g));
         }
     }
     out
@@ -995,16 +995,16 @@ pub fn rebuild_custom_palettes(module: &mut Module, game: &GameData) -> Result<u
 /// the override folder or the game's own files.
 fn elsewhere(game: &GameData, key: &mg_resman::ResKey) -> bool {
     use mg_resman::priority::MODULE;
-    game.resman.layers().iter().any(|l| l.priority != MODULE && l.container.contains(key))
+    game.resman.find_where(key, |l| l.priority != MODULE).is_some()
 }
 
 fn elsewhere_gff(game: &GameData, key: &mg_resman::ResKey) -> Option<Gff> {
     use mg_resman::priority::MODULE;
-    game.resman
-        .layers()
-        .iter()
-        .filter(|l| l.priority != MODULE && l.container.contains(key))
-        .find_map(|l| l.container.read(key).ok())
+    let rm = &game.resman;
+    // (A copy that can't be read gives way to the one below it.)
+    (rm.copies(key).into_iter())
+        .filter(|&i| rm.layers()[i].priority != MODULE)
+        .find_map(|i| rm.get_in(i, key).ok())
         .and_then(|bytes| Gff::read(&bytes).ok())
 }
 
@@ -2039,5 +2039,87 @@ mod source_tests {
         let kept: Vec<String> =
             left.nodes[0].blueprints.iter().map(|b| b.resref.to_string()).collect();
         assert_eq!(kept, ["h_user", "o_over", "nowhere"]);
+    }
+
+    /// A layer whose resources are listed and can't be read.
+    #[derive(Debug)]
+    struct Broken(MemContainer);
+
+    impl mg_resman::Container for Broken {
+        fn contains(&self, key: &ResKey) -> bool {
+            self.0.contains(key)
+        }
+        fn read(&self, key: &ResKey) -> Result<std::borrow::Cow<'_, [u8]>, mg_resman::ResError> {
+            Err(mg_resman::ResError::NotFound(*key))
+        }
+        fn keys(&self) -> Box<dyn Iterator<Item = ResKey> + '_> {
+            self.0.keys()
+        }
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+    }
+
+    /// The blueprint under the module's: a copy that can't be read gives
+    /// way to the one below it, the module's layer is passed over, and a
+    /// recording sees the copy taken. The haks' blueprints are the highest
+    /// hak's, and a module with no haks is noted too: one may be added.
+    #[test]
+    fn the_layers_blueprints_are_read_where_a_recording_sees_them() {
+        use mg_resman::{ListOf, Read};
+        let utp = |tag: &str| {
+            let mut g = Gff::new(*b"UTP ");
+            g.root.set("Tag", Value::String(tag.as_bytes().to_vec()));
+            g.to_bytes().unwrap()
+        };
+        let holds = |names: &[(&str, &str)]| {
+            let mut c = MemContainer::new();
+            names.iter().for_each(|(n, tag)| c.insert(key(n), utp(tag)));
+            c
+        };
+        let tlk = || mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+        let tag = |g: &Gff| String::from_utf8(g.root.string("Tag").unwrap().to_vec()).unwrap();
+        let hits = |reads: &[Read]| -> Vec<String> {
+            let of = |r: &Read| match r {
+                Read::Hit { layer, .. } => Some(layer.clone()),
+                _ => None,
+            };
+            reads.iter().filter_map(of).collect()
+        };
+
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, holds(&[("chest", "base")]));
+        rm.add(priority::HAK, "hak:bad", LayerClass::Erf, Broken(holds(&[("chest", "bad")])));
+        let module_layer = holds(&[("chest", "module"), ("own", "module")]);
+        rm.add(priority::MODULE, mg_resman::MODULE_LABEL, LayerClass::Erf, module_layer);
+        let game = GameData::new(rm, tlk());
+        assert!(elsewhere(&game, &key("chest")) && !elsewhere(&game, &key("own")));
+        let r = game.resman.record();
+        assert_eq!(tag(&elsewhere_gff(&game, &key("chest")).unwrap()), "base");
+        let seen = hits(&r.finish());
+        assert!(seen.iter().any(|l| l == "base"), "{seen:?}");
+        assert!(seen.iter().all(|l| l != mg_resman::MODULE_LABEL), "{seen:?}");
+        assert!(elsewhere_gff(&game, &key("own")).is_none());
+
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK, "hak:a", LayerClass::Erf, holds(&[("one", "a"), ("two", "a")]));
+        rm.add(priority::HAK, "hak:b", LayerClass::Erf, holds(&[("one", "b"), ("also", "b")]));
+        rm.add(priority::KEY, "base", LayerClass::Key, holds(&[("stock", "base")]));
+        let game = GameData::new(rm, tlk());
+        let r = game.resman.record();
+        let found = hak_blueprints(&Module::new(), &game, BlueprintKind::Placeable);
+        let names: Vec<(String, String)> =
+            found.iter().map(|(r, g)| (r.to_string(), tag(g))).collect();
+        let want = [("one", "a"), ("two", "a"), ("also", "b")];
+        assert_eq!(names, want.map(|(n, t)| (n.to_string(), t.to_string())));
+        assert_eq!(hits(&r.finish()).len(), 3);
+
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, holds(&[("stock", "base")]));
+        let game = GameData::new(rm, tlk());
+        let r = game.resman.record();
+        assert!(hak_blueprints(&Module::new(), &game, BlueprintKind::Placeable).is_empty());
+        let reads = r.finish();
+        assert!(matches!(&reads[..], [Read::Listing { of: ListOf::All, .. }]), "{reads:?}");
     }
 }

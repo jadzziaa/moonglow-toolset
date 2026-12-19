@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:55:18Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:07:40Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1152,29 +1152,6 @@ document; the entries here that name the audit are that list in short.
   still has the passages to change in Models (version 30) and TLK
   (version 25). The other 16 drafts match their recorded page versions.
   Submission needs the owner's approval. (S, documentation audit)
-
-## The code itself (the code review of October 2026)
-
-A review of the whole workspace for dead code, clumsy code and code
-written twice found more than it changed. What it changed (some forty
-commits, with a test for all but one of the bugs it fixed) is in the
-history; what it left is done, the last of it (typing in a very large
-script) after 3.0.0, on 2026-11-02 (the [log](log.md)).
-
-- **Recordings don't note the talk tables:** `GameData::record` notes
-  what is read from the resources (`ResMan::record`), not `string()`'s
-  lines. GameData holds its talk tables without their files (the
-  callers read and set them), so noting them would take every loader
-  passing the file along. Moonglow Viewer's pictures read no strings:
-  its crates call `table()` alone. Deferred as beyond what was asked.
-  (S, the read recorder, December 2026)
-- **Recordings don't note a container read directly:** code that reads
-  a layer's `container` itself (mg-module's Verify, palettes, baking
-  and search, a few mg-ui views) goes around `ResMan::record`. None is
-  on a picture's way: mg-render's gray-texture check reads a copy
-  `texture_layer` has noted. Deferred as beyond what was asked (each is
-  a change to a reader no recording needs). (S, the read recorder,
-  December 2026)
 
 ## Written more than once (the review of 2026-10-21)
 
