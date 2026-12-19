@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Fixed a second run of [`mg serve --real-user-dir`](manual/11-command-line.md#running-a-module-in-the-server) with identical copies of haks and talk tables. Windows now tries a symbolic link where it can. Updated [Build, verify and test](manual/09-build-and-test.md) and narrowed the [remaining Windows checks](deferred.md) using the Windows CI results for archive names and stopping a command.
+
 * **Fixed** the order of overlapping [rippling water](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture) when Moonglow draws the water itself. Checked the picture with and without instancing on Vulkan and OpenGL.
 
 * **Fixed** the color of materials that leave a uniform unset when two shader pairs use identical source under different names. In [both game comparisons](findings.md#a-materials-specularity-and-roughness-on-the-games-programs) the unset cards drew blue on one pair and black on the other.

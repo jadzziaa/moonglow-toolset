@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:50:09Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
 ---
 
 # Build, verify and test
@@ -627,14 +627,18 @@ the game:
   into their server's own folder, as hard links to the cache's files.
   These files stay while the server runs, whatever a cleanup of the
   cache does. Where the system has no hard links, the haks are links or
-  copies. With `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, Moonglow
-  never replaces a file of your own there (a file that is not a link
-  that Moonglow made). The module goes into your `modules` folder as
-  `NAME.moonglow.mod`, never over your own `NAME.mod`. If the manifest's file would replace such a file,
-  the run stops, and it says so. Moonglow never writes into your own
-  `hak` folder, or into the game's NWSync storage. The server's folder
-  has your `development` folder as a link, as `test-user` has it. Thus
-  your work in progress there is the server's too.
+  copies. The server's folder has a link to your `development` folder,
+  as `test-user` does. Moonglow never writes into the game's NWSync
+  storage.
+- **If you serve from your own NWN folder.** With
+  `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, the module goes into
+  your `modules` folder as `NAME.moonglow.mod`. Your own `NAME.mod` stays
+  in place. Moonglow makes symbolic links in your `hak` and `tlk`
+  folders where it can. Otherwise it copies the files. A later run
+  can update a link. It reuses a regular file with the same bytes.
+  If it needs different bytes, it stops and names the file. This
+  protects your files even when they look like copies from an earlier
+  run. To keep both versions, leave out `--dir` and `--real-user-dir`.
 
 **What Test Module does with your user folder.** Test Module (and Test
 From Here) starts the game with a user folder of Moonglow's: `test-user`

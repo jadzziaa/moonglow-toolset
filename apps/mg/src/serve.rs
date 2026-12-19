@@ -1253,6 +1253,83 @@ mod tests {
 
     const CAME: i64 = 1_700_000_000;
 
+    /// Check the right to make a file link independently of the server.
+    fn can_link_file(dir: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            let file = dir.join("probe.txt");
+            let link = dir.join("probe-link.txt");
+            std::fs::write(&file, b"probe").unwrap();
+            let allowed = std::os::windows::fs::symlink_file(&file, &link).is_ok();
+            if allowed {
+                std::fs::remove_file(link).unwrap();
+            }
+            std::fs::remove_file(file).unwrap();
+            allowed
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = dir;
+            cfg!(unix)
+        }
+    }
+
+    /// A machine without permission to make a symbolic link leaves a copy
+    /// in the player's folder. The next run can read that copy as it is.
+    #[test]
+    fn a_second_run_accepts_the_same_hak_and_talk_table_as_files() {
+        let dir = mg_testkit::scratch_dir("mg-serve-same-copies");
+        let user = dir.join("user");
+        let gi = GameInstall::new(dir.join("game"), Some(user.clone()), "en");
+        let folder = served_from_nwsync(&dir, &user, b"2DA V2.0\n\n A\n0 one\n", CAME, "");
+        // Serving an archive needs neither the installed game nor a compiler.
+        let archive = dir.join("server.mod");
+        mg_module::Module::open(&folder)
+            .unwrap()
+            .save_as(&ModuleLocation::Archive(archive.clone()))
+            .unwrap();
+        // As in mg watch, get the archive's settings from its project.
+        // Its private user.toml points at the scratch cache with the origins.
+        let serve = || prepare(&gi, &archive, &user, Some(&folder), false, false);
+        serve().unwrap();
+        let files = ["hak/synced_hak.hak", "tlk/mytlk.tlk", "tlk/mytlkf.tlk"].map(|n| user.join(n));
+        let links = can_link_file(&dir);
+        let cache = dir.join("cache/haks").canonicalize().unwrap();
+        if links {
+            for file in &files {
+                assert!(file.canonicalize().unwrap().starts_with(&cache));
+            }
+            let first = std::fs::read(&files[0]).unwrap();
+            served_from_nwsync(&dir, &user, b"2DA V2.0\n\n A\n0 linked\n", CAME + 5, "");
+            let (_, notes) = serve().unwrap();
+            assert!(!notes.iter().any(|s| s.contains("newer")), "{notes:?}");
+            assert_ne!(std::fs::read(&files[0]).unwrap(), first);
+        }
+        let copies = files.each_ref().map(|p| {
+            assert_eq!(p.is_symlink(), links);
+            let bytes = std::fs::read(p).unwrap();
+            std::fs::remove_file(p).unwrap();
+            std::fs::write(p, &bytes).unwrap();
+            // An older file has to match the manifest, even on a system
+            // where a copy gets the current time.
+            set_time(p, CAME - 60);
+            (bytes, std::fs::metadata(p).unwrap().modified().unwrap())
+        });
+        let (_, notes) = serve().unwrap();
+        assert!(!notes.iter().any(|s| s.contains("newer")), "{notes:?}");
+        for (p, (bytes, time)) in files.iter().zip(copies) {
+            let file = std::fs::symlink_metadata(p).unwrap();
+            assert!(file.is_file());
+            assert_eq!(file.modified().unwrap(), time);
+            assert_eq!(std::fs::read(p).unwrap(), bytes);
+        }
+        let original = std::fs::read(&files[0]).unwrap();
+        served_from_nwsync(&dir, &user, b"2DA V2.0\n\n A\n0 two\n", CAME + 10, "");
+        let err = serve().unwrap_err();
+        assert!(format!("{err:#}").contains("a file of your own NWN folder"), "{err:#}");
+        assert_eq!(std::fs::read(&files[0]).unwrap(), original);
+    }
+
     /// The rule: a hak and a talk table on disk newer than the manifest
     /// are placed from disk, and said; older, the manifest's are (the
     /// feminine table with the table, from where it comes). `--no-nwsync`
@@ -1326,8 +1403,9 @@ mod tests {
     /// `--real-user-dir`: the server's folder is the player's own. A hak
     /// or talk table of theirs there that the manifest's would replace is
     /// refused, the file left as it was; one newer than the manifest is
-    /// theirs to use. What Moonglow put there (links) is replaced, a
-    /// second run with another manifest too.
+    /// theirs to use. A second run with another manifest can replace
+    /// symbolic links to the cache. A copy gets the same protection as
+    /// the player's other files.
     #[test]
     fn the_players_own_files_are_never_replaced() {
         let Some(root) = mg_testkit::nwn_root() else { return };
@@ -1339,17 +1417,27 @@ mod tests {
         let gi = GameInstall::new(&root, Some(user.clone()), "en");
         assert!(mg_module::server_dir::is_players(&gi, &user));
         let folder = served_from_nwsync(&dir, &user, b"2DA V2.0\n\n A\n0 one\n", CAME, "");
-        // Nothing of theirs there: links to the cache, and again for
-        // another manifest.
+        // Nothing of theirs there. Link to the cache where possible.
         prepare(&gi, &folder, &user, None, false, false).unwrap();
         let link = user.join("hak/synced_hak.hak");
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        let links = can_link_file(&dir);
+        assert_eq!(link.is_symlink(), links);
         let first = std::fs::read(&link).unwrap();
         served_from_nwsync(&dir, &user, b"2DA V2.0\n\n A\n0 two\n", CAME + 10, "");
+        if !links {
+            set_time(&link, CAME - 60);
+            let e = prepare(&gi, &folder, &user, None, false, false).unwrap_err();
+            assert!(format!("{e:#}").contains("a file of your own NWN folder"), "{e:#}");
+            assert_eq!(std::fs::read(&link).unwrap(), first);
+            std::fs::remove_file(&link).unwrap();
+            for name in ["mytlk.tlk", "mytlkf.tlk"] {
+                set_time(&user.join("tlk").join(name), CAME - 60);
+            }
+        }
         let (_, notes) = prepare(&gi, &folder, &user, None, false, false).unwrap();
         // (Its own link there is not taken for a file of the player's.)
         assert!(!notes.iter().any(|n| n.contains("newer")), "{notes:?}");
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(link.is_symlink(), links);
         assert_ne!(std::fs::read(&link).unwrap(), first);
         // A talk table of their own, older than the manifest: refused.
         let theirs = user.join("tlk/mytlk.tlk");

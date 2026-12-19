@@ -36,22 +36,30 @@ pub fn link_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Makes a symbolic link to a file where the system allows it.
+pub(crate) fn symlink_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(from, to);
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(from, to);
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (from, to);
+        Err(std::io::Error::other("no links on this system"))
+    }
+}
+
 /// Links `to` to the file `from`: a symbolic link (Unix); a hard link,
 /// else a symbolic link, else a copy (Windows).
 pub fn link_file(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(from, to)
+        symlink_file(from, to)
     }
     #[cfg(not(unix))]
     {
         std::fs::hard_link(from, to)
-            .or_else(|_| {
-                #[cfg(windows)]
-                return std::os::windows::fs::symlink_file(from, to);
-                #[cfg(not(windows))]
-                Err(std::io::Error::other("no links"))
-            })
+            .or_else(|_| symlink_file(from, to))
             .or_else(|_| std::fs::copy(from, to).map(|_| ()))
     }
 }

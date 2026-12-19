@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors. Includes per-program permissions for external plugins.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
 sources:
   - { id: gpu, resource: "apps/mg/src/lock.rs, crates/mg-lock/src/slots.rs, docs/locks.md" }
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
@@ -427,15 +427,16 @@ If the project keeps several, the command uses the game's language.
   The command links the module's haks and talk table into it from
   your NWN folder, which it only reads. `--dir FOLDER` names another
   folder. The command refuses your own NWN folder without
-  `--real-user-dir`. With `--real-user-dir`, it never replaces a file of
-  yours there (a file that is not a link that Moonglow made). The server
-  gets the module under a name of Moonglow's own, `NAME.moonglow.mod` in
-  your `modules` folder. Your own `NAME.mod` and `NAME.mod.bak` stay as
-  they are. If the
-  module's NWSync content would replace such a file, the run stops and
-  says so. The server's `development` folder is a link to yours (the user
+  `--real-user-dir`. With that option, the server gets the module as
+  `NAME.moonglow.mod` in your `modules` folder. Your own `NAME.mod` and
+  `NAME.mod.bak` stay as they are. The command uses symbolic links for
+  haks and talk tables that it puts in your folder, or copies if it
+  cannot make links. A later run can update a link. It leaves regular
+  files in place, even copies from an earlier run. It uses a file with
+  the same bytes and stops if it would have to replace one.
+  The server's `development` folder is a link to yours (the user
   folder that `--user-dir` names, or the one that `mg` finds), as the
-  game of Test Module has it. The command writes nothing into yours. If
+  game of Test Module has it. The command leaves your work there alone. If
   the `development` folder of a `--dir` has files of its own, the command
   keeps it, and the run says so. An empty one, as the server makes when it
   starts without the link, gives way. `--no-development` gives the server

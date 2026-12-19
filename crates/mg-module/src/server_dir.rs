@@ -118,29 +118,30 @@ type Way<'a> = &'a dyn Fn(&Path, &Path) -> std::io::Result<()>;
 /// system allows one (a hard link would be a file of theirs to the next
 /// run), and an existing file there (not a link) is never replaced.
 fn place(from: &Path, to: &Path, how: Placing) -> Result<()> {
+    place_with(from, to, how, &crate::links::symlink_file)
+}
+
+fn place_with(from: &Path, to: &Path, how: Placing, symlink: Way<'_>) -> Result<()> {
     if same_file(from, to) {
         return Ok(());
     }
     if how.players && is_regular_file(to) {
+        // A previous run may have had to copy the file. Leave it in
+        // place if it already has the right bytes, whatever its date.
+        if crate::attach::same_bytes(from, to) {
+            return Ok(());
+        }
         return Err(players_file(to));
     }
     let part = part_of(to);
     let _ = std::fs::remove_file(&part);
-    let symlink = |from: &Path, to: &Path| -> std::io::Result<()> {
-        #[cfg(unix)]
-        return std::os::unix::fs::symlink(from, to);
-        #[cfg(not(unix))]
-        {
-            let _ = (from, to);
-            Err(std::io::Error::other("no links"))
-        }
-    };
+    let link = |from: &Path, to: &Path| symlink(&std::path::absolute(from)?, to);
     let hard = |from: &Path, to: &Path| std::fs::hard_link(from, to);
     let copy = |from: &Path, to: &Path| std::fs::copy(from, to).map(|_| ());
-    let ways: [Way; 3] = match how {
-        Placing { players: true, .. } => [&symlink, &copy, &copy],
-        Placing { from_cache: true, .. } => [&hard, &symlink, &copy],
-        _ => [&symlink, &hard, &copy],
+    let ways: &[Way] = match how {
+        Placing { players: true, .. } => &[&link, &copy],
+        Placing { from_cache: true, .. } => &[&hard, &link, &copy],
+        _ => &[&link, &hard, &copy],
     };
     let mut last = None;
     for way in ways {
@@ -548,4 +549,43 @@ fn nwsync_haks(
     let files = crate::nwsync_content::write_haks(&settings, game.as_ref(), haks, tlk, on_disk, &o)
         .map_err(|e| anyhow::anyhow!("the module's NWSync content ({}): {e}", settings.url))?;
     Ok(Some(files))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No permission to make a link. A copy in the player's own folder
+    /// must stay independent of its source across a second run.
+    #[test]
+    fn a_copy_is_reused_only_while_every_byte_matches() {
+        use std::{cell::Cell, fs, io};
+
+        let dir = mg_testkit::scratch_dir("mg-module-serve-copy");
+        let bytes = vec![13; 131_073];
+        for (name, from_cache) in [("from_cache.hak", true), ("installed.tlk", false)] {
+            let from = dir.join("source");
+            let to = dir.join(name);
+            fs::write(&from, &bytes).unwrap();
+            let tried = Cell::new(0);
+            let denied = |source: &Path, _: &Path| {
+                assert!(source.is_absolute());
+                tried.set(tried.get() + 1);
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
+            let run = || place_with(&from, &to, Placing { players: true, from_cache }, &denied);
+            run().unwrap();
+            assert_eq!(tried.get(), 1);
+            assert!(is_regular_file(&to));
+            assert_eq!(fs::read(&to).unwrap(), bytes);
+            run().unwrap();
+            let mut changed = bytes.clone();
+            *changed.last_mut().unwrap() += 1;
+            fs::write(&from, changed).unwrap();
+            assert!(run().unwrap_err().to_string().contains("a file of your own NWN folder"));
+            assert_eq!(tried.get(), 1);
+            assert_eq!(fs::read(&to).unwrap(), bytes);
+            assert!(!part_of(&to).exists());
+        }
+    }
 }

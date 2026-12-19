@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T16:36:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -851,10 +851,11 @@ contribution itself states as not done or not checked.
 - **Platform checks left from the November 2026 review.**
   - Windows. The recovery lock and separate copies for two running
     windows passed in [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446).
-    A real driver reset (R8) and writing an archive with a hak name
-    that contains a colon or control character (P21) still need a
-    Windows machine. The existing tests close a device and check the
-    names on Linux.
+    [Windows CI also checked the archive names](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50519975846/job/155882993750)
+    (P21). The test wrote a zip with a drive prefix, a colon in a name
+    and a control character. All three unsafe names stayed out of the
+    hak folder. A real driver reset (R8) still needs a Windows machine.
+    The test here closes a device.
   - macOS: the system's version read from `SystemVersion.plist` for a
     graphics record (R25), from reading, its pure parts unit-tested;
     Option with a key that types kept for a text field (S16), from
@@ -1068,13 +1069,6 @@ File › Project. What is left:
   left no temporary links. The remaining check runs
   `mg nwsync-haks MODULE --out DIR` against a complete download in the client's own
   storage. (S, waits on a machine with the download)
-- **`mg serve --real-user-dir` on Windows without symbolic links:** in
-  the player's own folder Moonglow places a hak or talk table from
-  NWSync as a symbolic link, else a copy; a copy is a file of the
-  player's to the next run, which then refuses to replace it (never
-  replacing the player's files comes first). Checked on Linux; on
-  Windows without the right to make links it waits on a run there.
-  (S, needs a Windows machine)
 - **The client's NWSync storage.** In the same offline runs,
   `mg nwsync-status` found the pinned manifest with the scratch user
   folder and failed as expected without it. We built those databases
@@ -1083,17 +1077,15 @@ File › Project. What is left:
 
 ## The code review of December 2026 (5.16.0)
 
-What [the adversarial review of 5.16.0](adversarial-review-5-16.md)
-left, none of it in the code:
-
-- **A test command's leftovers on Windows** (review 5.16's VW2): on
-  Linux and macOS the next test stops what a test command left running
-  after its shell ended (its process group). On Windows a command has no
-  group, and once `cmd` has ended, `taskkill /T` finds nothing under it;
-  a job object made for the command would hold its tree. Deferred for a
-  real consequence: the job object changes how every project command
-  starts on Windows, and none of it can be run or checked on this
-  machine. Waiting on a Windows machine. (S to M)
+- **Processes left running on Windows** ([review of 5.16.0](adversarial-review-5-16.md),
+  VW2). [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50519975846/job/155882993750)
+  confirmed that stopping a project command while its shell is alive
+  stops the child too. Once the shell has exited, `taskkill /T` can
+  no longer find its children. This also applies to a plugin program
+  that exits while its children are running. On Linux and macOS a
+  process group keeps the children together. A Windows job object
+  could keep track of them, but would change how every such command
+  starts. Check that change on Windows before adopting it. (S to M)
 
 ## The project's names for fields (GitHub issue 63)
 
@@ -1120,6 +1112,17 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **A second run in the player's NWN folder.** With
+  `mg serve --real-user-dir`, try a symbolic link for a hak or talk
+  table on Windows as on Unix. Where that fails, use a copy. On a
+  later run, reuse a regular file with the right bytes. Stop before
+  replacing one with different bytes. We cannot tell the player's
+  own file from an earlier copy. The rule that a newer local file
+  wins still applies. The tests cover a denied link, a change after
+  the first 128 KiB and a second run with both talk tables.
+  [Serving from your own folder](manual/11-command-line.md#running-a-module-in-the-server).
+  (December 19, 2026)
 
 - **Placing the models of a plugin layer.** Keep their positions live.
   Instances of one model already share its pose at rest. Four runs of
