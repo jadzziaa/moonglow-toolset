@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Checked** recovery in twelve native runs on isolated Wayland and XWayland displays. A panic in the editor frame and a worker panic followed by another frame each left one recovery copy before shutdown. A panic outside the editor frame and one at the end of the egui pass each wrote one copy as the app unwound. Every copy contained the unsaved script edit. The original modules stayed byte-identical. A panic without changes wrote only a report. Clean exits wrote neither.
+
 * **Added** one-step corrections for list and flag names entered in place of values in the [2DA editor](manual/03-modules.md). In [plugin API 0.16](manual/17-plugin-api.md), a plugin can ask `d:faults(t, nil, true)` to check string references against the talk tables the job started with. Earlier calls keep their behavior.
 
 * **Fixed** duplicate reads and uploads when several materials use the same picture. In the GPU test, ten materials and the picture itself used one read and one texture. Separate copies used eleven times the texture memory for the same pixels. A material keeps its own sort order.

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:17:18Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -999,17 +999,15 @@ contribution itself states as not done or not checked.
 
 ## The install, starting and crashes
 
-- **The recovery copy written at a panic** holds the work as the frame
-  that panicked left it (a change applied in it is in the copy); one in
-  a thread of its own has the next frame write it, and one in eframe's
-  own code has the application write it as the unwinding drops it
-  (2026-10-29, `recovery.rs`'s tests). Not tried in a real crash: on
-  macOS a panic unwinding into the system's code aborts (after a
-  frame's copy is written; one in eframe's code there may abort before
-  the application is dropped), and eframe's unwinding through the event
-  loop was read in its code (`run_app_on_demand` on the stack), not
-  crashed on Linux, Windows or macOS. (S) (waits on a crash on Windows
-  and macOS) (Sacha's report, 2026-10-25)
+- **Crash recovery on Windows and macOS.** Try a panic during an
+  edit, a panic on a worker thread and a panic outside the editor
+  frame, including the end of an egui pass. Check the unsaved edit
+  in the recovery copy and the original file on disk. On macOS, an
+  unwind into system code can abort before the app writes a copy
+  during shutdown. The [Linux trials](log.md#2026-12-19) exercised
+  these paths on Wayland and XWayland. (S, Sacha's report of
+  October 25, 2026. Needs both systems.)
+
 - **Platform checks left from the November 2026 review.**
   - Windows. The recovery lock and separate copies for two running
     windows passed in [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446).
