@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:03:40Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:25:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -791,19 +791,19 @@ contribution itself states as not done or not checked.
     average without the tree, 0.97 with it, the most 0.55 ms more (a
     long script, 0.73 to 1.28); none over the budget. Without one,
     nothing. (S, waits on a screen reader's user)
-- **A scroll bar's end button held, the owner's call:** the client
-  scrolls a bar every frame its end button is held, by 1% of the bar's
-  length in whole pixels (`reading_scrollbar_end_buttons`), and the
-  preview's list, group and text bars now do too (the review's N9).
-  Three choices of the client reading's to confirm:
-  - the rate is the client's at 60 frames a second: the client's speed
-    follows its frame rate, so no one value matches every player;
-  - some presses on the client's text control moved nothing, for a
-    reason not settled, so the text scrolls at the rate of a group of
-    its height;
-  - the list scrolls by pixels at the same rate, where the client moves
-    one in whole rows: snapping to rows was left out.
-  (S) (the review of November 2026, N9)
+- **A scroll bar's end button held, the owner's call.** The client
+  scrolls each frame it sees the button down. At a height of 300, text
+  and groups both moved two pixels down or three up per frame. At 10
+  frames a second the pictures missed both 40 ms presses on the text.
+  At 30 one press fell between frames and the other reached two frames,
+  moving the text four pixels. A list with rows 30 high moved in steps
+  of 34, including the space between rows. With rows 50 high it moved
+  in steps of 54. See `reading_scrollbar_end_buttons` (Linux, December
+  19, 2026). Two choices remain for the preview (N9).
+  - Keep its rate of 1% of the bar per frame at 60 frames a second,
+    by elapsed time and keeping fractions of a pixel, or follow the
+    client's whole pixels and the frame rate of each view?
+  - Keep scrolling lists smoothly or show only whole rows? (S)
 
 ## Automation
 
