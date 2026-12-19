@@ -8,17 +8,17 @@
 //! Conversation Editor adds a line at the end of its list, so two builders
 //! adding lines both put theirs at the numbers after the base's: theirs
 //! are numbered on after ours (and every link of theirs to them with
-//! them), and both sides' lines are kept. A line deleted renumbers every
-//! line after it, and a side that did that (or put its lines in another
-//! order, as Aurora does when it saves) has lines at numbers that were
-//! other lines': merged by place with a side that changed lines too, a
-//! change would land on the wrong line. Their lines are one conflict
-//! (`/(lines)`): the lists of one side or the other, whole.
+//! them), and both sides' lines are kept. If the original numbers
+//! no longer agree, try matching every original line by its whole text
+//! and speaker under its matched owner. Any doubt leaves one conflict
+//! (`/(lines)`), with one side's lists taken whole.
 //!
 //! The word count (`NumWords`) both changed is the sum of their changes,
 //! and in a conversation whose struct ids and word count are as Aurora
 //! writes them (each list's place, the words of every line) the merge's
 //! are made so too.
+
+mod align;
 
 use std::collections::HashMap;
 
@@ -75,9 +75,14 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
     let (mut o, mut t) = (ours.clone(), theirs.clone());
     let (lb, lo, lt) = (lines(base), lines(ours), lines(theirs));
     let mut first = None;
+    let mut aligned_base = None;
     if lo != lb && lt != lb && lo != lt {
         if in_place(base, ours) && in_place(base, theirs) {
             number_theirs_after_ours(base, ours, &mut t);
+        } else if let Some([b, ours_aligned, theirs_aligned]) = align::aligned(base, ours, theirs) {
+            aligned_base = Some(b);
+            o = ours_aligned;
+            t = theirs_aligned;
         } else {
             let taken = match choose(0) {
                 Prefer::Ours => ours,
@@ -101,6 +106,7 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
             });
         }
     }
+    let base = aligned_base.as_ref().unwrap_or(base);
     let words = |g: &Gff| g.root.dword("NumWords");
     if let (Some(wb), Some(wo), Some(wt)) = (words(base), words(ours), words(theirs))
         && wo != wb
@@ -322,12 +328,8 @@ mod tests {
         assert_eq!(m.gff, want);
     }
 
-    /// After one side merged the other's lines (numbered after its own), the
-    /// next merge's base is the other side's, whose lines are at other
-    /// numbers on this side: lines both add again are the conflict of the
-    /// lines, not merged by place.
     #[test]
-    fn lines_added_again_after_a_merge_are_a_conflict_not_a_wrong_pairing() {
+    fn lines_added_again_after_a_merge_keep_their_owners() {
         let base = sample();
         let mut ours = base.clone();
         add_node(&mut ours, Parent::Node(Kind::Entry, 0), "Ours.");
@@ -340,6 +342,16 @@ mod tests {
         add_node(&mut ours2, Parent::Node(Kind::Entry, 2), "Ours again.");
         let mut theirs2 = theirs.clone();
         add_node(&mut theirs2, Parent::Node(Kind::Entry, 2), "Theirs again.");
+        let m = merge(&theirs, &ours2, &theirs2, Prefer::Ours);
+        assert!(m.conflicts.is_empty());
+        let mut expected = ours2.clone();
+        add_node(&mut expected, Parent::Node(Kind::Entry, 2), "Theirs again.");
+        assert_eq!(m.gff, expected);
+        let changed = dialog::new_node(Kind::Reply, "Changed.");
+        dialog::node_mut(&mut theirs2, Kind::Reply, 1)
+            .unwrap()
+            .set("Text", changed.get("Text").unwrap().clone());
+        dialog::recount(&mut theirs2);
         let m = merge(&theirs, &ours2, &theirs2, Prefer::Ours);
         assert_eq!(
             m.conflicts.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
