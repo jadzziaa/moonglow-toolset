@@ -465,3 +465,78 @@ fn the_palette_and_a_placed_object_in_the_area_view_offer_it() {
     right_click_at(&mut h, at);
     assert_eq!(item(&h), Some(true), "the tile's texture {first}");
 }
+
+/// The same placed object from either list, as placed, even when its
+/// kind is hidden and the filter leaves it first instead of third.
+#[test]
+fn placed_rows_open_one_original_instance_without_revealing_it() {
+    use mg_area::ObjectKind;
+    let Some((mut h, area)) = crate::outliner::outliner_harness("viewer-rows", 3) else { return };
+    let dir = mg_testkit::scratch_dir("viewer-rows-program");
+    let out = |h: &Harness<'_, Moonglow>, label: &str| {
+        h.get_by_label(mg_ui::OUTLINER).get_by_label_contains(label).rect().center()
+    };
+    h.get_by_label(mg_ui::OUTLINER).get_by_label("Expand All").click();
+    settle(&mut h);
+    let at = out(&h, "tag CHEST_02");
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), None);
+    close_menu(&mut h);
+    let record = give_viewer(h.state_mut(), &dir);
+    let at = h
+        .get_by_label(mg_ui::OUTLINER)
+        .query_all_by_label_contains("tag NW_WAYPOINT001")
+        .next()
+        .unwrap()
+        .rect()
+        .center();
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), None, "no model for a waypoint");
+    close_menu(&mut h);
+    h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("tag CHEST_00").click();
+    settle(&mut h);
+    h.get_by_label(mg_ui::OUTLINER)
+        .get_by_label_contains("tag CHEST_01")
+        .click_modifiers(egui::Modifiers::COMMAND);
+    settle(&mut h);
+    assert_eq!(h.state().area_views[&area].selection.len(), 2);
+    let at = out(&h, "tag CHEST_01");
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), None, "no batch handoff");
+    close_menu(&mut h);
+    h.get_by_label(mg_ui::OUTLINER).get_by_label("Show Placeables").click();
+    settle(&mut h);
+    for tree in [false, true] {
+        let at = if tree {
+            tall_tree(&mut h);
+            h.state_mut().settings.tree_tags = true;
+            type_into_tree_filter(&mut h, "CHEST_02");
+            h.get_by_label("Module Tree Rows").get_by_label_contains("CHEST_02").rect().center()
+        } else {
+            out(&h, "tag CHEST_02")
+        };
+        let before = h.state().area_views[&area].selection.clone();
+        right_click_at(&mut h, at);
+        assert_eq!(item(&h), Some(true), "tree {tree}");
+        h.get_by_label(LABEL).click();
+        settle(&mut h);
+        let made = Gff::read(&std::fs::read(&started(&record)[0]).unwrap()).unwrap();
+        std::fs::remove_file(&record).unwrap();
+        assert_eq!(made.root.string("Tag"), Some(&b"CHEST_02"[..]));
+        let view = &h.state().area_views[&area];
+        assert!(!view.show[ObjectKind::Placeable.index()]);
+        assert_eq!(view.selection, before);
+    }
+}
+
+#[test]
+fn a_read_only_placed_object_can_still_be_viewed() {
+    let Some((mut h, _)) = read_only_area_ui_harness("viewer-read-only") else { return };
+    unfold_left_dock(&mut h);
+    give_viewer(h.state_mut(), &mg_testkit::scratch_dir("viewer-read-only-program"));
+    h.get_by_label(mg_ui::OUTLINER).get_by_label("1 placeable").click();
+    settle(&mut h);
+    let at = h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("tag ").rect().center();
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), Some(true));
+}

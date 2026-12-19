@@ -907,6 +907,9 @@ The right-click menu of a placed object has these items:
 - **Go To**.
 - **Preview**, for creatures, doors, items, and placeables, as they are
   placed.
+- **Open in Moonglow Viewer**, if installed, for one of those same
+  objects. You can open an object even when its kind is hidden in the
+  area view. Its visibility stays the same.
 - **Find in Palette**. It shows in the Palette the blueprint that the
   object was made from, as in [the menu of the view](04-areas.md). It
   works on one object at a time.
@@ -2286,8 +2289,8 @@ program. If Moonglow finds the Viewer, the right-click menus have
 - The **Appearance Gallery**: an appearance, and a texture in its
   Textures list ([Blueprints](05-blueprints.md#the-appearance-gallery)).
 - The textures list of a tile ([Areas](04-areas.md#a-tiles-textures)).
-- The **area view**: a placed creature, item, placeable, or door, as it
-  is placed, with its own colors and parts
+- The **area view**, **module tree**, and **Outliner** offer the command
+  for a single placed creature, item, placeable, or door, with its own colors and parts
   ([Areas](04-areas.md)).
 
 The item is gray on a file that the Viewer cannot open, for example a

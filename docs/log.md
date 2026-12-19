@@ -2,6 +2,7 @@
 
 ## 2026-12-19
 
+* **Added** [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) to a placed creature, door, item, or placeable in the module tree and Outliner.
 * **Added** [Tab Menu](manual/02-main-window.md#tabs-and-windows) to View and the Command Palette. Ctrl+Shift+F10 opens the current editor's tab menu. Shift+F10 or Menu on a tab title opens that tab's menu.
 
 ## 2026-12-18
