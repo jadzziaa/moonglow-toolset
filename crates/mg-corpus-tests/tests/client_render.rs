@@ -390,6 +390,17 @@ fn camera_facing(pc: Vec3, facing: f32, fov: f32, focus: f32, distance: f32, pit
     Camera::game(pc, facing, distance, pitch, focus, fov)
 }
 
+/// The test character's camera on flat ground or at its logged position.
+/// A command at entry leaves the game's initial view in place. A delayed
+/// command takes its distance and pitch directly (see `camera_refs`).
+fn client_view(pc: Vec3, facing: f32, (distance, pitch): (f32, f32)) -> Camera {
+    Camera::game(pc, facing, distance, pitch, Camera::GAME_FOCUS, Camera::GAME_FOV)
+}
+
+fn entry_camera(pc: Vec3) -> Camera {
+    client_view(pc, FACING, Camera::GAME_ENTRY)
+}
+
 /// How far a picture of Moonglow's is from the client's: the mean
 /// difference per channel (of 255) over the picture away from the game's
 /// GUI (its middle, from a tenth in at each side to seven tenths down).

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:40:45Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:11:42Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -524,15 +524,15 @@ Nothing open.
   (20 px at 3 m). Seen before and put down to it: `batch8d_soft_foot_depths`
   (the client's particle 23.10 m from the eye, Moonglow's 22.10),
   `batch9_soft_edge_levels` (a shift measured by hand).
-  - What rests on it, by reading the uses (5 places read again by a second
-    reader; the tests' other parts not read whole): 138 tests in 28 files of
-    `client_render`, all run by hand. 18 files name the fitted field of view,
-    distance or pitch themselves; 10 reach it through a helper. 48 tests in
-    16 files judge by position (points projected, places chosen by it, or
-    fitted), 25 of them with an assert on it, 90 compare a picture (about 76
-    only print a difference). Cameras of their own at 48, in `heads.rs`,
-    `upright.rs`, `batch8d.rs` (`batch8d_phenotype_15_parts`), `batch10.rs`
-    (`batch10_held_skin`) and `part_textures.rs`, are beside this.
+  - [Seven comparisons](findings.md#the-measured-view-on-the-earlier-pictures)
+    now use the measured camera for their retained pictures. This covers
+    the armorer, inn, local-Z particles, unmarked surfaces, ordinary and
+    see-through shadows and the unmarked soft-particle comparison. The
+    marked program tests and high shadows still need separate checks.
+  - The original survey counted 138 tests in 28 files including indirect
+    calls, plus the independent close views in `heads.rs`, `upright.rs`,
+    `batch8d.rs`, `batch10.rs` and `part_textures.rs`. Some tests use
+    the old fit deliberately as a comparison.
   - What each needs: its camera moved to `Camera::GAME_*` (a script's camera
     as given), then the test run on pictures kept before
     (`MG_CLIENT_PICTURES`, `MG_CLIENT_CAPTURED`), redrawn and judged anew, no

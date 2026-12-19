@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:25:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:11:42Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -845,6 +845,32 @@ card. The chase modes (0 and 2) were not read.
   Moonglow's has a player); the client tests not yet judged again keep
   the fit as `FITTED_48_*` (`client_render.rs`).
 - **Wiki:** not described.
+
+#### The measured view on the earlier pictures
+
+On December 19, 2026 we redrew each scene below twice against the same
+client picture. Only the test camera changed. The figures give the
+range of mean absolute RGB errors per channel, out of 255. We used
+`client_render::picture_difference`'s rectangle, from 10% to 90% of the
+width and 10% to 70% of the height, to leave out the game's controls.
+A scene can have several drawings, for example with both shader settings.
+
+| Client test | Drawings | Earlier fit | Measured view |
+|---|---:|---:|---:|
+| `heed_armourer_look`, entry and three turns | 8 | 10.52–15.03 | 0.11–2.58 |
+| `heed_interior_look`, four lighting setups | 8 | 6.65–18.73 | 0.78–1.28 |
+| `local_z_particles_lie_as_the_client_lays_them` | 1 | 7.36 | 0.30 |
+| `surfaces_in_the_client`, unmarked | 3 | 16.83–17.71 | 9.45–10.50 |
+| `shadows_look`, seven scenes | 35 | 15.14–17.16 | 1.65–4.58 |
+| `shadows_on_see_through`, tree and water | 6 | 16.43–18.07 | 7.26–8.64 |
+| `soft_particles_in_the_client`, look | 2 | 7.29–7.34 | 0.28–0.32 |
+
+All 63 drawings got closer over that rectangle. The picture and region
+limits stayed the same. Individual samples can move the other way. Over
+the last eight rows where a particle meets the floor, the mean error with
+the fade went from 2.2 to 1.7 for Normal, stayed at 0.3 for Punch-Through
+and rose from 3.0 to 4.2 for Lighten. Without the fade, Lighten gave
+10.2 with either camera.
 
 ### Point lights
 

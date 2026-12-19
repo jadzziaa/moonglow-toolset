@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Redrew seven client comparisons with the measured entry and scripted cameras. All 63 full comparisons improved. Recorded the Lighten edge exception and kept the existing limits in [Findings](findings.md#the-measured-view-on-the-earlier-pictures).
+
 * Integrated repeated [conversation merges](manual/03-modules.md#merging-in-git). [Deferred](deferred.md) records the cases where the driver still needs a human choice.
 
 * **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a translation on the wrong reply after a move between branches left the link numbers unchanged. Repeated replies already under different parents can still be translated separately.
