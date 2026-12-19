@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Updated the notes on GPU shutdown. The gallery now drains its queue of old models and joins its worker at shutdown. Both reader pools already join when dropped. Each of the two former crash cases passed 12 runs in its own process.
+
 * **Checked** [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3) in Moonglow Viewer 0.10.1. For five bitmap names, both text and compiled models and both shader choices, all 20 pictures agreed with the game's 16-character lookup. This completes the [custom creature checks](deferred.md#settled-as-it-is-by-decision-or-by-design).
 
 * **Fixed** [conversation settings in Twine](manual/06-conversations.md#writing-conversations-elsewhere) (review V7). The import and export code in [Twine 2.12.1](https://github.com/klembot/twinejs/releases/tag/2.12.1) discarded the extra object in `StoryData`. After two trips through that code, a new conversation kept both scripts, both delays and the zoom setting from a comment in the story stylesheet.
