@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Checked** [NWScript in other editors](manual/11-command-line.md#nwscript-in-other-editors) on Linux with Neovim and Helix. Documented the folders the server skips and how to limit Helix to a nasher project inside a larger repository.
+
 * **Added** pictures for each [creature body part](manual/05-blueprints.md) in Properties. The pictures show one part at a time with the creature's colors. Each list and its pictures use the same models, including the fallback phenotype. In wide windows the gallery fills the height beside the lists.
 
 * **Checked** [the deferred list](deferred.md) against the 5.32.0 corpus and Windows and macOS runs. Closed the linked hak and release coverage checks. Narrowed the remaining platform, project command and tile checks. Updated the [wiki drafts](wiki-corrections/index.md) for Models and TLK against the December 18 mirror. No edits were submitted.

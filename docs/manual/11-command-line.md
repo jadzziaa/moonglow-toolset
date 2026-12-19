@@ -3,7 +3,10 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:34:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:43:12Z }
+sources:
+  - { id: lsp, resource: "apps/mg/src/lsp.rs, Server::scan and initialize" }
+  - { id: editors, resource: "Linux editor checks with mg 5.32.0, Neovim 0.11.5 and 0.13.0, Helix 25.07.1, December 18, 2026" }
 ---
 
 # Command-line tools
@@ -927,11 +930,13 @@ same help as Moonglow's script editor gives:
 - completion;
 - the outline of each script.
 
-It finds scripts in this order:
-1. the files open in the editor;
-2. the `.nss` files anywhere in the folder that you open, including the
-   `src` of a nasher project;
-3. the game's scripts.
+The server searches for scripts in this order.
+
+1. Files open in the editor.
+2. The `.nss` files under the workspace folder the editor gives
+   `mg lsp`, including a nasher project's `src` folder. The search skips
+   subfolders named `target` and those whose names start with a dot.
+3. The game's scripts.
 
 It finds the game as `mg` does (`--root`, `NWN_ROOT`, or Steam's
 folder). Without the game, it still works, but without `nwscript.nss` or
@@ -969,6 +974,10 @@ To use it, tell your editor to run `mg lsp` for `.nss` files:
   file-types = ["nss"]
   language-servers = ["mg"]
   ```
+
+  If your nasher project is inside a larger repository, Helix can use
+  the entire repository as the workspace. To search only the project,
+  add `roots = ["nasher.cfg"]` under `[[language]]`.
 
 - **VS Code**: use an extension that starts a language server for a file
   type, for example a generic "LSP client" extension. In it, set the

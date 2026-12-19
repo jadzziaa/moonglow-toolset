@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T01:18:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:42:47Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -35,10 +35,12 @@ Size: S (an hour or two), M (a day or so), L (several days).
   addition to the program for a test's sake; what they test is the same
   code on every system and runs on Linux and macOS (CI too). Deferred for
   that consequence. (S, the review of D19, November 2026)
-- **Editor setups:** the manual's Neovim and Helix snippets are untried
-  in those editors. On Windows, `mg lsp` is checked only by CI's
-  tests. (S) (waits on Neovim and Helix: neither is on the
-  development machine, and putting them there is a download)
+- **Editor setups on Windows:** CI tests `mg lsp` there. The
+  [Neovim and Helix examples](manual/11-command-line.md#nwscript-in-other-editors)
+  still need a Windows editor run. On Linux, Neovim 0.11.5 and 0.13.0
+  and Helix 25.07.1 all showed an error after an edit, cleared it after
+  the correction, showed a function's comment on hover and found its
+  definition in an unopened include. (S, waits on a Windows machine)
 - **The external compiler with `nwnsc`** (Options › Script Editor):
   its line of arguments (`-q -y -o -n {game} -i {src} -b {out}
   {files}`) is from its documentation, not run, and its messages are
