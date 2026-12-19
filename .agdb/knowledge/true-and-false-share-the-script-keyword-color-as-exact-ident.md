@@ -3,7 +3,7 @@ type: Decision
 title: TRUE and FALSE share the script Keyword color as exact identifiers
 description: "The live and whole-source script views color the two uppercase constants through script_view::element without changing tokenization."
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.3.0, at: 2026-12-18T06:37:44Z }
 touches: ["crates/mg-ui/src/script_view.rs:element", "crates/mg-ui/src/script_layout.rs:line_job"]
 asks:

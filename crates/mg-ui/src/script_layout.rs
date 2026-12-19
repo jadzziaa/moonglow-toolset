@@ -2304,35 +2304,40 @@ mod tests {
     }
 
     #[test]
-    fn engine_types_keep_their_color_across_wraps_and_incremental_edits() {
+    fn engine_types_and_booleans_keep_their_color_across_wraps_and_incremental_edits() {
         let ctx = egui::Context::default();
         let mut style = ScriptStyle { font_size: 36, ..Default::default() };
         style.colors[3] = Some([12, 34, 56]);
+        style.colors[6] = Some([240, 193, 97]);
         let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
         run(&ctx, |ui| {
-            for (name, longer) in
-                [("itemproperty", "itempropertyX"), ("TRUE", "TRUEX"), ("FALSE", "FALSEX")]
+            for (name, longer, slot) in
+                [("itemproperty", "itempropertyX", 3), ("TRUE", "TRUEX", 6), ("FALSE", "FALSEX", 6)]
             {
                 let mut laid = LaidOut::default();
                 laid.begin(ui, &palette);
-                laid.set_wrap(Some(LEAST_WRAP));
+                // Force a split even inside a four-letter token, below the editor's minimum.
+                if slot == 6 {
+                    laid.wrap = Some(60.0);
+                } else {
+                    laid.set_wrap(Some(LEAST_WRAP));
+                }
                 laid.sync_full(ui, name, 1, &palette);
                 let check = |laid: &mut LaidOut, ui: &Ui, text: &str, color| {
                     let g = laid.ensure_line(ui, text, 0, &palette);
-                    if name == "itemproperty" {
-                        assert!(g.rows.len() > 1);
-                    }
-                    for row in &g.rows {
+                    assert!(g.rows.len() > 1);
+                    let preview = crate::script_view::highlight_galley(ui, text, &palette);
+                    for row in g.rows.iter().chain(&preview.rows) {
                         let vertices = &row.visuals.mesh.vertices;
                         assert!(!vertices.is_empty());
                         assert!(vertices.iter().all(|v| v.color == color), "{text}");
                     }
                 };
-                check(&mut laid, ui, name, palette.colors[3]);
+                check(&mut laid, ui, name, palette.colors[slot]);
                 laid.apply_edit(longer, name.len(), name.len(), longer.len(), 1, 2);
                 check(&mut laid, ui, longer, palette.colors[0]);
                 laid.apply_edit(name, name.len(), longer.len(), name.len(), 2, 3);
-                check(&mut laid, ui, name, palette.colors[3]);
+                check(&mut laid, ui, name, palette.colors[slot]);
             }
         });
     }

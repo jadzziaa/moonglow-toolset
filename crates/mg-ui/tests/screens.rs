@@ -5377,6 +5377,7 @@ fn script_editor() {
     string sLabel = "effect event";
     int bReady = TRUE;
     int bDone = FALSE;
+    object oSelf = OBJECT_SELF;
     // TRUE and FALSE stay plain here
     string sText = "TRUE FALSE";
     int TRUE_COUNT;
@@ -5411,6 +5412,11 @@ fn script_editor() {
     h.run();
     h.run();
     shoot(&mut h, &dir, "script-editor");
+    // Give Keyword and Constant distinct colors for comparison with OBJECT_SELF.
+    h.state_mut().settings.script_style.colors[3] = Some([90, 200, 255]);
+    h.state_mut().settings.script_style.colors[6] = Some([255, 155, 220]);
+    h.run();
+    shoot(&mut h, &dir, "script-constants");
 }
 
 /// The script's Reference and Help where no board draws them (M4's U12):
