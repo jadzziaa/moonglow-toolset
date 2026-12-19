@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Fixed** [repeated conversation merges and rebases](manual/03-modules.md#merging-in-git). When every original line still matches under its parent, [mg merge-gff](manual/11-command-line.md) can keep both builders' additions despite different line numbers. Ambiguous matches still require a choice of one side's lines.
+
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
 
 * **Fixed** Shift+Insert and Paste in [desktop windows](manual/02-main-window.md). Keyboard commands in a text field's menu now go to the window that opened it.

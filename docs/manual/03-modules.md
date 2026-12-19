@@ -3,8 +3,9 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:55:47Z }
 sources:
+  - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
     resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
   - id: folder-destination
@@ -995,29 +996,26 @@ with the driver.
   - The driver merges lines that both sides changed field by field.
   - If both sides changed the word count, the result is the sum of the two
     changes.
-  - A side can delete a line (which renumbers every line after it), move
-    a line under another line, or number the lines in another order. Then
-    that side has lines at numbers that were other lines' numbers. If the
-    driver merged it by number with a side that changed lines too, a
-    change would go on the wrong line. Thus that is one **conflict** of
-    all the lines: `CONFLICT /(lines): EntryList 3,
-    ReplyList 4, StartingList 1 -> ours EntryList 3, ReplyList 3,
-    StartingList 1, theirs …`. You settle it with one side's lines whole
-    (`--prefer`). What is not lines (the end scripts, the delays) merges
-    as usual.
-  - A side that deleted lines merges with a side that changed
-    no lines.
-  - Aurora numbers a conversation's lines again each time it saves a
-    conversation. Thus a line added in Aurora renumbers other lines, and a
-    merge of it with another builder's lines is that conflict.
-  - The next merge of two branches is that conflict too, if both branches
-    continue to add lines after one branch merged the other's lines. The
-    merged branch has the other's lines at numbers after its own lines,
-    and the other branch does not.
-  - A rebase of several commits that add lines, onto a branch that added
-    lines too, gets the same conflict at its second commit.
-  - Merge such a conversation by hand, in Moonglow. Or take one side's
-    lines with `--prefer`, and add the other side's lines again.
+  - A second merge, a rebase or a save in Aurora can put the same line
+    at different numbers. If both sides changed lines and the numbers
+    no longer agree, the driver tries to match every original line under
+    the same parent, starting at the top. The speaker and the complete
+    text (talk table number and all translations) must match exactly and
+    identify just one line among its siblings.
+  - When this succeeds, your lines keep their numbers. The driver numbers
+    their new lines after yours and updates the links. The order of replies
+    on screen can differ from the order of the stored lines. Even with
+    `--prefer ours`, their new lines stay in the merge.
+  - If a match fails, the lines are one **conflict**, `/(lines)`. This can
+    happen when a line was deleted, moved to another parent or rewritten,
+    or both sides added the same reply. The driver also needs unambiguous
+    links, list positions as struct IDs and a word count that agrees with
+    the text stored in the file. A count that includes words from a talk
+    table can prevent a match.
+  - For `/(lines)`, take one side's lines and links together with
+    `--prefer` and add the other changes by hand. The end scripts and
+    delays still merge separately. If only one side changed lines,
+    the driver takes that side's lines, including any deletions.
 - **Every other list** (tiles, skills) merges by place. An item is its
   number in the list. If both sides added items at one place, that is a
   conflict.
