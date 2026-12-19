@@ -88,6 +88,10 @@ pub(crate) enum NuiCmd {
         /// The PNG to write (default: NAME.png in the current folder).
         #[arg(long, short)]
         out: Option<PathBuf>,
+        /// Require this graphics backend. The default is Automatic.
+        /// WGPU_BACKEND takes precedence over this option.
+        #[arg(long, value_enum)]
+        backend: Option<preview::RenderBackend>,
         #[command(flatten)]
         drawn: Drawn,
     },
@@ -195,9 +199,14 @@ pub(crate) fn run(cli: &Cli, cmd: &NuiCmd) -> Result<Output> {
         }
         NuiCmd::Validate { module, name } => validate(module, name),
         #[cfg(feature = "nui-preview")]
-        NuiCmd::Render { module, name, out, drawn } => {
-            preview::render(cli, module, name.as_deref(), out.as_deref(), &drawn.options()?)
-        }
+        NuiCmd::Render { module, name, out, backend, drawn } => preview::render(
+            cli,
+            module,
+            name.as_deref(),
+            out.as_deref(),
+            *backend,
+            &drawn.options()?,
+        ),
         NuiCmd::Import { module, sources, replace, dry_run } => {
             import(cli, module, sources, *replace, *dry_run)
         }

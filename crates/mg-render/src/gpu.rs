@@ -340,7 +340,7 @@ fn headless_pick(choice: &AdapterChoice) -> Result<(wgpu::Adapter, crate::backen
     // last set it asked about is the one taken, most often: its adapters
     // are kept rather than found again.)
     let mut last: Option<(wgpu::Backends, Vec<wgpu::Adapter>)> = None;
-    let backends = crate::backend::instance_backends(from_environment, None, platform, |b| {
+    let backends = choice.headless_backends(from_environment, platform, |b| {
         let found = enumerate(b);
         let infos = found.iter().map(|a| a.get_info()).collect();
         last = Some((b, found));

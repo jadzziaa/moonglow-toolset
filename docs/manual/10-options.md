@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T03:09:27Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:26:34Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -640,7 +640,10 @@ window:
   over this setting. It can name OpenGL, which this page does not
   offer. As with a backend chosen here, Moonglow keeps the backend that
   the variable names, even if the check finds it drawing nothing. The
-  variable is a way out if the backend chosen does not start.
+  variable is a way out if the backend chosen does not start. The
+  [command line](11-command-line.md) uses Automatic independently
+  of this setting. For `mg nui render`, you can choose a backend
+  with `--backend`. A recognized `WGPU_BACKEND` overrides both.
 
 ### Questions
 

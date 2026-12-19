@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:25:33Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:26:35Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -988,9 +988,7 @@ contribution itself states as not done or not checked.
     is taken (the owner's decision); and anti-aliasing on OpenGL, which
     draws one sample a pixel until wgpu-hal makes multisampled textures
     there (waiting on wgpu). (S each)
-  - `mg` and the other headless renderers take Automatic (or
-    `WGPU_BACKEND`), not the GUI's setting; Moonglow Viewer, which builds
-    on mg-render, doesn't use `pick_adapter` yet. (S each)
+
 ## Documentation
 
 What the [audit](docs-audit.md) of 2026-10-12 could not put right with a
@@ -1160,6 +1158,14 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Headless rendering and the graphics choice, December 19, 2026.**
+  Command-line pictures stay independent of the window's Options.
+  [`mg nui render`](manual/11-command-line.md) accepts an explicit backend.
+  A recognized `WGPU_BACKEND` takes precedence. Otherwise a missing
+  requested backend fails the command. The Viewer command line already
+  used the shared automatic choice. Its window had its own selection,
+  corrected separately in the Viewer project.
 
 - **Draw order across renderers.** The solid draws follow their content
   and the renderer lays out the light atlas afresh. Sorting coplanar
