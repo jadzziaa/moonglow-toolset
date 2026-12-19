@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T01:25:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T01:38:23Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1890,9 +1890,11 @@ that portraits.2da does not have, the portrait stays as it is.
     keys to browse and press **Enter** or **Space** to choose. The two
     sides are independent. For example, changing the right hand leaves
     the left hand as it was. Choose **0 (none)** to leave a part out.
-  - In a narrow window the pictures appear above the lists. If you edit
-    several creatures together, the pictures use the first creature's
-    body and colors. Your choice applies to the group in one Undo step.
+  - In a wide window the gallery fills the space beside the lists down
+    to the last part. In a narrow window it sits above the lists.
+  - If you edit several creatures together, the pictures use the first
+    creature's body and colors. Your choice applies to the group in one
+    Undo step.
   - Wings or a tail that are an effect (CEP's `@VFX` rows) show their
     particles, as a held torch shows its flame.
   - Each part's list offers the numbers that the creature's phenotype

@@ -926,6 +926,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         text,
         choices: &choices,
         current,
+        list_bottom: None,
         detailed,
         kind: mg_uikit::Icon::Item,
     };

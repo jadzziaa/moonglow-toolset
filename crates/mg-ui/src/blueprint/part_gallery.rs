@@ -1,4 +1,4 @@
-//! The two rows of pictures shared by creature and armor parts.
+//! The picture grid shared by creature and armor parts.
 use egui::{Id, Ui};
 use mg_rules::Choice;
 use mg_uikit::{Icon, scrolling::NestedScroll as _};
@@ -43,6 +43,8 @@ pub(super) struct Pictures<'a> {
     pub text: &'a str,
     pub choices: &'a [Choice],
     pub current: i64,
+    /// Bottom of the lists beside the pictures, if they share a row.
+    pub list_bottom: Option<f32>,
     pub kind: Icon,
     pub detailed: bool,
 }
@@ -57,7 +59,7 @@ impl Pictures<'_> {
         mut key_of: impl FnMut(&mut Thumbnails, u16) -> Option<Pictured>,
     ) -> Option<i64> {
         const SIDE: f32 = 96.0;
-        let Self { id, text, choices, current, kind, detailed } = self;
+        let Self { id, text, choices, current, list_bottom, kind, detailed } = self;
         let label = mg_uikit::gallery::label_height(false, 1, detailed);
         let tall = SIDE + label;
         let (mut keys, mut chosen) = (Vec::new(), None);
@@ -70,19 +72,24 @@ impl Pictures<'_> {
             .cursor(here)
             .keys_allowed(keys_allowed)
             .name(format!("Pictures of {text}"));
-        // Reserve two actual rows, including the labels on taller cells.
+        // Measure after the part buttons wrap and any mixed value notice.
+        // Fill the column down to the last list, with at least two rows
+        // for a short column or a gallery stacked above or below its lists.
+        let room = list_bottom.map_or(0.0, |bottom| bottom - ui.cursor().top());
+        let height = |layout: mg_uikit::gallery::GridLayout| {
+            room.max(mg_uikit::gallery::RING_ROOM + layout.height(2 * layout.columns))
+        };
         // Decide on the scrollbar at full width. Rechecking after its
         // width was deducted could alternate the layout every frame.
         let seen = ui.clip_rect().right() - ui.cursor().left();
         let whole = ui.available_width().min(seen).max(1.0);
         let full = grid.layout(whole);
-        let fits = choices.len() <= 2 * full.columns;
+        let fits = mg_uikit::gallery::RING_ROOM + full.height(choices.len()) <= height(full);
         let layout = match fits {
             true => full,
             false => grid.layout((whole - ui.spacing().scroll.allocated_width()).max(1.0)),
         };
-        // (And the room the grid takes above them for a selected ring.)
-        let high = mg_uikit::gallery::RING_ROOM + 2.0 * layout.cell.y + layout.gap.y;
+        let high = height(layout);
         // Opened at the selected part (once for each part, once it is in
         // sight: scrolled out of it, the offset was not kept; and again where
         // the page's width changes its columns, the offset being another row).

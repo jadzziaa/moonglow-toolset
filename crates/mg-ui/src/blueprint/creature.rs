@@ -884,7 +884,7 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
             }
         });
     };
-    let pictures = |f: &mut Form<'_>, ui: &mut Ui| {
+    let pictures = |f: &mut Form<'_>, ui: &mut Ui, list_bottom| {
         use crate::model_view::{Body, Pictured};
         let id = f.id("utc-part-gallery");
         let titles: Vec<_> = parts.iter().map(|(i, shown)| (*i, shown.name.as_str())).collect();
@@ -903,6 +903,7 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
             text,
             choices: &parts_choices[at],
             current,
+            list_bottom,
             kind: mg_uikit::Icon::Creature,
             detailed: false,
         };
@@ -917,12 +918,12 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
     // pictures in reach without scrolling past nineteen lists.
     if !super::narrow(ui) && ui.available_width() >= 800.0 {
         ui.horizontal_top(|ui| {
-            ui.vertical(|ui| lists(f, ui));
+            let column = ui.vertical(|ui| lists(f, ui));
             ui.add_space(12.0);
-            ui.vertical(|ui| pictures(f, ui));
+            ui.vertical(|ui| pictures(f, ui, Some(column.response.rect.bottom())));
         });
     } else {
-        pictures(f, ui);
+        pictures(f, ui, None);
         lists(f, ui);
     }
 }
