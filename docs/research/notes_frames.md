@@ -3,7 +3,7 @@ type: Research Note
 title: 'Frames at 144 a second: where a frame''s time went'
 description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), an area's meshes put together, the indices apart, render bundles and threaded value writing tried (28 November), what the profile found, and what is left.
 tags: [performance, frames, renderer, area-view, galleries]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:44:31Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T22:30:33Z }
 sources:
   - id: frame-perf
     resource: crates/mg-ui/tests/frame_perf.rs
@@ -67,20 +67,30 @@ every frame (b394486).
 ## How a frame is timed
 
 `crates/mg-ui/tests/frame_perf.rs`[^frame-perf] runs each view as the
-desktop app runs it: no accessibility tree, the clock a 144th of a second
-on each frame, a 3440×1400 window. It times the interface's pass (which
-draws a 3D view's picture too), the tessellation, and how long the GPU
-then takes; with the pointer moving over the view, with nothing happening,
-and with the wheel turning. It says how soon the view asks to be drawn
-again, and with `FRAME_DETAIL=1` who asked.
+desktop app runs it, without an accessibility tree. It advances the clock
+by 1/144 second each frame in a 3440×1400 window. It times the interface
+pass, which also draws the 3D picture, then tessellation. It repeats the
+measurement with the pointer moving over the view, with no input and
+with the wheel turning. It reports how soon the view asks for another
+frame. With `FRAME_DETAIL=1` it also reports who asked.
+
+In the window rows, `gpu` measures how long the CPU waits for the device
+after tessellation. The 3D view submits its draws during the interface
+pass, so the GPU can work while the CPU prepares the walkmesh overlay.
+If the overlay takes less CPU time, the wait can grow by the same
+amount. To check whether drawing actually took longer, time the picture
+on the device with timestamp queries. To measure elapsed time through
+completion, add the CPU time and the wait **for each frame** before
+taking the median.
 
 ```sh
 cargo test --release -p mg-ui --test frame_perf -- --ignored --nocapture --test-threads=1
 ```
 
 `FRAME_VIEW=<part of a name>` times only those views, `FRAME_COUNT=<n>`
-sets the frames timed (for a profiler), `FRAME_SHOTS=1` saves each view as
-a picture instead. Not timed: egui's own painting of the frame and its
+sets the number of frames to time. `FRAME_SHOTS=1` saves pictures to
+`frame-shots` under `MOONGLOW_TEST_OUTPUT` (default `target/test-output`).
+The measurement excludes egui's own painting of the frame and its
 presentation.
 
 The machine has no `perf`. What a frame's time went on was found by

@@ -1,6 +1,10 @@
 //! Frame times against a 144 fps budget: 6.94 ms for all a frame does on
 //! the CPU (the interface laid out and tessellated, a 3D view's scene posed
-//! and its draws encoded), and as long again for the GPU to draw it. Each
+//! and its draws encoded), and as long again for the GPU to draw it.
+//! In the window rows, `gpu` measures how long the CPU still waits
+//! after tessellation. The GPU can already be drawing by then.
+//! For example, less CPU work on an overlay can lengthen that wait
+//! without changing how long the GPU takes to draw the picture. Each
 //! view is timed as the desktop app runs it (no accessibility tree, the
 //! clock moving on by a 144th of a second a frame), at the development
 //! machine's screen (3440×1440, in a window 3440×1400: the screen less its
@@ -13,7 +17,8 @@
 //! "spikes" says that one is over the budget.) Needs the game (Tyrants of the Moonsea) and a GPU; run in release:
 //! `cargo test --release -p mg-ui --test frame_perf -- --ignored --nocapture`.
 //! `FRAME_SHOTS=1` saves each view as it was timed instead
-//! (`target/test-output/frame-shots`; an area's animations at a fixed
+//! (`frame-shots` in `MOONGLOW_TEST_OUTPUT`, by default under
+//! `target/test-output`, with an area's animations at a fixed
 //! clock, [`SHOT_CLOCK`], so that two runs' pictures compare). `FRAME_VIEW=<part of a name>` times
 //! only those views, `FRAME_COUNT=<frames>` that many frames of each,
 //! `FRAME_DETAIL=1` prints each frame's time and who asked for the next,
@@ -231,10 +236,14 @@ struct Report {
 impl Report {
     fn new() -> Report {
         let var = |name: &str| std::env::var(name).ok();
+        let shots = var("FRAME_SHOTS").is_some();
+        if !shots {
+            println!("In window rows, gpu is the remaining wait after tessellation.");
+        }
         Report {
             over: Vec::new(),
             failed: Vec::new(),
-            shots: var("FRAME_SHOTS").is_some(),
+            shots,
             only: var("FRAME_VIEW"),
             count: var("FRAME_COUNT").and_then(|n| n.parse().ok()).unwrap_or(FRAMES),
             detail: var("FRAME_DETAIL").is_some(),
@@ -294,6 +303,7 @@ fn rect_of(app: &Moonglow, tab: &Tab) -> Option<egui::Rect> {
 struct Frames {
     ui: Vec<Duration>,
     tessellate: Vec<Duration>,
+    /// Time blocked on the device after the CPU finishes the frame.
     gpu: Vec<Duration>,
     vertices: usize,
     passes: usize,
@@ -608,8 +618,7 @@ fn view_in(
             v.set_clock(SHOT_CLOCK);
         }
         h.run_steps(1);
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/test-output/frame-shots");
+        let dir = mg_testkit::test_output().join("frame-shots");
         std::fs::create_dir_all(&dir).unwrap();
         let name: String =
             what.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();

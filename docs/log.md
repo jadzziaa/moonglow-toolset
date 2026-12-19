@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Clarified the [window frame timings](research/notes_frames.md#how-a-frame-is-timed). The GPU column gives the remaining wait after tessellation. Saved pictures now use the test output folder set for the run.
+
 * Fixed [private server starts on Windows](manual/11-command-line.md#running-a-module-in-the-server).
   The server ignored the settings after a console switch. We checked
   its listing box and password requirement on an isolated network.
