@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Settled the four [Client CPU questions](deferred.md#settled-as-it-is-by-decision-or-by-design). Counted the solid draws and timed the particle scans separately in the inn and marsh. Kept the existing scheduling and draw paths.
+
 * [Verify Module](manual/09-build-and-test.md#verify-module) now opens the Log and points to Options › Folders if it cannot load the game. This covers plugin checks too. Reproduced the silent return in the native window, then checked the message there and with the Log hidden in the app test.
 
 * **[Walker trials](deferred.md).** Two concurrent series of 60 private server runs gave the expected endpoints for all seven walkers. The two earlier deviations still lack a repeatable trigger. Kept their original bounds and the automatic capture on failure.

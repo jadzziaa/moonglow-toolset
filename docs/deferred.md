@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:29:37Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:08:29Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -278,39 +278,6 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   ([the frames note](research/notes_frames.md), 27 and 30 October, 2 and
   28 November) Kept open (the owner's word, 2026-11-29). (L) (After
   3.0.0, the owner's word, 2026-11-01: 10th by complexity.)
-
-- **CPU time per frame (Moonglow Client's request 11): four ideas not
-  worth doing** (the paper "CPU time per frame: Client's request 11, a
-  plan", 2 December 2026, reading only; its figures are its estimates,
-  not timings). Client's frame takes 0.446 ms of CPU in the inn and
-  0.820 ms in the marsh, 6.4% and 11.8% of the 6.94 ms budget at 144 a
-  second; nothing here is near the budget. Deferred as not worth the
-  work (over-implementing for the gain):
-  - **A kept thread pool for the sun's shadow plan:** a parked worker
-    cannot borrow `&Scene` without `'static` data, unsafe code or a new
-    dependency, and it would save about 10 to 20 µs a frame, only with
-    shadows on.
-  - **No threads at all:** it gives up the overlap the comment in
-    `draw_scene` credits with a twentieth of a large area's frame; fine
-    at Client's sizes, wrong for the toolset's large areas.
-  - **Merging the area view's submissions:** Client's own step from three
-    submissions to two took 0.008 ms in the inn and 0.009 ms in the
-    marsh; the next would take about 0.01 ms (1 to 3%), and the area view
-    shows `Targets` as an egui image, egui-wgpu owning that submission.
-  - **Caching particle batches:** the particles move each frame and
-    their quads face the camera, so `sim.update` and `sim.batches` cannot
-    be kept; only the scans around them (perhaps 0.02 to 0.04 ms of the
-    marsh's 0.123 ms for particles) could, and those need a finer profile
-    first.
-
-  The paper's item 1 (no thread for the plan at a shadow opacity of 0)
-  is corrected and dropped: it gains Client nothing, as their rig's
-  path gives no shadows at all (`View::shadows_of` is `None` with the
-  environment's and the creatures' shadows off, and never gives an
-  opacity of 0), so the plan's thread was never spawned there. The 4
-  to 6% their profile shows in `thread::scope` is the mesh loop
-  running inside the scope's closure, or the sort thread (2,048 solid
-  draws or more), which a count of the marsh's draws settles.
 
 ## Palettes
 
@@ -1164,6 +1131,23 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **CPU time in the inn and marsh (Moonglow Client request 11,
+  December 19).** Keep the current threads and particle work. In 60
+  frames after 144 to settle, the inn and marsh made 190 and 246 solid
+  game draws. Neither reached the 2,048 needed for a separate sort.
+  With both shadow settings off, the renderer has no shadow plan to
+  hand to a worker. Time in the scoped closure includes the mesh loop.
+  Giving up the overlap where there is enough work would cost large
+  areas. A parked worker would need a different way to borrow the scene.
+  The last submission belongs to egui, which draws the area as an image.
+
+  Three isolated runs of 600 frames each measured the combined time to
+  look up emitters, select the nearest ones, prepare keys and scan flames.
+  The median per run was 4.74 to 4.82 µs in the inn and 6.56 to 6.66 µs in
+  the marsh, including timer overhead. Even saving all of it would buy
+  less than 0.1% of the 6.94 ms budget. The particles move and their
+  quads face the camera, so the batches still need building each frame.
 
 - **Headless rendering and the graphics choice, December 19, 2026.**
   Command-line pictures stay independent of the window's Options.
