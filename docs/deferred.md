@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:07:40Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:08:22Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -704,18 +704,6 @@ Nothing open.
   the limits with the limiter at 60 would be needed, and none has been
   run. (S, waits on a client run) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
-
-## Models and textures
-
-- **An image several MTRs name as their `texture0` is read and uploaded
-  once for each MTR:** `Renderer`'s texture cache (`Cache::textures`,
-  `renderer.rs`) keys an entry by the name a mesh asks for, the MTR's,
-  and `texture_kept` follows that MTR to its `texture0` (`assets.rs`'s
-  `image_of`), so ten MTRs of a builder's hak that all name one
-  `texture0` read and upload that image ten times (read in the code). Deferred as beyond the ask (item 8 was `own_image_mean`'s
-  decode) and because sharing one GPU texture between names changes how
-  `kept.rs` counts texture memory and evicts. Found by item 8's delegate,
-  not measured. (December 2026)
 
 ## The main window and its panes
 

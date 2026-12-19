@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Fixed** duplicate reads and uploads when several materials use the same picture. In the GPU test, ten materials and the picture itself used one read and one texture. Separate copies used eleven times the texture memory for the same pixels. A material keeps its own sort order.
+
 * **Fixed** resource recordings for talk tables, language choices and reads of particular layers. Search and Verify report the same dependencies with cold and warm caches. Tests include a changed lower hak, a missing table, a cached shader and a loaded talk table edited in place.
 
 * Updated the notes on GPU shutdown. The gallery now drains its queue of old models and joins its worker at shutdown. Both reader pools already join when dropped. Each of the two former crash cases passed 12 runs in its own process.
@@ -333,7 +335,7 @@
   * Flat pieces (paintings, signs, ivy) still stand 5 cm apart across the rows where the rectangle takes fewer than 2,500: that is their box. Whether Fill should space them otherwise waits on the owner.
   * Tests: `paint_mode` unit tests (small pieces and an overlapping Gap cover the rectangle in rows and columns within the cap, either way dragged; the least step), and `paint_fill.rs` UI tests (dominoes and barrels on grass, barrels on Rural's drawn water, dominoes on a street).
 
-* **Fix**: **The lava of the Abyss tileset and of tde01 drawn with its picture** (builder report BR87, against 5.21.0; mg-resman, mg-image, mg-rules, mg-module, mg-render, mg-preview, mg; [findings](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture), [the deferred list](deferred.md#models-and-textures)).
+* **Fix**: **The lava of the Abyss tileset and of tde01 drawn with its picture** (builder report BR87, against 5.21.0; mg-resman, mg-image, mg-rules, mg-module, mg-render, mg-preview, mg; [findings](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture), [the deferred list](deferred.md#rendering-creatures-particles-water-and-shaders)).
   * The Abyss tileset's lava is the game's `tde01_lava01`, which the game ships as a DXT1 DDS and a TGA, both in its key, with a TXI `proceduretype arturo`. Moonglow took the DDS (a DDS wins over a TGA in the same class of layers) and drew it flat gray, as the client draws a rippling DDS that has no TGA. Under an area's light that was the builder's flat brown.
   * The client reads a rippling texture from its TGA wherever the TGA is in the load order: beside the DDS, and under a DDS in a higher layer (`procedure_dds_beside_tga` in `client_render/batch6.rs`, the stock lava, the pair in `override/`, the TGA alone, and the key's TGA under a DDS in `override/`). mg-resman's new `texture_tga_first` and `texture_layer_tga_first` read so. The renderer uses them for a texture whose TXI has the procedure and is not shiny water, and Tile Properties' list of a tile's textures names that TGA. The game's `c_air_skin`, `c_water_skin`, `tic01_water01`, and `tin01_water02` are such pairs too, and now ripple their picture.
   * The same rule in `mg model-files` (the TGA is the file it gathers), `mg texture info` and `mg texture convert` by name, and Verify's `dds-luminance` check (a DDS the game does not draw is not reported): one function, mg-rules `drawn_texture_layer`, with mg-image `Txi::reads_tga_first`. [Areas](manual/04-areas.md#a-tiles-textures) and [Command-line tools](manual/11-command-line.md) say so.

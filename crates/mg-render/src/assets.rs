@@ -78,6 +78,16 @@ pub trait Assets {
         self.texture(name)
     }
 
+    /// What [`Assets::texture_kept`] reads `name` from, as a name of the
+    /// source's own making: two names it gives one answer are the same
+    /// image and TXI (two MTRs of one `texture0`), which a renderer then
+    /// reads and uploads once for both. `None` (the default): not known,
+    /// and `name` shares with no other.
+    fn image_name(&self, name: &str) -> Option<String> {
+        let _ = name;
+        None
+    }
+
     /// Whether the texture `name` (plain: no colors in it) is drawn in an
     /// instance's PLT colors: a PLT. One that is not (a part whose texture
     /// is a plain DDS or TGA: custom heads commonly are) is the same
@@ -156,7 +166,7 @@ fn is_gray(t: ResType, data: &[u8]) -> bool {
 /// drawn); `None` where there is none.
 fn drawn_is_gray(rm: &ResMan, image: ResRef) -> Option<bool> {
     let (t, layer) = rm.texture_layer(image)?;
-    let start = rm.layers().get(layer)?.container.read_start(&ResKey::new(image, t), 128);
+    let start = rm.get_start_in(layer, &ResKey::new(image, t), 128);
     Some(start.is_ok_and(|d| is_gray(t, &d)))
 }
 
@@ -232,6 +242,20 @@ impl Assets for ResMan {
             plain().or_else(plt)?
         };
         Some(LoadedTexture { texture, txi })
+    }
+
+    fn image_name(&self, name: &str) -> Option<String> {
+        // (All `texture_kept` reads by: the image, the colors, and in
+        // colors whether it came through an MTR, which puts the DDS or TGA
+        // before the PLT.)
+        let (name, colors) = split_colors(name);
+        let (mtr, image) = image_of(self, name)?;
+        let image = image.to_string_lossy().to_ascii_lowercase();
+        Some(match colors {
+            Some(c) if mtr.is_some() => colored_name(&image, c) + " mtr",
+            Some(c) => colored_name(&image, c),
+            None => image,
+        })
     }
 
     fn takes_colors(&self, name: &str) -> bool {
@@ -399,6 +423,49 @@ mod tests {
         assert_eq!(format("lava_dds"), mg_image::Format::Bc1, "the DDS, no TGA");
         assert_eq!(format("plain"), mg_image::Format::Bc1, "no procedure: the DDS");
         assert_eq!(format("pool"), mg_image::Format::Bc1, "shiny water: the DDS");
+    }
+
+    /// Which names read one image ([`Assets::image_name`]): the MTRs that
+    /// name it (in any case, and cut to a resource's name) and its own; not
+    /// a name drawn without its MTR, nor one in other colors; and in colors
+    /// an MTR's is not the image's own name's, which puts the PLT first.
+    #[test]
+    fn names_of_one_image() {
+        let mut files = MemContainer::new();
+        for (name, text) in [
+            ("m1", "texture0 skin\n"),
+            ("m2", "texture0 SKIN\ntexture1 bumps\n"),
+            ("long", "texture0 c_drgdeep_hed_new\n"),
+            ("own", "texture0 OWN\n"),
+            ("maps", "texture1 bumps\n"),
+            ("chain", "texture0 m1\n"),
+        ] {
+            let key = ResKey::new(ResRef::from_str(name).unwrap(), ResType::MTR);
+            files.insert(key, text.as_bytes().to_vec());
+        }
+        let mut rm = ResMan::new();
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, files);
+        let of = |name: &str| rm.image_name(name).unwrap();
+        for (name, image) in [
+            ("skin", "skin"),
+            ("m1", "skin"),
+            ("M2", "skin"),
+            ("m1!", "m1"),
+            ("long", "c_drgdeep_hed_ne"),
+            ("c_drgdeep_hed_new", "c_drgdeep_hed_ne"),
+            ("own", "own"),
+            ("maps", "maps"),
+            ("chain", "m1"),
+        ] {
+            assert_eq!(of(name), image, "{name}");
+        }
+        let (red, blue) = ([1; 10], [2; 10]);
+        assert_eq!(of(&colored_name("m1", red)), of(&colored_name("m2", red)));
+        assert_ne!(of(&colored_name("m1", red)), of(&colored_name("m1", blue)));
+        assert_ne!(of(&colored_name("m1", red)), of(&colored_name("skin", red)));
+        assert_ne!(of(&colored_name("skin", red)), of("skin"));
+        assert_eq!(rm.image_name(""), None);
+        assert_eq!(NoAssets.image_name("skin"), None, "a source that doesn't say");
     }
 
     /// A PLT of `layers`' pixels, one a layer, gray 0.

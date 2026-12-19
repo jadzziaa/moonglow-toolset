@@ -180,16 +180,45 @@ pub(crate) fn depth_compare(sky: bool) -> wgpu::CompareFunction {
 
 mod kept;
 pub use kept::{STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, TextureMemory};
+mod pictures;
+use pictures::{PictureKey, Pictures};
 mod values;
 
-/// A texture as the renderer uses it.
+/// A texture as the renderer uses it, by the name it is asked for: its
+/// image, which other names may share, and what goes by the name.
 #[derive(Debug)]
 struct TextureEntry {
+    picture: Arc<Picture>,
+    /// The alpha mean of the image of its own name, where an MTR has that
+    /// name too ([`own_image_mean`]); 1 without such an image or MTR.
+    own_mean: f32,
+}
+
+impl std::ops::Deref for TextureEntry {
+    type Target = Picture;
+
+    fn deref(&self) -> &Picture {
+        &self.picture
+    }
+}
+
+impl TextureEntry {
+    /// What tells its image from the others held: the same for the names
+    /// that share it.
+    fn image(&self) -> usize {
+        Arc::as_ptr(&self.picture) as usize
+    }
+}
+
+/// An image on the GPU and what it and its TXI say, whatever the names it
+/// is read by ([`Pictures`]).
+#[derive(Debug)]
+struct Picture {
     gpu: GpuTexture,
     /// What it takes on the GPU, bytes.
     bytes: u64,
-    /// When it was last looked up ([`kept::Kept`]'s seconds): by a
-    /// material made of it, or by a draw.
+    /// When it was last looked up ([`kept::Kept`]'s seconds), by any of
+    /// its names: by a material made of it, or by a draw.
     used: std::sync::atomic::AtomicU32,
     /// Its alpha means something: an alpha channel with texels below
     /// opaque in it (a 32-bit picture all opaque has none, as the game
@@ -201,9 +230,6 @@ struct TextureEntry {
     /// Its alpha mean as the client takes it ([`client_alpha_mean`]):
     /// tiles' and static placeables' see-through meshes are drawn by it.
     alpha_mean: f32,
-    /// The alpha mean of the image of its own name, where an MTR has that
-    /// name too ([`own_image_mean`]); 1 without such an image or MTR.
-    own_mean: f32,
     blending: Blending,
     env: Option<String>,
     decal: bool,
@@ -522,7 +548,7 @@ fn texture_turn(inst: &Instance, mat: &crate::model::Material) -> Mat4 {
     Mat4::from_rotation_z(x.y.atan2(x.x))
 }
 
-/// Whether a texture's alpha means something ([`TextureEntry::alpha`]): an
+/// Whether a texture's alpha means something ([`Picture::alpha`]): an
 /// alpha channel, with texels below opaque where they can be read (RGBA8
 /// pictures: TGA, PLT; a BioWare DDS by its alpha mean).
 fn alpha_in(t: &mg_image::Texture) -> bool {
@@ -612,7 +638,7 @@ struct Surface {
     /// draw's own reasons: [`crate::game::no_discard`]).
     cut: bool,
     /// Its texture's alpha mean as the client takes it
-    /// ([`TextureEntry::alpha_mean`]; 1 untextured).
+    /// ([`Picture::alpha_mean`]; 1 untextured).
     alpha_mean: f32,
     /// What chooses the game's stock pair for it.
     traits: crate::game::Traits,
@@ -631,12 +657,12 @@ struct Surface {
     linear: [Vec3; 3],
     /// Shiny water whose picture the rippling procedure loses, as
     /// Moonglow's own water draws it: of the texture's gray
-    /// ([`TextureEntry::lost`]).
+    /// ([`Picture::lost`]).
     own: Option<Arc<Surface>>,
 }
 
 /// What a texture's name is given to stand for its gray
-/// ([`TextureEntry::lost`]) in a material's key: no resource's name has it.
+/// ([`Picture::lost`]) in a material's key: no resource's name has it.
 const LOST_SUFFIX: &str = "\u{1}lost";
 
 /// What a model's [`Surface`]s are kept by: the model, and of the
@@ -1156,8 +1182,15 @@ pub struct Renderer {
 #[derive(Default)]
 struct Cache {
     textures: HashMap<String, Option<Arc<TextureEntry>>>,
-    /// Total GPU bytes held across loaded entries in [`Cache::textures`].
+    /// Total GPU bytes held across loaded entries in [`Cache::textures`],
+    /// an image several of them share counted once.
     textures_bytes: u64,
+    /// How many of [`Cache::textures`] hold each image
+    /// ([`TextureEntry::image`]).
+    holders: HashMap<usize, usize>,
+    /// The images read, for the names that share one: the source's, and so
+    /// made anew with the cache.
+    pictures: Arc<Pictures>,
     /// The PLTs' palettes, kept while the textures are.
     palettes: Arc<crate::Palettes>,
     slots: HashMap<SlotKey, Arc<Slots>>,
@@ -1197,11 +1230,35 @@ impl std::fmt::Debug for Cache {
 impl Cache {
     /// Inserts or replaces a texture, keeping `textures_bytes` exact.
     fn insert_texture(&mut self, name: String, entry: Option<Arc<TextureEntry>>) {
-        let added = entry.as_ref().map_or(0, |e| e.bytes);
-        if let Some(Some(prev)) = self.textures.insert(name, entry) {
-            self.textures_bytes = self.textures_bytes.saturating_sub(prev.bytes);
+        if let Some(e) = &entry {
+            let holders = self.holders.entry(e.image()).or_default();
+            *holders += 1;
+            if *holders == 1 {
+                self.textures_bytes += e.bytes;
+            }
         }
-        self.textures_bytes += added;
+        if let Some(Some(prev)) = self.textures.insert(name, entry) {
+            self.released(&prev);
+        }
+    }
+
+    /// Takes a texture out, keeping `textures_bytes` exact.
+    fn remove_texture(&mut self, name: &str) {
+        if let Some(Some(prev)) = self.textures.remove(name) {
+            self.released(&prev);
+        }
+    }
+
+    /// Notes that one of the textures, `entry`, is held no more: its image
+    /// is counted out with the last of them.
+    fn released(&mut self, entry: &TextureEntry) {
+        let image = entry.image();
+        let Some(holders) = self.holders.get_mut(&image) else { return };
+        *holders -= 1;
+        if *holders == 0 {
+            self.holders.remove(&image);
+            self.textures_bytes = self.textures_bytes.saturating_sub(entry.bytes);
+        }
     }
 }
 
@@ -2050,10 +2107,16 @@ fn cols(m: Mat4) -> [[f32; 4]; 4] {
 /// faces `name0`…`name5`), and what its TXI says of it; `None` where there
 /// is none, or where the GPU won't take it (said, as
 /// [`crate::guard::note_gpu_error`]: drawn as one that is missing).
+/// `image`: what the source reads it from ([`Assets::image_name`]), where
+/// it says: one of `pictures` then, read and uploaded only where no other
+/// name has had it so. (A cube map is its own name's, its faces' names
+/// made of it: never shared.)
 fn load_texture(
     gpu: &Gpu,
     assets: &dyn Assets,
     name: &str,
+    image: Option<String>,
+    pictures: &Pictures,
     palettes: &crate::Palettes,
     role: Role,
 ) -> Option<TextureEntry> {
@@ -2062,14 +2125,13 @@ fn load_texture(
             (0..6).map(|i| assets.texture(&format!("{name}{i}")).map(|t| t.texture)).collect();
         if let Some(faces) = faces.and_then(|f| <[mg_image::Texture; 6]>::try_from(f).ok()) {
             let gpu = refused(name, GpuTexture::try_upload_cube(gpu, name, &faces))?;
-            return Some(TextureEntry {
+            let picture = Arc::new(Picture {
                 bytes: gpu.bytes(),
                 used: Default::default(),
                 gpu,
                 alpha: false,
                 cut: false,
                 alpha_mean: 1.0,
-                own_mean: 1.0,
                 blending: txi.blending(),
                 env: None,
                 decal: false,
@@ -2080,20 +2142,30 @@ fn load_texture(
                 water: false,
                 lost: None,
             });
+            return Some(TextureEntry { picture, own_mean: 1.0 });
         }
     }
-    let t = assets.texture_kept(name, palettes)?;
-    // (Shiny water that the procedure would draw gray: Moonglow's own
-    // water draws that gray, as it did before the game's `fswater` was
-    // given the picture whole.)
-    let lost = (t.txi.arturo() && t.txi.water() && t.texture.format != mg_image::Format::Rgba8)
-        .then(|| {
-            let gray = crate::LoadedTexture { texture: lost_ripple_picture(), txi: t.txi.clone() };
-            texture_entry(gpu, name, gray, role, None).map(Arc::new)
-        })
-        .flatten();
-    let own_mean = own_image_mean(assets, name, palettes, &t);
-    Some(TextureEntry { own_mean, ..texture_entry(gpu, name, t, role, lost)? })
+    let read = || {
+        let t = assets.texture_kept(name, palettes)?;
+        // (Shiny water that the procedure would draw gray: Moonglow's own
+        // water draws that gray, as it did before the game's `fswater` was
+        // given the picture whole.)
+        let lost = (t.txi.arturo() && t.txi.water() && t.texture.format != mg_image::Format::Rgba8)
+            .then(|| {
+                let gray =
+                    crate::LoadedTexture { texture: lost_ripple_picture(), txi: t.txi.clone() };
+                let picture = Arc::new(texture_picture(gpu, name, gray, role, None)?);
+                Some(Arc::new(TextureEntry { picture, own_mean: 1.0 }))
+            })
+            .flatten();
+        texture_picture(gpu, name, t, role, lost).map(Arc::new)
+    };
+    let picture = match image {
+        Some(image) => pictures.get_or_read(PictureKey::new(gpu, image, role), read)?,
+        None => read()?,
+    };
+    let own_mean = own_image_mean(assets, name, palettes, picture.alpha_mean);
+    Some(TextureEntry { picture, own_mean })
 }
 
 /// The alpha mean of the image of `name`'s own name where an MTR has that
@@ -2102,14 +2174,10 @@ fn load_texture(
 /// static cards with DDS images, the mean in the header, 2026-12-01
 /// (`see_through_fresh`: an image of 0.3 beside an MTR whose `texture0` has
 /// 0.9; `see_through_mtr`: an image of 0.7 whose MTR names it as its
-/// `texture0`, or none). `read` is what the name reads, its MTR followed:
-/// the image itself where the MTR names no other, else read apart.
-fn own_image_mean(
-    assets: &dyn Assets,
-    name: &str,
-    palettes: &crate::Palettes,
-    read: &crate::LoadedTexture,
-) -> f32 {
+/// `texture0`, or none). `read` is the mean of what the name reads, its MTR
+/// followed ([`Picture::alpha_mean`]): the image's itself where the MTR
+/// names no other, else read apart.
+fn own_image_mean(assets: &dyn Assets, name: &str, palettes: &crate::Palettes, read: f32) -> f32 {
     let (base, colors) = crate::assets::split_colors(name);
     let mean = |t: &crate::LoadedTexture| client_alpha_mean(&t.texture, &t.txi, colors.is_some());
     let Some(mtr) = assets.material(base) else { return 1.0 };
@@ -2118,7 +2186,7 @@ fn own_image_mean(
             let own = assets.texture_kept(&crate::assets::plain_name(base), palettes);
             own.as_ref().map_or(1.0, mean)
         }
-        _ => mean(read),
+        _ => read,
     }
 }
 
@@ -2170,13 +2238,13 @@ fn lost_ripple_picture() -> mg_image::Texture {
 }
 
 /// A texture read, uploaded with what is known of it.
-fn texture_entry(
+fn texture_picture(
     gpu: &Gpu,
     name: &str,
     mut t: crate::LoadedTexture,
     role: Role,
     lost: Option<Arc<TextureEntry>>,
-) -> Option<TextureEntry> {
+) -> Option<Picture> {
     // (Its alpha mean, from the picture as read.)
     let plt = crate::assets::split_colors(name).1.is_some();
     let alpha_mean = client_alpha_mean(&t.texture, &t.txi, plt);
@@ -2205,14 +2273,13 @@ fn texture_entry(
         t.txi.mipmap(),
     );
     let gpu = refused(name, uploaded)?;
-    Some(TextureEntry {
+    Some(Picture {
         bytes: gpu.bytes(),
         used: Default::default(),
         cube: false,
         alpha,
         cut,
         alpha_mean,
-        own_mean: 1.0,
         gpu,
         blending: t.txi.blending(),
         // (Water reflects its `bumpyshinytexture`, as the game's shiny
@@ -2360,13 +2427,26 @@ fn refused(name: &str, uploaded: Result<GpuTexture, String>) -> Option<GpuTextur
 #[derive(Debug, Clone, Copy)]
 struct Waiting;
 
+/// A texture asked of the threads that read them apart.
+struct Ask {
+    name: String,
+    role: Role,
+    /// The reader's era as it was asked for ([`TextureReader::era`]).
+    era: u64,
+    /// What it is read from, as the frame's source says
+    /// ([`Assets::image_name`]).
+    image: Option<String>,
+    /// The images of the cache it was asked for, which it may share.
+    pictures: Arc<Pictures>,
+}
+
 /// What reads textures apart: threads that take names and give back what
 /// they read, uploaded.
 struct TextureReader {
     assets: Arc<dyn Assets + Send + Sync>,
     /// Its source ([`Assets::source`]), whose textures alone it reads.
     source: u64,
-    ask: std::sync::mpsc::Sender<(String, Role)>,
+    ask: std::sync::mpsc::Sender<Ask>,
     read: std::sync::mpsc::Receiver<(String, u64, Option<Arc<TextureEntry>>)>,
     /// The names asked for and not yet read.
     asked: std::collections::HashSet<String>,
@@ -2416,7 +2496,7 @@ impl TextureReader {
         assets: Arc<dyn Assets + Send + Sync>,
         waker: Arc<std::sync::Mutex<Option<crate::game::Waker>>>,
     ) -> Option<TextureReader> {
-        let (ask, asked) = std::sync::mpsc::channel::<(String, Role)>();
+        let (ask, asked) = std::sync::mpsc::channel::<Ask>();
         let (give, read) = std::sync::mpsc::channel();
         let asked = Arc::new(std::sync::Mutex::new(asked));
         let eras = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -2433,11 +2513,11 @@ impl TextureReader {
                     loop {
                         // (One name at a time; the threads end with the
                         // renderer.)
-                        let name = match asked.lock() {
+                        let ask = match asked.lock() {
                             Ok(rx) => rx.recv(),
                             Err(_) => return,
                         };
-                        let Ok((name, role)) = name else { return };
+                        let Ok(Ask { name, role, era, image, pictures }) = ask else { return };
                         if stopped.load(std::sync::atomic::Ordering::Relaxed) {
                             return;
                         }
@@ -2445,12 +2525,20 @@ impl TextureReader {
                         if crate::guard::textures_stalled() {
                             continue;
                         }
-                        let era = eras.load(std::sync::atomic::Ordering::Relaxed);
+                        // (Asked for before the textures were forgotten:
+                        // the images it would share are those of then, and
+                        // the frames ask anew. Forgotten as it is read, it
+                        // is dropped by its era as it is taken.)
+                        if era != eras.load(std::sync::atomic::Ordering::Relaxed) {
+                            continue;
+                        }
                         let kept = palettes.lock().map(|p| p.clone()).unwrap_or_default();
                         // (A texture that breaks what reads it is none, as
                         // a model that does is left out.)
                         let entry = crate::guard::guarded(&name, || {
-                            load_texture(&gpu, assets.as_ref(), &name, &kept, role).map(Arc::new)
+                            let assets = assets.as_ref();
+                            load_texture(&gpu, assets, &name, image, &pictures, &kept, role)
+                                .map(Arc::new)
                         })
                         .flatten();
                         if give.send((name, era, entry)).is_err() {
@@ -3602,9 +3690,10 @@ impl Renderer {
         }
         // (A texture that breaks what reads it is none, as on the threads
         // that read them apart.)
-        let palettes = self.cache.palettes.clone();
+        let (palettes, pictures) = (self.cache.palettes.clone(), self.cache.pictures.clone());
         let entry = crate::guard::guarded(name, || {
-            load_texture(gpu, assets, name, &palettes, role).map(Arc::new)
+            let image = assets.image_name(name);
+            load_texture(gpu, assets, name, image, &pictures, &palettes, role).map(Arc::new)
         });
         let entry = stamped(&entry.flatten());
         self.cache.insert_texture(name.to_string(), entry.clone());
@@ -3632,7 +3721,15 @@ impl Renderer {
             // (Only the reader's own source's: another's are read here.)
             Some(r) if self.textures_apart && r.source == self.source => {
                 if r.asked.insert(name.to_string()) {
-                    let _ = r.ask.send((name.to_string(), role));
+                    let _ = r.ask.send(Ask {
+                        name: name.to_string(),
+                        role,
+                        era: r.era,
+                        // A custom source that fails to resolve an alias can
+                        // still load this name without sharing it.
+                        image: crate::guard::guarded(name, || assets.image_name(name)).flatten(),
+                        pictures: self.cache.pictures.clone(),
+                    });
                 }
                 Err(Waiting)
             }
@@ -6689,20 +6786,20 @@ mod tests {
                     .flatten()
             }
         }
-        let read = loaded(0.9, None);
-        let mean = |a: A| own_image_mean(&a, "m", &crate::Palettes::default(), &read);
+        let read = 0.9;
+        let mean = |a: A| own_image_mean(&a, "m", &crate::Palettes::default(), read);
         assert_eq!(mean(A(Some("texture0 skin\n"), true)), 0.6);
         assert_eq!(mean(A(Some("texture0 skin\n"), false)), 1.0);
         assert_eq!(mean(A(Some(""), true)), 0.9, "what it reads is its image");
         assert_eq!(mean(A(Some("texture0 M\n"), true)), 0.9, "itself named");
         let a = A(Some("texture0 m\n"), true);
-        let capital = own_image_mean(&a, "M", &crate::Palettes::default(), &read);
+        let capital = own_image_mean(&a, "M", &crate::Palettes::default(), read);
         assert_eq!(capital, 0.9, "itself named, in capitals");
         assert_eq!(mean(A(None, true)), 1.0, "no MTR");
         // (In PLT colors, as our own rule takes it: the client was not seen.)
         let colored = mg_image::plt::colored_name("m", [1; 10]);
         let a = A(Some("texture0 skin\n"), true);
-        let mean = own_image_mean(&a, &colored, &crate::Palettes::default(), &read);
+        let mean = own_image_mean(&a, &colored, &crate::Palettes::default(), read);
         assert_eq!(mean, 0.5, "in colors");
     }
 
@@ -6828,7 +6925,16 @@ mod tests {
         let Some(gpu) = crate::test_gpu() else { return };
         let read = |name: &str, role: Role, on: bool| {
             gpu.set_compress_read_textures(on);
-            let e = load_texture(&gpu, &Pictures, name, &Default::default(), role).unwrap();
+            let e = load_texture(
+                &gpu,
+                &Pictures,
+                name,
+                None,
+                &Default::default(),
+                &Default::default(),
+                role,
+            )
+            .unwrap();
             gpu.set_compress_read_textures(true);
             e
         };
@@ -6875,7 +6981,15 @@ mod tests {
         });
         if let Some(plain) = plain {
             assert!(!plain.compresses_read_textures());
-            let e = load_texture(&plain, &Pictures, "cut", &Default::default(), Role::Picture);
+            let e = load_texture(
+                &plain,
+                &Pictures,
+                "cut",
+                None,
+                &Default::default(),
+                &Default::default(),
+                Role::Picture,
+            );
             assert_eq!(e.unwrap().gpu.texture.format(), Rgba8Unorm, "no BC: RGBA8");
         }
     }
