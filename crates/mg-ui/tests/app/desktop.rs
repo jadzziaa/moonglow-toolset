@@ -229,6 +229,8 @@ fn the_last_area_keeps_its_target_and_leaves_a_placeholder_until_return() {
 /// deliberately have no keyboard events.
 #[derive(Default)]
 struct Child {
+    popup: bool,
+    focused: Option<egui::Id>,
     focus: Option<egui::Id>,
     grid: Option<u32>,
     events: Vec<egui::Event>,
@@ -291,6 +293,8 @@ fn controlled() -> (Context, std::rc::Rc<std::cell::RefCell<Child>>) {
                 mg_ui::table_view::take_keys(ctx, grid);
             }
             (view.viewport_ui_cb)(ui);
+            c.popup = egui::Popup::is_any_open(ctx);
+            c.focused = ctx.memory(|m| m.focused());
         })
         .textures_delta
         .clear();
@@ -830,5 +834,28 @@ fn a_desktop_paste_is_dropped_under_a_project_question() {
         }
         assert_eq!(app.references.input, "");
         assert_eq!(in_script(app, key, "zz1"), 0);
+    });
+}
+
+#[test]
+fn tab_menu_in_a_desktop_window_returns_to_its_field() {
+    with_paste_windows("desktop-tab-menu", |app, ctx, c, main, key| {
+        let original = c.borrow().focused;
+        assert!(original.is_some());
+        c.borrow_mut().key(egui::Key::F10, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        assert!(c.borrow().popup);
+        assert_ne!(c.borrow().focused, original);
+        assert!(!egui::Popup::is_any_open(ctx));
+        c.borrow_mut().key(egui::Key::Escape, egui::Modifiers::NONE);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        assert!(!c.borrow().popup);
+        assert_eq!(c.borrow().focused, original);
+        c.borrow_mut().events.push(egui::Event::Text("still here".into()));
+        main.step(app, ctx);
+        assert_eq!(app.references.input, "still here");
+        assert_eq!(in_script(app, key, "still here"), 0);
     });
 }

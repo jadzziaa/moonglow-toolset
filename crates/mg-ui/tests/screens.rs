@@ -23920,6 +23920,11 @@ fn context_menu_gallery() {
         gallery_right_click(&mut h, tab.center());
         gallery_shot(&mut h, &dir, "tab");
     });
+    menu!(h, "tab-key", {
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F10);
+        h.run_steps(4);
+        gallery_shot(&mut h, &dir, "tab-key");
+    });
 
     // The module tree.
     unfold_left_dock(&mut h);

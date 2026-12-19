@@ -108,6 +108,7 @@ pub fn context_menu<R>(
 /// yet to take the keyboard.
 #[derive(Clone, Copy)]
 struct Keyed {
+    pass: u64,
     at: egui::Pos2,
     back: Option<egui::Id>,
     first: bool,
@@ -153,8 +154,18 @@ pub fn context_menu_id<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let keyed = response.has_focus() && response.ctx.input_mut(take_menu_key);
+    context_menu_id_at(response, id, keyed.then(|| response.rect.left_bottom()), add)
+}
+
+/// [`context_menu_keyed_at`] with a popup id of its own, for a widget
+/// whose id names a position rather than the document it holds.
+pub fn context_menu_id_at<R>(
+    response: &Response,
+    id: egui::Id,
+    at: Option<egui::Pos2>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
     let popup = egui::Popup::context_menu(response).id(id);
-    let at = keyed.then(|| response.rect.left_bottom());
     keyed_menu(popup, response, response.secondary_clicked(), at, add)
 }
 
@@ -172,8 +183,12 @@ pub fn keyed_menu<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let ctx = response.ctx.clone();
-    let state_id = response.id.with("mg-uikit-menu-keyed");
-    let mut state = ctx.data(|d| d.get_temp::<Keyed>(state_id));
+    let state_id = popup.get_id().with("mg-uikit-menu-keyed");
+    // A closed tab can leave its widget id to a later occupant. Never
+    // give focus back on behalf of a menu no longer drawn.
+    let pass = ctx.cumulative_pass_nr();
+    let mut state =
+        ctx.data(|d| d.get_temp::<Keyed>(state_id)).filter(|s| pass.saturating_sub(s.pass) <= 1);
     // (Closed by Escape the frame before: egui takes the keyboard from
     // what has it at an Escape, after that frame's request.)
     if let Some(s) = state.filter(|s| s.give_back) {
@@ -184,7 +199,7 @@ pub fn keyed_menu<R>(
     }
     if let Some(at) = keyed {
         let back = ctx.memory(|m| m.focused());
-        state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
+        state = Some(Keyed { pass, at, back, first: true, layer: None, give_back: false });
         popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
     } else if secondary {
         state = None;
@@ -244,7 +259,7 @@ pub fn keyed_menu<R>(
     }
     match state {
         Some(s) => ctx.data_mut(|d| {
-            d.insert_temp(state_id, s);
+            d.insert_temp(state_id, Keyed { pass, ..s });
         }),
         None => ctx.data_mut(|d| {
             d.remove::<Keyed>(state_id);

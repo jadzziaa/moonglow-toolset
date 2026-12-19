@@ -153,6 +153,7 @@ pub enum Id {
     /// (the Split Editor
     /// button at the right end of the focused group's tab bar).
     SplitEditor,
+    TabMenu,
     /// The arrow keys given to the next pane, or the one before.
     NextPane,
     PreviousPane,
@@ -291,6 +292,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::GoToStart),
             Separator,
             Do(Id::SplitEditor),
+            Do(Id::TabMenu),
             Separator,
             // (Before the layout's two, which stay the menu's last rows.)
             Sub(
@@ -750,6 +752,7 @@ impl Id {
                 "Maximize Window",
                 "Fill Moonglow's window with the tab in front, or restore it",
             ),
+            Id::TabMenu => ("tab-menu", "Tab Menu", "Open the menu of the tab in front"),
             Id::SplitEditor => {
                 ("split-editor", "Split Editor", "Move the tab in front to another editor group")
             }
@@ -951,7 +954,7 @@ impl Id {
             Id::ViewProperties => open && matches!(app.active_editor(), Some(Tab::Area(_))),
             Id::ViewReference => app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::Script(_))),
             Id::WrapLines => wrap_of(app).is_some(),
-            Id::CloseTab => app.front_tab().is_some(),
+            Id::CloseTab | Id::TabMenu => app.front_tab().is_some(),
             Id::MaximizeWindow => app.front_window_tab().is_some(),
             Id::SplitEditor => app.can_split(),
             Id::ReopenTab => !app.closed_tabs.is_empty(),
@@ -1083,7 +1086,7 @@ impl Id {
             Id::IndentToTabs | Id::IndentToSpaces => {
                 "It acts on the script in front, or the one typed in last, and none is open"
             }
-            Id::CloseTab => "No tab is open",
+            Id::CloseTab | Id::TabMenu => "No tab is open",
             Id::MaximizeWindow => "No floating editor window is open",
             Id::SplitEditor => "The editor group in front has one tab",
             Id::ReopenTab => "No tab was closed",
@@ -1342,6 +1345,7 @@ impl Id {
                 None => return,
             },
             Id::SplitEditor => Action::SplitEditor,
+            Id::TabMenu => return app.ask_tab_menu(ctx),
             Id::NextTab => return app.step_tab(1),
             Id::PreviousTab => return app.step_tab(-1),
             Id::ReopenTab => return app.reopen_tab(),
@@ -1668,6 +1672,9 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
     // `quick_open::runs_from_field`.)
     let searching = focused == Some(crate::quick_open::field_id());
     for &id in Id::all_slice() {
+        if id == Id::TabMenu && crate::shell::keys_blocked(ui.ctx()) {
+            continue;
+        }
         if searching && !crate::quick_open::runs_from_field(id) {
             continue;
         }
@@ -1710,7 +1717,8 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
             // goes to another or saves would else be done without what
             // was typed. (Wrap Lines only lays the text out again, the
             // field's own included: it keeps the keyboard there.)
-            if id == Id::WrapLines {
+            // Tab Menu hands focus back to the editor on Escape.
+            if matches!(id, Id::WrapLines | Id::TabMenu) {
                 run_after(app, ui, AfterText::Command(id));
             } else {
                 run_after_text(app, ui, AfterText::Command(id));

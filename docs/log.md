@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-19
+
+* **Added** [Tab Menu](manual/02-main-window.md#tabs-and-windows) to View and the Command Palette. Ctrl+Shift+F10 opens the current editor's tab menu. Shift+F10 or Menu on a tab title opens that tab's menu.
+
 ## 2026-12-18
 
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
