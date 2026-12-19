@@ -1190,8 +1190,10 @@ mod tests {
         r.finish()
     }
 
-    /// Layers of memory, `(label, priority, its resources)`.
-    fn stack(layers: &[(&str, u32, &[(&str, ResType, &str)])]) -> ResMan {
+    /// A layer of memory, `(label, priority, its resources)`.
+    type TestLayer<'a> = (&'a str, u32, &'a [(&'a str, ResType, &'a str)]);
+
+    fn stack(layers: &[TestLayer<'_>]) -> ResMan {
         let mut rm = ResMan::new();
         for (label, priority, files) in layers {
             let mut c = MemContainer::new();
