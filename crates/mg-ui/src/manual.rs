@@ -217,6 +217,13 @@ fn destination(link: &str, shown: usize) -> Option<(usize, Option<&str>)> {
         "" => shown,
         file => CHAPTERS.iter().position(|(f, _)| *f == file)?,
     };
+    // Keep the same bookmarks as the manual on the web.
+    let heading = match (CHAPTERS.get(chapter)?.0, heading) {
+        ("17-plugin-api.md", Some("what-the-api-doesnt-have")) => {
+            Some("what-the-api-does-not-have")
+        }
+        _ => heading,
+    };
     Some((chapter, heading))
 }
 
@@ -385,6 +392,11 @@ fn blocks(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<Block> {
         let line = lines[i];
         if line.trim_start().starts_with("```") {
             fenced = !fenced;
+        }
+        // The web manual keeps old bookmarks as empty anchors.
+        if !fenced && line.starts_with("<a name=\"") && line.ends_with("\"></a>") {
+            i += 1;
+            continue;
         }
         let table = !fenced && is_row(line) && lines.get(i + 1).is_some_and(|l| is_rule(l));
         // A heading opens a block of its own, which a link scrolls to.
@@ -893,6 +905,20 @@ mod tests {
         assert_eq!(destination("07-scripts.md", 4), Some((7, None)));
         assert_eq!(destination("https://luau.org", 4), None);
         assert_eq!(destination("../images/x.png", 4), None);
+    }
+
+    #[test]
+    fn both_plugin_api_bookmarks_open_the_same_heading() {
+        let (n, heading) = destination("17-plugin-api.md#what-the-api-doesnt-have", 0).unwrap();
+        let old = "<a name=\"what-the-api-doesnt-have\"></a>";
+        let chapter = body(CHAPTERS[n].1);
+        assert!(chapter.contains(old));
+        assert_eq!(destination("#what-the-api-does-not-have", n), Some((n, heading)));
+        let shown = blocks(chapter, 680.0, &drawn_width);
+        assert!(anchors(&shown).iter().any(|a| a.as_deref() == heading));
+        assert!(!shown.iter().any(|b| matches!(b, Block::Text(t) if t.contains(old))));
+        let example = format!("```html\n{old}\n```\n");
+        assert_eq!(blocks(&example, 680.0, &drawn_width), [text(&example)]);
     }
 
     /// A picture on a line of its own is shown from the program, between

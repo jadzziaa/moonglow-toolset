@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Updated** the README and [plugin API headings](manual/17-plugin-api.md#what-the-api-does-not-have) and the chapter descriptions. Existing bookmarks still work. The [shortcut for Wrap Lines](manual/07-scripts.md) remains a user setting, as decided on December 12.
+
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
 
 * **Fixed** Shift+Insert and Paste in [desktop windows](manual/02-main-window.md). Keyboard commands in a text field's menu now go to the window that opened it.

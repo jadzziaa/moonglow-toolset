@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
 ---
 
 # Plugin API reference
@@ -1139,7 +1139,9 @@ reaches files only through what the user chooses (`ctx.ui:open_file`,
 - Text must fit the module's codepage (Windows-1252, unless a hak of the
   module has an `encoding.2da`).
 
-## What the API doesn't have
+<a name="what-the-api-doesnt-have"></a>
+
+## What the API does not have
 
 Plugins cannot do these things:
 

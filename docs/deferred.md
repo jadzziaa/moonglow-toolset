@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T03:09:27Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -842,13 +842,6 @@ Nothing open.
   Repeat on native Wayland, Windows and macOS. (S, Sacha's report on
   2.5.4. Waits on these systems and Sacha's check.)
 
-- **A default key for View › Wrap Lines:** it has none. Alt+Z (a
-  common one elsewhere) is free in Moonglow and in Aurora, but on macOS
-  Option+Z types a character (Ω) into the script while the text has the
-  keys; a builder can give the command any key in Options › Keyboard.
-  (S) (BR98, a builder's request) (waits on the owner's ruling: no key,
-  Alt+Z everywhere but macOS, or another key)
-
 ## NUI Creator (the review of its pull request, October 2026)
 
 The NUI Creator came as a contributor's pull request and was brought in
@@ -1214,13 +1207,6 @@ document; the entries here that name the audit are that list in short.
   (version 25). The other 16 drafts match their recorded page versions.
   Submission needs the owner's approval. (S, documentation audit)
 
-- **Headings and descriptions keep their contractions.** "And what it
-  doesn't" (`README.md`), "What the API doesn't have" (the plugin API
-  reference), and the frontmatter descriptions of Coming from Aurora and
-  the plugin API reference. Links and the app's code depend on the
-  anchors, so changing them goes beyond the rewrite. (S) (the manual's
-  house-style rewrite, 2026-12-03)
-
 ## The code itself (the code review of October 2026)
 
 A review of the whole workspace for dead code, clumsy code and code
@@ -1395,6 +1381,11 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **View › Wrap Lines** (BR98). The command starts without a shortcut.
+  Assign one in Options › Keyboard. The same command works in scripts
+  and in the source of NUI windows. This was the decision on December 12,
+  2026.
 
 - **Saving a linked hak on Windows** (issue 60). In [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446)
   the editor replaced the open hak, updated its source and kept an

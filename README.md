@@ -78,7 +78,9 @@ named.
   </tr>
 </table>
 
-## And what it doesn't
+<a name="and-what-it-doesnt"></a>
+
+## And what it does not
 
 The later work on Moonglow follows what builders have long asked of Aurora
 ([the survey](docs/research/community_pain_points.md)):

@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Coming from Aurora
-description: For builders who know Aurora - the Aurora problems Moonglow doesn't have, the habits to change, what is easy to miss, and going back to Aurora.
+description: For builders who know Aurora - the Aurora problems Moonglow does not have, the habits to change, what is easy to miss, and going back to Aurora.
 tags: [manual, aurora]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
 ---
 
 # Coming from Aurora
