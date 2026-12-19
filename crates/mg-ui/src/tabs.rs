@@ -525,24 +525,33 @@ impl Moonglow {
         let Some(tab) = self.front_tab() else { return };
         let host = self.desktop_of(&tab).unwrap_or(egui::ViewportId::ROOT);
         if host != ctx.viewport_id() {
-            ctx.send_viewport_cmd_to(host, egui::ViewportCommand::Focus);
+            if host == egui::ViewportId::ROOT {
+                ctx.send_viewport_cmd_to(host, egui::ViewportCommand::Focus);
+            } else {
+                // The same restore and focus as opening a hosted tab again.
+                self.desktop.focus = Some(host);
+            }
         }
         self.tab_menu.asked = Some((tab, host, ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT)));
         ctx.request_repaint_of(host);
     }
 
-    /// Take a focused title's key before any list in an earlier split can.
-    pub(crate) fn focused_tab_menu(&mut self, ctx: &egui::Context) {
+    /// A title waiting for the menu key, before any list in an earlier
+    /// split can take it. A command bound to that key has first say.
+    pub(crate) fn menu_title(&self, ctx: &egui::Context) -> Option<Tab> {
         if !ctx.input(mg_uikit::menu_key_pressed) || crate::shell::keys_blocked(ctx) {
-            return;
+            return None;
         }
         let id = focused_title(ctx);
-        if let Some((widget, tab, pass)) = ctx.data(|d| d.get_temp::<(Id, Tab, u64)>(id))
-            && ctx.cumulative_pass_nr().saturating_sub(pass) <= 1
+        let (widget, tab, pass) = ctx.data(|d| d.get_temp::<(Id, Tab, u64)>(id))?;
+        (ctx.cumulative_pass_nr().saturating_sub(pass) <= 1
             && ctx.memory(|m| m.has_focus(widget))
-            && self.dock.find_tab(&tab).is_some()
-            && ctx.input_mut(mg_uikit::take_menu_key)
-        {
+            && self.dock.find_tab(&tab).is_some())
+        .then_some(tab)
+    }
+
+    pub(crate) fn focused_tab_menu(&mut self, ctx: &egui::Context, tab: Tab) {
+        if ctx.input_mut(mg_uikit::take_menu_key) {
             self.tab_menu.asked =
                 Some((tab, ctx.viewport_id(), ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT)));
         }
@@ -1083,11 +1092,6 @@ impl TabViewer for Viewer<'_> {
         let shown = response.rect.intersect(response.interact_rect);
         self.app.tab_buttons.push((tab.clone(), response.rect, response.layer_id, shown));
         let ctx = &response.ctx;
-        if tab.closeable() && response.has_focus() {
-            let id = focused_title(ctx);
-            let pass = ctx.cumulative_pass_nr();
-            ctx.data_mut(|d| d.insert_temp(id, (response.id, tab.clone(), pass)));
-        }
         // The button id names a slot, which even No Area can immediately
         // inherit. Keep the popup and its focus return with the document.
         let popup_id = self.id(tab).with(("tab-menu", ctx.viewport_id()));
@@ -1117,6 +1121,12 @@ impl TabViewer for Viewer<'_> {
                 .or_else(|| ctx.pointer_latest_pos())
                 .unwrap_or(at);
             self.app.tab_menu.detach = Some((tab.clone(), pos));
+        }
+        // The menu may just have restored focus to this title's new slot.
+        if tab.closeable() && response.has_focus() {
+            let id = focused_title(ctx);
+            let pass = ctx.cumulative_pass_nr();
+            ctx.data_mut(|d| d.insert_temp(id, (response.id, tab.clone(), pass)));
         }
         // A tab by its name for a screen reader (egui_dock names none), said
         // selected where it is its pane's in front, and "Modified" where

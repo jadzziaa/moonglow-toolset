@@ -1622,7 +1622,7 @@ fn run_after(app: &mut Moonglow, ui: &Ui, after: AfterText) {
 
 /// The commands whose key was pressed, run (a key pressed for a command
 /// that cannot be chosen now is still used up).
-pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
+pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui, title_menu: bool) {
     // (A letter given to a command stays a letter in a text field.)
     let typing = ui.memory(|m| m.focused().is_some());
     // (And Undo and Redo are the text field's that has been typed in since
@@ -1671,6 +1671,9 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
     // waits, its keys left to the field, Ctrl+Z its own undo:
     // `quick_open::runs_from_field`.)
     let searching = focused == Some(crate::quick_open::field_id());
+    let pressed_for = |app: &Moonglow, id: &str| {
+        ui.input_mut(|i| app.keymap.consume_in_window(i, id, typing, title_menu))
+    };
     for &id in Id::all_slice() {
         if id == Id::TabMenu && crate::shell::keys_blocked(ui.ctx()) {
             continue;
@@ -1679,7 +1682,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
             continue;
         }
         if let (Some(key), Id::Undo | Id::Redo) = (script, id) {
-            if ui.input_mut(|i| app.keymap.consume_outside_text(i, &id.id(), typing)) {
+            if pressed_for(app, &id.id()) {
                 crate::script_view::undo(app, ui.ctx(), key, id == Id::Redo);
             }
             continue;
@@ -1687,7 +1690,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
         if in_text && matches!(id, Id::Undo | Id::Redo) {
             continue;
         }
-        let pressed = ui.input_mut(|i| app.keymap.consume_outside_text(i, &id.id(), typing));
+        let pressed = pressed_for(app, &id.id());
         // The Save key in a script editor that has the keyboard is that
         // script's Save (as Aurora's script editor's Ctrl+S): its text
         // into the module, not the module to its file (El Grillo's
@@ -1733,7 +1736,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
         if searching {
             break;
         }
-        let pressed = ui.input_mut(|i| app.keymap.consume_outside_text(i, &c.key_id, typing));
+        let pressed = pressed_for(app, &c.key_id);
         if pressed && app.ws.is_some() {
             app.quick_open.close(ui.ctx(), false);
             let after = AfterText::Plugin { plugin: c.plugin.clone(), command: c.command.clone() };
@@ -1747,7 +1750,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
             break;
         }
         let id = crate::project_commands::key_id(&c.name);
-        let pressed = ui.input_mut(|i| app.keymap.consume_outside_text(i, &id, typing));
+        let pressed = pressed_for(app, &id);
         if pressed && c.run.is_some() {
             app.quick_open.close(ui.ctx(), false);
             run_after_text(app, ui, AfterText::Project(c.name));

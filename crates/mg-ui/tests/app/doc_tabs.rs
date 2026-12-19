@@ -1634,3 +1634,47 @@ fn closing_by_keyboard_with_a_neighbor_then_reusing_the_last_slot() {
     settle(&mut h);
     assert!(!doc_tab(&h, "start").is_focused(), "the old menu cannot give focus back");
 }
+
+#[test]
+fn a_moved_title_keeps_focus_and_the_next_menu_targets_the_same_document() {
+    for (command, name) in
+        [("Close Others", "ui-title-keep"), ("Move to New Window", "ui-title-move")]
+    {
+        let mut h = one_group(name, 0, &[hello()], egui::vec2(1400., 900.));
+        doc_tab(&h, "start").focus();
+        settle(&mut h);
+        let old = h.ctx.memory(|m| m.focused()).unwrap();
+        crate::menu_groups::press_menu_key(&mut h, true);
+        popup_item(&h, command).focus();
+        settle(&mut h);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        assert!(doc_tab(&h, "start").is_focused(), "{command}: the title moved");
+        let current = h.ctx.memory(|m| m.focused()).expect("the title has focus");
+        assert_ne!(current, old);
+        crate::menu_groups::press_menu_key(&mut h, false);
+        popup_item(&h, "Close").focus();
+        settle(&mut h);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        assert!(
+            h.state().dock.find_tab(&start()).is_none(),
+            "{command}: start should close, hello still open = {}",
+            h.state().dock.find_tab(&hello()).is_some()
+        );
+        assert_eq!(h.state().dock.find_tab(&hello()).is_some(), command == "Move to New Window");
+    }
+}
+
+#[test]
+fn assigned_menu_keys_run_the_command_before_the_focused_title() {
+    for (key, menu) in [("Menu", true), ("Shift+F10", false)] {
+        let mut h = one_group("ui-title-override", 0, &[hello()], egui::vec2(1400., 900.));
+        h.state_mut().settings.key_bindings.insert("quick-open".into(), vec![key.into()]);
+        doc_tab(&h, "start").focus();
+        settle(&mut h);
+        crate::menu_groups::press_menu_key(&mut h, menu);
+        assert!(h.state().quick_open.is_open(), "{key}");
+        assert!(!has_menu_row(&h, "Close All"));
+    }
+}

@@ -5173,8 +5173,11 @@ impl Moonglow {
         if self.options.as_ref().is_some_and(|o| o.recording.is_some()) {
             return;
         }
-        self.focused_tab_menu(ui.ctx());
-        commands::keys_pressed(self, ui);
+        let title = self.menu_title(ui.ctx());
+        commands::keys_pressed(self, ui, title.is_some());
+        if let Some(tab) = title {
+            self.focused_tab_menu(ui.ctx(), tab);
+        }
     }
 
     /// The log's lines (in the Bottom Dock, under its tab bar:

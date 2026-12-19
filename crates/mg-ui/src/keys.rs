@@ -1021,9 +1021,24 @@ impl Keymap {
     /// text field has the keyboard (`typing`), a key the field uses is
     /// the field's ([`field_s_key`]).
     pub fn consume_outside_text(&self, i: &mut InputState, id: &str, typing: bool) -> bool {
+        self.consume_in_window(i, id, typing, false)
+    }
+
+    // Focus normally protects plain keys, including Menu. A document
+    // title yields just its menu key to an explicit shortcut.
+    pub(crate) fn consume_in_window(
+        &self,
+        i: &mut InputState,
+        id: &str,
+        typing: bool,
+        title_menu: bool,
+    ) -> bool {
         let Some(keys) = self.keys.get(id) else { return false };
-        let types = |s: &KeyboardShortcut| field_s_key(s, cfg!(target_os = "macos"));
-        take_press(i, |e| keys.iter().find(|s| is(e, s) && !(typing && types(s))))
+        take_press(i, |e| {
+            let protected = typing && !(title_menu && mg_uikit::is_menu_key(e));
+            keys.iter()
+                .find(|s| is(e, s) && !(protected && field_s_key(s, cfg!(target_os = "macos"))))
+        })
     }
 
     /// Whether `e` presses a key some command was given (a plugin's or a
