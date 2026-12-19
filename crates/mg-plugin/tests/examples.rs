@@ -57,10 +57,14 @@ fn input(module: &Module) -> Input {
 
 #[test]
 fn every_example_registers_what_it_declares() {
+    let guide = std::fs::read_to_string(docs().join("plugins/README.md")).unwrap();
+    assert!(guide.contains(&format!("API {}", mg_plugin::API)));
     let found = discover(&docs().join("plugins/examples"));
     let mut ids = Vec::new();
     for plugin in found {
         let plugin = plugin.unwrap();
+        let name = plugin.dir.file_name().unwrap().to_str().unwrap();
+        assert!(guide.contains(&format!("](examples/{name})")), "missing example link for {name}");
         let host = Rc::new(TestHost::default());
         assert_eq!(inspect(&plugin, host).unwrap(), Vec::<String>::new(), "{}", plugin.manifest.id);
         assert!(!plugin.manifest.description.is_empty(), "{}", plugin.manifest.id);

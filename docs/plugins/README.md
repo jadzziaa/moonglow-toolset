@@ -3,13 +3,13 @@ type: Guide
 title: 'Plugins: for authors'
 description: Starting point for plugin authors - the example plugins, the editor type file, the API changes, where the manual covers plugins, and the mg plugin commands for checking, testing, running and packing one.
 tags: [plugins, authors, examples]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:05:23Z }
 ---
 
 # Plugins: for authors
 
-Plugins are experimental: the plugin API is at 0.9, and a later release
-may change it ([`CHANGES.md`](CHANGES.md) lists each change).
+Plugins are experimental. Moonglow supports API 0.16 and earlier versions.
+A later release may change the API ([`CHANGES.md`](CHANGES.md) lists each change).
 
 What a plugin author needs besides the manual:
 
@@ -70,6 +70,10 @@ What a plugin author needs besides the manual:
     pane of what the module has and of what is selected, its areas to
     open, a button running the plugin's command; tests of its own of what
     it shows.
+  - [`lock-notes`](examples/lock-notes) adds a Lock Notes page to the
+    properties of a door or placeable (API 0.15). It shows the lock,
+    key and difficulty classes. Set or clear the `lock_note` variable
+    on the selected objects, then undo the change in one step.
   - [`tileset-import`](examples/tileset-import): outside the module. A
     folder the user chooses (a tileset's files, as NWN Mapper exports
     them) goes into a hak, and an area is made with one of the
@@ -83,9 +87,8 @@ What a plugin author needs besides the manual:
 The manual has the rest: [Plugins](../manual/15-plugins.md) (for the
 people who use them), [Writing plugins](../manual/16-writing-plugins.md)
 and the [Plugin API reference](../manual/17-plugin-api.md). The design
-and its reasons are in the [proposal](../plugin-proposal.md); what is
-planned beyond API 0.9 is in the [deferred list](../deferred.md)
-(Automation).
+and its reasons are in the [proposal](../plugin-proposal.md). See the
+[deferred list](../deferred.md) for the remaining work.
 
 To check a plugin, run its own tests, try a command without the window,
 and pack a plugin into the archive that Plugins › Install Plugin from

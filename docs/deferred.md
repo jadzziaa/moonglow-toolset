@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:42:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:05:23Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -885,9 +885,12 @@ contribution itself states as not done or not checked.
     docked beside the area; rendered as `plugin-export-menu`,
     `plugin-wizard-check`, `plugin-wizard-page`, `plugin-panel`): all
     driven through the UI harness. Waits on a desktop session. (S)
-  - **No list to install or update from:** plugins come as files; the
-    proposal has an index with API 1.0. Remove is for what Install from
-    File installed; a folder copied in by hand is deleted by hand. (M)
+  - **An in-app plugin index** waits on API 1.0, after outside authors
+    have shipped plugins against 0.x (the [owner's fifth decision and
+    version rule](plugin-proposal.md)). The [repository list](plugins/README.md)
+    covers the examples. Install from File can replace a plugin. Remove
+    covers those installed from a file. A folder copied in by hand is
+    deleted by hand. (M)
   - **External programs** as plugins (a protocol over standard input and
     output, for Python or Nim): designed (the
     [proposal](plugin-proposal.md#external-programs-the-design-2026-11-01):
