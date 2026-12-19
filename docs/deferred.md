@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:35:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T16:05:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -570,7 +570,13 @@ Nothing open.
     and at least 1,600 pixels per pair. Of 719 eligible views it chose
     the one at (8.8, 4.6), facing 230°, distance 27.5 m, pitch 55°.
     With the same distortion, 5.58% of the 3,677 pixels in B1/B0
-    disagreed with the doctored B0. H still passed. No client ran.
+    disagreed with the doctored B0. H still passed.
+  - The torch markers then showed that a script can set the distance
+    only up to 25 m. Restricting the same search to that range left
+    518 eligible views. It chose (8.8, 6.6), facing 230°, distance
+    25 m, pitch 55°. The B1/B0 pair still failed at W. The doctored
+    B0 disagreed on 5.41% of 3,792 pixels. Every pair at H passed.
+    Both searches stopped before starting the client for this test.
     A new night run needs a different design that passes the same
     controls. (M, December 2026)
 
