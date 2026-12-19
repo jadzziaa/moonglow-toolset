@@ -444,3 +444,109 @@ fn a_shared_prefix_cannot_collapse_different_children() {
     }
     refused([b, o, t]);
 }
+
+fn separate_replies(a: &str, b: &str) -> Gff {
+    let mut g = new_dialog();
+    for (parent, reply) in [("Shop", a), ("Door", b)] {
+        let e = add_node(&mut g, Root, parent);
+        add_node(&mut g, Node(Entry, e), reply);
+    }
+    g
+}
+
+fn french(g: &mut Gff, i: u32, words: &str) {
+    let Some(Value::LocString(text)) = node_mut(g, Reply, i).unwrap().get_mut("Text") else {
+        unreachable!()
+    };
+    text.strings.push((mg_core::LocStringKey(2), words.as_bytes().to_vec()));
+    dialog::recount(g);
+}
+
+#[test]
+fn cross_parent_text_moves_never_take_the_old_slots_translation() {
+    let b = separate_replies("Buy", "Leave");
+    let mut swap = b.clone();
+    dialog::remove(&mut swap, Node(Entry, 0), 0);
+    assert!(dialog::move_link(&mut swap, Node(Entry, 1), 0, Node(Entry, 0)));
+    add_node(&mut swap, Node(Entry, 1), "Buy");
+    assert_eq!(swap, separate_replies("Leave", "Buy"));
+    let mut failures = vec![];
+    for (case, o) in [("swap", swap), ("one way", separate_replies("Sell", "Buy"))] {
+        for language in ["French", "English"] {
+            let mut t = b.clone();
+            if language == "French" {
+                french(&mut t, 0, "Acheter");
+            } else {
+                t = separate_replies("Purchase", "Leave");
+            }
+            for (left, right, reverse) in [(&o, &t, false), (&t, &o, true)] {
+                for (side, want) in [(Prefer::Ours, left), (Prefer::Theirs, right)] {
+                    let m = merge(&b, left, right, side);
+                    if m.conflicts.len() != 1
+                        || m.conflicts[0].path != LINES_CONFLICT
+                        || lines(&m.gff) != lines(want)
+                    {
+                        let first =
+                            dialog::node(&m.gff, Reply, 0).unwrap().locstring("Text").unwrap();
+                        let words: Vec<_> =
+                            first.strings.iter().map(|(_, s)| String::from_utf8_lossy(s)).collect();
+                        failures.push(format!(
+                            "{case} {language} reverse={reverse} {side:?}: {words:?} {:?}",
+                            m.conflicts.iter().map(|c| &c.path).collect::<Vec<_>>()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn repeated_text_under_different_owners_can_still_be_translated() {
+    let b = separate_replies("Continue", "Continue");
+    let mut o = b.clone();
+    let mut t = b.clone();
+    french(&mut o, 0, "Suite");
+    french(&mut t, 1, "Suivant");
+    let mut want = o.clone();
+    french(&mut want, 1, "Suivant");
+    for (left, right) in [(&o, &t), (&t, &o)] {
+        for side in [Prefer::Ours, Prefer::Theirs] {
+            let m = merge(&b, left, right, side);
+            assert!(m.conflicts.is_empty());
+            assert_eq!(m.gff, want);
+        }
+    }
+}
+
+#[test]
+fn an_entry_reuses_a_key_only_with_the_same_speaker() {
+    for different in [false, true] {
+        let mut b = separate_replies("Buy", "Leave");
+        let a = add_node(&mut b, Node(Reply, 0), "Gladly");
+        let z = add_node(&mut b, Node(Reply, 1), "Goodbye");
+        if different {
+            node_mut(&mut b, Entry, z).unwrap().set("Speaker", Value::String(b"vendor".to_vec()));
+        }
+        let mut o = b.clone();
+        let mut t = b.clone();
+        let set = |g: &mut Gff, i, text: &str| {
+            node_mut(g, Entry, i)
+                .unwrap()
+                .set("Text", dialog::new_node(Entry, text).get("Text").unwrap().clone());
+        };
+        set(&mut o, a, "Goodbye");
+        set(&mut o, z, "Welcome");
+        set(&mut t, a, "Certainly");
+        if different {
+            let m = merge(&b, &o, &t, Prefer::Theirs);
+            assert_eq!(m.conflicts.len(), 1);
+            assert_eq!(m.conflicts[0].path, format!("/EntryList[{a}]/Text/[0]"));
+            set(&mut o, a, "Certainly");
+            assert_eq!(m.gff, o);
+        } else {
+            refused([b, o, t]);
+        }
+    }
+}

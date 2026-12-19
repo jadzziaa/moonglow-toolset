@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a translation on the wrong reply after a move between branches left the link numbers unchanged. Repeated replies already under different parents can still be translated separately.
+
 * **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a script, condition or link on the wrong reply after a greeting changed or two replies looked alike. The driver checks line identity even when both copies have the same number of lines. Simple text-only edits still merge by language.
 
 ## 2026-12-18

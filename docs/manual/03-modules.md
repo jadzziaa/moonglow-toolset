@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:45:46Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:12:46Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -995,9 +995,16 @@ with the driver.
     of replies stayed the same.
   - If both builders edited only text, the driver can merge those edits
     by line number and language. All links and other line fields must
-    be unchanged, with no identical siblings or text moving between
-    sibling lines. Two different edits to the same translation conflict
-    at that translation.
+    be unchanged, with no identical siblings. Two different edits to the
+    same translation conflict at that translation.
+  - Moving a reply between branches can leave the link numbers unchanged.
+    If an edited line takes another original line's complete text and
+    speaker, the driver treats it as a possible move, even under a
+    different parent. Two branches that already offered **Continue**
+    can still have their replies translated separately.
+  - Replacing a line in place with entirely new wording can look exactly
+    like rewriting it. If only the text changed, the driver treats it as
+    a rewrite. Check the translations after such a replacement.
   - Matched lines merge field by field. Links merge by the line they
     lead to. New lines keep the numbers you gave them. The driver numbers
     the other builder's additions after yours and updates their links.

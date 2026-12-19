@@ -65,12 +65,16 @@ fn valid(g: &Gff) -> bool {
 // localized string (including its StrRef), never the rendered text.
 type Key<'a> = (&'a LocString, Option<&'a [u8]>);
 
+fn key(n: &Struct) -> Option<Key<'_>> {
+    Some((n.locstring("Text")?, n.string("Speaker")))
+}
+
 fn children(g: &Gff, p: Parent) -> Option<HashMap<Key<'_>, Option<u32>>> {
     let mut out = HashMap::new();
     for link in dialog::links(g, p).iter().filter(|l| !dialog::is_link(l)) {
         let i = link.dword("Index")?;
         let n = dialog::node(g, p.child_kind(), i)?;
-        let key = (n.locstring("Text")?, n.string("Speaker"));
+        let key = key(n)?;
         // Repeated starts to one entry still name one line. Different
         // indices with this key can't be matched even by their order.
         let slot = out.entry(key).or_insert(Some(i));
@@ -94,6 +98,26 @@ fn only_text(base: &Gff, side: &Gff) -> bool {
             b.len() == s.len()
                 && b.iter().zip(s).all(|(x, y)| x.id == y.id && other_fields(x).eq(other_fields(y)))
         })
+}
+
+/// Deleting a reply, moving another under its parent and appending a
+/// replacement can leave every link unchanged. Check both sides against
+/// all original lines of the same kind, including other parents. Only a
+/// changed slot is suspect: unrelated parents often both offer "Continue".
+fn check_text_slots(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<()> {
+    for k in KINDS {
+        let original = dialog::nodes(base, k);
+        let keys = original.iter().map(key).collect::<Option<HashSet<_>>>()?;
+        for side in [ours, theirs] {
+            for (before, after) in original.iter().zip(dialog::nodes(side, k)) {
+                let current = key(after)?;
+                if current != key(before)? && keys.contains(&current) {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(())
 }
 
 fn parents(g: &Gff) -> impl Iterator<Item = Parent> {
@@ -147,12 +171,15 @@ pub(super) fn in_place(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<Gff> {
         return None;
     }
     let text_only = only_text(base, ours) && only_text(base, theirs);
+    if text_only {
+        check_text_slots(base, ours, theirs)?;
+    }
     for p in parents(base) {
         let [b, o, t] = copies.map(|g| children(g, p));
         let (b, o, t) = (b?, o?, t?);
         if text_only {
             // Text may change at a slot, but a key must never identify
-            // twins or appear at another slot on any of the three copies.
+            // twins or change slots within this group of siblings.
             let mut slots = HashMap::new();
             for (key, i) in b.into_iter().chain(o).chain(t) {
                 let i = i?;
