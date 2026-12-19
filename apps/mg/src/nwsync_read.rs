@@ -433,10 +433,11 @@ fn put(from: &Path, to: &Path, copy: bool) -> Result<()> {
         true => Ok(()),
         false => std::fs::copy(from, &part).map(|_| ()),
     };
-    made.and_then(|()| std::fs::rename(&part, to)).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        anyhow::Error::new(e).context(to.display().to_string())
-    })
+    let result = made.and_then(|()| std::fs::rename(&part, to));
+    // On Unix a rename over another hard link to the same file succeeds
+    // but leaves both names. Remove the temporary name even on success.
+    let _ = std::fs::remove_file(&part);
+    result.with_context(|| to.display().to_string())
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

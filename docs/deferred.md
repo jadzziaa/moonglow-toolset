@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:12:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:18:14Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1139,11 +1139,16 @@ File › Project. What is left:
   system CI runs; a game started on it on Windows and macOS, with a
   module of NWSync content, waits on a run there. (S, needs a Windows
   machine and a Mac)
-- **Haks written from NWSync, end to end:** written and read back from
-  made-up storage and manifests in the tests; a whole persistent world's
-  (one of 16.6 GB) waits on a machine that has downloaded it all
-  (`mg nwsync-haks MODULE --out DIR` says what it wrote and how long it
-  took). (S, waits on a machine with the content)
+- **Haks from a full client download.** The December 19 Linux run
+  rebuilt storage from an offline export. All 154,017 resources
+  (9,972,021,332 bytes) matched their originals in 11 haks. Another
+  run used synthetic data totaling 16.6 GiB. The first distribution
+  would have put some entries past the game's 2 GiB limit. Repacking
+  into nine haks succeeded and every byte matched. Eight haks were
+  refused before any was written. Repeat exports reused the haks and
+  left no temporary links. The remaining check runs
+  `mg nwsync-haks MODULE --out DIR` against a complete download in the client's own
+  storage. (S, waits on a machine with the download)
 - **`mg serve --real-user-dir` on Windows without symbolic links:** in
   the player's own folder Moonglow places a hak or talk table from
   NWSync as a symbolic link, else a copy; a copy is a file of the
@@ -1151,11 +1156,11 @@ File › Project. What is left:
   replacing the player's files comes first). Checked on Linux; on
   Windows without the right to make links it waits on a run there.
   (S, needs a Windows machine)
-- **Checked against a real game's NWSync storage:** the reader follows
-  the client's schema (`fixtures`), and was checked against a made-up
-  storage alone; a run of `mg nwsync-status` on a machine whose game
-  has joined the server waits on one. (S, waits on a machine with the
-  game's storage)
+- **The client's NWSync storage.** In the same offline runs,
+  `mg nwsync-status` found the pinned manifest with the scratch user
+  folder and failed as expected without it. We built those databases
+  from the schema in `fixtures`. A check against a database the game
+  itself filled still needs a machine that has joined a server. (S)
 
 ## The code review of December 2026 (5.16.0)
 

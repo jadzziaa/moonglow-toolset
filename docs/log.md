@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Corrected repeat hak exports and plugin Undo so they clean up a temporary hard link even when rename leaves it in place. Recorded both offline [NWSync checks](deferred.md#nwsync-content-read) and the remaining test with a game download.
+
 * Added the second failed control for a [stock tile's keyed windows at night](deferred.md). The five percent limit and the renderer's default stand.
 
 * Recorded the Linux screen reader checks in [Deferred work](deferred.md). Orca read controls in the native test window and in a locally built Flatpak on both Wayland and XWayland.

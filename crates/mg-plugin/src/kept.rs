@@ -105,10 +105,10 @@ fn put_back(from: &Path, path: &Path) -> Result<(), String> {
     name.push(".moonglow-tmp");
     let part = path.with_file_name(name);
     link(from, &part)?;
-    std::fs::rename(&part, path).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        format!("{}: {e}", path.display())
-    })
+    let result = std::fs::rename(&part, path);
+    // A rename over another hard link to the same file leaves both names.
+    let _ = std::fs::remove_file(&part);
+    result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// A hak a job wrote, with what it was before (a copy kept, or none: it
@@ -233,5 +233,22 @@ impl Drop for HakWritten {
         if let Some(dir) = self.after.parent() {
             let _ = std::fs::remove_dir(dir);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn putting_the_same_hak_back_twice_leaves_no_temporary_link() {
+        let dir = mg_testkit::scratch_dir("plugin-repeat-hak");
+        let kept = dir.join("kept");
+        let file = dir.join("place.hak");
+        std::fs::write(&kept, b"kept").unwrap();
+        put_back(&kept, &file).unwrap();
+        put_back(&kept, &file).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), b"kept");
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2);
     }
 }
