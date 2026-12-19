@@ -142,7 +142,7 @@ fn edit_srgba_with(
             ui.close();
         }
     });
-    // (Paste asked for from the menu: the clipboard comes as the next
+    // (Paste asked for from the menu: the clipboard comes as a later
     // frame's paste event, wherever the pointer is then; text that isn't
     // a color changes nothing.)
     if pasted.is_none()
@@ -214,7 +214,7 @@ fn edit_srgba_with(
                     )
                     .clicked()
                 {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    crate::widgets::request_paste(ui.ctx());
                     ui.ctx().request_repaint();
                 }
             });

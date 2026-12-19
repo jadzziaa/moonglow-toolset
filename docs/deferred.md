@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:54:21Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:55:59Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -844,13 +844,13 @@ Nothing open.
 
 ## Remappable keys
 
-- **Shift+Insert in the window itself:** it asks the backend for the
-  clipboard (`RequestPaste`), and the paste comes a frame later; the UI
-  tests stand in for the backend, and the keys were not pressed in the
-  running program on Linux, Windows or macOS. Shift+Delete in the module
-  tree no longer deletes the resource (it is a cut, which the tree does
-  not take). (S) (Sacha's report on 2.5.4) (waits on the keys pressed
-  in the running program: the owner's on Linux, Sacha's on his system)
+- **Shift+Insert on other desktops.** On Linux under XWayland, the
+  running script editor passed Ctrl+Insert, Shift+Delete, Shift+Insert
+  and Ctrl+V in the main window and in a desktop window, even with the
+  main window minimized. The test caught a missing clipboard reply in
+  desktop windows. Shift+F10 and Enter now paste into a field there too.
+  Repeat on native Wayland, Windows and macOS. (S, Sacha's report on
+  2.5.4. Waits on these systems and Sacha's check.)
 
 - **A default key for View › Wrap Lines:** it has none. Alt+Z (a
   common one elsewhere) is free in Moonglow and in Aurora, but on macOS

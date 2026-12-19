@@ -575,3 +575,260 @@ fn an_exit_question_can_be_canceled_if_the_main_window_stays_minimized() {
     .join()
     .unwrap();
 }
+
+/// Stands in for eframe's main window, which answers `RequestPaste` for
+/// itself alone: the command is queued as its frame ends, the clipboard is
+/// read once the next one is painted (a hidden window's only if told to
+/// paint), and the Paste is the first event of the one after.
+#[derive(Default)]
+struct MainWindow {
+    clipboard: Option<&'static str>,
+    hidden: bool,
+    focused: bool,
+    /// The widget given its keys in the next frame.
+    focus: Option<egui::Id>,
+    events: Vec<egui::Event>,
+    queued: Vec<egui::ViewportCommand>,
+    time: f64,
+}
+
+impl MainWindow {
+    fn step(&mut self, app: &mut Moonglow, ctx: &Context) {
+        use egui::ViewportCommand as Cmd;
+        self.time += 0.1;
+        let painted = !self.hidden || self.queued.contains(&Cmd::RequestPaintWhileHidden);
+        let mut input = RawInput {
+            time: Some(self.time),
+            focused: self.focused,
+            events: std::mem::take(&mut self.events),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400., 900.))),
+            ..Default::default()
+        };
+        input.viewports.insert(
+            ViewportId::ROOT,
+            egui::ViewportInfo {
+                focused: Some(self.focused),
+                minimized: Some(self.hidden),
+                ..Default::default()
+            },
+        );
+        let focus = self.focus.take();
+        let mut out = ctx.run_ui(input, |ui| {
+            if let Some(id) = focus {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            app.ui(ui);
+        });
+        out.textures_delta.clear();
+        if painted {
+            for cmd in self.queued.drain(..) {
+                if cmd == Cmd::RequestPaste
+                    && let Some(text) = self.clipboard
+                {
+                    self.events.push(egui::Event::Paste(text.into()));
+                }
+            }
+        }
+        for (id, window) in out.viewport_output {
+            if id == ViewportId::ROOT {
+                self.queued.extend(window.commands);
+            } else {
+                // (eframe never answers it there.)
+                assert!(!window.commands.contains(&Cmd::RequestPaste));
+            }
+        }
+    }
+
+    fn asked(&self) -> bool {
+        self.queued.contains(&egui::ViewportCommand::RequestPaste)
+    }
+}
+
+const SHIFT_INSERT: (egui::Key, egui::Modifiers) = (egui::Key::Insert, egui::Modifiers::SHIFT);
+
+/// The script hello in the main window, its editor with the keys there, and
+/// Find References in a desktop window, its field with the keys there.
+fn with_paste_windows(
+    name: &'static str,
+    test: impl FnOnce(&mut Moonglow, &Context, &std::cell::RefCell<Child>, &mut MainWindow, ResKey)
+    + Send
+    + 'static,
+) {
+    std::thread::spawn(move || {
+        let dir = mg_testkit::scratch_dir(name);
+        let mut app = app_with(Vec::new());
+        app.open_module(&sample_module(&dir));
+        let key = ResKey::parse("hello", ResType::NSS).unwrap();
+        let (ctx, c) = controlled();
+        app.run(Action::OpenTab(Tab::Script(key)));
+        app.run(Action::OpenTab(Tab::References));
+        app.move_to_desktop(Tab::References, false);
+        let mut main = MainWindow { clipboard: Some("zz1"), ..Default::default() };
+        main.step(&mut app, &ctx);
+        main.step(&mut app, &ctx);
+        app.run(Action::OpenTab(Tab::Script(key)));
+        main.focus = Some(egui::Id::unique(("script", key)));
+        main.step(&mut app, &ctx);
+        c.borrow_mut().click(egui::pos2(205., 46.));
+        main.step(&mut app, &ctx);
+        main.step(&mut app, &ctx);
+        main.queued.clear();
+        let at = app.dock.find_tab(&Tab::References).unwrap();
+        assert!(app.dock.get_window_state(at.surface).unwrap().desktop.is_some());
+        test(&mut app, &ctx, &c, &mut main, key);
+    })
+    .join()
+    .unwrap();
+}
+
+/// How often `text` is in the main window's script.
+fn in_script(app: &Moonglow, key: ResKey, text: &str) -> usize {
+    app.script_text(key).unwrap().matches(text).count()
+}
+
+#[test]
+fn shift_insert_pastes_once_in_a_desktop_window() {
+    for hidden in [false, true] {
+        let name = if hidden { "desktop-paste-hidden" } else { "desktop-paste" };
+        with_paste_windows(name, move |app, ctx, c, main, key| {
+            main.hidden = hidden;
+            c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+            main.step(app, ctx);
+            assert!(main.asked(), "hidden={hidden}");
+            main.step(app, ctx);
+            assert_eq!(app.references.input, "");
+            main.step(app, ctx);
+            assert_eq!(app.references.input, "zz1", "hidden={hidden}");
+            for _ in 0..4 {
+                main.step(app, ctx);
+            }
+            assert_eq!(app.references.input, "zz1");
+            // The keys held down: one paste for each press.
+            for _ in 0..3 {
+                c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+                main.step(app, ctx);
+            }
+            for _ in 0..4 {
+                main.step(app, ctx);
+            }
+            assert_eq!(app.references.input, "zz1".repeat(4));
+            // Ctrl+V comes to the window itself, which asks for nothing.
+            c.borrow_mut().events.push(egui::Event::Paste("own".into()));
+            main.step(app, ctx);
+            assert!(!main.asked());
+            assert_eq!(app.references.input, format!("{}own", "zz1".repeat(4)));
+            assert_eq!(in_script(app, key, "zz1"), 0);
+        });
+    }
+}
+
+#[test]
+fn a_desktop_text_menu_pastes_through_the_main_window() {
+    with_paste_windows("desktop-paste-menu", |app, ctx, c, main, key| {
+        // (Nothing selected: the row lit first is Paste.)
+        c.borrow_mut().key(egui::Key::F10, egui::Modifiers::SHIFT);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        c.borrow_mut().key(egui::Key::Enter, egui::Modifiers::NONE);
+        main.step(app, ctx);
+        assert!(main.asked());
+        for _ in 0..4 {
+            main.step(app, ctx);
+        }
+        assert_eq!(app.references.input, "zz1");
+        assert_eq!(in_script(app, key, "zz1"), 0);
+    });
+}
+
+/// The main window gets the keys before the paste comes: it is neither
+/// window's, then or once the desktop window has the keys again.
+#[test]
+fn a_desktop_paste_is_dropped_when_its_window_loses_the_keys() {
+    for wait in [0, 1] {
+        let name = if wait == 0 { "desktop-paste-away" } else { "desktop-paste-away-late" };
+        with_paste_windows(name, move |app, ctx, c, main, key| {
+            c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+            main.step(app, ctx);
+            for _ in 0..wait {
+                main.step(app, ctx);
+            }
+            c.borrow_mut().away = true;
+            main.focused = true;
+            main.events.push(egui::Event::WindowFocused(true));
+            main.step(app, ctx);
+            main.step(app, ctx);
+            c.borrow_mut().away = false;
+            main.focused = false;
+            for _ in 0..4 {
+                main.step(app, ctx);
+            }
+            assert_eq!(app.references.input, "", "wait={wait}");
+            assert_eq!(in_script(app, key, "zz1"), 0, "wait={wait}");
+        });
+    }
+    // Gone and back between two frames.
+    with_paste_windows("desktop-paste-flick", |app, ctx, c, main, _| {
+        c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+        main.step(app, ctx);
+        c.borrow_mut()
+            .events
+            .extend([egui::Event::WindowFocused(false), egui::Event::WindowFocused(true)]);
+        for _ in 0..4 {
+            main.step(app, ctx);
+        }
+        assert_eq!(app.references.input, "");
+    });
+}
+
+/// An empty clipboard sends nothing: the main window's own Ctrl+V, even in
+/// the very frame the paste was due, and its own Shift+Insert stay its own.
+#[test]
+fn the_main_window_keeps_its_own_pastes_after_an_empty_desktop_one() {
+    with_paste_windows("desktop-paste-empty", |app, ctx, c, main, key| {
+        main.clipboard = None;
+        c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        c.borrow_mut().away = true;
+        main.focused = true;
+        main.events.extend([egui::Event::WindowFocused(true), egui::Event::Paste("own1".into())]);
+        main.step(app, ctx);
+        assert_eq!(in_script(app, key, "own1"), 1);
+        main.clipboard = Some("zz1");
+        for pressed in [true, false] {
+            main.events.push(egui::Event::Key {
+                key: SHIFT_INSERT.0,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: SHIFT_INSERT.1,
+            });
+        }
+        main.step(app, ctx);
+        assert!(main.asked());
+        assert!(!main.queued.contains(&egui::ViewportCommand::RequestPaintWhileHidden));
+        for _ in 0..4 {
+            main.step(app, ctx);
+        }
+        assert_eq!(in_script(app, key, "zz1"), 1);
+        assert_eq!(app.references.input, "");
+    });
+}
+
+/// A project question up before the paste comes: no window takes it.
+#[test]
+fn a_desktop_paste_is_dropped_under_a_project_question() {
+    with_paste_windows("desktop-paste-question", |app, ctx, c, main, key| {
+        c.borrow_mut().key(SHIFT_INSERT.0, SHIFT_INSERT.1);
+        main.step(app, ctx);
+        app.confirm_discard = Some(Action::Quit);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        app.confirm_discard = None;
+        for _ in 0..4 {
+            main.step(app, ctx);
+        }
+        assert_eq!(app.references.input, "");
+        assert_eq!(in_script(app, key, "zz1"), 0);
+    });
+}

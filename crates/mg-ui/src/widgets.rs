@@ -3566,7 +3566,7 @@ pub(crate) fn open_unless_escape<'a>(
 /// deletes. egui-winit does this on Windows alone (there the keys come as
 /// the events already); elsewhere they come as keys. A paste needs the
 /// clipboard, which the backend reads: Shift+Insert asks it to
-/// (`RequestPaste`), and the text comes as a Paste the next frame.
+/// ([`request_paste`]), and the text comes as a Paste in a later frame.
 pub(crate) fn clipboard_keys(ctx: &egui::Context) {
     use egui::{Event, Key, Modifiers};
     let mut paste = false;
@@ -3589,7 +3589,118 @@ pub(crate) fn clipboard_keys(ctx: &egui::Context) {
         }
     });
     if paste {
-        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        request_paste(ctx);
+    }
+}
+
+/// A desktop window's paste on its way through the main window
+/// ([`request_paste`]).
+#[derive(Clone)]
+struct RoutedPaste {
+    /// The window that asked. `None` once it lost the keys: the paste still
+    /// comes to the main window, which must not take it for its own.
+    host: Option<egui::ViewportId>,
+    /// The main window's frame it was asked in.
+    frame: u64,
+    came: Option<egui::Event>,
+}
+
+/// The main window's frames from a request to its paste: eframe queues the
+/// command as the asking frame ends, reads the clipboard once the next one
+/// is painted, and the event is the first of the one after.
+const ROUTED_PASTE_FRAMES: u64 = 2;
+
+fn routed_pastes_id() -> egui::Id {
+    egui::Id::unique("mg-routed-pastes")
+}
+
+/// Asks the backend for the clipboard as a Paste for the window being
+/// drawn. eframe (0.37) answers `RequestPaste` only for a window it draws
+/// itself: for a desktop window, drawn within the main one's frame
+/// (`show_viewport_immediate`), the request would stay queued for good. So
+/// the main window asks, [`routed_pastes_begin`] takes the answer from its
+/// events, and [`routed_paste_arrives`] gives it to the window that asked.
+pub(crate) fn request_paste(ctx: &egui::Context) {
+    use egui::{ViewportCommand, ViewportId};
+    let host = ctx.viewport_id();
+    if host == ViewportId::ROOT {
+        ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
+        return;
+    }
+    // (The main window's count: each window has its own.)
+    let frame = ctx.cumulative_frame_nr_for(ViewportId::ROOT);
+    let asked = ctx.data_mut(|d| {
+        let routed = d.get_temp_mut_or_default::<Vec<RoutedPaste>>(routed_pastes_id());
+        // (One answer a frame, however many ask in it.)
+        let asked = routed.iter().any(|p| p.frame == frame);
+        if !asked {
+            routed.push(RoutedPaste { host: Some(host), frame, came: None });
+        }
+        asked
+    });
+    if !asked {
+        // (Minimized or covered, the main window reads the clipboard only
+        // in a frame it is told to paint all the same.)
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaintWhileHidden);
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::RequestPaste);
+    }
+}
+
+/// First in the main window's frame, before anything reads or clears its
+/// events: the paste a desktop window asked for ([`request_paste`]), kept
+/// for that window. Only the first event of the one frame it can come in is
+/// taken: an empty clipboard sends none, and a Ctrl+V in the main window is
+/// its own.
+pub(crate) fn routed_pastes_begin(ctx: &egui::Context) {
+    use egui::Event;
+    let id = routed_pastes_id();
+    let Some(mut routed) = ctx.data(|d| d.get_temp::<Vec<RoutedPaste>>(id)) else { return };
+    let now = ctx.cumulative_frame_nr();
+    routed.retain(|p| now <= p.frame + ROUTED_PASTE_FRAMES);
+    if let Some(p) = routed.iter_mut().find(|p| now == p.frame + ROUTED_PASTE_FRAMES)
+        && p.came.is_none()
+    {
+        p.came = ctx.input_mut(|i| {
+            matches!(i.events.first(), Some(Event::Paste(_) | Event::PasteImage(_)))
+                .then(|| i.events.remove(0))
+        });
+    }
+    if routed.is_empty() {
+        ctx.data_mut(|d| d.remove::<Vec<RoutedPaste>>(id));
+    } else {
+        ctx.data_mut(|d| d.insert_temp(id, routed));
+        ctx.request_repaint();
+    }
+}
+
+/// In a desktop window's frame, before anything reads its events: the paste
+/// it asked for, if it came, as the first of them. A window without the keys
+/// (`has_keys`), or that lost them since it asked, gets none.
+pub(crate) fn routed_paste_arrives(ctx: &egui::Context, has_keys: bool) {
+    let host = ctx.viewport_id();
+    let asked = paste_ids(ctx).0;
+    let lost = !has_keys
+        || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))));
+    let came = ctx.data_mut(|d| {
+        // Don't let a button take the first Ctrl+V after focus returns.
+        if lost {
+            d.remove::<PasteAsked>(asked);
+        }
+        let mut routed = d.get_temp::<Vec<RoutedPaste>>(routed_pastes_id())?;
+        let mut came = None;
+        for p in routed.iter_mut().filter(|p| p.host == Some(host)) {
+            if lost {
+                p.host = None;
+            } else if p.came.is_some() {
+                p.host = None;
+                came = p.came.take();
+            }
+        }
+        d.insert_temp(routed_pastes_id(), routed);
+        came
+    });
+    if let Some(e) = came {
+        ctx.input_mut(|i| i.events.insert(0, e));
     }
 }
 
@@ -3606,18 +3717,18 @@ fn paste_ids(ctx: &egui::Context) -> (egui::Id, egui::Id) {
     (egui::Id::unique(("mg-paste-asked", viewport)), egui::Id::unique(("mg-paste-came", viewport)))
 }
 
-/// The passes an asked paste is waited for (the backend sends it the next
-/// frame; an empty clipboard sends nothing).
+/// How many passes a button waits for a paste. The backend sends it in a
+/// later frame. An empty clipboard sends nothing.
 const PASTE_WAIT: u64 = 10;
 
 /// A Paste button's press (Paste Set, Paste Color): asks the backend for
-/// the clipboard (`RequestPaste`), whose text comes as a later frame's
+/// the clipboard ([`request_paste`]), whose text comes as a later frame's
 /// Paste. That paste is the button's (`id`): [`pastes_begin`] takes it
 /// from the frame's events before anything else reads them (a
 /// conversation's Paste of lines, a focused field), and
 /// [`asked_paste`] gives it to the button.
 pub(crate) fn ask_paste(ctx: &egui::Context, id: egui::Id) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+    request_paste(ctx);
     ctx.request_repaint();
     let pass = ctx.cumulative_pass_nr();
     let (asked, came) = paste_ids(ctx);
@@ -3921,7 +4032,10 @@ impl egui::Plugin for TextMenuInput {
 ///   whose release never comes.
 fn text_menu_input(ctx: &egui::Context, input: &mut egui::RawInput) {
     use egui::{Event, Key};
-    let mut m = text_menus(ctx);
+    // The hook runs before begin_pass switches to the incoming window.
+    // In a desktop window ctx.viewport_id() still names the main one.
+    let id = text_menus_id().with(input.viewport_id);
+    let Some(mut m) = ctx.data(|d| d.get_temp::<TextMenus>(id)) else { return };
     if m.open.is_none() && m.swallow.is_none() && !m.typed_away {
         return;
     }
@@ -4059,7 +4173,7 @@ fn text_menu_input(ctx: &egui::Context, input: &mut egui::RawInput) {
         }
     }
     m.typed_away = awaiting_text;
-    keep_text_menus(ctx, m);
+    ctx.data_mut(|d| d.insert_temp(id, m));
 }
 
 /// The next row on from `from` (down, or up), passing over rows that are
@@ -8826,6 +8940,33 @@ mod row_choice_tests {
 mod text_menu_tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// The window loses focus before a Paste Set answer arrives. A Ctrl+V
+    /// on the first frame back belongs to the focused field.
+    #[test]
+    fn an_interrupted_paste_button_leaves_the_next_paste_alone() {
+        use egui::{Event, RawInput, ViewportId};
+        let ctx = egui::Context::default();
+        let viewport_id = ViewportId::from_hash_of("variables");
+        let button = egui::Id::unique("var-set-paste");
+        for step in 0..3 {
+            let mut input = RawInput { viewport_id, focused: step != 1, ..Default::default() };
+            input.viewports.insert(viewport_id, Default::default());
+            if step == 2 {
+                input.events.push(Event::Paste("new text".into()));
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                super::routed_paste_arrives(ui.ctx(), step != 1);
+                if step == 0 {
+                    super::ask_paste(ui.ctx(), button);
+                } else if step == 2 {
+                    assert!(super::asked_paste(ui.ctx(), button).is_none());
+                    assert!(ui.input(|i| i.events.contains(&Event::Paste("new text".into()))));
+                }
+            });
+            output.textures_delta.clear();
+        }
+    }
 
     /// A text field whose text can't be changed (an immutable `&str`, as
     /// a text only looked at is shown) has Copy and Select All on its

@@ -2545,6 +2545,9 @@ impl Moonglow {
 
     /// Draws the whole application.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        // (A desktop window's paste that came to this one: taken before a
+        // desktop window's question clears the events.)
+        widgets::routed_pastes_begin(ui.ctx());
         // (A text field's right-click menu: what its row asked, sent to
         // the field as its keys send it, and its keys, before anything
         // reads the events.)

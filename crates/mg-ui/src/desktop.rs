@@ -634,6 +634,7 @@ impl Moonglow {
                 );
             }
         }
+        widgets::routed_paste_arrives(&ctx, focused && !blocked);
         let mut input = self.desktop.inputs.remove(&w.id).unwrap_or_default();
         input.exchange(self);
         let bars = std::mem::replace(&mut self.pointer_on_bars, false);

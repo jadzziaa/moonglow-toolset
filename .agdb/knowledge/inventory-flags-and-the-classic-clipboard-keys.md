@@ -3,7 +3,7 @@ type: Decision
 title: Inventory flags and the classic clipboard keys
 tags: []
 status: stable
-generated: { by: trail, at: 2026-10-25T00:00:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:55:59Z }
 touches: ["crates/mg-ui/src/widgets.rs#clipboard_keys", "crates/mg-ui/src/blueprint/creature_lists.rs#item_options", "crates/mg-module/src/instances.rs#instance", "crates/mg-ui/tests/app.rs#press_now"]
 created: 2026-10-25
 author: August
@@ -20,6 +20,7 @@ asks:
 - Ctrl+Insert, Shift+Delete, Shift+Insert: widgets::clipboard_keys at the top of Moonglow::ui replaces the Key events with Event::Copy/Cut (and RequestPaste for Shift+Insert), so every handler that reads egui's events gets them and Shift+Delete never reaches key_pressed(Delete) (which ignores modifiers: area view, module tree). Hard-coded, not keymap entries: keys.rs leaves the platform's Copy/Cut/Paste out by design.
 
 ## Watch out
+- eframe 0.37 answers RequestPaste in the main window only. Use widgets::request_paste in a desktop window too. It asks through the main window and sends the reply back to the window that asked. See [Paste and text menu keys in desktop windows](paste-and-text-menu-keys-in-desktop-windows.md).
 - egui-winit 0.36 maps these keys to Copy/Cut/Paste on Windows only (cfg!(target_os = "windows")); elsewhere, and always in kittest, they come as Key events.
 - kittest gives each queued event its own frame and h.output() is the last frame's, so a copy's CopyText or a RequestPaste is lost after key_press_modifiers: push ModifiersChanged and the Key into h.input_mut().events and h.step() once (press_now in tests/app.rs). kittest ignores RequestPaste: send the Event::Paste yourself.
 - instances::instance expanded an equipped item from EquippedRes and dropped the entry's other fields (Dropable, Pickpocketable never reached the GIT); add_to_palette dropped them the other way. engine_item_flags caught it. Aurora appends the flags after the item's fields, as Struct::set does.

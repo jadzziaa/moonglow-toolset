@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Fixed** Shift+Insert and Paste in [desktop windows](manual/02-main-window.md). Keyboard commands in a text field's menu now go to the window that opened it.
+
 * **Checked** [document tab focus](manual/02-main-window.md) and the [limits on a second conversation merge](deferred.md). Tab reaches document titles. Counting only embedded text can lose the stored word count of a conversation that uses a talk table.
 
 * **Checked** [NWScript in other editors](manual/11-command-line.md#nwscript-in-other-editors) on Linux with Neovim and Helix. Documented the folders the server skips and how to limit Helix to a nasher project inside a larger repository.
