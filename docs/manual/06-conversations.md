@@ -3,7 +3,7 @@ type: Manual Page
 title: Conversations
 description: Conversations - the editor's header and tree, a line's Data and the Search in the Right Dock's Node section, the Conversation panel, the bookmarks in the Outliner, the Status Bar's hints, the Conversation Test, writing conversations elsewhere, the Script Wizard and backups.
 tags: [manual, conversations]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:23:49Z }
 ---
 
 # Conversations
@@ -478,8 +478,11 @@ write dialogue in those tools and bring it in. This is the mapping:
     `# zoom:no`. If nothing follows the colon, no script runs.
   - Twine: an object of Moonglow's in the story's data,
     `"moonglow": {"end":"gate_done","abort":"gate_done"}` (and
-    `"delay-entry"`, `"delay-reply"`, `"zoom"`). Twine itself may not
-    keep the object when it saves the story again.
+    `"delay-entry"`, `"delay-reply"`, `"zoom"`). Twine drops this object
+    when it exports the story. Moonglow also writes a copy in the story
+    stylesheet. Keep the `/* Moonglow settings ... */` comment there.
+    If you edit the Twee file by hand, Moonglow reads the object in
+    `StoryData` first and uses the comment only if the object is missing.
   - A story that gives none of them makes a conversation with Aurora's
     settings (`nw_walk_wp` for both scripts). An example is a story that
     you wrote in Twine or Inky. If `mg dialog-import --force` puts the

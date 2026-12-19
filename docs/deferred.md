@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:02:21Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:23:49Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1024,12 +1024,6 @@ contribution itself states as not done or not checked.
   order, the area's model, an object as dragged and whether creatures
   cast shadows; not with the time, the selection or the lights. Beyond
   what was asked. (S)
-- **Twine and the `moonglow` object:** a conversation through Twine
-  keeps its end scripts, delays and zoom in a `moonglow` object of the
-  story's `StoryData` (the review's V7); whether Twine itself keeps that
-  object when it saves the story is not checked. Where a story says
-  nothing, `mg dialog-import` keeps the replaced conversation's
-  settings. (S, waits on Twine) (the review of November 2026, V7)
 
 ## Tileset authoring
 
