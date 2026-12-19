@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Counted the client's frames with the swinging strips, checked both directions at the reach and replaced the earlier estimates in [animated objects](animated-objects-proposal.md#moonglows-rule-mg_renderdangly). Both questions leave [deferred](deferred.md).
+
 * Recorded [grass over translucent static meshes](findings.md#see-through-meshes-of-every-kind-go-in-one-list) from the three rural client cases and added the replay check.
 
 * Corrected repeat hak exports and plugin Undo so they clean up a temporary hard link even when rename leaves it in place. Recorded both offline [NWSync checks](deferred.md#nwsync-content-read) and the remaining test with a game download.

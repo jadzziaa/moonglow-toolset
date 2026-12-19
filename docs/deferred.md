@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:25:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:30:23Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -604,27 +604,6 @@ Nothing open.
     disagreed with the doctored B0. H still passed. No client ran.
     A new night run needs a different design that passes the same
     controls. (M, December 2026)
-
-- **The client's own dangly step rate under a steady 60:** whether its
-  springs step once a frame isn't known. The client's pictures changed
-  about 15 times a second under the limiter at 30, and about 31 at 60,
-  inferred from its clock's steps there of 65, 97, 162 and 227 ms (2, 3,
-  5 and 7 times 32.4); the runs' own frame counts are unread. A factor of
-  about two hangs on it: the speed of `mg_render::dangly` is near what
-  the strips give under the limiter at 60 (how it was chosen isn't
-  recorded), and if the springs stepped
-  at about 31 a second there, a client at a steady 60 would swing up to
-  1.95 times as fast (inferred). (S, waits on a client run) (from
-  [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
-- **Whether dangly meshes under-swing where a vertex meets its limit
-  isn't settled:** one west picture decides it (four east ones don't).
-  `limits30`, constraint 127: 0.208 m past the anchor seen west in one
-  picture (the same picture as 128's reading), 0.157 east in four;
-  Moonglow draws 0.174 averaged over phase at 60 updates a second. 192:
-  0.129 west, 0.106 east, 0.123 (recomputed by the pipeline). A run of
-  the limits with the limiter at 60 would be needed, and none has been
-  run. (S, waits on a client run) (from
-  [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 
 ## The main window and its panes
 
