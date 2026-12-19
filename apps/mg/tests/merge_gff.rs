@@ -774,3 +774,36 @@ fn scripts_on_moved_lines_are_independent_but_word_count_edits_travel_together()
     assert_eq!(result.status.code(), Some(1));
     assert_eq!(std::fs::read(file).unwrap(), original);
 }
+
+#[test]
+fn a_changed_greeting_cannot_move_a_script_to_the_wrong_reply() {
+    use mg_module::dialog::{
+        Kind::{Entry, Reply},
+        new_node, node_mut,
+    };
+    let dir = mg_testkit::scratch_dir("mg-ambiguous-reply");
+    let base = talk(&["B1"]);
+    let mut ours = talk(&["A1", "B1", "A2"]);
+    node_mut(&mut ours, Entry, 0)
+        .unwrap()
+        .set("Text", new_node(Entry, "Hi").get("Text").unwrap().clone());
+    let mut theirs = talk(&["B1", "B2"]);
+    node_mut(&mut theirs, Reply, 1).unwrap().set("Script", Value::ResRef(b"x".to_vec()));
+    let b = put(&dir, "base", base.to_bytes().unwrap());
+    let t = put(&dir, "theirs", theirs.to_bytes().unwrap());
+    let module = dir.join("module");
+    std::fs::create_dir_all(&module).unwrap();
+    let o = put(&module, "talk.dlg", ours.to_bytes().unwrap());
+    let (ok, m) = mg(&["merge-gff", &b, &o, &t]);
+    assert!(!ok && m["conflicts"][0]["path"] == "/(lines)", "{m}");
+    assert!(m["notes"].to_string().contains("cannot be matched safely"), "{m}");
+    assert_eq!(read(Path::new(&o)), ours);
+    for (prefer, want) in [("ours", &ours), ("theirs", &theirs)] {
+        let out = dir.join("out");
+        assert!(mg(&["merge-gff", &b, &o, &t, "--prefer", prefer, "-o", out.to_str().unwrap()]).0);
+        assert_eq!(&read(&out), want);
+    }
+    let (ok, result) = mg(&["apply", module.to_str().unwrap(), &format!("{o}.conflicts")]);
+    assert!(ok, "{result}");
+    assert_eq!(read(Path::new(&o)), theirs);
+}

@@ -172,9 +172,9 @@ pub(crate) fn merge_gff(args: &Args<'_>) -> Result<Output> {
     }
     if merged.conflicts.iter().any(|c| c.path == LINES_CONFLICT) {
         out.note(format!(
-            "{name}: one side deleted, moved or renumbered lines of the conversation and the \
-             other changed its lines: merged by number, a change would land on another line, so \
-             the lines are one side's or the other's, whole"
+            "{name}: the conversation's lines or links cannot be matched safely. A line may \
+             have changed, moved or been deleted, or several replies may look alike. Take one \
+             side's lines and links together"
         ));
     }
     if crate::diff::mark_unsettled(&mut out, merged.conflicts.len(), prefer.is_some(), true, || {

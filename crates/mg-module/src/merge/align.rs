@@ -1,5 +1,5 @@
-//! Retry a lines conflict only when the original ownership tree is still
-//! present on both sides. Bookmarks can guess from positions. A merge cannot.
+//! Establish line identity before merging by number. Bookmarks can
+//! guess from positions. A merge cannot.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,8 +18,7 @@ fn unique(s: &Struct, label: &str) -> bool {
 /// Check every edge, even links we won't use to match lines. Walking only
 /// owning edges must reach each line exactly once, except repeated starts.
 fn valid(g: &Gff) -> bool {
-    if !as_aurora_writes(g)
-        || !unique(&g.root, "NumWords")
+    if !unique(&g.root, "NumWords")
         || !super::LINES.iter().all(|l| unique(&g.root, l) && g.root.list(l).is_some())
     {
         return false;
@@ -80,6 +79,104 @@ fn children(g: &Gff, p: Parent) -> Option<HashMap<Key<'_>, Option<u32>>> {
         }
     }
     Some(out)
+}
+
+/// A text conflict at an unchanged number is useful, but a replacement
+/// and a rewrite can look identical. Allow positional text edits only if
+/// neither side changed anything else in the graph, including every link.
+fn only_text(base: &Gff, side: &Gff) -> bool {
+    fn other_fields(n: &Struct) -> impl Iterator<Item = &mg_gff::Field> {
+        n.fields.iter().filter(|f| f.label.as_bytes() != b"Text")
+    }
+    dialog::links(base, Parent::Root) == dialog::links(side, Parent::Root)
+        && KINDS.into_iter().all(|k| {
+            let [b, s] = [base, side].map(|g| dialog::nodes(g, k));
+            b.len() == s.len()
+                && b.iter().zip(s).all(|(x, y)| x.id == y.id && other_fields(x).eq(other_fields(y)))
+        })
+}
+
+fn parents(g: &Gff) -> impl Iterator<Item = Parent> {
+    std::iter::once(Parent::Root).chain(
+        KINDS.into_iter().flat_map(move |k| {
+            (0..dialog::nodes(g, k).len()).map(move |i| Parent::Node(k, i as u32))
+        }),
+    )
+}
+
+/// A leading run of identical additions can be a shared commit. Raw
+/// equality alone isn't enough: identical indices can name different
+/// new parents or children. Only share a closed set of new lines whose
+/// owners agree and whose targets are common to both sides.
+pub(super) fn shared_additions(base: &Gff, ours: &Gff, theirs: &Gff, end: [u32; 2]) -> bool {
+    let start = KINDS.map(|k| dialog::nodes(base, k).len() as u32);
+    if start == end {
+        return true;
+    }
+    let owners = |g: &Gff| {
+        let mut out = HashMap::new();
+        for p in parents(g) {
+            let k = p.child_kind() as usize;
+            for l in dialog::links(g, p) {
+                let i = dialog::link_index(l);
+                if let Parent::Node(kind, j) = p {
+                    let parent = kind as usize;
+                    if (start[parent]..end[parent]).contains(&j) && i >= end[k] {
+                        return None;
+                    }
+                    if j >= end[parent] && (start[k]..end[k]).contains(&i) && !dialog::is_link(l) {
+                        return None;
+                    }
+                }
+                if (start[k]..end[k]).contains(&i) && !dialog::is_link(l) {
+                    out.insert((k, i), p);
+                }
+            }
+        }
+        Some(out)
+    };
+    owners(ours).is_some_and(|os| Some(os) == owners(theirs))
+}
+
+/// Visit every original owner at its original number. If a key is
+/// missing or ambiguous, no other field or incoming link can safely be
+/// applied by position. A changed ancestor invalidates its entire branch.
+pub(super) fn in_place(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<Gff> {
+    let copies = [base, ours, theirs];
+    if !copies.into_iter().all(valid) {
+        return None;
+    }
+    let text_only = only_text(base, ours) && only_text(base, theirs);
+    for p in parents(base) {
+        let [b, o, t] = copies.map(|g| children(g, p));
+        let (b, o, t) = (b?, o?, t?);
+        if text_only {
+            // Text may change at a slot, but a key must never identify
+            // twins or appear at another slot on any of the three copies.
+            let mut slots = HashMap::new();
+            for (key, i) in b.into_iter().chain(o).chain(t) {
+                let i = i?;
+                if slots.insert(key, i).is_some_and(|prev| prev != i) {
+                    return None;
+                }
+            }
+        } else {
+            for (key, i) in b {
+                let i = i?;
+                if o.get(&key) != Some(&Some(i)) || t.get(&key) != Some(&Some(i)) {
+                    return None;
+                }
+            }
+        }
+    }
+    let mut numbered = theirs.clone();
+    if !text_only {
+        super::number_theirs_after_ours(base, ours, &mut numbered)?;
+        if !safe_lists(base, ours, &numbered) {
+            return None;
+        }
+    }
+    Some(numbered)
 }
 
 type Numbers = [Vec<Option<u32>>; 2];
@@ -198,8 +295,16 @@ fn safe_links([b, o, t]: [&Struct; 3], label: &str) -> bool {
         })
 }
 
+fn safe_lists(b: &Gff, o: &Gff, t: &Gff) -> bool {
+    safe_links([&b.root, &o.root, &t.root], "StartingList")
+        && KINDS.into_iter().all(|k| {
+            let [bs, os, ts] = [b, o, t].map(|g| dialog::nodes(g, k));
+            bs.iter().zip(os).zip(ts).all(|((bn, on), tn)| safe_links([bn, on, tn], k.links()))
+        })
+}
+
 pub(super) fn aligned(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<[Gff; 3]> {
-    if ![base, ours, theirs].into_iter().all(valid) {
+    if ![base, ours, theirs].into_iter().all(|g| valid(g) && as_aurora_writes(g)) {
         return None;
     }
     let (bm, tm) = numbers(base, ours, theirs)?;
@@ -207,20 +312,15 @@ pub(super) fn aligned(base: &Gff, ours: &Gff, theirs: &Gff) -> Option<[Gff; 3]> 
     translate(&mut o, None)?;
     reorder(&mut b, &o, &bm)?;
     reorder(&mut t, &o, &tm)?;
-    if !safe_links([&b.root, &o.root, &t.root], "StartingList") {
-        return None;
-    }
     for k in KINDS {
         let [bs, os, ts] = [&b, &o, &t].map(|g| dialog::nodes(g, k));
         let additions = dialog::nodes(theirs, k).len().checked_sub(dialog::nodes(base, k).len())?;
         if bs.len() != os.len() || ts.len() != os.len().checked_add(additions)? {
             return None;
         }
-        for ((bn, on), tn) in bs.iter().zip(os).zip(ts) {
-            if !safe_links([bn, on, tn], k.links()) {
-                return None;
-            }
-        }
+    }
+    if !safe_lists(&b, &o, &t) {
+        return None;
     }
     Some([b, o, t])
 }

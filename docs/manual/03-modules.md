@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:55:47Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:45:46Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -987,31 +987,30 @@ with the driver.
   - a creature's special abilities merge by spell.
 - **A conversation's lines** (NPC entries and PC replies) have numbers
   from their place in their list. Its links name the lines by number.
-  - Moonglow's Conversation Editor adds a line at the end of its list.
-    Thus two builders who add lines to one conversation both keep their
-    lines. The driver numbers their lines after yours, and their links
-    with them (links to a line owned in another place too).
-  - A line's links merge link by link. A link is the line that it goes
-    to.
-  - The driver merges lines that both sides changed field by field.
-  - If both sides changed the word count, the result is the sum of the two
-    changes.
+  - If both sides changed the conversation's lines differently, the driver
+    checks that each original line still belongs to the same parent,
+    starting at the top. The speaker and the complete text (talk table
+    number and all translations) must identify just one line among its
+    siblings. Two identical replies can be ambiguous even if the number
+    of replies stayed the same.
+  - If both builders edited only text, the driver can merge those edits
+    by line number and language. All links and other line fields must
+    be unchanged, with no identical siblings or text moving between
+    sibling lines. Two different edits to the same translation conflict
+    at that translation.
+  - Matched lines merge field by field. Links merge by the line they
+    lead to. New lines keep the numbers you gave them. The driver numbers
+    the other builder's additions after yours and updates their links.
+    Even with `--prefer ours`, their additions stay in a successful merge.
   - A second merge, a rebase or a save in Aurora can put the same line
-    at different numbers. If both sides changed lines and the numbers
-    no longer agree, the driver tries to match every original line under
-    the same parent, starting at the top. The speaker and the complete
-    text (talk table number and all translations) must match exactly and
-    identify just one line among its siblings.
-  - When this succeeds, your lines keep their numbers. The driver numbers
-    their new lines after yours and updates the links. The order of replies
-    on screen can differ from the order of the stored lines. Even with
-    `--prefer ours`, their new lines stay in the merge.
-  - If a match fails, the lines are one **conflict**, `/(lines)`. This can
-    happen when a line was deleted, moved to another parent or rewritten,
-    or both sides added the same reply. The driver also needs unambiguous
-    links, list positions as struct IDs and a word count that agrees with
-    the text stored in the file. A count that includes words from a talk
-    table can prevent a match.
+    at different numbers. To match it at a new number, the driver also
+    needs list positions as struct IDs and a word count that agrees with
+    the text stored in the file. Words from a talk table can prevent a
+    match. The order of replies on screen can differ from storage order.
+  - If the driver cannot match lines or links safely, the lines are one
+    **conflict**, `/(lines)`. For example, if one builder rewrote a
+    greeting and added replies while another added a script to a reply,
+    applying the script by number could put it on a different reply.
   - For `/(lines)`, take one side's lines and links together with
     `--prefer` and add the other changes by hand. The end scripts and
     delays still merge separately. If only one side changed lines,

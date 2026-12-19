@@ -338,3 +338,109 @@ fn incompatible_choice_orders_keep_their_own_conflict() {
         assert!(valid(&m.gff));
     }
 }
+
+#[test]
+fn ambiguous_numbering_never_attaches_edits_to_a_replacement_or_twin() {
+    let mut failures = vec![];
+    for case in ["ancestor", "edited", "twin", "equal twins", "last replacement"] {
+        let [mut b, mut o, mut t] = trial();
+        let set_text = |g: &mut Gff, k, i, text: &str| {
+            node_mut(g, k, i)
+                .unwrap()
+                .set("Text", dialog::new_node(k, text).get("Text").unwrap().clone());
+            dialog::recount(g);
+        };
+        match case {
+            "ancestor" => set_text(&mut o, Entry, 0, "Hi"),
+            "edited" => set_text(&mut o, Reply, 2, "Edited B1"),
+            "twin" => {
+                b = choices(&["Original", "Continue"]);
+                o = choices(&["Original", "Continue", "Continue"]);
+                t = b.clone();
+            }
+            "equal twins" => {
+                b = choices(&["Original", "Continue", "Continue"]);
+                for (i, s) in [(1, "a"), (2, "b")] {
+                    node_mut(&mut b, Reply, i)
+                        .unwrap()
+                        .set("Script", Value::ResRef(s.as_bytes().to_vec()));
+                }
+                o = b.clone();
+                o.root.list_mut("ReplyList").unwrap().swap(1, 2);
+                renumber(&mut o);
+                t = b.clone();
+            }
+            "last replacement" => {
+                o = choices(&["Original", "New"]);
+                t = b.clone();
+            }
+            _ => unreachable!(),
+        }
+        for edit in ["script", "comment", "condition", "child", "link", "incoming"] {
+            let mut edited = t.clone();
+            let n = node_mut(&mut edited, Reply, 1).unwrap();
+            match edit {
+                "script" => n.set("Script", Value::ResRef(b"x".to_vec())),
+                "comment" => n.set("Comment", Value::String(b"note".to_vec())),
+                "condition" => {
+                    assert!(dialog::set_condition(&mut edited, Node(Entry, 0), 1, "active"))
+                }
+                "child" => {
+                    add_node(&mut edited, Node(Reply, 1), "Child");
+                }
+                "link" => assert!(add_link(&mut edited, Node(Reply, 1), 0)),
+                "incoming" => {
+                    let i = add_node(&mut edited, Root, "Elsewhere");
+                    assert!(add_link(&mut edited, Node(Entry, i), 1));
+                }
+                _ => unreachable!(),
+            }
+            for (left, right, reverse) in [(&o, &edited, false), (&edited, &o, true)] {
+                for (side, want) in [(Prefer::Ours, left), (Prefer::Theirs, right)] {
+                    let m = merge(&b, left, right, side);
+                    if m.conflicts.len() != 1
+                        || m.conflicts[0].path != LINES_CONFLICT
+                        || lines(&m.gff) != lines(want)
+                    {
+                        let r = dialog::node(&m.gff, Reply, 1).unwrap();
+                        failures.push(format!("{case} {edit} reversed={reverse} {side:?}: reply 1 {:?} script {:?}, {} conflicts",dialog::text(r),r.get("Script"),m.conflicts.len()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn identical_appends_to_different_owners_are_two_lines() {
+    let mut b = new_dialog();
+    add_node(&mut b, Root, "First");
+    add_node(&mut b, Root, "Second");
+    let mut o = b.clone();
+    let mut t = b.clone();
+    add_node(&mut o, Node(Entry, 0), "Continue");
+    add_node(&mut t, Node(Entry, 1), "Continue");
+    for (left, right, other) in [(&o, &t, 1), (&t, &o, 0)] {
+        let mut want = left.clone();
+        add_node(&mut want, Node(Entry, other), "Continue");
+        for side in [Prefer::Ours, Prefer::Theirs] {
+            let m = merge(&b, left, right, side);
+            assert!(m.conflicts.is_empty());
+            assert!(valid(&m.gff));
+            assert_eq!(m.gff, want);
+        }
+    }
+}
+
+#[test]
+fn a_shared_prefix_cannot_collapse_different_children() {
+    let b = choices(&["Original"]);
+    let mut o = b.clone();
+    let mut t = b.clone();
+    for (side, reply) in [(&mut o, "Yes"), (&mut t, "No")] {
+        let e = add_node(side, Root, "Another");
+        add_node(side, Node(Entry, e), reply);
+    }
+    refused([b, o, t]);
+}

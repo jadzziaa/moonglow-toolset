@@ -8,9 +8,10 @@
 //! Conversation Editor adds a line at the end of its list, so two builders
 //! adding lines both put theirs at the numbers after the base's: theirs
 //! are numbered on after ours (and every link of theirs to them with
-//! them), and both sides' lines are kept. If the original numbers
-//! no longer agree, try matching every original line by its whole text
-//! and speaker under its matched owner. Any doubt leaves one conflict
+//! them), and both sides' lines are kept. Check original numbers by
+//! whole text, speaker and owner even when counts agree. Only pure text
+//! edits can merge by position without matching the original wording.
+//! Any doubt leaves one conflict
 //! (`/(lines)`), with one side's lists taken whole.
 //!
 //! The word count (`NumWords`) both changed is the sum of their changes,
@@ -20,12 +21,10 @@
 
 mod align;
 
-use std::collections::HashMap;
-
 use mg_gff::{Gff, Struct, Value};
 pub use mg_schema::merge::{Conflict, Merged, Prefer};
 
-use crate::dialog::{self, Kind, Renumbering};
+use crate::dialog::{self, Kind};
 
 /// Merges `ours` and `theirs`, both made from `base`: a conflict takes
 /// `prefer`'s side.
@@ -72,18 +71,17 @@ fn lines_value(g: &Gff) -> Value {
 }
 
 fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> Prefer) -> Merged {
-    let (mut o, mut t) = (ours.clone(), theirs.clone());
     let (lb, lo, lt) = (lines(base), lines(ours), lines(theirs));
     let mut first = None;
     let mut aligned_base = None;
-    if lo != lb && lt != lb && lo != lt {
-        if in_place(base, ours) && in_place(base, theirs) {
-            number_theirs_after_ours(base, ours, &mut t);
+    let (mut o, mut t) = if lo != lb && lt != lb && lo != lt {
+        if let Some(numbered) = align::in_place(base, ours, theirs) {
+            (ours.clone(), numbered)
         } else if let Some([b, ours_aligned, theirs_aligned]) = align::aligned(base, ours, theirs) {
             aligned_base = Some(b);
-            o = ours_aligned;
-            t = theirs_aligned;
+            (ours_aligned, theirs_aligned)
         } else {
+            let (mut o, mut t) = (ours.clone(), theirs.clone());
             let taken = match choose(0) {
                 Prefer::Ours => ours,
                 Prefer::Theirs => theirs,
@@ -104,8 +102,11 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
                 ours: Some(lines_value(ours)),
                 theirs: Some(lines_value(theirs)),
             });
+            (o, t)
         }
-    }
+    } else {
+        (ours.clone(), theirs.clone())
+    };
     let base = aligned_base.as_ref().unwrap_or(base);
     let words = |g: &Gff| g.root.dword("NumWords");
     if let (Some(wb), Some(wo), Some(wt)) = (words(base), words(ours), words(theirs))
@@ -137,58 +138,12 @@ fn as_aurora_writes(g: &Gff) -> bool {
     again == *g
 }
 
-/// The numbers of the lines a link list leads to; those that own their
-/// line alone (`IsChild` 0, and every starting link) with `owning`.
-fn targets(links: &[Struct], owning: bool) -> HashMap<u32, usize> {
-    let mut out = HashMap::new();
-    for l in links.iter().filter(|l| !owning || !dialog::is_link(l)) {
-        *out.entry(dialog::link_index(l)).or_default() += 1;
-    }
-    out
-}
-
-fn covers(side: &HashMap<u32, usize>, base: &HashMap<u32, usize>) -> bool {
-    base.iter().all(|(k, n)| side.get(k).is_some_and(|m| m >= n))
-}
-
-/// Whether `side` kept every line of `base` at its number: it has as many
-/// lines of each kind at least, every link that owns its line is still
-/// there (deleting a line takes away the link that owned it, and moving
-/// one takes it from its parent), and no line of the base is found at
-/// another number by what it is ([`Renumbering::by_lines`]: its text,
-/// speaker and those of the lines above it). A side that only added lines
-/// at the end and changed lines where they are keeps them; one that
-/// deleted or moved lines, or numbered them in another order, doesn't.
-fn in_place(base: &Gff, side: &Gff) -> bool {
-    for kind in [Kind::Entry, Kind::Reply] {
-        let (b, s) = (dialog::nodes(base, kind), dialog::nodes(side, kind));
-        if s.len() < b.len() {
-            return false;
-        }
-        for (bn, sn) in b.iter().zip(s) {
-            let links = |n: &Struct| targets(n.list(kind.links()).unwrap_or(&[]), true);
-            if !covers(&links(sn), &links(bn)) {
-                return false;
-            }
-        }
-    }
-    let starts = |g: &Gff| targets(g.root.list("StartingList").unwrap_or(&[]), false);
-    if !covers(&starts(side), &starts(base)) {
-        return false;
-    }
-    let found = Renumbering::by_lines(base, side);
-    [Kind::Entry, Kind::Reply].iter().all(|&kind| {
-        (0..dialog::nodes(base, kind).len() as u32)
-            .all(|i| found.line(kind, i).is_none_or(|j| j == i))
-    })
-}
-
 /// Theirs' new lines (those after the base's) numbered on after ours', and
 /// their links with them; ours' new lines put in theirs' list at their
 /// numbers, so that a merge by place has both. A kind of line only one side
 /// added to is left as it is, and the new lines both sides begin with the
 /// same are taken as one.
-fn number_theirs_after_ours(base: &Gff, ours: &Gff, theirs: &mut Gff) {
+fn number_theirs_after_ours(base: &Gff, ours: &Gff, theirs: &mut Gff) -> Option<()> {
     let mut shift = [0u32; 2];
     let mut from = [0u32; 2];
     for kind in [Kind::Entry, Kind::Reply] {
@@ -206,8 +161,11 @@ fn number_theirs_after_ours(base: &Gff, ours: &Gff, theirs: &mut Gff) {
         }
         from[kind as usize] = start as u32;
     }
+    if !align::shared_additions(base, ours, theirs, from) {
+        return None;
+    }
     if shift == [0, 0] {
-        return;
+        return Some(());
     }
     let renumber = |links: &mut [Struct], to: Kind| {
         let (at, by) = (from[to as usize], shift[to as usize]);
@@ -248,6 +206,7 @@ fn number_theirs_after_ours(base: &Gff, ours: &Gff, theirs: &mut Gff) {
         nodes.extend(ours_new.iter().cloned());
         nodes.append(&mut theirs_new);
     }
+    Some(())
 }
 
 #[cfg(test)]

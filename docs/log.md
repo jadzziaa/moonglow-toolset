@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-19
+
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a script, condition or link on the wrong reply after a greeting changed or two replies looked alike. The driver checks line identity even when both copies have the same number of lines. Simple text-only edits still merge by language.
+
 ## 2026-12-18
 
 * **Fixed** [repeated conversation merges and rebases](manual/03-modules.md#merging-in-git). When every original line still matches under its parent, [mg merge-gff](manual/11-command-line.md) can keep both builders' additions despite different line numbers. Ambiguous matches still require a choice of one side's lines.
