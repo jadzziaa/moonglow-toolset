@@ -1681,6 +1681,14 @@ struct Region {
 }
 
 impl Region {
+    /// Start with the material's bytes. Only the per-draw fields will change.
+    fn push_template(&mut self, template: &[u8]) -> (u32, &mut [u8]) {
+        debug_assert_eq!(template.len(), self.stride as usize);
+        let at = self.bytes.len();
+        self.bytes.extend_from_slice(template);
+        ((at / self.stride.max(1) as usize) as u32, &mut self.bytes[at..])
+    }
+
     /// Room for one more element, zeroed: its place and bytes.
     fn take(&mut self) -> (u32, &mut [u8]) {
         let at = self.bytes.len();
@@ -2996,8 +3004,7 @@ impl GameShaders {
                 });
                 let r = &mut self.regions[at][stage];
                 r.stride = p.size;
-                let (at, out) = r.take();
-                out.copy_from_slice(template);
+                let (at, out) = r.push_template(template);
                 fill_own(&p.own, f, d, out);
                 places[stage] = at;
             }
@@ -3771,6 +3778,26 @@ pub(crate) fn program_pair(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    #[test]
+    fn material_templates_keep_the_offsets_and_bytes_of_each_draw() {
+        let mut r = super::Region { stride: 4, ..Default::default() };
+        let template = [7, 2, 3, 4];
+        for index in 0..4 {
+            let (at, bytes) = r.push_template(&template);
+            assert_eq!(at, index);
+            assert_eq!(bytes, &template);
+            bytes[0] = index as u8;
+        }
+        let (at, zero) = r.take();
+        assert_eq!(at, 4);
+        assert_eq!(zero, &[0; 4]);
+        assert_eq!(r.bytes, [0, 2, 3, 4, 1, 2, 3, 4, 2, 2, 3, 4, 3, 2, 3, 4, 0, 0, 0, 0]);
+        r.bytes.clear();
+        let (at, fresh) = r.push_template(&template);
+        assert_eq!(at, 0);
+        assert_eq!(fresh, &template);
+    }
 
     /// The game's script uniforms by `inc_scriptable`'s names, 1 to 16 the
     /// places 0 to 15, written once a frame; other names alike are an

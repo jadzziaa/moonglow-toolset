@@ -46,6 +46,7 @@ mod handles;
 mod header;
 pub(crate) mod header_menu;
 pub mod ruler;
+mod walk_overlay;
 pub(crate) use header::START_TIP;
 pub(crate) mod tools;
 pub(crate) mod tour;
@@ -655,7 +656,7 @@ pub struct AreaView {
     pub(crate) overlay_generation: u64,
     /// The ground's walkmesh overlay as last made, and what for: kept
     /// while the camera, the view's rect and the area stay as they were.
-    walk_mesh: Option<(OverlayKey, std::sync::Arc<egui::Mesh>)>,
+    walk_mesh: Option<walk_overlay::Overlay>,
     /// The objects' walkmesh overlay as last made (its faces and their
     /// edges), and what for.
     object_walk_mesh:
@@ -1349,6 +1350,7 @@ impl AreaView {
         self.ground = None;
         self.outlines.borrow_mut().clear();
         self.walkable = None;
+        self.walk_mesh = None;
         self.object_walks = Default::default();
         self.object_faces = None;
         self.map = None;
@@ -5694,10 +5696,10 @@ fn walkmesh_overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
     }
     view.read_walkable(app);
     let Some(key) = OverlayKey::of(view) else { return };
-    if let Some((kept, mesh)) = &view.walk_mesh
-        && *kept == key
+    if let Some(overlay) = &view.walk_mesh
+        && overlay.key == key
     {
-        ui.painter_at(view.rect).add(egui::Shape::Mesh(mesh.clone()));
+        ui.painter_at(view.rect).add(egui::Shape::Mesh(overlay.mesh.clone()));
         return;
     }
     let (Some(ground), Some(walkable), Some(camera), Some(to_screen)) =
@@ -5705,43 +5707,16 @@ fn walkmesh_overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
     else {
         return;
     };
-    let mut mesh = egui::Mesh::default();
-    let (walk, wall) = (
-        egui::Color32::from_rgba_unmultiplied(60, 200, 80, 70),
-        egui::Color32::from_rgba_unmultiplied(220, 60, 60, 70),
-    );
-    const LIFT: Vec3 = Vec3::new(0.0, 0.0, 0.03);
-    let depth = NearDepth::of(&camera);
-    for (w, to) in ground.tiles() {
-        // A tile wholly in front of the eye and beside the view: none of
-        // its faces show.
-        let corners = mg_render::box_corners(w.min + LIFT, w.max + LIFT)
-            .map(|c| to.transform_point3(c))
-            .map(|c| (depth.of_point(c) >= 0.0).then(|| to_screen.at(c)).flatten());
-        if let Some(points) = corners.into_iter().collect::<Option<Vec<Pos2>>>()
-            && beside(&points, view.rect)
-        {
-            continue;
-        }
-        for f in &w.faces {
-            let lifted = f.corners.map(|c| to.transform_point3(c) + LIFT);
-            let (points, count) = face_on_screen(view, &depth, &to_screen, lifted);
-            let points = &points[..count];
-            if points.len() < 3 || beside(points, view.rect) {
-                continue;
-            }
-            let color = if walkable.get(f.material as usize).copied().unwrap_or(false) {
-                walk
-            } else {
-                wall
-            };
-            fan(&mut mesh, points, color);
-        }
-    }
-    let mesh = std::sync::Arc::new(mesh);
+    let mut overlay = view
+        .walk_mesh
+        .take()
+        .filter(|old| old.key.generation == key.generation)
+        .unwrap_or_else(|| walk_overlay::Overlay::new(key, ground.tiles(), walkable));
+    overlay.key = key;
+    overlay.project(view, &NearDepth::of(&camera), &to_screen);
     view.overlay_builds[0] += 1;
-    view.walk_mesh = Some((key, mesh.clone()));
-    ui.painter_at(view.rect).add(egui::Shape::Mesh(mesh));
+    ui.painter_at(view.rect).add(egui::Shape::Mesh(overlay.mesh.clone()));
+    view.walk_mesh = Some(overlay);
 }
 
 /// Where a placed sound may play from (the Sound Ranges switch), if its

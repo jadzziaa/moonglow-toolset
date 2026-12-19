@@ -4424,7 +4424,6 @@ impl Renderer {
                         dynamic.extend_from_slice(v);
                         (start, dynamic.len() as u64 * size)
                     });
-                    let model_view = view * world;
                     let radius = world.transform_vector3(half).length();
                     // (The lights' ball: of a mesh a skin or an animation
                     // moves, the posed box's ball within a coarser one, so
@@ -4535,10 +4534,6 @@ impl Renderer {
                         place,
                         &mut chosen,
                     );
-                    let mut light_index = [[0u32; 4]; 8];
-                    for (j, (_, _, i)) in chosen.iter().enumerate() {
-                        light_index[j / 4][j % 4] = *i;
-                    }
                     // The game's own shaders, where they can draw it: a mesh
                     // whose material names a program pair, with that pair; else
                     // a lit one Moonglow's shader does nothing of its own for,
@@ -4764,10 +4759,14 @@ impl Renderer {
                     } else {
                         pass
                     };
+                    let mut light_index = [[0u32; 4]; 8];
+                    for (j, (_, _, i)) in chosen.iter().enumerate() {
+                        light_index[j / 4][j % 4] = *i;
+                    }
                     let normal = if is_sky || fade_color.is_some() || inst.unlit {
                         Mat4::IDENTITY
                     } else {
-                        model_view.inverse().transpose()
+                        (view * world).inverse().transpose()
                     };
                     let uniform = DrawUniform {
                         world: cols(world),

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:08:29Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:17:42Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -203,7 +203,20 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
 
   Deferred because their gain was not shown, and the owner dropped them
   as they were. (M each) (Phase 1, November 2026)
-- **The largest areas in full view:** Tyrants of the Moonsea's area084
+- **The largest areas in full view:**
+  On December 19, the ground walkmesh began sharing corners of the
+  same color within a tile. The game shaders also skip two calculations
+  used only by Moonglow's shaders and start each draw with its material
+  values in one copy. With all objects selected, the walkmesh on and
+  the camera turning over area084, three alternating runs of each
+  build put the median CPU time at 8.49 ms with no input (9.30 before),
+  8.01 with pointer movement (8.79) and 8.30 with the wheel (9.10).
+  Two full runs of area084 at 144 frames per view also passed the 8.68 ms
+  limit. The synthetic woods still took 19.66 ms with no input and
+  20.23 with the pointer (22.10 and 22.66). The pictures matched byte for
+  byte on both maps. The cost of drawing the woods remains open.
+
+  Earlier measurements of Tyrants of the Moonsea's area084
   (676 tiles, 16,000 meshes) with the wheel zooming over all of it: 7.5
   to 9.6 ms a frame since 2 November (9.1 to 10.8 before;
   `frame_perf`'s `sound_ranges_frames_at_144`, named in its

@@ -586,6 +586,24 @@ fn view_in(
         // are the run before's where tiles animate.)
         each(h.state_mut(), 0);
         h.run_steps(2);
+        if !h.state().area_views.is_empty() {
+            // Entry timestamps and the number of emitter updates during
+            // asynchronous loading vary between runs. Restart the effects
+            // together and give them the same number of frames to develop.
+            for time in &mut h.state_mut().log.times {
+                *time = "00:00:00".to_string();
+            }
+            let still = h.state().settings.still_objects;
+            if !still {
+                h.state_mut().settings.still_objects = true;
+                h.run_steps(1);
+                h.state_mut().settings.still_objects = false;
+                for v in h.state_mut().area_views.values_mut() {
+                    v.set_clock(SHOT_CLOCK - 1.0);
+                }
+                h.run_steps(24);
+            }
+        }
         for v in h.state_mut().area_views.values_mut() {
             v.set_clock(SHOT_CLOCK);
         }
