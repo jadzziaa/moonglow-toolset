@@ -518,7 +518,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 .no_enter()
                 .tip("It runs with your rights, with its plugin files as they are now")
                 .button("Don't Allow", true)
-                .tip("It stays off until you enable it in Manage Plugins")
+                .tip("It stays off until you enable it on the Plugins tab")
                 .leave("Decide Later")
                 .tip("It stays off now, and you are asked again another time");
             ((), foot)
