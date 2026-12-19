@@ -363,12 +363,12 @@ impl GameInstall {
 const STEAM_APP: &str = "704450";
 
 /// What finding the game asks of the system it runs on: its name
-/// (`std::env::consts::OS`), its environment, a file's text and Steam's
+/// (`std::env::consts::OS`), its environment, a file's bytes and Steam's
 /// folders in the registry. The tests stand in for each.
 struct Probe<'a> {
     os: &'a str,
     env: &'a dyn Fn(&str) -> Option<std::ffi::OsString>,
-    read: &'a dyn Fn(&Path) -> Option<String>,
+    read: &'a dyn Fn(&Path) -> Option<Vec<u8>>,
     registry: &'a dyn Fn() -> Vec<PathBuf>,
 }
 
@@ -377,7 +377,7 @@ impl Probe<'static> {
         Probe {
             os: env::consts::OS,
             env: &|name| env::var_os(name),
-            read: &|path| std::fs::read_to_string(path).ok(),
+            read: &|path| std::fs::read(path).ok(),
             registry: &steam_from_registry,
         }
     }
@@ -421,7 +421,16 @@ fn candidate_roots(probe: &Probe, far: bool) -> Vec<PathBuf> {
             steam.push(h.join(".steam/steam"));
             steam.push(h.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
             steam.push(h.join("snap/steam/common/.local/share/Steam"));
-            other.push(h.join("GOG Games").join(gog));
+            steam.push(h.join(".steam/debian-installation"));
+            let root = h.join("GOG Games").join(gog);
+            other.push(root.clone());
+            other.push(root.join("game"));
+        }
+        if let Some(data) = var("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+            let root = data.join("Steam");
+            if !steam.contains(&root) {
+                steam.push(root);
+            }
         }
     } else if macos {
         if let Some(h) = &home {
@@ -477,23 +486,77 @@ fn candidate_roots(probe: &Probe, far: bool) -> Vec<PathBuf> {
 
 /// The library folders a Steam `libraryfolders.vdf` lists: the value of
 /// each `"path"` key (and, in the files of older Steam versions, of each
-/// numbered key).
-fn steam_libraries(vdf: &str) -> Vec<PathBuf> {
+/// numbered key). Read as bytes: a label or folder name that isn't UTF-8
+/// does not hide other libraries. On Unix a path keeps its original bytes.
+/// Accept several pairs on one line, or a folder per line. Leave comments
+/// and unclosed strings alone without losing records on the next line.
+fn steam_libraries(vdf: impl AsRef<[u8]>) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    for line in vdf.lines() {
-        // `"key"  "value"`, backslashes doubled.
-        let mut quoted = line.split('"').skip(1).step_by(2);
-        let (Some(key), Some(value)) = (quoted.next(), quoted.next()) else { continue };
-        // (A numbered key is also an app's, with its size: a folder has a
-        // slash in it.)
-        let numbered = !key.is_empty()
-            && key.chars().all(|c| c.is_ascii_digit())
-            && value.contains(['/', '\\']);
-        if (key.eq_ignore_ascii_case("path") || numbered) && !value.is_empty() {
-            out.push(PathBuf::from(value.replace("\\\\", "\\")));
+    let vdf = vdf.as_ref();
+    let vdf = vdf.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(vdf);
+    for mut line in vdf.split(|&b| b == b'\n') {
+        loop {
+            line = line.trim_ascii_start();
+            if let [b'{' | b'}', rest @ ..] = line {
+                line = rest;
+                continue;
+            }
+            let Some((key, tail)) = vdf_string(line) else { break };
+            line = tail.trim_ascii_start();
+            if line.starts_with(b"{") {
+                continue;
+            }
+            let Some((value, tail)) = vdf_string(line) else { break };
+            line = tail;
+            // A numbered key can also be an app id followed by its size.
+            let numbered = !key.is_empty()
+                && key.iter().all(u8::is_ascii_digit)
+                && value.iter().any(|b| matches!(b, b'/' | b'\\'));
+            if key.eq_ignore_ascii_case(b"path") || numbered {
+                out.extend(path_from_bytes(value));
+            }
         }
     }
     out
+}
+
+/// The quoted string at the start of `s`, its `\\` and `\"`
+/// undone, and what follows its closing quote; `None` where `s` doesn't
+/// open with a quote or the string isn't closed.
+fn vdf_string(s: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+    let mut rest = s.strip_prefix(b"\"")?;
+    let mut out = Vec::new();
+    loop {
+        match *rest.first()? {
+            b'"' => return Some((out, &rest[1..])),
+            b'\\' if matches!(rest.get(1), Some(b'\\' | b'"')) => {
+                out.push(rest[1]);
+                rest = &rest[2..];
+            }
+            c => {
+                out.push(c);
+                rest = &rest[1..];
+            }
+        }
+    }
+}
+
+/// A path from bytes a file holds: on Unix its own bytes; elsewhere it
+/// must be UTF-8 (never a substitute for what isn't). `None` for no path
+/// or one with a NUL.
+fn path_from_bytes(bytes: Vec<u8>) -> Option<PathBuf> {
+    if bytes.is_empty() || bytes.contains(&0) {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(bytes).ok().map(PathBuf::from)
+    }
 }
 
 /// Beamdog's numbers for the game: the stable release, then the
@@ -502,10 +565,14 @@ const BEAMDOG_RELEASES: [&str; 2] = ["00785", "00829"];
 
 /// Where Beamdog's client may have put the game: in each library folder
 /// its `settings.json` lists (`"folders"`), else in its usual one
-/// (`Beamdog Library` in the home folder), each release's folder.
-fn beamdog_roots(settings: Option<&str>, home: Option<&Path>) -> Vec<PathBuf> {
+/// (`Beamdog Library` in the home folder), each release's folder. The
+/// reader accepts one leading UTF-8 byte order mark.
+fn beamdog_roots(settings: Option<&[u8]>, home: Option<&Path>) -> Vec<PathBuf> {
     let listed: Vec<PathBuf> = settings
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|s| {
+            let s = s.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(s);
+            serde_json::from_slice::<serde_json::Value>(s).ok()
+        })
         .and_then(|j| {
             j.get("folders")?
                 .as_array()
@@ -951,6 +1018,109 @@ mod install_tests {
         assert!(steam_libraries("not a list at all").is_empty());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn linux_libraries_use_the_real_file_reader_and_keep_their_order() {
+        let home = mg_testkit::scratch_dir("resman-linux-libraries");
+        let data = home.join("other");
+        let steam = data.join("Steam");
+        let steam_apps = steam.join("steamapps");
+        let beamdog = home.join(".config/Beamdog Client");
+        std::fs::create_dir_all(&steam_apps).unwrap();
+        std::fs::create_dir_all(&beamdog).unwrap();
+        std::fs::write(
+            steam_apps.join("libraryfolders.vdf"),
+            b"\"libraryfolders\" { \"1\" { \"label\" \"\xFF\" } \"2\" { \"path\" \"/mnt/Two\" } }",
+        )
+        .unwrap();
+        std::fs::write(
+            beamdog.join("settings.json"),
+            b"\xEF\xBB\xBF{\"folders\": [\"/mnt/Library\"]}",
+        )
+        .unwrap();
+        let env = |key: &str| match key {
+            "HOME" => Some(home.clone().into_os_string()),
+            "XDG_DATA_HOME" => Some(data.clone().into_os_string()),
+            _ => None,
+        };
+        let probe = Probe { os: "linux", env: &env, registry: &Vec::new, ..Probe::here() };
+        let roots = candidate_roots(&probe, false);
+        let game = "steamapps/common/Neverwinter Nights";
+        let gog = home.join("GOG Games/Neverwinter Nights Enhanced Edition");
+        let expected = [
+            home.join(".local/share/Steam").join(game),
+            home.join(".steam/debian-installation").join(game),
+            steam.join(game),
+            Path::new("/mnt/Two").join(game),
+            gog.clone(),
+            gog.join("game"),
+            PathBuf::from("/mnt/Library/00785"),
+            PathBuf::from("/mnt/Library/00829"),
+        ];
+        let positions = expected.map(|path| roots.iter().position(|p| *p == path).unwrap());
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{roots:?}");
+    }
+
+    /// Escapes, comments, the old keys and records that aren't folders.
+    #[test]
+    fn steam_s_library_list_is_read_as_the_file_is_written() {
+        let p = PathBuf::from;
+        // CRLF, blanks before a line, a trailing comment, a key in capitals.
+        let crlf = "\"libraryfolders\"\r\n{\r\n  \"0\"\r\n  {\r\n    \"PATH\"  \"/a\" // here\r\n  }\r\n}\r\n";
+        assert_eq!(steam_libraries(crlf), [p("/a")]);
+        // A commented-out `path`, a `path` that isn't a line's key, no
+        // value, an empty one, one never closed.
+        let none = "// \"path\" \"/x\"\n\"label\" \"path\" \"/y\"\n\"path\"\n\"path\" {\n\
+                    \"path\" \"\"\n\"path\" \"/unclosed\n\"x\" \"path\" \"/z\"\n";
+        assert!(steam_libraries(none).is_empty(), "{:?}", steam_libraries(none));
+        // An escaped quote doesn't end a value; a doubled backslash is one.
+        let quoted = r#""path" "/mnt/say \"hi\" there"
+"path" "E:\\Steam Games\\x"
+"#;
+        assert_eq!(steam_libraries(quoted), [p("/mnt/say \"hi\" there"), p(r"E:\Steam Games\x")]);
+        // Old numbered keys hold a folder; an app's size (no slash) is none.
+        let old = "\"1\" \"D:\\\\Lib\"\n\"2\" \"/mnt/lib\"\n\"704450\" \"123\"\n\"1a\" \"/no\"\n";
+        assert_eq!(steam_libraries(old), [p(r"D:\Lib"), p("/mnt/lib")]);
+        // Binary noise, cut-off lines, an empty file, a NUL: no panic, no folder.
+        let noise: [&[u8]; 5] =
+            [b"\"\xFF\x00\"", b"\"", b"\"path\" \"\\", b"", b"\"path\" \"/a\x00b\"\n"];
+        for noise in noise {
+            assert!(steam_libraries(noise).is_empty(), "{noise:?}");
+        }
+    }
+
+    /// Bytes that aren't UTF-8 in the list: in a label they cost nothing,
+    /// in a folder's name they are the folder's own bytes.
+    #[cfg(unix)]
+    #[test]
+    fn steam_s_library_list_with_bytes_that_are_not_utf_8() {
+        use std::os::unix::ffi::OsStrExt;
+        let vdf = b"\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/mnt/a\"\n\
+                    \t\t\"label\"\t\t\"Caf\xE9 \xFF\"\n\t}\n\t\"1\"\n\t{\n\
+                    \t\t\"path\"\t\t\"/mnt/Jos\xE9/Steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
+        let found = steam_libraries(vdf);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0], PathBuf::from("/mnt/a"));
+        assert_eq!(found[1].as_os_str().as_bytes(), b"/mnt/Jos\xE9/Steam");
+        // And the game is looked for in it, as read from the file.
+        let read = |_: &Path| Some(vdf.to_vec());
+        let env = |name: &str| (name == "HOME").then(|| "/home/me".into());
+        let registry = Vec::new;
+        let probe = Probe { os: "linux", env: &env, read: &read, registry: &registry };
+        let roots = candidate_roots(&probe, false);
+        let want = b"/mnt/Jos\xE9/Steam/steamapps/common/Neverwinter Nights";
+        assert!(roots.iter().any(|r| r.as_os_str().as_bytes() == want), "{roots:?}");
+    }
+
+    /// Where paths are Unicode, a folder that isn't UTF-8 is left out, not
+    /// changed into another.
+    #[cfg(not(unix))]
+    #[test]
+    fn steam_s_library_list_leaves_out_a_folder_that_is_not_utf_8() {
+        let vdf = b"\"path\" \"C:\\\\Jos\xE9\"\n\"path\" \"C:\\\\ok\"\n";
+        assert_eq!(steam_libraries(vdf), [PathBuf::from(r"C:\ok")]);
+    }
+
     /// Beamdog's client: the game in each library its settings list, the
     /// stable release before the development one; without its settings,
     /// in its usual library.
@@ -958,6 +1128,7 @@ mod install_tests {
     fn beamdog_s_libraries_are_looked_in() {
         let settings = r#"{"folders": ["D:\\Games\\Beamdog Library", "/mnt/bd"], "other": 1}"#;
         let home = Path::new("/home/me");
+        let settings = settings.as_bytes();
         assert_eq!(
             beamdog_roots(Some(settings), Some(home)),
             [
@@ -969,9 +1140,34 @@ mod install_tests {
         );
         let usual = [home.join("Beamdog Library/00785"), home.join("Beamdog Library/00829")];
         assert_eq!(beamdog_roots(None, Some(home)), usual);
-        assert_eq!(beamdog_roots(Some("not json"), Some(home)), usual);
-        assert_eq!(beamdog_roots(Some(r#"{"folders": []}"#), Some(home)), usual);
+        assert_eq!(beamdog_roots(Some(b"not json"), Some(home)), usual);
+        assert_eq!(beamdog_roots(Some(br#"{"folders": []}"#), Some(home)), usual);
         assert!(beamdog_roots(None, None).is_empty());
+    }
+
+    /// Settings written with a byte order mark are read (the one at the
+    /// start, nothing else). The JSON still has to be valid UTF-8.
+    #[test]
+    fn beamdog_s_settings_with_a_byte_order_mark_are_read() {
+        let home = Path::new("/home/me");
+        let usual = [home.join("Beamdog Library/00785"), home.join("Beamdog Library/00829")];
+        let mark = b"\xEF\xBB\xBF";
+        let marked = [&mark[..], br#"{"folders": ["/mnt/bd"]}"#].concat();
+        let want = [PathBuf::from("/mnt/bd/00785"), PathBuf::from("/mnt/bd/00829")];
+        assert_eq!(beamdog_roots(Some(&marked), Some(home)), want);
+        // A second mark, or one after a blank, is not the file's mark.
+        assert_eq!(beamdog_roots(Some(&[&mark[..], &marked].concat()), Some(home)), usual);
+        assert_eq!(beamdog_roots(Some(&[&b" "[..], &marked].concat()), Some(home)), usual);
+        // U+FFFD written as such is a real file name character.
+        let valid = br#"{"folders": ["/mnt/\ufffd"]}"#;
+        assert_eq!(beamdog_roots(Some(valid), Some(home))[0], Path::new("/mnt/�/00785"));
+        let only = b"{\"folders\": [\"/mnt/\xFF\"]}";
+        assert_eq!(beamdog_roots(Some(only), Some(home)), usual);
+        // Not an object, a bad `folders`, a lone mark, nothing: no panic.
+        let bad: [&[u8]; 5] = [mark, b"", b"[]", b"{\"folders\": 3}", b"{\"folders\": [1, null]}"];
+        for bad in bad {
+            assert_eq!(beamdog_roots(Some(bad), Some(home)), usual, "{bad:?}");
+        }
     }
 
     /// Steam's folder from `reg query`'s output, spaces in it kept.

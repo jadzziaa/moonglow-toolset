@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+* Added Linux Steam and GOG locations to [Getting started](manual/01-getting-started.md)
+  and recorded the 60 discovery trials in [Deferred](deferred.md).
+
 * Area Properties now regrows the grass in the usual frame budget.
   Removed the separate allowance and recorded the timings and picture
   check in [Deferred](deferred.md).

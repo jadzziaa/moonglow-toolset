@@ -3,7 +3,7 @@ type: Manual Page
 title: Getting started
 description: What Moonglow needs, installing it, the first start (finding the game) and a first module.
 tags: [manual, installing]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:03:40Z }
 ---
 
 # Getting started
@@ -63,9 +63,11 @@ tables, and override are in the user folder.
 Moonglow also finds these games:
 
 - A game in a different Steam library, for example on a second drive.
-  Moonglow reads the list of libraries that Steam keeps.
-- A game in GOG's usual folder on Linux
-  (`~/GOG Games/Neverwinter Nights Enhanced Edition`).
+  Moonglow reads the list of libraries that Steam keeps. On Linux it
+  also checks `~/.steam/debian-installation` and the `Steam` folder under
+  `XDG_DATA_HOME` if you set that variable to an absolute path.
+- A game in `~/GOG Games/Neverwinter Nights Enhanced Edition` on Linux
+  or in the `game` folder inside it.
 - A game in GOG's usual folders on Windows: `GOG Galaxy\Games\Neverwinter
   Nights Enhanced Edition` under Program Files, or `GOG Games\Neverwinter
   Nights Enhanced Edition` on any drive.

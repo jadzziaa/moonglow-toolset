@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:56:11Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:03:40Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -977,23 +977,20 @@ contribution itself states as not done or not checked.
   the user's own folders is from how it is described, not measured: the
   client runs here with Steam hidden, never started, so it waits on a
   builder's reading with Steam. (S) (from builders' reports after 1.14.1)
-- **Finding the game:** Steam's libraries are read from its
-  `libraryfolders.vdf` (a game on a second drive), GOG's usual folders
-  tried, Steam's own folder read from Windows' registry (`reg query`
-  of `SteamPath` and `InstallPath`: held by Wine's `reg` in
-  `steam_folder_from_this_machine_s_registry`), and Beamdog's client's
-  libraries from its `settings.json` (as neverwinter.nim's
-  `findNwnRoot` reads them; else `~/Beamdog Library`), 2026-10-29. Not
-  tried where they live: a real Windows with Steam elsewhere (a folder
-  of other than ASCII letters, which `reg` prints in the console's
-  codepage), Beamdog's client on any system, and the reporter's case (a
-  second drive on Linux), covered by the list. Since the review of
-  November 2026 (F20) the usual folders are tried before any drive
-  letter, so that a GOG or Beamdog install is found before one in an
-  unlisted `X:\Steam` or `X:\SteamLibrary`: not timed (that needs
-  Windows with an unreachable mapped drive), and its `reg.exe` path not
-  run. (S) (waits on a Windows
-  machine and a Beamdog install) (from builders' reports after 1.14.1)
+- **Finding the game on other installations.** On December 19, 2026,
+  all 60 isolated Linux trials passed. They used Steam and Beamdog
+  libraries on separate temporary mounts and the game files mounted
+  read-only. Steam's `libraryfolders.vdf` can now hold several entries
+  on a line and, on Unix, paths outside UTF-8. A byte order mark in
+  Beamdog's `settings.json` no longer hides the listed folders.
+  [Getting started](manual/01-getting-started.md) lists the extra Linux
+  paths.
+  Still to try on actual installations are the reporter's second
+  drive, a Beamdog client and a Windows Steam folder outside Program
+  Files with a name in the console's code page. Wine's `reg` covers
+  the registry parser. Timing the drive search after the usual folders
+  (review F20) needs a Windows machine with an unreachable mapped
+  drive. (S, waits on those installations)
 - **The graphics backend** (Options › General, `mg_render::backend`;
   El Grillo's report, October 2026: an AMD Radeon PRO's tiles gone one
   by one through AMD's Windows Vulkan driver, 25.10.37.03, drawn right
