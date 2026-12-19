@@ -179,6 +179,31 @@ send({"id":msg["id"],"result":None})
 }
 
 #[test]
+fn a_program_can_recover_from_the_table_limit() {
+    if !available() {
+        return;
+    }
+    let p = make(
+        "program_table_limit",
+        r#"
+t = call("mg.tlk.new")
+try:
+    call("tlk:set", t, 16777215, "Too far")
+    raise AssertionError("the table grew past the job limit")
+except ValueError as e:
+    call("ctx.log:info", str(e))
+assert call("tlk:add", t, "First") == 0
+send({"id":msg["id"], "result":"Recovered"})
+"#,
+    );
+    let host = Rc::new(TestHost::default());
+    run_command(&p, "fix-tags", test_input(), host.clone()).unwrap();
+    let log = host.log_texts();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].contains("hold more than the 512 MB a job may"), "{log:?}");
+}
+
+#[test]
 fn a_program_which_fails_after_its_answer_returns_no_edits() {
     if !available() {
         return;

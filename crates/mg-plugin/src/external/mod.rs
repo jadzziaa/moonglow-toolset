@@ -105,7 +105,8 @@ pub(crate) fn handler(
             || sh.program_started(),
             check,
             |method, args| {
-                bridge::call(lua, &ctx, &mut data, &sh, method, &args).map_err(|e| e.to_string())
+                bridge::call(lua, &ctx, &mut data, &sh, method, &args)
+                    .map_err(crate::runtime::failure_message)
             },
             |s| sh.host.log(Level::Warning, s),
         )

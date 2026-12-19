@@ -2106,6 +2106,12 @@ fn failure(name: &str, host: &Rc<dyn Host>, e: mlua::Error) -> PluginError {
     if host.cancelled() {
         return PluginError::Canceled(name.to_string());
     }
+    PluginError::Script { plugin: name.to_string(), message: failure_message(e) }
+}
+
+/// The same limits apply to an API call from a program. Report the
+/// budget that was exceeded even if the caller handles the error.
+pub(crate) fn failure_message(e: mlua::Error) -> String {
     // (The machine's own memory, or what the host holds for the job:
     // raised in a function of the API, it comes wrapped.)
     fn memory(e: &mlua::Error) -> Option<&str> {
@@ -2117,7 +2123,7 @@ fn failure(name: &str, host: &Rc<dyn Host>, e: mlua::Error) -> PluginError {
             _ => None,
         }
     }
-    let message = match memory(&e) {
+    match memory(&e) {
         Some(HELD_TOO_MUCH) => format!(
             "it made Moonglow hold more than the {} MB a job may (the tables and pictures it \
              has, the edits and files it wants written)",
@@ -2125,8 +2131,7 @@ fn failure(name: &str, host: &Rc<dyn Host>, e: mlua::Error) -> PluginError {
         ),
         Some(_) => format!("it ran out of the {} MB a plugin may use", MEMORY_LIMIT >> 20),
         None => e.to_string(),
-    };
-    PluginError::Script { plugin: name.to_string(), message }
+    }
 }
 
 pub(crate) fn shared(plugin: &Plugin, input: Input, host: &Rc<dyn Host>) -> Rc<Shared> {
