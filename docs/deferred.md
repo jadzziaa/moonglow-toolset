@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:26:35Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:29:37Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -64,6 +64,12 @@ Size: S (an hour or two), M (a day or so), L (several days).
   source and compiled probe matched the repeats byte for byte. We have
   no load reading for this failure. The two observations do not establish
   a common cause.
+
+  On December 19 two runs side by side repeated the test 60 times
+  apiece. All 120 private server runs passed, with one-minute loads
+  from 1.34 to 28.85 at their start. All four input digests agreed
+  throughout. Every `miss` ended at Y 26 and every `step_001` at Y 24.
+  The load alone did not reproduce either deviation.
 
   A failed corridor test now keeps a private, timestamped sibling of
   the scratch folder with the module, user files, walkmesh, probes,

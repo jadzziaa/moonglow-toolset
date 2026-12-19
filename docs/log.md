@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **[Walker trials](deferred.md).** Two concurrent series of 60 private server runs gave the expected endpoints for all seven walkers. The two earlier deviations still lack a repeatable trigger. Kept their original bounds and the automatic capture on failure.
+
 * **Graphics backend for [NUI pictures](manual/11-command-line.md).** `mg nui render --backend` accepts Vulkan, Direct3D 12 and Metal. A requested backend has to be available. The JSON result names the one that drew the picture. A recognized `WGPU_BACKEND` takes precedence. The command keeps its own automatic choice when neither is set. The December 12 log overstated which windows used `present::instance`. The Viewer at the time selected its own window adapter. Its command line already used the shared headless choice.
 
 * **[Stock scenes at entry and after a turn](findings.md#stock-scenes-at-entry-and-after-a-turn).** Used the same client captures to check the measured camera against the old fit. The camera edits reproduced all 88 pictures from the trial. A further check of the rural field restored the missing grass and armoire in that test and covered the close view too. The reference scenes reject the earlier camera. The sky viewed at a low angle has a larger color error even though the ground lines up better.
