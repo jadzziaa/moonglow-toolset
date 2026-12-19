@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:56:48Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:04:29Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -663,8 +663,10 @@ Nothing open.
   frame after the one that measures it, and never again (100% to 175%
   interface sizes, frames of 1/144 s, the window at fractional
   positions, the pointer moving and the wheel turning over it); its
-  width is now set when it opens, the same every frame, which closes
-  the way any growth took. To check under Windows at the builder's
+  width is now set when it opens and held while the list is open.
+  The test scrolls through a 200-row list for 1,440 frames at 125%
+  and filters it to a single row. Its width stayed the same throughout.
+  The reported Ambient Sound list still needs a check on Windows at the builder's
   interface size. The other dropdowns (no Filter field, no list of
   their own inside) keep egui's sizing, which can grow by the scroll
   bar's width once. (S) (Troubletcat's report, October 2026)

@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Checked a [long dropdown](deferred.md) through ten seconds of scrolling and a filter down to one choice. Kept the test independent of game data.
+
 * Timed a copy of depth alone on scenes that read it. The close views were faster. The overview result at 4× did not repeat. Kept the existing copy and recorded the clock checks in [deferred](deferred.md#frames-a-steady-144-a-second).
 
 * Fixed a second run of [`mg serve --real-user-dir`](manual/11-command-line.md#running-a-module-in-the-server) with identical copies of haks and talk tables. Windows now tries a symbolic link where it can. Updated [Build, verify and test](manual/09-build-and-test.md) and narrowed the [remaining Windows checks](deferred.md) using the Windows CI results for archive names and stopping a command.
