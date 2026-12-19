@@ -3,10 +3,14 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T03:09:27Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: nwnsc-115
+    resource: "https://github.com/nwneetools/nwnsc/releases/tag/v1.1.5"
+  - id: external-compiler
+    resource: "crates/mg-module/src/external_compiler.rs, ExternalCompiler and collect_messages"
   - id: area-options
     resource: "crates/mg-ui/src/options.rs, OptionsPage::Area"
   - id: animation-focus
@@ -733,7 +737,9 @@ edits of them. These questions always ask.
   the program's name: `nwn_script_comp`'s line (neverwinter.nim), or
   `nwnsc`'s line. The line shows in the empty field. When you rest the
   pointer on the field, it lists the places that Moonglow fills in:
-  - `{files}`: the scripts to compile;
+  - `{files}` gives the full path of each script as a separate argument.
+  - `{relative_files}` gives the same paths relative to the scratch
+    source folder, where the command runs.
   - `{src}`: a scratch folder that Moonglow writes the scripts to
     compile to, and the module's scripts that they include, however
     indirectly;
@@ -745,6 +751,12 @@ edits of them. These questions always ask.
 
   An option whose place has nothing to give is left out. Generate Debug
   Information adds `-g` to the usual lines.
+
+  For `nwnsc` 1.1.5, leave **Its arguments** empty. If you copied the
+  old default into this field, clear it. To keep other options, replace
+  `{files}` with `{relative_files}` and remove `-q`. The compiler appends
+  the input path to the output folder. Its **Compiling** lines tell
+  Moonglow which script included a file with an error.
 
 ### Editing
 

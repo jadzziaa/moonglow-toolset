@@ -81,8 +81,14 @@ impl CompileError {
     /// error is in one) and the 1-based line, from the message.
     pub fn location(&self) -> Option<(String, usize)> {
         let (file, rest) = self.message.split_once(".nss(")?;
-        let (line, _) = rest.split_once(')')?;
-        let file = file.rsplit([' ', ':', '/', '\\']).next().unwrap_or(file);
+        let (line, detail) = rest.split_once(')')?;
+        // nwnsc starts a diagnostic with the file name, spaces included.
+        // Other compilers can put a message before it on the same line.
+        let file = if detail.starts_with(": Error: NSC") {
+            file.rsplit(['\n', ':', '/', '\\']).next()?.trim_start()
+        } else {
+            file.rsplit([' ', ':', '/', '\\']).next()?
+        };
         Some((file.to_string(), line.trim().parse().ok()?))
     }
 }
@@ -419,6 +425,10 @@ mod location_tests {
         assert_eq!(
             e("usesinc.nss: brokeninc.nss(1): ERROR: UNKNOWN STATE").location(),
             Some(("brokeninc".into(), 1))
+        );
+        assert_eq!(
+            e("bad script.nss(2): Error: NSC1020: Undeclared identifier").location(),
+            Some(("bad script".into(), 2))
         );
         assert_eq!(e("\"x\": invalid script name").location(), None);
     }

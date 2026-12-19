@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:55:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T03:09:27Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -41,16 +41,6 @@ Size: S (an hour or two), M (a day or so), L (several days).
   and Helix 25.07.1 all showed an error after an edit, cleared it after
   the correction, showed a function's comment on hover and found its
   definition in an unopened include. (S, waits on a Windows machine)
-- **The external compiler with `nwnsc`** (Options › Script Editor):
-  its line of arguments (`-q -y -o -n {game} -i {src} -b {out}
-  {files}`) is from its documentation, not run, and its messages are
-  matched to scripts by their file names and the word "error":
-  nwnsc's own wording, not seen, may be missed (the script is then
-  said to have made no compiled script). `nwn_script_comp` is tried
-  (its bytecode is the built-in compiler's, byte for byte). (S) (waits
-  on a copy of nwnsc: none is on the development machine) (from
-  builders' reports after 1.14.1)
-
 - **Two walkers in `steps_by_the_engine` have each taken a different
   path once** (`engine_walk_query.rs`). The first was `miss`. On
   2026-11-30, in a whole suite on 3de409fa at a load of about 15, it

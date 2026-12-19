@@ -19,8 +19,9 @@ use mg_core::{ResRef, ResType};
 use mg_resman::ResKey;
 
 /// The places in a line of arguments, and what goes in each.
-pub const PLACES: [(&str, &str); 6] = [
-    ("{files}", "the scripts to compile (an argument each)"),
+pub const PLACES: [(&str, &str); 7] = [
+    ("{files}", "the full paths of the scripts to compile (one argument each)"),
+    ("{relative_files}", "the same files relative to the source folder"),
     ("{src}", "the folder the module's scripts are written to"),
     ("{out}", "the folder the compiled scripts are read from"),
     ("{game}", "the game's folder"),
@@ -60,14 +61,23 @@ pub struct Outcome {
     pub message: String,
 }
 
+fn is_nwnsc(program: &Path) -> bool {
+    program
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().contains("nwnsc"))
+}
+
 impl ExternalCompiler {
     /// The arguments for a compiler known by its file's name: `nwnsc`, else
     /// neverwinter.nim's `nwn_script_comp` (whose options other builds of
     /// the official compiler tend to follow).
     pub fn default_arguments(program: &Path, debug: bool) -> String {
-        let name = program.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
-        let line = if name.contains("nwnsc") {
-            "-q -y -o -n {game} -i {src} -b {out} {files}"
+        let line = if is_nwnsc(program) {
+            // nwnsc 1.1.5 appends the entire input path to the output
+            // directory. With -q it also omits the Compiling lines that
+            // identify the caller of an include that failed.
+            "-y -o -n {game} -i {src} -b {out} {relative_files}"
         } else {
             "-y --root {game} --userdirectory {user} --erfs {haks} --dirs {src} -d {out} -c {files}"
         };
@@ -111,6 +121,22 @@ impl ExternalCompiler {
                 made.extend(files.iter().map(|f| text(f)));
                 continue;
             }
+            if word == "{relative_files}" {
+                // The compiler runs in src. A leading dash must not turn
+                // a script name into a command-line option.
+                for file in files {
+                    let name = file
+                        .file_name()
+                        .ok_or_else(|| format!("No file name in {}", text(file)))?;
+                    let name = name.to_string_lossy();
+                    made.push(if name.starts_with(['-', '@']) {
+                        text(&Path::new(".").join(name.as_ref()))
+                    } else {
+                        name.into_owned()
+                    });
+                }
+                continue;
+            }
             let mut filled = word.clone();
             let mut missing = false;
             for (place, value) in &values {
@@ -147,17 +173,43 @@ impl ExternalCompiler {
         for d in [&src, &out] {
             std::fs::create_dir_all(d).map_err(|e| io(d, e))?;
         }
+        let nwnsc = is_nwnsc(&self.program)
+            && (self.arguments.trim().is_empty() || self.arguments.contains("{relative_files}"));
         // A script's file is named after it, and a name read from a module
         // may name a folder (`../../x`): such a script is not written, and
         // is said below to be one no external compiler can be given.
         for (name, text) in sources {
+            // On Windows these names cannot even be written to src. Report
+            // them individually below so other scripts can still compile.
+            if cfg!(windows) && nwnsc && name.contains(['*', '?']) {
+                continue;
+            }
             let Ok(path) = scratch_file(&src, name) else { continue };
             std::fs::write(&path, text).map_err(|e| io(&path, e))?;
         }
-        let given: Vec<Option<PathBuf>> =
-            names.iter().map(|n| scratch_file(&src, n).ok()).collect();
+        // nwnsc 1.1.5 writes a.b.nss as a.ncs. In a batch with a.nss it
+        // could even make a failed compile look successful. It also
+        // expands * and ? against the contents of the source folder.
+        let given: Vec<Result<PathBuf, String>> = names
+            .iter()
+            .map(|name| {
+                let path = scratch_file(&src, name).map_err(|_| {
+                    format!(
+                        "{name}.nss: the script's name is not a file's (it names a folder), so \
+                         an external compiler cannot be given it: rename the script"
+                    )
+                })?;
+                if nwnsc && name.contains(['.', '*', '?']) {
+                    return Err(format!(
+                        "{name}.nss: nwnsc stops at the first dot and treats * and ? as wildcards. \
+                         Rename the script or use the built-in compiler."
+                    ));
+                }
+                Ok(path)
+            })
+            .collect();
         let files: Vec<PathBuf> = given.iter().flatten().cloned().collect();
-        let mut said = String::new();
+        let mut messages = vec![String::new(); names.len()];
         let mut from = 0;
         while from < files.len() {
             // As many scripts a run as a command line takes.
@@ -177,10 +229,10 @@ impl ExternalCompiler {
                     _ => format!("{program} could not be run: {e}"),
                 }
             })?;
-            said.push_str(&String::from_utf8_lossy(&run.stdout));
-            said.push_str(&String::from_utf8_lossy(&run.stderr));
-            if !run.status.success() && !said.ends_with('\n') {
-                said.push('\n');
+            // A heading in stdout tells us nothing about the order of
+            // diagnostics in stderr or in the next batch.
+            for stream in [&run.stdout, &run.stderr] {
+                collect_messages(&String::from_utf8_lossy(stream), names, nwnsc, &mut messages);
             }
             from = to;
         }
@@ -189,17 +241,12 @@ impl ExternalCompiler {
             let file = made.iter().find(|(stem, e, _)| stem == name && e == extension)?;
             std::fs::read(&file.2).ok()
         };
-        let messages = messages(&said, names);
         Ok(names
             .iter()
             .zip(messages)
-            .zip(&given)
+            .zip(given)
             .map(|((name, message), given)| {
-                if given.is_none() {
-                    let message = format!(
-                        "{name}.nss: the script's name is not a file's (it names a folder), so \
-                         an external compiler cannot be given it: rename the script"
-                    );
+                if let Err(message) = given {
                     return Outcome { message, ..Default::default() };
                 }
                 let ncs = read(name, "ncs");
@@ -278,18 +325,32 @@ fn words(line: &str) -> Vec<String> {
 /// on (`broken.nss(4): ERROR: …`, which is how the built-in compiler says
 /// it, too). An error in an include is its includer's: the line names both
 /// (nwn_script_comp), or follows the line that names the script (nwnsc).
-fn messages(said: &str, names: &[String]) -> Vec<String> {
-    let mut out = vec![String::new(); names.len()];
+fn collect_messages(said: &str, names: &[String], nwnsc: bool, out: &mut [String]) {
     let mut current: Option<usize> = None;
+    let mut compiling = false;
     for line in said.lines() {
         let lower = line.to_ascii_lowercase();
-        // The script the line is about: the one whose file it names first.
-        let named = names
-            .iter()
-            .enumerate()
-            .filter_map(|(i, n)| find_file(&lower, n).map(|at| (at, i)))
-            .min();
-        if let Some((_, i)) = named {
+        // nwnsc names the caller once, then reports the error at its
+        // source, which can itself be another input of the same batch.
+        if nwnsc && let Some(file) = lower.strip_prefix("compiling:") {
+            let name = file.trim().rsplit(['/', '\\']).next().and_then(|f| f.strip_suffix(".nss"));
+            current = name.and_then(|s| names.iter().position(|n| n == s));
+            compiling = current.is_some();
+            continue;
+        }
+        if nwnsc && lower.trim_end().ends_with("error(s) processing input files.") {
+            compiling = false;
+            current = None;
+            continue;
+        }
+        // Other compilers name the script in the diagnostic itself.
+        if !compiling
+            && let Some((_, i)) = names
+                .iter()
+                .enumerate()
+                .filter_map(|(i, n)| find_file(&lower, n).map(|at| (at, i)))
+                .min()
+        {
             current = Some(i);
         }
         // ("error" as a word: not a summary's "2 errored".)
@@ -299,25 +360,26 @@ fn messages(said: &str, names: &[String]) -> Vec<String> {
         if !error {
             continue;
         }
-        let Some(i) = named.map(|(_, i)| i).or(current) else { continue };
-        // From where a file and its line are given, if they are.
-        let from = lower
-            .match_indices(".nss(")
-            .next()
-            .map(|(dot, _)| {
-                // (Past the character before the name, however long it is.)
-                (lower[..dot].char_indices().rev())
+        let Some(i) = current else { continue };
+        // nwnsc names may contain spaces. Remove just the directory.
+        let from = lower.find(".nss(").map_or(0, |dot| {
+            let before = &lower[..dot];
+            if compiling {
+                before.rfind(['/', '\\']).map_or(0, |p| p + 1)
+            } else {
+                before
+                    .char_indices()
+                    .rev()
                     .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
                     .map_or(0, |(p, c)| p + c.len_utf8())
-            })
-            .unwrap_or(0);
+            }
+        });
         let text = line[from..].trim();
         if !out[i].is_empty() {
             out[i].push('\n');
         }
         out[i].push_str(text);
     }
-    out
 }
 
 /// Where `line` (lower case) names the file of script `name`: `name.nss`
@@ -395,8 +457,19 @@ mod tests {
         // nwnsc by its name; a line of one's own, with a quoted word.
         let nwnsc = ExternalCompiler { program: "C:/tools/NWNSC.exe".into(), ..c.clone() };
         assert_eq!(
-            nwnsc.arguments(Path::new("/s"), Path::new("/o"), &files).unwrap()[..4],
-            ["-q", "-y", "-o", "-n"]
+            nwnsc.arguments(Path::new("/s"), Path::new("/o"), &files).unwrap(),
+            [
+                "-y",
+                "-o",
+                "-n",
+                "/games/Neverwinter Nights",
+                "-i",
+                "/s",
+                "-b",
+                "/o",
+                "one.nss",
+                "two.nss"
+            ]
         );
         let own =
             ExternalCompiler { arguments: "--x \"a b\" -o={out} {files}".into(), ..c.clone() };
@@ -414,28 +487,84 @@ mod tests {
     }
 
     #[test]
+    fn nwnsc_takes_relative_inputs_but_custom_lines_can_still_ask_for_full_paths() {
+        let mut c = ExternalCompiler { program: "nwnsc".into(), debug: true, ..Default::default() };
+        let src = Path::new("module source");
+        let out = Path::new("compiled");
+        let files = [src.join("-one.nss"), src.join("two words.nss")];
+        let args = c.arguments(src, out, &files).unwrap();
+        assert_eq!(&args[..7], ["-g", "-y", "-o", "-i", "module source", "-b", "compiled"]);
+        assert_eq!(args[7], Path::new(".").join("-one.nss").display().to_string());
+        assert_eq!(args[8], "two words.nss");
+        assert_eq!(args.len(), 9);
+        c.arguments = "{files}".into();
+        assert_eq!(c.arguments(src, out, &files).unwrap(), files.map(|f| f.display().to_string()));
+    }
+
+    #[test]
+    fn nwnsc_does_not_compile_one_script_under_another_name() {
+        let c = ExternalCompiler { program: "nwnsc".into(), ..Default::default() };
+        // None can be safely compiled, so the test needs no compiler.
+        let names = ["test.dots", "a*b", "x?"].map(str::to_owned);
+        let sources = names.clone().map(|name| (name, &b"void main() {}"[..]));
+        let result = c.compile(&sources, &names).unwrap();
+        for r in result {
+            assert!(r.ncs.is_none() && r.message.contains("Rename the script"));
+        }
+    }
+
+    fn messages(said: &str, names: &[String], nwnsc: bool) -> Vec<String> {
+        let mut out = vec![String::new(); names.len()];
+        collect_messages(said, names, nwnsc, &mut out);
+        out
+    }
+
+    #[test]
+    fn headings_do_not_cross_output_streams_or_batches() {
+        let names = ["first".into(), "second".into()];
+        let mut out = messages("Compiling: first.nss\nCompiling: second.nss\n", &names, true);
+        collect_messages("first.nss(2): ERROR: BAD NAME", &names, true, &mut out);
+        assert_eq!(out, ["first.nss(2): ERROR: BAD NAME", ""]);
+        let other = messages("Compiling: second.nss\nfirst.nss(2): ERROR: BAD NAME", &names, false);
+        assert_eq!(other, out);
+    }
+
+    #[test]
+    fn nwnsc_reports_an_include_error_against_its_caller_in_a_batch() {
+        let names = ["bad_inc".into(), "caller".into(), "bad script".into()];
+        let said = "Compiling: bad_inc.nss\nbad_inc.nss is an include file, ignored.\n\
+                    Compiling: caller.nss\nbad_inc.nss(2): Error: NSC1020: Undeclared identifier\n\
+                    Compiling: bad script.nss\n/tmp/src/bad script.nss(4): Error: NSC1040: Syntax error\n\
+                    2 error(s) processing input files.\n";
+        let got = messages(said, &names, true);
+        assert_eq!(got[0], "");
+        assert_eq!(got[1], "bad_inc.nss(2): Error: NSC1020: Undeclared identifier");
+        assert_eq!(got[2], "bad script.nss(4): Error: NSC1040: Syntax error");
+    }
+
+    #[test]
     fn messages_go_to_the_script_they_are_about() {
         let names = ["broken".to_string(), "user".to_string(), "fine".to_string()];
         // nwn_script_comp's lines.
         let said = "E [2026-10-06T14:59:33] [1/3] src/broken.nss: broken.nss(1): ERROR: UNDEFINED \
                     IDENTIFIER (Nope) [<0ms]\nE [x] [2/3] src/user.nss: inc.nss(3): ERROR: PARSING \
                     VARIABLE LIST\nI [x] 1 successful, 0 skipped, 2 errored\n";
-        let m = messages(said, &names);
+        let m = messages(said, &names, false);
         assert_eq!(m[0], "broken.nss(1): ERROR: UNDEFINED IDENTIFIER (Nope) [<0ms]");
         assert_eq!(m[1], "inc.nss(3): ERROR: PARSING VARIABLE LIST");
         assert_eq!(m[2], "");
         // nwnsc's: the script named, then its errors.
         let said = "Compiling: user.nss\ninc.nss(3): Error: NSC1040: Syntax error\nCompiling: \
                     fine.nss\n";
-        let m = messages(said, &names);
+        let m = messages(said, &names, true);
         assert_eq!(m[1], "inc.nss(3): Error: NSC1040: Syntax error");
         assert_eq!((m[0].as_str(), m[2].as_str()), ("", ""));
         // The character before the file's name may be longer than a byte
         // (a resref's byte above 0x7F, a typographic quote): the line is
         // cut after it, not inside it.
-        let m = messages("src/\u{bf}aba.nss(4): ERROR: x\n", &["\u{bf}aba".to_string()]);
+        let m = messages("src/\u{bf}aba.nss(4): ERROR: x\n", &["\u{bf}aba".to_string()], false);
         assert_eq!(m[0], "aba.nss(4): ERROR: x");
-        let m = messages("\u{201c}user.nss(4)\u{201d}: ERROR: x\n", &names);
+        let m = messages("\u{201c}user.nss(4)\u{201d}: ERROR: x\n", &names, false);
         assert_eq!(m[1], "user.nss(4)\u{201d}: ERROR: x");
     }
 
