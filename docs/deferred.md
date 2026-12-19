@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:11:42Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:25:33Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -529,6 +529,10 @@ Nothing open.
     the armorer, inn, local-Z particles, unmarked surfaces, ordinary and
     see-through shadows and the unmarked soft-particle comparison. The
     marked program tests and high shadows still need separate checks.
+  - The [stock scene checks](findings.md#stock-scenes-at-entry-and-after-a-turn)
+    now use the measured camera too, including heads, upright particles
+    and the two far sky views. The earlier fit remains a negative control
+    for the reference scenes.
   - The original survey counted 138 tests in 28 files including indirect
     calls, plus the independent close views in `heads.rs`, `upright.rs`,
     `batch8d.rs`, `batch10.rs` and `part_textures.rs`. Some tests use
@@ -541,8 +545,7 @@ Nothing open.
     to fit). Some 22 need the client (`animated_objects.rs` 10,
     `transition_outlines.rs` 10 (the pointer's places),
     `batch7_fountain_phase`, and some of `batch4.rs`'s shots): a batch of
-    their own after the rest (the owner's Q6 A, 2026-12-12). Of the kept
-    folders, which are still there was not looked at.
+    their own after the rest (the owner's Q6 A, 2026-12-12).
   - Size: days of looking, estimated; a test or two at a time, the judge and
     Moonglow's picture of a test changing together.
 

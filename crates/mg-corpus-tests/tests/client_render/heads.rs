@@ -116,7 +116,7 @@ fn moonglow(gpu: &Gpu, game: &GameData, are: &Gff, git: &Gff, size: (u32, u32)) 
     let area_scene = mg_area::AreaScene::new(gpu, game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let camera = fitted_camera(Vec3::new(20.0, 20.0, 0.0), 48.0, 1.4, 2.6, 82.0);
+    let camera = client_view(Vec3::new(20.0, 20.0, 0.0), FACING, (3.0, 80.0));
     let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
     r.render_image(gpu, &game.resman, &scene, &camera, size.0, size.1)
 }

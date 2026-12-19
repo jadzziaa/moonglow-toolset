@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **[Stock scenes at entry and after a turn](findings.md#stock-scenes-at-entry-and-after-a-turn).** Used the same client captures to check the measured camera against the old fit. The camera edits reproduced all 88 pictures from the trial. A further check of the rural field restored the missing grass and armoire in that test and covered the close view too. The reference scenes reject the earlier camera. The sky viewed at a low angle has a larger color error even though the ground lines up better.
+
 * Redrew seven client comparisons with the measured entry and scripted cameras. All 63 full comparisons improved. Recorded the Lighten edge exception and kept the existing limits in [Findings](findings.md#the-measured-view-on-the-earlier-pictures).
 
 * Integrated repeated [conversation merges](manual/03-modules.md#merging-in-git). [Deferred](deferred.md) records the cases where the driver still needs a human choice.

@@ -136,7 +136,7 @@ fn moonglow(
     let area_scene = mg_area::AreaScene::new(gpu, game, &model);
     let view = mg_area::View { fog: false, ..mg_area::View::of(&model) };
     let mut scene = area_scene.scene(&model, &view);
-    let camera = camera_facing(Vec3::new(20.0, 20.0, 0.0), facing, 48.0, 1.25, 5.4, 80.0);
+    let camera = client_view(Vec3::new(20.0, 20.0, 0.0), facing, (6.0, 80.0));
     let mut sims = HashMap::new();
     scene.particles = area_scene.particles(&model, &view, &mut sims, 0.0, camera.view());
     let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 4);

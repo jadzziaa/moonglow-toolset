@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:11:42Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:25:33Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -871,6 +871,56 @@ the last eight rows where a particle meets the floor, the mean error with
 the fade went from 2.2 to 1.7 for Normal, stayed at 0.3 for Punch-Through
 and rose from 3.0 to 4.2 for Lighten. Without the fade, Lighten gave
 10.2 with either camera.
+
+#### Stock scenes at entry and after a turn
+
+On the same day we recorded each of these client views once and used
+it for both redraws. A command issued at entry left the initial camera
+in place. A delayed one set the view to the distance and pitch in the
+script. The test character's focus was 1.25 m above its feet.
+
+| Client test | Drawings | Earlier fit | Measured view |
+|---|---:|---:|---:|
+| `reference_scenes_match_the_client` | 4 | 5.05–5.91 | 0.29–0.34 |
+| `creatures_look` | 2 | 8.47 | 0.52 |
+| `items_look` | 2 | 50.57 | 4.18 |
+| `heads_look` | 5 | 18.33–18.49 | 1.16–1.25 |
+| `upright_particles_look` | 5 | 5.11–5.88 | 0.17–0.28 |
+| `panels_look` | 2 | 0.06 | 0.04 |
+| `placeables_look` | 2 | 8.39 | 3.49 |
+| `cutouts_look` | 2 | 7.45 | 0.28 |
+| `visual_transforms_look` | 2 | 8.60 | 3.65 |
+| `area_env_map_look` | 8 | 11.71–15.74 | 10.85–12.09 |
+| `grass_and_sky_look` | 2 | 14.71 | 6.24 |
+| `grass_overrides_look` | 2 | 17.72–18.72 | 11.30–12.53 |
+| `area_lighting_look` | 6 | 2.50–11.42 | 0.83–11.18 |
+| `shrine_pool_look` | 2 | 8.64–8.65 | 3.75–3.76 |
+| `sky_under_the_game_s_farthest_camera_look` | 4 | 5.49–8.45 | 0.23–6.30 |
+
+All 50 central errors decreased. Both reference scenes still pass the
+same color limits, and each now has to beat a redraw with the old fit.
+The two heads with models are still distinct (their difference went
+from 1.69 to 1.68). The upright particles still face the viewer, with
+the plain one now 103 to 104 pixels wide in place of 102. The narrower
+field of view culled two of the panel scene's 57 meshes. The separate
+`particles_look` capture has no Moonglow comparison by default.
+
+The table isolates the camera. Looking at the grass pictures also
+showed a separate fault in `grass_and_sky_look`. Its redraw omitted
+the grass and the armoire the script creates. With those restored the
+error at entry went from 14.71 to 10.67 with Shaders off and 11.88
+with them on. With `MG_CLOSE=1` (3 m, 80 degrees) it went from 67.21
+to 8.23 and 7.76. We checked both sets of pictures and added a check
+that the scene actually contains grass.
+
+The sky test also measures the ground and sky separately. The best
+ground matches with the measured field of view landed at exactly the
+two scripted views, so the test can now use those settings directly.
+At 25 m and 1 degree the ground error fell from 8.53 to 0.22 and the
+sky error from 0.34 to 0.27. At 25 m and 60 degrees the ground error
+fell from 8.87 to 1.99, but the sky error **rose from 7.91 to 9.15**
+over 221,566 pixels. Both shader settings gave the same sky readings.
+The two extra views at 150 m have no client equivalent.
 
 ### Point lights
 
