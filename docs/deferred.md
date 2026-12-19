@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:39:36Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:40:45Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -76,31 +76,20 @@ Size: S (an hour or two), M (a day or so), L (several days).
 
 ## nasher projects
 
-- **`mg merge-gff`: a conversation's lines deleted, moved or renumbered
-  on one side** (the [manual](manual/03-modules.md#merging-in-git) has
-  the rules). Lines both sides added are both kept, theirs numbered after
-  ours (`mg_module::merge`, 2026-11-26), and a conflict writes the
-  edits for `mg apply` beside the file. But a side that deleted a line
-  (which renumbers every line after it), moved one under another line,
-  or has its lines in another order is told apart (fewer lines, a link
-  that owned its line gone, a line of the base found at another number
-  by `Renumbering::by_lines`) and, with a side that changed lines too,
-  is one conflict of all the lines (`/(lines)`), one side's whole.
-  A second merge can hit this conflict even when both sides only added
-  lines. It depends on which side kept the base's numbers in the first
-  merge. A rebase can hit it on the second commit too. Matching by
-  owner, whole text and speaker could recover some cases. In 3,424
-  nonempty conversations in the installed campaigns, modules and haks,
-  225 had siblings with the same key. In 1,659 the stored word count
-  differed from the count of embedded words. Renumbering can set it to
-  zero when all the text is in the talk table. A match must preserve
-  those counts or leave a conflict. What the guard can't tell from an
-  edit: the last line of a list deleted and another added under the same
-  line at the same place, taken for that line changed (nothing in the
-  file says otherwise), and coincidences like it. (M) (beyond what was
-  asked: the work of 2026-11-26 was the lines both sides added and the
-  conflict file; deletion was kept filed) (The Domains of Dread's builder
-  proposal, C9)
+- **Conversation lines with no reliable match.** Repeated merges now
+  match [renumbered lines](manual/03-modules.md#merging-in-git) by
+  owning parent, complete text and speaker. When both sides change
+  lines, an ambiguous match, a deletion or a moved branch can still
+  require taking one set of lines and links together. A line replaced
+  in place can look exactly like an edit. A talk-table conversation can
+  have a word count that the embedded text alone cannot explain. The
+  driver declines to realign those files. A replay of one copy each of
+  3,424 stock conversations found 225 with matching siblings and 1,659
+  with a different stored count. (M, matching these cases automatically
+  risks applying scripts, conditions or translations to the wrong line
+  or overwriting an unexplained word count. A stable identity or an
+  authoritative source for that count would change the decision.)
+
 - **Opening a hak from its source, as the module is opened from its
   project** (GitHub issue 60, 2026-12-03). The hak editor opens the
   packed `.hak`, and a linked hak's Save updates its source after it

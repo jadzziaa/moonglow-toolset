@@ -2,6 +2,12 @@
 
 ## 2026-12-19
 
+* Integrated repeated [conversation merges](manual/03-modules.md#merging-in-git). [Deferred](deferred.md) records the cases where the driver still needs a human choice.
+
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a translation on the wrong reply after a move between branches left the link numbers unchanged. Repeated replies already under different parents can still be translated separately.
+
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a script, condition or link on the wrong reply after a greeting changed or two replies looked alike. The driver checks line identity even when both copies have the same number of lines. Simple text-only edits still merge by language.
+
 * Integrated keyboard [tab menus](manual/02-main-window.md#tabs-and-windows) and the Viewer commands on placed objects. Retired the unused dock menu patch. Both rows leave [deferred](deferred.md).
 
 * Integrated GPU slot inheritance and automatic [walker evidence](deferred.md) with a local change indicator. [Locks](locks.md) now covers a forced exit of the parent on Windows.
@@ -57,6 +63,8 @@
 * **Added** [Tab Menu](manual/02-main-window.md#tabs-and-windows) to View and the Command Palette. Ctrl+Shift+F10 opens the current editor's tab menu. Shift+F10 or Menu on a tab title opens that tab's menu.
 
 ## 2026-12-18
+
+* **Fixed** [repeated conversation merges and rebases](manual/03-modules.md#merging-in-git). When every original line still matches under its parent, [mg merge-gff](manual/11-command-line.md) can keep both builders' additions despite different line numbers. Ambiguous matches still require a choice of one side's lines.
 
 * **Updated** the README and [plugin API headings](manual/17-plugin-api.md#what-the-api-does-not-have) and the chapter descriptions. Existing bookmarks still work. The [shortcut for Wrap Lines](manual/07-scripts.md) remains a user setting, as decided on December 12.
 
