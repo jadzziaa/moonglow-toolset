@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:02:21Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -954,14 +954,6 @@ contribution itself states as not done or not checked.
   - **The 2DA editor's faults with fixes:** the 2DA editor is another
     package's this round; its faults offer no fix yet. Waits on that
     work. (S)
-  - **The type file was not tried in an editor:** it loads as Luau, and
-    tests hold it to have every name and the reference's parameters
-    (`the_type_file_has_the_whole_api`, `the_reference_says_what_the_code_has`),
-    but it was not checked with the Luau language server: neither
-    `luau-lsp` nor `luau-analyze` is on the development machine, and the
-    Luau that mlua builds in has no type checker (no `Analysis`). Waits on
-    a download of `luau-lsp` (or `luau-analyze`), the owner's to allow.
-    (S)
   - **External programs** as plugins (a protocol over standard input and
     output, for Python or Nim): designed (the
     [proposal](plugin-proposal.md#external-programs-the-design-2026-11-01):

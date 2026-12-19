@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:02:21Z }
 ---
 
 # Writing plugins
@@ -1644,8 +1644,9 @@ Luau can check types. An editor with the
 completes `ctx.` and flags a misspelled call. Moonglow's source has the
 types of the API in
 [`docs/plugins/types/moonglow.luau`](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins/types).
-Copy that file next to your plugins. Then point the alias `moonglow` at
-it in a `.luaurc` file in or above the plugin's folder:
+Put `moonglow.luau` in a folder named `types`. Beside `types`, make a
+file named `.luaurc` with the alias below. Put your plugin in this
+folder or a subfolder.
 
 ```json
 { "aliases": { "moonglow": "./types/moonglow" } }
@@ -1658,7 +1659,7 @@ Moonglow never reads that file. It only tells the editor what
 local mg = require("@moonglow")
 
 mg.command("count", function(ctx: mg.Context)
-    …
+    ctx.log:info("Count the resources")
 end)
 ```
 

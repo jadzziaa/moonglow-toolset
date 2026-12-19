@@ -1026,6 +1026,42 @@ fn type_block<'a>(types: &'a str, name: &str) -> &'a str {
     &types[start..end]
 }
 
+/// Try the alias from the manual with Luau's type checker. The bad call
+/// matters too: if the module were just `any`, both calls would pass.
+#[test]
+#[ignore = "needs luau-analyze on PATH"]
+fn the_editor_checks_calls_through_the_moonglow_alias() {
+    let dir = mg_testkit::scratch_dir("plugin-type-check");
+    std::fs::create_dir(dir.join("types")).unwrap();
+    std::fs::copy(docs().join("plugins/types/moonglow.luau"), dir.join("types/moonglow.luau"))
+        .unwrap();
+    let manual = std::fs::read_to_string(docs().join("manual/16-writing-plugins.md")).unwrap();
+    let alias = manual.lines().find(|line| line.starts_with(r#"{ "aliases":"#)).unwrap();
+    std::fs::write(dir.join(".luaurc"), alias).unwrap();
+    let script = r#"--!strict
+local mg = require("@moonglow")
+mg.command("count", function(ctx: mg.Context)
+    local n: mg.Value = mg.int(7)
+    ctx.log:info(tostring(n.value))
+end)
+"#;
+    let check = |source: &str| {
+        std::fs::write(dir.join("main.luau"), source).unwrap();
+        let out = std::process::Command::new("luau-analyze")
+            .current_dir(&dir)
+            .args(["types/moonglow.luau", "main.luau"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), text)
+    };
+    let (ok, message) = check(script);
+    assert!(ok, "{message}");
+    let (ok, message) = check(&script.replace(":info", ":ifno"));
+    assert!(!ok && message.contains("ifno"), "{message}");
+}
+
 /// The editor's type file is Luau that loads, and has every name too.
 #[test]
 fn the_type_file_has_the_whole_api() {

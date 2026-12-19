@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-19
+
+* **Checked** [the plugin types](manual/16-writing-plugins.md#types-in-your-editor) with Luau 0.750 and [luau-lsp 1.71.0](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.71.0). The server offered 16 members of `ctx`, flagged a misspelled method and cleared the error after the correction. Run the test with `cargo test -p mg-plugin --test plugins the_editor_checks_calls -- --ignored` with `luau-analyze` on the path.
+
 ## 2026-12-18
 
 * **Updated** the README and [plugin API headings](manual/17-plugin-api.md#what-the-api-does-not-have) and the chapter descriptions. Existing bookmarks still work. The [shortcut for Wrap Lines](manual/07-scripts.md) remains a user setting, as decided on December 12.
