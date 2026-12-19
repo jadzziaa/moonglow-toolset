@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Recorded the Linux screen reader checks in [Deferred work](deferred.md). Orca read controls in the native test window and in a locally built Flatpak on both Wayland and XWayland.
+
 * Checked the draw order in the Prelude and Chapter 1 with both
   shader settings. Moved the [renderer comparison](deferred.md) to
   the settled list.

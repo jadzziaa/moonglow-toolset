@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:43:51Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:11:10Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -739,26 +739,21 @@ contribution itself states as not done or not checked.
   `mg-ui`" to "`mg` builds the GPU stack by default", "the preview is not
   the game" and `layout`'s `overlaps` to "Where the preview is known to
   differ from the game"):
-  - *AccessKit on newer Linux desktops, not yet read there*: eframe
-    0.37 (2026-11-26) brings `accesskit_winit` 0.34 and `accesskit_unix`
-    0.24.1, which watches the session bus's `org.a11y.Status.IsEnabled`
-    (at-spi2-core 2.62's), so the tree is offered where 0.36's waited
-    for `ScreenReaderEnabled` forever. Every input of the suite is named
-    (`mg_uikit::FieldLabels`, kittest 0.37's check over the UI tests).
-    What is left: a desktop agent's or Orca's reading of the running
-    window on the owner's desktop, which a session here doesn't start
-    (Moonglow is never run on the desktop by it). (S, waits on the
-    owner's run on the desktop)
-  - *AccessKit was checked on Linux only*: the GUI checks for Windows
-    (`x86_64-pc-windows-gnu`) and eframe's AccessKit for macOS
-    (`aarch64-apple-darwin`); CI builds them, and no one has read the
-    tree with a screen reader on any of the three, nor in the Flatpak
-    (`--talk-name=org.a11y.Bus`, from reading `accesskit_unix`). Its
-    cost with an assistive program connected, `FRAME_ACCESSKIT=1` in
-    `frame_perf` on the campaign's 117 views: 0.86 ms a frame on
-    average without the tree, 0.97 with it, the most 0.55 ms more (a
-    long script, 0.73 to 1.28); none over the budget. Without one,
-    nothing. (S, waits on a screen reader's user)
+  - *Screen readers on the owner's desktop, Windows and macOS.* On
+    December 19 Orca 51.2 read a running Moonglow window on Linux with
+    AT-SPI 2.62.2. Both the native test and the same test in a local
+    Flatpak worked on Wayland and XWayland. In all four runs Orca read
+    the Module Properties tab, the name and state of Snap to Grid and
+    the Quick Open field. Speech Dispatcher and eSpeak NG produced
+    audio in each run. The test used a private KWin session and a
+    recording sink. A screen reader user still needs to try it on
+    their desktop. Windows and macOS still need a reading too. (S)
+  - *Cost already checked.* With `FRAME_ACCESSKIT=1` in `frame_perf`
+    across the campaign's 117 views, the mean rose from 0.86 to 0.97
+    ms per frame. The largest increase was 0.55 ms in a long script.
+    All views stayed within budget. On Linux the tree is available
+    when the accessibility bus sets `org.a11y.Status.IsEnabled`.
+    The UI tests check input names through `mg_uikit::FieldLabels`.
 - **A scroll bar's end button held, the owner's call.** The client
   scrolls each frame it sees the button down. At a height of 300, text
   and groups both moved two pixels down or three up per frame. At 10
