@@ -212,10 +212,7 @@ strip = "debuginfo"
 # minimized. See vendor/eframe/MOONGLOW.md for the tests and removal rule.
 eframe = { path = "vendor/eframe" }
 winit = { path = "vendor/winit" }
-# egui_dock 0.22.0 with five additions for the editor area (the main
-# surface's tab bars without the leaf buttons, the windows' with them, a
-# call for the tab being dragged, a window's bar buttons painted by the
-# application, room at a window's bar's end and its least width, and its
-# collapse arrow first in the keys' order): `vendor/egui_dock/MOONGLOW.md`
-# says what changed, why and when to drop it.
+# egui_dock 0.22.0 with nine additions for editor surfaces, title bars,
+# tab dragging and desktop windows. See vendor/egui_dock/MOONGLOW.md
+# for the changes and when to drop them.
 egui_dock = { path = "vendor/egui_dock" }

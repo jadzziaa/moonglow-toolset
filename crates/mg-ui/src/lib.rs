@@ -1849,7 +1849,8 @@ pub struct Moonglow {
     /// whether its window is maximized (the dock is out of reach while
     /// its tabs are drawn: their double click and their menu's Maximize
     /// or Restore read this).
-    pub(crate) window_tabs_maximized: HashMap<Tab, bool>,
+    pub(crate) window_tabs: HashMap<Tab, tabs::WindowTab>,
+    pub(crate) tab_menu: tabs::TabMenu,
     /// Each tab's look this frame (its icon, name, modified dot and title
     /// laid out: `tabs::prepare`, before the dock is drawn).
     pub(crate) doc_tabs: HashMap<Tab, tabs::Look>,
@@ -2369,7 +2370,8 @@ impl Moonglow {
             first_run_cards: false,
             tab_places: HashMap::new(),
             panes_tabs: Vec::new(),
-            window_tabs_maximized: HashMap::new(),
+            window_tabs: HashMap::new(),
+            tab_menu: Default::default(),
             doc_tabs: HashMap::new(),
             look_cache: tabs::LookCache::default(),
             fronts: Default::default(),
@@ -2954,11 +2956,14 @@ impl Moonglow {
                 .cloned()
                 .collect();
             self.panes_tabs = self.dock.iter_leaves().map(|(_, l)| l.tabs.clone()).collect();
-            self.window_tabs_maximized = (self.dock.iter_leaves())
+            self.window_tabs = (self.dock.iter_leaves())
                 .filter(|(p, _)| !p.surface.is_main())
                 .flat_map(|(p, l)| {
-                    let maximized = self.surface_maximized(p.surface);
-                    l.tabs.iter().map(move |t| (t.clone(), maximized))
+                    let window = tabs::WindowTab {
+                        maximized: self.surface_maximized(p.surface),
+                        alone: self.dock[p.surface].num_tabs() == 1,
+                    };
+                    l.tabs.iter().map(move |t| (t.clone(), window))
                 })
                 .collect();
             self.docked_instance_tabs = (self.dock.iter_all_tabs())
@@ -2998,6 +3003,7 @@ impl Moonglow {
                 // have no arrow and no close all, and room at their right
                 // end for Split Editor; the windows' keep both.)
                 DockArea::new(&mut dock)
+                    .tab_context_menus(false)
                     .style(mg_uikit::dock::doc_tabs_style(ui))
                     // (A floating window's bars in `title-bar`, a step
                     // above its body; the docked ones keep `bar`.)
@@ -3015,6 +3021,7 @@ impl Moonglow {
                     .show_inside(ui, &mut viewer);
             }
             self.dock = dock;
+            self.detach_from_menu();
             // (A 2DA grid given the keys this frame: its tab's pane takes the
             // focus, its editor the active one, M4's U16.)
             if let Some(tab) = self.focus_asked_tab.take()
@@ -4955,7 +4962,7 @@ impl Moonglow {
 
     /// Whether floating `surface` is maximized (known by its first leaf tab).
     /// Not while the dock's tabs are drawn, the dock being empty then:
-    /// [`Moonglow::window_tabs_maximized`].
+    /// [`Moonglow::window_tabs`].
     pub(crate) fn surface_maximized(&self, surface: egui_dock::SurfaceIndex) -> bool {
         !surface.is_main()
             && (self.dock.iter_leaves())
@@ -5166,7 +5173,11 @@ impl Moonglow {
         if self.options.as_ref().is_some_and(|o| o.recording.is_some()) {
             return;
         }
-        commands::keys_pressed(self, ui);
+        let title = self.menu_title(ui.ctx());
+        commands::keys_pressed(self, ui, title.is_some());
+        if let Some(tab) = title {
+            self.focused_tab_menu(ui.ctx(), tab);
+        }
     }
 
     /// The log's lines (in the Bottom Dock, under its tab bar:

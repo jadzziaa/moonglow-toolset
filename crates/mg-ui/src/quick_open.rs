@@ -1296,6 +1296,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::ReopenTab
         | Id::MaximizeWindow
         | Id::SplitEditor
+        | Id::TabMenu
         | Id::NextPane
         | Id::PreviousPane
         | Id::ClearLog

@@ -627,6 +627,7 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         app.outliner.cursor_moved = true;
     }
     let mut keys = tree::ContentKeys {
+        viewer_found: app.viewer_found(),
         cursor: app.outliner.cursor,
         moved: std::mem::take(&mut app.outliner.cursor_moved),
         menu: Some(outliner_keys),

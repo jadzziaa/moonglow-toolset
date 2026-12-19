@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:37:54Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:39:36Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -621,17 +621,6 @@ Nothing open.
   on a dark card is left to the owner, who ruled on the gallery's rims.
   What else a builder who uses it finds wanting waits on that builder.
   (S) (a senior builder's review, October 2026)
-- **The document tabs' menu by the keyboard:** Tab and Shift+Tab reach
-  document titles. Enter and Space bring a focused tab to the front.
-  Only a right click opens its menu. Shift+F10 and the Menu key could
-  open it on a focused tab. A command from inside the editor would also
-  reach it where Tab indents. Escape should return to the same field
-  without losing an edit, even in a desktop window. (S, beyond the
-  keyboard menus of 2026-12-12. A new command and its key need a decision.)
-- **Open in Moonglow Viewer on a placed object's row of the module
-  tree:** the area view's menu of the same object has it, and the
-  tree's row and the Outliner's have not. (S, beyond what was asked: a
-  new row; the context menu rework of 2026-12-08)
 - **Desktop windows on physical monitors** (GitHub issue 46).
   [Move to Desktop Window](manual/02-main-window.md#moving-an-editor-to-another-monitor)
   lets a builder move an editor or group by the system title bar.

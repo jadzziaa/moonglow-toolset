@@ -225,10 +225,12 @@ fn the_last_area_keeps_its_target_and_leaves_a_placeholder_until_return() {
     .unwrap();
 }
 
-/// Real child frames with independently controlled input. Root frames
-/// deliberately have no keyboard events.
+/// Real child frames with input independent of the main window.
 #[derive(Default)]
 struct Child {
+    minimized: bool,
+    popup: bool,
+    focused: Option<egui::Id>,
     focus: Option<egui::Id>,
     grid: Option<u32>,
     events: Vec<egui::Event>,
@@ -278,7 +280,11 @@ fn controlled() -> (Context, std::rc::Rc<std::cell::RefCell<Child>>) {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100., 800.))),
             ..Default::default()
         };
-        let mut viewport = egui::ViewportInfo { focused: Some(!c.away), ..Default::default() };
+        let mut viewport = egui::ViewportInfo {
+            focused: Some(!c.away),
+            minimized: Some(c.minimized),
+            ..Default::default()
+        };
         if std::mem::take(&mut c.close) {
             viewport.events.push(egui::ViewportEvent::Close);
         }
@@ -291,6 +297,8 @@ fn controlled() -> (Context, std::rc::Rc<std::cell::RefCell<Child>>) {
                 mg_ui::table_view::take_keys(ctx, grid);
             }
             (view.viewport_ui_cb)(ui);
+            c.popup = egui::Popup::is_any_open(ctx);
+            c.focused = ctx.memory(|m| m.focused());
         })
         .textures_delta
         .clear();
@@ -582,6 +590,7 @@ fn an_exit_question_can_be_canceled_if_the_main_window_stays_minimized() {
 /// paint), and the Paste is the first event of the one after.
 #[derive(Default)]
 struct MainWindow {
+    restored: Option<ViewportId>,
     clipboard: Option<&'static str>,
     hidden: bool,
     focused: bool,
@@ -629,10 +638,17 @@ impl MainWindow {
                 }
             }
         }
+        self.restored = None;
         for (id, window) in out.viewport_output {
             if id == ViewportId::ROOT {
                 self.queued.extend(window.commands);
             } else {
+                // The outermost viewport receives the commands for its children too.
+                if window.commands.contains(&Cmd::Minimized(false))
+                    && window.commands.contains(&Cmd::Focus)
+                {
+                    self.restored = Some(id);
+                }
                 // (eframe never answers it there.)
                 assert!(!window.commands.contains(&Cmd::RequestPaste));
             }
@@ -830,5 +846,53 @@ fn a_desktop_paste_is_dropped_under_a_project_question() {
         }
         assert_eq!(app.references.input, "");
         assert_eq!(in_script(app, key, "zz1"), 0);
+    });
+}
+
+#[test]
+fn tab_menu_in_a_desktop_window_returns_to_its_field() {
+    with_paste_windows("desktop-tab-menu", |app, ctx, c, main, key| {
+        let original = c.borrow().focused;
+        assert!(original.is_some());
+        c.borrow_mut().key(egui::Key::F10, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        assert!(c.borrow().popup);
+        assert_ne!(c.borrow().focused, original);
+        assert!(!egui::Popup::is_any_open(ctx));
+        c.borrow_mut().key(egui::Key::Escape, egui::Modifiers::NONE);
+        main.step(app, ctx);
+        main.step(app, ctx);
+        assert!(!c.borrow().popup);
+        assert_eq!(c.borrow().focused, original);
+        c.borrow_mut().events.push(egui::Event::Text("still here".into()));
+        main.step(app, ctx);
+        assert_eq!(app.references.input, "still here");
+        assert_eq!(in_script(app, key, "still here"), 0);
+    });
+}
+
+#[test]
+fn tab_menu_from_the_main_window_restores_the_minimized_host() {
+    with_paste_windows("desktop-tab-menu-restore", |app, ctx, c, main, _| {
+        assert_eq!(app.front_tab(), Some(Tab::References));
+        c.borrow_mut().away = true;
+        c.borrow_mut().minimized = true;
+        main.focused = true;
+        main.step(app, ctx);
+        assert!(main.restored.is_none());
+        let at = app.dock.find_tab(&Tab::References).unwrap();
+        let host = app.dock.get_window_state(at.surface).unwrap().desktop.unwrap();
+        main.events.push(egui::Event::Key {
+            key: egui::Key::F10,
+            modifiers: egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            pressed: true,
+            repeat: false,
+            physical_key: None,
+        });
+        main.step(app, ctx);
+        assert_eq!(main.restored, Some(host));
+        assert!(c.borrow().popup);
+        assert!(!egui::Popup::is_any_open(ctx));
     });
 }

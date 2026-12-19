@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Integrated keyboard [tab menus](manual/02-main-window.md#tabs-and-windows) and the Viewer commands on placed objects. Retired the unused dock menu patch. Both rows leave [deferred](deferred.md).
+
 * Integrated GPU slot inheritance and automatic [walker evidence](deferred.md) with a local change indicator. [Locks](locks.md) now covers a forced exit of the parent on Windows.
 
 * Fixed the hidden main window's close request and the redraw of a detached editor after minimizing on Wayland and XWayland. Checked text, clipboard, restore and recovery in private Linux sessions. [Deferred](deferred.md) keeps the other systems and the condition for dropping the eframe patch.
@@ -50,6 +52,9 @@
 * **Fixed** [conversation settings in Twine](manual/06-conversations.md#writing-conversations-elsewhere) (review V7). The import and export code in [Twine 2.12.1](https://github.com/klembot/twinejs/releases/tag/2.12.1) discarded the extra object in `StoryData`. After two trips through that code, a new conversation kept both scripts, both delays and the zoom setting from a comment in the story stylesheet.
 
 * **Checked** [the plugin types](manual/16-writing-plugins.md#types-in-your-editor) with Luau 0.750 and [luau-lsp 1.71.0](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.71.0). The server offered 16 members of `ctx`, flagged a misspelled method and cleared the error after the correction. Run the test with `cargo test -p mg-plugin --test plugins the_editor_checks_calls -- --ignored` with `luau-analyze` on the path.
+
+* **Added** [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) to a placed creature, door, item, or placeable in the module tree and Outliner.
+* **Added** [Tab Menu](manual/02-main-window.md#tabs-and-windows) to View and the Command Palette. Ctrl+Shift+F10 opens the current editor's tab menu. Shift+F10 or Menu on a tab title opens that tab's menu.
 
 ## 2026-12-18
 

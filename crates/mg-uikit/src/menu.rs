@@ -108,7 +108,9 @@ pub fn context_menu<R>(
 /// yet to take the keyboard.
 #[derive(Clone, Copy)]
 struct Keyed {
+    pass: u64,
     at: egui::Pos2,
+    owner: egui::Id,
     back: Option<egui::Id>,
     first: bool,
     /// The menu's layer, once shown.
@@ -116,6 +118,15 @@ struct Keyed {
     /// Closed: the keyboard to go back next frame (egui takes it from
     /// what has it at an Escape, after this frame's request).
     give_back: bool,
+}
+
+impl Keyed {
+    // A document can move while its menu is open. The title's widget id
+    // names a slot that may now belong to another document. Only follow
+    // the owner when it had focus, leaving an editor or field its own id.
+    fn return_to(self, response: &Response) -> Option<egui::Id> {
+        self.back.map(|id| if id == self.owner { response.id } else { id })
+    }
 }
 
 /// [`context_menu`], opened also where `keyed` (the context menu's key
@@ -153,8 +164,18 @@ pub fn context_menu_id<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let keyed = response.has_focus() && response.ctx.input_mut(take_menu_key);
+    context_menu_id_at(response, id, keyed.then(|| response.rect.left_bottom()), add)
+}
+
+/// [`context_menu_keyed_at`] with a popup id of its own, for a widget
+/// whose id names a position rather than the document it holds.
+pub fn context_menu_id_at<R>(
+    response: &Response,
+    id: egui::Id,
+    at: Option<egui::Pos2>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
     let popup = egui::Popup::context_menu(response).id(id);
-    let at = keyed.then(|| response.rect.left_bottom());
     keyed_menu(popup, response, response.secondary_clicked(), at, add)
 }
 
@@ -172,19 +193,31 @@ pub fn keyed_menu<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let ctx = response.ctx.clone();
-    let state_id = response.id.with("mg-uikit-menu-keyed");
-    let mut state = ctx.data(|d| d.get_temp::<Keyed>(state_id));
+    let state_id = popup.get_id().with("mg-uikit-menu-keyed");
+    // A closed tab can leave its widget id to a later occupant. Never
+    // give focus back on behalf of a menu no longer drawn.
+    let pass = ctx.cumulative_pass_nr();
+    let mut state =
+        ctx.data(|d| d.get_temp::<Keyed>(state_id)).filter(|s| pass.saturating_sub(s.pass) <= 1);
     // (Closed by Escape the frame before: egui takes the keyboard from
     // what has it at an Escape, after that frame's request.)
     if let Some(s) = state.filter(|s| s.give_back) {
-        if let Some(back) = s.back {
+        if let Some(back) = s.return_to(response) {
             ctx.memory_mut(|m| m.request_focus(back));
         }
         state = None;
     }
     if let Some(at) = keyed {
         let back = ctx.memory(|m| m.focused());
-        state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
+        state = Some(Keyed {
+            pass,
+            at,
+            owner: response.id,
+            back,
+            first: true,
+            layer: None,
+            give_back: false,
+        });
         popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
     } else if secondary {
         state = None;
@@ -196,7 +229,7 @@ pub fn keyed_menu<R>(
         if let Some(s) = state.filter(|s| s.layer.is_some()) {
             let focused = ctx.memory(|m| m.focused());
             let layer_of = |id| ctx.viewport(|v| v.prev_pass.widgets.order(id).map(|(l, _)| l));
-            if let Some(back) = s.back
+            if let Some(back) = s.return_to(response)
                 // (Left in the menu or its submenus: popups, of the
                 // foreground.)
                 && focused.is_none_or(|id| {
@@ -244,7 +277,7 @@ pub fn keyed_menu<R>(
     }
     match state {
         Some(s) => ctx.data_mut(|d| {
-            d.insert_temp(state_id, s);
+            d.insert_temp(state_id, Keyed { pass, ..s });
         }),
         None => ctx.data_mut(|d| {
             d.remove::<Keyed>(state_id);

@@ -23770,6 +23770,7 @@ fn context_menu_gallery() {
     let git_key = ResKey::new(area, ResType::GIT);
     let mut git = m.gff(&git_key).unwrap().unwrap();
     let mut placeable = place(ResType::UTP, "plc_chest1", [8.0, 8.0]);
+    placeable.set("Tag", mg_gff::Value::String(b"GalleryChest".to_vec()));
     placeable.set("Static", mg_gff::Value::Byte(0));
     git.root.set("Placeable List", mg_gff::Value::List(vec![placeable]));
     let door = place(ResType::UTD, "nw_door_normal", [20.0, 8.0]);
@@ -23920,6 +23921,24 @@ fn context_menu_gallery() {
         gallery_right_click(&mut h, tab.center());
         gallery_shot(&mut h, &dir, "tab");
     });
+    menu!(h, "tab-key", {
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F10);
+        h.run_steps(4);
+        gallery_shot(&mut h, &dir, "tab-key");
+    });
+
+    // Advertise a Viewer for the two row menus without running it.
+    let old = h.state().settings.moonglow_viewer.clone();
+    h.state_mut().settings.moonglow_viewer = Some(std::env::current_exe().unwrap());
+    h.state_mut().find_viewer();
+    unfold_left_dock(&mut h);
+    menu!(h, "viewer-outliner", {
+        select(&mut h, vec![(ObjectKind::Placeable, 0)]);
+        h.run_steps(15);
+        let row = h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("GalleryChest").rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "viewer-outliner");
+    });
 
     // The module tree.
     unfold_left_dock(&mut h);
@@ -23983,6 +24002,16 @@ fn context_menu_gallery() {
         gallery_right_click(&mut h, row.center());
         gallery_shot(&mut h, &dir, "tree-placed-object");
     });
+    menu!(h, "viewer-tree", {
+        h.state_mut().settings.tree_tags = true;
+        h.get_by_label("Module Tree Rows").get_by_label("Placeables (1)").click();
+        h.run_steps(20);
+        let row = h.get_by_label("Module Tree Rows").get_by_label_contains("GalleryChest").rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "viewer-tree");
+    });
+    h.state_mut().settings.moonglow_viewer = old;
+    h.state_mut().find_viewer();
 
     // The palette.
     {
