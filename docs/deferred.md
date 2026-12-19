@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:30:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:36:30Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -698,13 +698,21 @@ Nothing open.
 
 ## Remappable keys
 
-- **Shift+Insert on other desktops.** On Linux under XWayland, the
-  running script editor passed Ctrl+Insert, Shift+Delete, Shift+Insert
-  and Ctrl+V in the main window and in a desktop window, even with the
-  main window minimized. The test caught a missing clipboard reply in
-  desktop windows. Shift+F10 and Enter now paste into a field there too.
-  Repeat on native Wayland, Windows and macOS. (S, Sacha's report on
-  2.5.4. Waits on these systems and Sacha's check.)
+- **Shift+Insert, restore and close on Windows and macOS.** Check the
+  main window and a separate editor, then minimize the main window,
+  minimize both, restore the editor first and repeat. Close the hidden
+  main window with unsaved work. It must ask before exiting. The private
+  Linux runs under Wayland and XWayland passed with one and two editors,
+  including Ctrl+Insert, Shift+Delete, Shift+Insert, Ctrl+V and the
+  field menu from Shift+F10. A separate editor must still receive keys
+  while the compositor withholds the main window's redraw. (S, Sacha's
+  report on 2.5.4. Waits on these systems and Sacha's check.)
+- **Drop the eframe patch after an upstream fix.** A visible editor can
+  now drive the main window's UI without presenting its hidden surface.
+  On X11 the host rechecks a minimized editor when deciding whether to
+  draw, so restoring it alone works. Keep both fixes until an upstream
+  version passes the cases in
+  [the upgrade notes](../vendor/eframe/MOONGLOW.md). (S, waits on eframe.)
 
 ## NUI Creator (the review of its pull request, October 2026)
 

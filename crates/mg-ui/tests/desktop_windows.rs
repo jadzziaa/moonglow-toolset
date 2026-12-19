@@ -3,6 +3,10 @@
 //! display. MG_DESKTOP_SECONDS sets how long to leave the windows up.
 //! Set MG_DESKTOP_CHILDREN to 0, 1 or 2 to compare settled passes
 //! under the exclusive quiet lock. The harness wakes at least once a second.
+//! MG_DESKTOP_CONTINUOUS requests a redraw after every pass so the
+//! frame counts can also be compared while windows are minimized.
+//! MG_DESKTOP_TRACE logs logic and UI calls separately to check a window
+//! that stops getting redraws while another editor still has the keys.
 #[allow(dead_code, unused_imports)]
 #[path = "app/common.rs"]
 mod common;
@@ -23,6 +27,8 @@ struct Native {
     phase: u8,
     seconds: u64,
     children: u8,
+    trace: bool,
+    continuous: bool,
     frames: u64,
     settled: u64,
     work: Duration,
@@ -30,8 +36,17 @@ struct Native {
     text: String,
 }
 impl eframe::App for Native {
+    fn logic(&mut self, _: &egui::Context, _: &mut eframe::Frame) {
+        if self.trace {
+            println!("logic {} {}", self.frames, self.start.elapsed().as_millis());
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.frames += 1;
+        if self.trace {
+            println!("ui {} {}", self.frames, self.start.elapsed().as_millis());
+        }
         let ctx = ui.ctx().clone();
         let before = Instant::now();
         self.app.ui(ui);
@@ -85,6 +100,8 @@ impl eframe::App for Native {
                 );
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if self.continuous {
+            ctx.request_repaint();
         } else {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
@@ -129,6 +146,8 @@ fn main() {
                     .and_then(|s| s.parse::<u8>().ok())
                     .unwrap_or(2)
                     .min(2),
+                trace: std::env::var_os("MG_DESKTOP_TRACE").is_some(),
+                continuous: std::env::var_os("MG_DESKTOP_CONTINUOUS").is_some(),
                 frames: 0,
                 settled: 0,
                 work: Duration::ZERO,

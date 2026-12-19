@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Fixed the hidden main window's close request and the redraw of a detached editor after minimizing on Wayland and XWayland. Checked text, clipboard, restore and recovery in private Linux sessions. [Deferred](deferred.md) keeps the other systems and the condition for dropping the eframe patch.
+
 * Counted the client's frames with the swinging strips, checked both directions at the reach and replaced the earlier estimates in [animated objects](animated-objects-proposal.md#moonglows-rule-mg_renderdangly). Both questions leave [deferred](deferred.md).
 
 * Recorded [grass over translucent static meshes](findings.md#see-through-meshes-of-every-kind-go-in-one-list) from the three rural client cases and added the replay check.
