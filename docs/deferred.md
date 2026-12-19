@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:14:02Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T07:56:11Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -186,16 +186,6 @@ its number, what is out of sight left out, tiles of one model posed
 once, meshes of one model drawn as instances of one draw), the
 galleries' pictures made for 2 ms a frame and kept while in sight.
 
-- **A drag on Area Properties › Grass grows the grass again** in 13.3
-  to 13.9 ms a frame (`frame_perf`'s `grass_frames_at_144`, "grown
-  again (a drag's frame)"), two frames of 144; the backlog gave 0.7 ms
-  when the test was added (2026-10-20), and the grass has been reworked
-  since. The cause was not looked for. The test names the figure as
-  known over the budget and fails past 16 ms (`GRASS_GROWN`), so it
-  grows no more unseen. Deferred because finding the cause and bringing
-  it under the frame's 6.94 ms goes beyond what was asked (the owner's
-  ruling on review 5.16's question 15: file it and give it a budget).
-  (M, the review of 5.16.0)
 - **Phase 1 of the renderer plan: seven items dropped, one held** (the
   owner's word, 2026-11-30). Nine changes were built on the branch
   `render-p1`, which is kept whole; one, the bones a skinned draw
@@ -1307,8 +1297,16 @@ is not taken for a new gap.
 - **The 18 review questions for 5.16.0.** The owner answered
   [all 18 questions](adversarial-review-5-16.md#questions-for-the-owner).
   The changes landed on `ar516-rulings` on December 5, 2026.
-  Measuring grass regrowth during a drag in Area Properties remains
-  open under Frames.
+  The last measurement, grass regrowth during a drag in Area
+  Properties, is below the frame budget (December 19, 2026).
+  `grass_frames_at_144` times ten changes of density in a 32 by 32
+  tile field. Four alternating runs on the workbench gave medians
+  of 22.77–24.60 ms before and 3.03–3.37 ms after. Each grass card now
+  takes its tangents from the edge at its foot. Up to four threads
+  grow different variants, and the background worker skips requests
+  for grass the editor has already replaced. With Shaders on and off,
+  all 20 pictures matched outside the log. The ordinary frame budget
+  applies in place of the 16 ms exception.
 
 - **The scene is resolved once in a frame that copies the framebuffer, not
   twice** (the orchestrator's ruling, 2026-12-12; read, not a fault): the

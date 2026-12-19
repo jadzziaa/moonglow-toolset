@@ -2,6 +2,10 @@
 
 ## 2026-12-19
 
+* Area Properties now regrows the grass in the usual frame budget.
+  Removed the separate allowance and recorded the timings and picture
+  check in [Deferred](deferred.md).
+
 * Shiny water with Shaders off keeps the gray of the rippling procedure and reads the DDS opacity. [Findings](findings.md) records the new client controls and the last of the 24 static pairs. Removed that comparison from [Deferred](deferred.md).
 
 * Listed Lock Notes with the other plugin examples. The example tests check every link and the API version in the author guide. Recorded the prerequisite for the in-app index.

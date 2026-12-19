@@ -1118,8 +1118,9 @@ impl AreaScene {
         self.load_chunk_models(gpu, &models, names);
         self.keep(models);
         let growing = self.grass_for.clone();
-        for &i in &at {
-            self.tile_grass[i] = self.grow_tile(gpu, game, &area.tiles[i], &growing);
+        let changed = self.grow_tiles(gpu, game, at.iter().map(|&i| &area.tiles[i]), &growing);
+        for (&i, grass) in at.iter().zip(changed) {
+            self.tile_grass[i] = grass;
         }
         self.grown_tiles = grown(area, &self.tile_grass);
         self.grass_gen = self.grass_gen.wrapping_add(1);
@@ -1277,37 +1278,78 @@ impl AreaScene {
                 worker.reset();
             }
         }
-        self.tile_grass =
-            (area.tiles.iter()).map(|t| self.grow_tile(gpu, game, t, growing)).collect();
+        self.tile_grass = self.grow_tiles(gpu, game, area.tiles.iter(), growing);
         self.grown_tiles = grown(area, &self.tile_grass);
         self.grass_gen = self.grass_gen.wrapping_add(1);
         *self.grass_sight_cache.borrow_mut() = None;
     }
 
-    /// The grass `tile` grows of `growing`: made once for each model (and
-    /// its variant, [`crate::grass::variant`]), its walkmesh read once.
-    fn grow_tile(
+    /// Each model and variant grows once. Collect the distinct jobs in tile
+    /// order, including the misses saved as None. The walkmeshes are read
+    /// here, once per model, before any work goes to another thread.
+    fn grow_tiles<'a>(
         &mut self,
         gpu: &Gpu,
         game: &GameData,
-        tile: &AreaTile,
+        tiles: impl Iterator<Item = &'a AreaTile>,
         growing: &[(u32, GrassLook)],
-    ) -> Option<Arc<TileGrass>> {
-        let name = tile.model.as_ref().filter(|_| !growing.is_empty())?;
-        let variant = crate::grass::variant(tile.column, tile.row);
-        let walkmeshes = &mut self.walkmesh_cache;
-        self.grass_cache
-            .entry((name.clone(), variant))
-            .or_insert_with(|| {
-                let walk = walkmeshes
-                    .entry(name.clone())
-                    .or_insert_with(|| Walkmesh::of_tile(game, name).map(Arc::new));
-                let faces = &walk.as_ref()?.faces;
-                let model = crate::grass::tufts(name, variant, faces, growing)?;
-                let densities = crate::grass::densities(&model, faces, growing);
+    ) -> Vec<Option<Arc<TileGrass>>> {
+        if growing.is_empty() {
+            return tiles.map(|_| None).collect();
+        }
+        let mut jobs = Vec::new();
+        let keys: Vec<_> = tiles
+            .map(|tile| {
+                let name = tile.model.as_ref()?;
+                let key = (name.clone(), crate::grass::variant(tile.column, tile.row));
+                self.grass_cache.entry(key.clone()).or_insert_with(|| {
+                    let walk = self
+                        .walkmesh_cache
+                        .entry(name.clone())
+                        .or_insert_with(|| Walkmesh::of_tile(game, name).map(Arc::new));
+                    if let Some(walk) = walk {
+                        jobs.push((key.clone(), walk.clone(), None));
+                    }
+                    None
+                });
+                Some(key)
+            })
+            .collect();
+        // A drag changes all the grass every frame. Up to three
+        // threads help with a large batch, each growing a whole variant
+        // from its own seed. The calling thread also works, taking all
+        // the jobs if no helper could start. Draw order stays tile order.
+        let hands = (jobs.len() / 4).min(4);
+        let next = std::sync::Mutex::new(jobs.iter_mut());
+        let grow = || loop {
+            let job = next.lock().unwrap_or_else(|e| e.into_inner()).next();
+            let Some(((name, variant), walk, result)) = job else {
+                break;
+            };
+            *result = mg_render::guard::guarded("grass", || {
+                let model = crate::grass::tufts(name, *variant, &walk.faces, growing)?;
+                let densities = crate::grass::densities(&model, &walk.faces, growing);
                 Some(Arc::new(TileGrass::new(gpu, model, densities)))
             })
-            .clone()
+            .flatten();
+        };
+        if hands < 2 {
+            grow();
+        } else {
+            std::thread::scope(|scope| {
+                let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+                for _ in 1..hands.min(threads) {
+                    let _ = std::thread::Builder::new()
+                        .name("tile grass".into())
+                        .spawn_scoped(scope, grow);
+                }
+                grow();
+            });
+        }
+        for (key, _, grass) in jobs {
+            self.grass_cache.insert(key, grass);
+        }
+        keys.into_iter().map(|key| self.grass_cache[&key?].clone()).collect()
     }
 
     /// What grows that the grass shown was made for.
