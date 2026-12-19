@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T07:19:12Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T01:18:52Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -128,13 +128,6 @@ Size: S (an hour or two), M (a day or so), L (several days).
   which is slow for a hak of gigabytes, and Test Module reads the packed
   hak. (M) (beyond what was asked: the owner's ruling "hak source: as
   recommended" left it out)
-- **Saving a linked hak on Windows** (GitHub issue 60, 2026-12-03). The
-  save reads what it changed from the old hak first, then writes the new
-  hak beside it and moves it over the old one while the editor still
-  holds the old one open (as every hak save has done since the editor
-  wrote haks as a job). On Linux the move works with the file open. On
-  Windows, replacing a file that is open needs a check that it works,
-  and that the source update then runs. (S) (waits on a Windows machine)
 
 ## Test loop
 
@@ -236,18 +229,14 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
     see-through draws bounded;
   - an area's scene settled by counts as objects come and go;
   - held, not dropped: the framebuffer's copy filling the depth alone
-    where no program reads the color. Its scene, the water, was not
-    timed (next).
+    where no program reads the color. The water benchmark now completes
+    at 12 and 288 frames. At the zoom limit the camera could rest with
+    wheel input still pending. The test now waits for both to settle.
+    Comparing this change to the framebuffer against the original
+    renderer still needs a separate timing run.
 
   Deferred because their gain was not shown, and the owner dropped them
   as they were. (M each) (Phase 1, November 2026)
-- **`game_shaders_frames_at_144` on the water area stops at 288 frames**
-  (`FRAME_AREA=water`, `FRAME_COUNT=288`): the check that a dragged
-  selection's camera rests fails, before any figure is printed, with and
-  without the held item above alike; at 12 frames it passed. Cause
-  unknown, not chased: the timing's rule, fixed beforehand, knew only
-  the frame budget's exit and did not foresee it. Waiting: the cause, and
-  then the held item's timing. (S, Phase 1, November 2026)
 - **The largest areas in full view:** Tyrants of the Moonsea's area084
   (676 tiles, 16,000 meshes) with the wheel zooming over all of it: 7.5
   to 9.6 ms a frame since 2 November (9.1 to 10.8 before;
@@ -725,8 +714,8 @@ Nothing open.
     stops the paper by the owner's ruling. The renderer keeps the hypotheses
     as a hidden switch (`mg_render::TileBucket`, `Today` by default) for a
     paper to come.
-  - Waiting on a design of its own for the night, or the owner's word on
-    paper A. (M, the tile run, December 2026)
+  - Paper A stopped at that gate. A new night run needs its own
+    design and must pass the same controls. (M, December 2026)
 
 - **The client's own dangly step rate under a steady 60:** whether its
   springs step once a frame isn't known. The client's pictures changed
@@ -1097,22 +1086,19 @@ contribution itself states as not done or not checked.
   loop was read in its code (`run_app_on_demand` on the stack), not
   crashed on Linux, Windows or macOS. (S) (waits on a crash on Windows
   and macOS) (Sacha's report, 2026-10-25)
-- **The fixes of the review of November 2026 on Windows and macOS,
-  compiled, not run there:**
-  - Windows: the recovery copy's lock (`File::try_lock` on
-    `<stem>.lock`, a second window's copy `-2`: C27's second half), its
-    Windows branch compiled for `x86_64-pc-windows-gnu`, not run; a lost
-    device (R8), tested here by closing a device, not by a real driver
-    reset; an archive's hak named with a colon or a control character
-    left out (P21), the names taken on Linux, the write on Windows not
-    tried.
+- **Platform checks left from the November 2026 review.**
+  - Windows. The recovery lock and separate copies for two running
+    windows passed in [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446).
+    A real driver reset (R8) and writing an archive with a hak name
+    that contains a colon or control character (P21) still need a
+    Windows machine. The existing tests close a device and check the
+    names on Linux.
   - macOS: the system's version read from `SystemVersion.plist` for a
     graphics record (R25), from reading, its pure parts unit-tested;
     Option with a key that types kept for a text field (S16), from
     reading; Test Module's look for a running game asking `ps` within a
     time limit (the editors' smaller notes), unchecked there.
-  (S, waits on CI's runs and on a Windows machine and a Mac) (the
-  review of November 2026)
+  (S, needs a Windows machine and a Mac, November 2026 review)
 
 - **Steam Workshop content** is read (Options › General): each item's
   `override` folder as a layer under the user's own, its `portraits`,
@@ -1231,12 +1217,12 @@ What the [audit](docs-audit.md) of 2026-10-12 could not put right with a
 few proven words needs a decision or a rewrite and is listed there, per
 document; the entries here that name the audit are that list in short.
 
-- **The wiki corrections were never submitted** (`wiki-proposal.md`);
-  all fifteen pages are unchanged upstream (the mirror's sync of
-  2026-10-26). Each page's edit is ready to paste in
-  [wiki-corrections/](wiki-corrections/index.md) (the passage, its
-  replacement, an edit summary, the evidence); submitting them waits on
-  the owner. (S) (the documentation audit of 2026-10-12)
+- **The wiki corrections await submission.** There are
+  [18 draft edits for 17 pages](wiki-corrections/index.md), including
+  two edits for PLT. The upstream text in the December 18, 2026 mirror
+  still has the passages to change in Models (version 30) and TLK
+  (version 25). The other 16 drafts match their recorded page versions.
+  Submission needs the owner's approval. (S, documentation audit)
 
 - **Headings and descriptions keep their contractions.** "And what it
   doesn't" (`README.md`), "What the API doesn't have" (the plugin API
@@ -1287,19 +1273,15 @@ or asked about before a save, Claim This Area and Release Claim, merged
 areas' Tag and ResRef asked about before they change, `mg claims`, and
 File › Project. What is left:
 
-- **The project's commands on Windows** (`cmd /S /C "<text>"`, the
-  command's text as written, no console window, since the review of
-  November 2026's D16, as for `mg nwsync`'s upload) are tested by CI's
-  runs of the UI tests, and D16's Windows-only unit test
-  (`a_quoted_program_with_a_quoted_argument_runs_as_typed`) was
-  compiled here for `x86_64-pc-windows-gnu`, not run: CI runs it. Not
-  on a builder's machine with a real update script. (S, needs Windows)
-- **`view_picture` on Windows:** `MOONGLOW_VIEW_PNG` unset with no
-  picture, tested by `if defined` in `cmd`
-  (`the_view_picture_is_named_or_unset`, and the UI tests' `windows`
-  scripts in `view_picture.rs`), was run on Linux only; CI's Windows run
-  takes the same tests. Not run with a builder's PowerShell submit. (S,
-  needs Windows)
+- **The project's commands on Windows.** [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446)
+  ran a quoted program with a quoted argument through `cmd /S /C`.
+  A builder still needs to try a real update script on Windows. (S)
+- **`view_picture` on Windows.** In the same run,
+  `the_view_picture_is_named_or_unset` checked that the command gets
+  the picture path when one is supplied and loses an inherited
+  `MOONGLOW_VIEW_PNG` when none is supplied. Some UI tests need game
+  data. A builder's PowerShell submit with and without a picture still
+  needs a Windows run. (S)
 
 ## Release and packaging
 
@@ -1397,10 +1379,6 @@ left, none of it in the code:
   real consequence: the job object changes how every project command
   starts on Windows, and none of it can be run or checked on this
   machine. Waiting on a Windows machine. (S to M)
-- **Not run:** the full-corpus tests (`MOONGLOW_FULL_CORPUS=1`), which
-  the release runs; and nothing on Windows or macOS, where the review's
-  one Windows-only change (`mg lock`'s exit status) was cross-compiled
-  alone. Waiting on those machines. (S)
 
 ## The project's names for fields (GitHub issue 63)
 
@@ -1427,6 +1405,18 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Saving a linked hak on Windows** (issue 60). In [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446)
+  the editor replaced the open hak, updated its source and kept an
+  independent change to the source. The retry test also passed. This
+  covers Save. The separate tests of job order still use Unix pipes.
+
+- **Release checks left open at 5.16.** The 5.32.0 release ran the full
+  required corpus (300 passed, eight ignored). [Windows CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374446)
+  and [macOS CI](https://github.com/jadzziaa/moonglow-toolset/actions/runs/50255310234/job/155000374483)
+  checked that `mg lock` returns the command's exit status (7) and 127
+  for a missing command. A unit test supplied a negative status and
+  one above 255 to the conversion function. It did not crash a process.
 
 - **Viewer shader cache.** Both `moonglow-viewer` and `mgv` call
   `mg_core::release::set` on startup with their own release version.

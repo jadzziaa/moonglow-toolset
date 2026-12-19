@@ -1,4 +1,4 @@
-The nwn.wiki edits, one file a page, ready to paste (the fifteen of [the proposal](../wiki-proposal.md), two found 2026-10-31: the PLT page's metal palette, the Models page's triangle limit, and one found 2026-12-01: the PLT page's palette rows): the passage to find, the text to put in its place, the edit summary and how it was checked. Written against the page versions of the local mirror's sync of 2026-10-26 (those of 2026-10-03, unchanged). Prepared, not submitted: submitting them is the owner's.
+The [original proposal](../wiki-proposal.md) covered fifteen pages. The packet now has 18 edits for 17 pages, with one more page on Models and two edits for PLT. Each draft gives the passage, replacement, edit summary and evidence. The December 18, 2026 mirror still has the target passages in Models version 30 and TLK version 25. The other sixteen drafts match their recorded versions. All await approval to submit.
 
 <!-- okf index: generated; edit freely, or rerun `okf index` -->
 

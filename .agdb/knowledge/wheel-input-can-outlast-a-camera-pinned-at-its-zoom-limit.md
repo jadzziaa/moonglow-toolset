@@ -5,12 +5,14 @@ description: "Why the water benchmark loses its 25 m camera after a long wheel r
 tags: []
 status: stable
 generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T00:53:26Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-19T01:20:26Z }
 touches: ["crates/mg-ui/tests/frame_perf.rs:drag_selection", "crates/mg-ui/tests/frame_perf.rs:resting_camera", "crates/mg-ui/src/area_view.rs:Wheel"]
 asks:
   - Why does the water drag camera assertion fail at 288 frames but pass at 12?
   - How can the camera still move after two identical orbits in frame_perf?
   - What should the harness check before resetting the zoom after a wheel sweep?
-fingerprint: v3-abe9dd381cf980e5.4c3cc3b20d5b5ed2.084b2d3015ccf4c2.07594d0b1219e411
+fingerprint: v3-abe9dd381cf980e5.4c3cc3b20d5b5ed2.3b524dc300e784ed.bcfc5eb41604d982
 created: 2026-12-19
 author: august
 ---
@@ -24,4 +26,4 @@ The wheel sweep ends with repeated zoom-in events. At the 1 m near limit, two co
 
 ## Diagnostic control
 
-A scratch copy of the same test linked to the release libraries reproduced the failure. In the same binary, requiring both an unchanged orbit and zero smooth scroll delta before resetting the distance held 25 m across both following steps with Shaders off and on. The whole 288-frame test finished with its original assertion and budget. Share a bounded wait in the two harness paths when fixing this. Keep the product zoom rules. The probe establishes the setup cause only. A renderer comparison needs fresh runs of both variants under the original conditions.
+A scratch copy of the same test linked to the release libraries reproduced the failure. In the same binary, requiring both an unchanged orbit and zero smooth scroll delta before resetting the distance held 25 m across both following steps with Shaders off and on. The whole 288-frame test finished with its original assertion and budget. Both harness paths now use the same bounded wait in resting_camera. The release binary passed at 12 and 288 frames under exclusive quiet with one GPU slot. The product zoom rules are unchanged. The probe establishes the setup cause only. A renderer comparison needs fresh runs of both variants under the original conditions.

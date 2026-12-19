@@ -4,7 +4,7 @@ title: "Models: a mesh's limit is 65,535 vertices, not 21,845 triangles"
 description: Ready-to-paste edit for the nwn.wiki Models page, whose Model Triangle Limit gives 65535 / 3 = 21845 triangles a mesh; the EE client draws a mesh of 29,768 triangles whole, the limits being 65,535 vertices and the binary format's 32,767 faces.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-31T08:10:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T01:18:52Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/38175602/Models
 sources:
   - id: client
@@ -15,12 +15,12 @@ sources:
     title: "nwn-mdl-spec: the mesh header's u2 vertex count, the face's s2 adjacent faces, the index list counts' u4"
   - id: page
     resource: https://nwn.wiki/spaces/NWN1/pages/38175602/Models
-    title: "nwn.wiki: Models"
+    title: "nwn.wiki: Models, version 30"
 ---
 
 # Models
 
-https://nwn.wiki/spaces/NWN1/pages/38175602/Models, edit written against the local mirror's version.
+https://nwn.wiki/spaces/NWN1/pages/38175602/Models, target passage checked against version 30 in the December 18, 2026 mirror.
 
 ## Edit summary
 

@@ -2,6 +2,10 @@
 
 ## 2026-12-18
 
+* **Checked** [the deferred list](deferred.md) against the 5.32.0 corpus and Windows and macOS runs. Closed the linked hak and release coverage checks. Narrowed the remaining platform, project command and tile checks. Updated the [wiki drafts](wiki-corrections/index.md) for Models and TLK against the December 18 mirror. No edits were submitted.
+
+* **Fixed** the water benchmark's camera setup. The 12- and 288-frame runs passed with both shader settings. The separate framebuffer timing comparison remains open.
+
 * **Reviewed** [deferred work](deferred.md). Removed six completed entries and moved four to the settled section. The Viewer cache setup, empty palette lists, water optimization decision and 18 review answers remain documented there.
 
 * **Fixed** [Rotate Area](manual/04-areas.md#tiles) so the player start turns with its tile and keeps its height. Undo restores the start and its facing with the area.

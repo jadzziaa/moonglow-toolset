@@ -622,18 +622,20 @@ fn view_in(
     said_memory(h, what);
 }
 
-/// An area's camera once the zoom of the views before has stopped (the
-/// wheel's zoom goes on a while after its frames).
+/// A zoom limit can hold the camera still while egui is still sending
+/// wheel input. Wait for both to settle before moving the camera away
+/// from the limit, where that input would start moving it again.
 fn resting_camera(h: &mut App<'_>, area: ResRef) -> Option<mg_ui::area_view::Orbit> {
     let orbit = |h: &App<'_>| h.state().area_views.get(&area).and_then(|v| v.orbit);
     for _ in 0..1000 {
         let was = orbit(h);
         h.run_steps(1);
-        if orbit(h) == was {
-            break;
+        let now = orbit(h);
+        if now == was && h.ctx.input(|i| i.smooth_scroll_delta == egui::Vec2::ZERO) {
+            return now;
         }
     }
-    orbit(h)
+    panic!("camera or wheel still moving in {area} after 1,000 steps")
 }
 
 /// Gives an area's camera back as [`resting_camera`] had it (`rest`): the
@@ -718,16 +720,9 @@ fn drag_selection(h: &mut App<'_>, r: &mut Report, what: &str, area: ResRef) {
         return;
     }
     let Some(rect) = rect_of(h.state(), &tab) else { return };
-    // (Once the camera rests: the wheel's zoom of the views before goes on
-    // a while, and the object would slip from under the press.)
+    // Pending zoom would move the object out from under the press.
+    resting_camera(h, area);
     let orbit = |h: &App<'_>| h.state().area_views.get(&area).and_then(|v| v.orbit);
-    for _ in 0..1000 {
-        let was = orbit(h);
-        h.run_steps(1);
-        if orbit(h) == was {
-            break;
-        }
-    }
     if let Some(o) = h.state_mut().area_views.get_mut(&area).and_then(|v| v.orbit.as_mut()) {
         o.pitch = 0.7;
         o.distance = 25.0;
