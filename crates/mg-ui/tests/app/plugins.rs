@@ -867,6 +867,28 @@ fn the_plugin_console_runs_what_is_typed() {
     assert_eq!(tag_of(&mut h, &key), "TYPED");
 }
 
+/// With a module open, Verify stays available even when the game data
+/// could not be loaded. Explain why none of the checks ran.
+#[test]
+fn verify_explains_why_no_plugin_checks_ran_without_game_data() {
+    let (mut h, _) = plugin_harness("ui-plugin-verify-no-game", false).unwrap();
+    h.state_mut().enable_plugin("example.tag-conventions", true);
+    h.state_mut().settings.hide_log = true;
+    h.run();
+    let before = h.state().log.entries.len();
+    h.get_by_label("Verify").click();
+    h.run();
+    let messages = &h.state().log.entries[before..];
+    assert!(
+        messages.iter().any(|(level, text)| *level == mg_ui::Level::Error
+            && text.contains("Verify Module")
+            && text.contains("Options › Folders")),
+        "{messages:?}"
+    );
+    assert!(!h.state().settings.hide_log);
+    h.get_by_label_contains("Verify Module needs the game data");
+}
+
 /// A plugin's checks run with Verify Module (which needs the game).
 #[test]
 fn a_plugin_s_checks_run_with_verify() {

@@ -8944,7 +8944,14 @@ impl Moonglow {
     /// Verify Module, as a job: what is missing, and what is wrong with the
     /// custom content, into the log.
     fn verify(&mut self) {
-        if self.ws.is_none() || self.game.is_none() {
+        if self.ws.is_none() {
+            return;
+        }
+        if self.game.is_none() {
+            self.log.error(
+                "Verify Module needs the game data. Check the game folder in Options › Folders.",
+            );
+            self.show_panel(commands::Id::ViewLog, true);
             return;
         }
         // The enabled plugins' checks run with the doctor's, each with its

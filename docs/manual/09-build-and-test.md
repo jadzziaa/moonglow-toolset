@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T10:50:09Z }
 ---
 
 # Build, verify and test
@@ -730,6 +730,10 @@ work is still running. You can use them again when the work is done or
 canceled.
 
 ## Verify Module
+
+Verify needs the game data, even for a plugin's checks. If the game
+couldn't be loaded, Verify opens the Log to explain. Check the game folder
+in **Tools › Options › Folders**.
 
 **Build › Verify Module** (or **Verify** at the right end of the Top
 Bar) writes to the log what is missing and what is wrong with the

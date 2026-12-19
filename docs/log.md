@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* [Verify Module](manual/09-build-and-test.md#verify-module) now opens the Log and points to Options › Folders if it cannot load the game. This covers plugin checks too. Reproduced the silent return in the native window, then checked the message there and with the Log hidden in the app test.
+
 * **[Walker trials](deferred.md).** Two concurrent series of 60 private server runs gave the expected endpoints for all seven walkers. The two earlier deviations still lack a repeatable trigger. Kept their original bounds and the automatic capture on failure.
 
 * **Graphics backend for [NUI pictures](manual/11-command-line.md).** `mg nui render --backend` accepts Vulkan, Direct3D 12 and Metal. A requested backend has to be available. The JSON result names the one that drew the picture. A recognized `WGPU_BACKEND` takes precedence. The command keeps its own automatic choice when neither is set. The December 12 log overstated which windows used `present::instance`. The Viewer at the time selected its own window adapter. Its command line already used the shared headless choice.
