@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:36:30Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:37:54Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -52,9 +52,8 @@ Size: S (an hour or two), M (a day or so), L (several days).
   group twice; none failed. Found alike in the failed run: the module
   byte for byte, the compiled script and the walkmesh; its ticks were
   normal. So load and many servers at once did not bring it out, and what
-  the server was given did not differ. A walker's failure now prints its
-  path with x and y, and the server's log is kept beside the scratch
-  folder, its path printed.
+  the server was given did not differ. A failure prints the walker's path
+  with x and y.
 
   On 2026-12-13, during a release corpus run alongside the workspace
   tests, `step_001` started at X 45.800 and veered to 45.670 in the first
@@ -66,23 +65,14 @@ Size: S (an hour or two), M (a day or so), L (several days).
   no load reading for this failure. The two observations do not establish
   a common cause.
 
-  **At the next failure**, before any run of the
-  test empties the folder: copy `engine_walk_query_steps` whole (the
-  module, the probe, the `.wok`, `user/`) and the kept log, and note the
-  commit, the load and what else ran. No limit or assertion was changed.
-  Further diagnosis needs a repeatable trigger or a difference in the
-  saved inputs or server logs.
-- **GPU slot inheritance (`mg lock hold gpu`):** half built. A test's
-  GPU hold now tells a child it waits on that its slot is held
-  (`Hold::tell`: `gpu` in that command's `MOONGLOW_LOCKS_HELD`), and a
-  process told `gpu` takes no slot of the machine and one device at a
-  time (`slots::take`, `gpu::places`): the slot is the waiting parent's,
-  so no descriptor need pass. Still deferred, by the ruling that kept
-  it out of this release (Q3): `mg lock hold gpu`, a slot for any
-  command, which the paper keeps the how of. It would take one slot,
-  export `gpu` and exec the command with the slot's descriptor
-  inherited (the variable alone would free the slot when `mg` exec'd
-  away). (M, the lock paper, December 2026)
+  A failed corridor test now keeps a private, timestamped sibling of
+  the scratch folder with the module, user files, walkmesh, probes,
+  paths and server log. Its context includes the executable and input
+  digests, checkout revision, local change indicator and load readings.
+  The next run leaves it alone. Compare the printed input digests on
+  repeat runs. The original limits and assertions still apply. Further
+  diagnosis needs a repeatable trigger or a difference in the captured
+  inputs or server logs. (S, waits on another deviation or a reproducer.)
 
 ## nasher projects
 

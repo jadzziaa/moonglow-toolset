@@ -3,7 +3,7 @@ type: Reference
 title: The machine's locks - quiet, the off-screen display and the GPU
 description: The protocol every program shares to keep the machine quiet for a timing run, to take turns at the off-screen display (the game client, Aurora, the display's restarts) and at the GPU devices that tests open - the lock files, their modes, the order, MOONGLOW_LOCKS_HELD, the holder line, the waits and messages, who takes what and what takes nothing - for an outside program that wants to honor it.
 tags: [locks, flock, quiet, display, gpu, tests, oracle, protocol]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:37:54Z }
 sources:
   - id: code
     resource: "crates/mg-lock/src/{common,display,file,order,places,quiet,slots}.rs, apps/mg/src/lock.rs, crates/mg-testkit/src/{lib,joined,quiet_tests}.rs, crates/mg-testkit-gpu/src/gpu.rs, tools/locks.sh, tools/aurora/{headless,run-aurora}.sh, tools/nwclient/run-{client,server-and-client}.sh, tools/dx12/{dxc,fxc}.sh"
@@ -163,8 +163,17 @@ nothing. A process told `gpu` takes no slot of the machine and has one
 place (`places()` is 1): it shares its parent's slot; it opens one more
 device, and a grandchild a told child tells in turn one more again. Only for a child
 the holder waits on: the hold must outlive the child (Moonglow Viewer's
-`mgv --lock` runs under a test this way). `mg lock hold gpu`, a slot for
-any command, is not built (`deferred.md`).
+`mgv --lock` runs under a test this way).
+
+**A slot for a command.** `mg lock hold gpu` shares quiet first and takes
+one of the same slots. A nested hold borrows it. The marker is `gpu`
+without an `-alone` suffix. Run GPU work serially inside the command,
+since sibling processes would all borrow that slot. On Unix the slot
+descriptor survives exec. On Windows the waiting parent keeps it.
+Forcing that parent to exit frees the slot even if its child is still
+running.
+An unusable slot folder or a timeout stops the command with status 2.
+There is no `share gpu`.
 
 ## The order
 
@@ -194,7 +203,7 @@ TDoD takes no GPU slot. Every taker refuses a lock where
 shares first too), `locks.sh`'s display and quiet takes, and
 `mg_testkit::display::hold` in a test, which refuses at once. Each
 refuses a hold where an ancestor only shares the lock: nobody upgrades.
-The display is only ever held alone, and told as `display`.
+The display and each GPU slot are exclusive, named `display` and `gpu`.
 
 ## Any lock file, and `mg lock`
 
@@ -206,6 +215,7 @@ the same files, waits, words, status 2 on refusal and
 mg lock hold quiet -- CMD...      # the machine alone (a timing run)
 mg lock share quiet -- CMD...     # an ordinary heavy run
 mg lock hold display -- CMD...    # the off-screen display (shares quiet first)
+mg lock hold gpu -- CMD...        # one GPU slot (shares quiet first)
 mg lock share --file PATH --name library -- CMD...   # any lock file, by its name
 mg lock hold --file PATH --name NAME --after plugin -- CMD...
 ```
@@ -361,5 +371,5 @@ Moonglow's test binaries needs nothing more: they share it themselves.
 4. If you run Moonglow's test suites, nothing else is needed: they take the quiet lock, the display and the slots themselves.
 
 **Or `mg lock`.** A program with Moonglow's `mg` on its `PATH` can run
-under `mg lock hold|share quiet|display -- CMD...` or the file form
-instead of the shell above: the same protocol, the same files.
+under `mg lock hold quiet|display|gpu -- CMD...`, `mg lock share quiet -- CMD...`,
+or the file form. These use the same protocol and files as the shell above.

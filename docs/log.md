@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Integrated GPU slot inheritance and automatic [walker evidence](deferred.md) with a local change indicator. [Locks](locks.md) now covers a forced exit of the parent on Windows.
+
 * Fixed the hidden main window's close request and the redraw of a detached editor after minimizing on Wayland and XWayland. Checked text, clipboard, restore and recovery in private Linux sessions. [Deferred](deferred.md) keeps the other systems and the condition for dropping the eframe patch.
 
 * Counted the client's frames with the swinging strips, checked both directions at the reach and replaced the earlier estimates in [animated objects](animated-objects-proposal.md#moonglows-rule-mg_renderdangly). Both questions leave [deferred](deferred.md).
@@ -52,6 +54,10 @@
 ## 2026-12-18
 
 * **Updated** the README and [plugin API headings](manual/17-plugin-api.md#what-the-api-does-not-have) and the chapter descriptions. Existing bookmarks still work. The [shortcut for Wrap Lines](manual/07-scripts.md) remains a user setting, as decided on December 12.
+
+* **Added** automatic failure capture for the engine's step and weld corridor tests. A private folder beside the scratch directory keeps read-only copies of the test files, server log, paths, input hashes, and available revision and load information. Keep these local because the server creates private files. The walk checks and time limits are unchanged.
+
+* **Added** [`mg lock hold gpu`](locks.md#any-lock-file-and-mg-lock) to reserve one GPU slot for a [command](manual/11-command-line.md#the-machines-locks-mg-lock). Nested holds reuse the slot.
 
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
 

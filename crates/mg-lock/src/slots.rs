@@ -37,6 +37,14 @@ pub struct Slot {
     file: File,
 }
 
+impl Slot {
+    /// The descriptor to keep across an exec into the slot's command.
+    #[cfg(unix)]
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         // Unlocked before the file is closed: a child spawned on another

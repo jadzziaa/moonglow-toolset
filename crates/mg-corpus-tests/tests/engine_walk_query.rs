@@ -872,26 +872,8 @@ const WELD_WALKERS: [Walker; 6] = [
     ("y_off_-1", 5, 21.0, 28.0, Some(24.0005)),
 ];
 
-/// A server's log, written where a failing test ends, beside the test's
-/// scratch folder, which the next run empties.
-struct LogOnFailure<'a> {
-    name: &'a str,
-    log: &'a str,
-}
-
-impl Drop for LogOnFailure<'_> {
-    fn drop(&mut self) {
-        if !std::thread::panicking() {
-            return;
-        }
-        let file = format!("engine_walk_query_{}_failed_{}.log", self.name, std::process::id());
-        let path = mg_testkit::test_output().join(file);
-        match std::fs::write(&path, self.log) {
-            Ok(()) => eprintln!("the server's log is kept: {}", path.display()),
-            Err(e) => eprintln!("the server's log is not kept ({}): {e}", path.display()),
-        }
-    }
-}
+#[path = "engine_walk_query/evidence.rs"]
+mod evidence;
 
 /// Every tile of an area's open ground made of `corridors` (6 at most),
 /// `walkers` sent along them, and where each stopped against where the
@@ -974,8 +956,9 @@ void main()
     m.set(ResKey::new(r("mg_probe"), ResType::NCS), probe);
     let user = dir.join("user");
     m.save_as(&ModuleLocation::Archive(user.join("modules/mg_steps.mod"))).unwrap();
+    let mut kept = evidence::OnFailure::new(&dir, &model);
     let run = run_server(&root, &user, "mg_steps", "MG_DONE", Duration::from_secs(180)).unwrap();
-    let _kept = LogOnFailure { name, log: &run.log };
+    kept.log.clone_from(&run.log);
     assert!(run.finished, "the server did not finish:\n{}", run.log);
 
     // The query's walks along the same corridors.
