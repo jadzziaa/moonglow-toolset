@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Checked** [document tab focus](manual/02-main-window.md) and the [limits on a second conversation merge](deferred.md). Tab reaches document titles. Counting only embedded text can lose the stored word count of a conversation that uses a talk table.
+
 * **Checked** [NWScript in other editors](manual/11-command-line.md#nwscript-in-other-editors) on Linux with Neovim and Helix. Documented the folders the server skips and how to limit Helix to a nasher project inside a larger repository.
 
 * **Added** pictures for each [creature body part](manual/05-blueprints.md) in Properties. The pictures show one part at a time with the creature's colors. Each list and its pictures use the same models, including the fallback phenotype. In wide windows the gallery fills the height beside the lists.

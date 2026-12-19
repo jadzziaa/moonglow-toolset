@@ -341,6 +341,36 @@ fn hello() -> Tab {
     Tab::Script(ResKey::parse("hello", ResType::NSS).unwrap())
 }
 
+/// Reaching another tab with Tab leaves the current editor in front
+/// until Enter or Space chooses the tab with the keyboard focus.
+#[test]
+fn tab_reaches_a_document_tab_before_enter_chooses_it() {
+    let mut h = one_group("ui-doc-tab-focus", 0, &[hello()], egui::vec2(1400., 900.));
+    let focused =
+        |h: &Harness<'_, Moonglow>, name: &str| doc_tab(h, name).accesskit_node().is_focused();
+    for (from, to, before, after, modifiers, choose) in [
+        ("hello.nss", "start", hello(), start(), egui::Modifiers::SHIFT, egui::Key::Enter),
+        ("start", "hello.nss", start(), hello(), egui::Modifiers::NONE, egui::Key::Space),
+    ] {
+        doc_tab(&h, from).focus();
+        settle(&mut h);
+        assert!(focused(&h, from), "{from}");
+        // The close button can be a stop between the two titles.
+        for _ in 0..2 {
+            h.key_press_modifiers(modifiers, egui::Key::Tab);
+            settle(&mut h);
+            if focused(&h, to) {
+                break;
+            }
+        }
+        assert!(focused(&h, to), "{to}");
+        assert_eq!(h.state().active_editor(), Some(&before));
+        h.key_press(choose);
+        settle(&mut h);
+        assert_eq!(h.state().active_editor(), Some(&after));
+    }
+}
+
 /// Split Editor (the button at the right end of the focused group's tab
 /// bar, View › Split Editor and its key): the tab in front goes to a
 /// second group at the right, which has the focus; a second press moves

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:49:33Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:54:21Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -164,13 +164,17 @@ that a right click on the same thing gives:
   the menu of that control.
 - In a text field, Cut, Copy, Paste, and Select All.
 
-The places that have no Tab stop have their menu only by a right click.
-Their rows are also elsewhere: the grip under the Areas group (also in
-the menu of the Areas heading), the title bar of a floating window (also
-on its buttons), the empty room under a palette and the empty part of
-the Right Dock's bar (also in the menus of the headings and of the
-tabs), and the tabs of the documents (most of their rows have keys, and the
-file's row of the module tree has Rename).
+Some menus need a right click because Tab skips the control. The Areas
+heading has the commands for the grip under Areas. The buttons on a
+floating window's title bar do what its menu does. The menus on the
+headings and tabs have the commands for the empty space under a
+palette and on the Right Dock's bar.
+
+Document tabs also need a right click for their menu. On the tab bar,
+use Tab or Shift+Tab to move the focus. Enter or Space brings the
+focused tab to the front. Most commands on the menu have keys of their
+own. For Rename, you can also use the file's row in the module tree.
+
 While you type a name in Open Script, Shift+F10 opens the menu of the
 field.
 

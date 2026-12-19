@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:42:47Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T02:54:21Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -106,16 +106,15 @@ Size: S (an hour or two), M (a day or so), L (several days).
   that owned its line gone, a line of the base found at another number
   by `Renumbering::by_lines`) and, with a side that changed lines too,
   is one conflict of all the lines (`/(lines)`), one side's whole.
-  Matching lines by what they are (text, speaker, the lines above;
-  a line both sides changed is what `by_lines` can't find) would merge
-  those as well. Aurora numbers a conversation's lines anew whenever it
-  saves one, so a conversation edited in Aurora on both sides is that
-  conflict whenever both change lines; and so is the everyday second
-  merge: once a branch has merged the other's lines (numbered after its
-  own) and both go on adding lines, the next merge's base has the other
-  branch's numbers, and its lines are at other numbers on this one (a
-  rebase of two commits that add lines onto a branch that did meets it
-  at the second). What the guard can't tell from an
+  A second merge can hit this conflict even when both sides only added
+  lines. It depends on which side kept the base's numbers in the first
+  merge. A rebase can hit it on the second commit too. Matching by
+  owner, whole text and speaker could recover some cases. In 3,424
+  nonempty conversations in the installed campaigns, modules and haks,
+  225 had siblings with the same key. In 1,659 the stored word count
+  differed from the count of embedded words. Renumbering can set it to
+  zero when all the text is in the talk table. A match must preserve
+  those counts or leave a conflict. What the guard can't tell from an
   edit: the last line of a list deleted and another added under the same
   line at the same place, taken for that line changed (nothing in the
   file says otherwise), and coincidences like it. (M) (beyond what was
@@ -778,14 +777,13 @@ Nothing open.
   on a dark card is left to the owner, who ruled on the gallery's rims.
   What else a builder who uses it finds wanting waits on that builder.
   (S) (a senior builder's review, October 2026)
-- **The document tabs' menu by the keyboard:** Shift+F10 and the Menu
-  key open every other context menu with a Tab stop, but a document
-  tab is no Tab stop: egui_dock draws the tabs and their menu
-  (`TabViewer::context_menu`), and only a right click opens it. Most
-  of its rows have keys (Ctrl+W, Ctrl+Shift+M, Ctrl+\\) or are on the
-  file's row of the module tree (Rename).
-  (S, beyond what was asked: a change to the vendored egui_dock's tab
-  bar, its focus and keys; the menus by the keyboard of 2026-12-12)
+- **The document tabs' menu by the keyboard:** Tab and Shift+Tab reach
+  document titles. Enter and Space bring a focused tab to the front.
+  Only a right click opens its menu. Shift+F10 and the Menu key could
+  open it on a focused tab. A command from inside the editor would also
+  reach it where Tab indents. Escape should return to the same field
+  without losing an edit, even in a desktop window. (S, beyond the
+  keyboard menus of 2026-12-12. A new command and its key need a decision.)
 - **Open in Moonglow Viewer on a placed object's row of the module
   tree:** the area view's menu of the same object has it, and the
   tree's row and the Outliner's have not. (S, beyond what was asked: a
