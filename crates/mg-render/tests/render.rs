@@ -8338,7 +8338,7 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(dds.mips.len() > 1);
     let coarsest = dds.mips.len() - 1;
     for mip in &mut dds.mips[..coarsest] {
-        for block in mip.chunks_exact_mut(16) {
+        for block in mip.as_chunks_mut::<16>().0 {
             block[..2].fill(255);
             block[2..8].fill(0);
         }
