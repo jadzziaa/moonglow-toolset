@@ -224,6 +224,85 @@ fn batch6_include_splicing() {
     eprintln!("{}", dir.display());
 }
 
+/// Four differently named programs, three with identical source. Only
+/// one pair has a material that sets red and another that sets green.
+/// Its siblings read zero in the client. On the other pair a material
+/// with the very same bitmap reads the declared blue. The last two
+/// cards show blue through a separate uniform and an explicit setting.
+///
+/// Repeat with the names swapped and the model's node order reversed.
+#[test]
+#[ignore]
+fn identical_programs_keep_their_own_material_defaults() {
+    for (name, reverse) in [("dye_name", false), ("dye_reverse", true)] {
+        dye_cards(name, reverse);
+    }
+}
+
+fn dye_cards(name: &str, reverse: bool) {
+    let base = base_game();
+    let (set, unset) = if reverse { ("mgdyeb", "mgdyea") } else { ("mgdyea", "mgdyeb") };
+    let (table, first) = placeables_with(&base, &[("mg_dye", 0)]);
+    let fs =
+        paint_fs("uniform vec4 MgDye = vec4(0.0,0.0,1.0,1.0);", "vec4(tex.rgb * MgDye.rgb, 1.0)");
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("mgplainvs.shd".into(), PLAIN_VS.as_bytes().to_vec()),
+        ("mgwhite.tga".into(), super::white_tga()),
+        ("placeables.2da".into(), table.into_bytes()),
+        ("mgdyea.shd".into(), fs.as_bytes().to_vec()),
+        ("mgdyeb.shd".into(), fs.as_bytes().to_vec()),
+        ("mgdyec.shd".into(), fs.replace("MgDye", "MgTint").into_bytes()),
+        ("mgdyed.shd".into(), fs.as_bytes().to_vec()),
+    ];
+    let cases = [
+        (set, ""),
+        (set, "1 0 0 1"),
+        (unset, ""),
+        (set, "0 1 0 1"),
+        (unset, ""),
+        (set, ""),
+        ("mgdyec", ""),
+        ("mgdyed", "0 0 1 1"),
+    ];
+    let mut nodes = Vec::new();
+    for (i, (program, color)) in cases.into_iter().enumerate() {
+        let name = format!("mg_dye_{i}");
+        let mut mtr = custom_mtr("mgwhite", program);
+        if !color.is_empty() {
+            mtr.extend(format!("parameter float MgDye {color}\n").as_bytes());
+        }
+        files.push((format!("{name}.mtr"), mtr));
+        let node = card(&format!("p{i}"), "mg_dye", (-3.9 + i as f32, 0.2), (0.8, 1.8), "mgwhite");
+        nodes.push(node.replace("  bitmap", &format!("  materialname {name}\n  bitmap")));
+    }
+    if reverse {
+        nodes.reverse();
+    }
+    files.push(("mg_dye.mdl".into(), super::batch4::probe_model("mg_dye", &nodes).into_bytes()));
+    let light = Lighting { ambient: 0x606060, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
+    let mut r = Reading::new(name, "tic01", light, &as_overrides(&files));
+    r.place(first, [20.0, 24.0, 0.0], 0.0, &[("Static", Value::Byte(0))]);
+    let (dir, client) = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
+    let drawn = common::read_png(&dir.join("moonglow_on.png"));
+    let red = [255, 0, 0];
+    let green = [0, 255, 0];
+    let blue = [0, 0, 255];
+    let black = [0; 3];
+    let expected = [black, red, blue, green, blue, black, blue, blue];
+    // A square of 13 pixels on each side, inside each 32-pixel card.
+    for (side, img) in [("client", &client), ("Shaders on", &drawn)] {
+        assert_eq!((img.width, img.height), (1024, 768));
+        for (i, rgb) in expected.into_iter().enumerate() {
+            let middle = 372 + 40 * i as u32;
+            for x in middle - 6..=middle + 6 {
+                for y in 278..=290 {
+                    assert_eq!(img.pixel(x, y)[..3], rgb, "{name}, {side}, card {i} at {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
 /// A 16-bit TGA as a model's texture (the NUI Creator's "15- and 16-bit
 /// TGAs": the client draws a NUI image of one with level c as c × 255 / 31
 /// rounded down and no alpha from its attribute bit; a model's texture of

@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Fixed** the color of materials that leave a uniform unset when two shader pairs use identical source under different names. In [both game comparisons](findings.md#a-materials-specularity-and-roughness-on-the-games-programs) the unset cards drew blue on one pair and black on the other.
+
 * Measured [plugin layer placement](deferred.md#settled-as-it-is-by-decision-or-by-design) with both shader settings. The models already share their pose at rest.
 
 * Recorded the 25 m script limit in the [night window control](deferred.md). The view chosen from clean pictures within that range still failed the 5% check. The night question stays open.

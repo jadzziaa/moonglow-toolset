@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T11:25:33Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T18:18:09Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2841,7 +2841,24 @@ against a reference card set to the initializer (0.4): a float and a
 vec4 uniform left unset on a program no MTR sets read the initializer
 (1.013, 1.004); on a program a sibling MTR sets to 0.8, they read 0
 (0.000), not the sibling's value; the siblings themselves 2.008 and
-2.027. Whether the order things are drawn in matters was not read.
+2.027.
+
+The names of the vertex and fragment programs identify a pair even
+when two pairs have the same source. On December 19, 2026,
+`identical_programs_keep_their_own_material_defaults` used the
+same white bitmap on eight cards and named their materials separately.
+Two fragment programs had identical text and declared `MgDye` with
+a blue initializer. Two materials set it to red and green on the
+first pair. The unset cards on that pair drew black. On the other
+pair they drew blue. The last two cards checked a separately named
+uniform and an explicit blue setting.
+
+The client gave the same eight colors in both starts when we
+exchanged the program names and reversed the order of the meshes.
+Moonglow had drawn the two unset cards on the second pair black.
+With the names included in the cache key for programs with
+initializers, the RGB values in all sixteen 13 × 13 squares matched
+the client exactly with Shaders on.
 
 Checked: `client_render`'s `item6d` (paper D), one start, 12 December
 2026, markers worst 0.07 pixel; every pair the same with equal MTRs.

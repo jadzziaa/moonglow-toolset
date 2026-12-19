@@ -1782,6 +1782,18 @@ fn blocks_buffer(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
     })
 }
 
+/// Which pipelines can share the values of their draws. Two programs
+/// can have identical source yet disagree on a uniform's default. The
+/// client tracks which uniforms the materials set by the pair's names.
+#[derive(Debug, Hash, PartialEq, Eq)]
+struct ValuesKey {
+    vs: u64,
+    fs: u64,
+    no_discard: bool,
+    skinned: bool,
+    declared: Option<(String, String)>,
+}
+
 /// The game's programs, their pipelines and the frame's blocks.
 #[derive(Debug)]
 pub(crate) struct GameShaders {
@@ -1832,8 +1844,7 @@ pub(crate) struct GameShaders {
     /// uploaded.
     regions: Vec<[Region; 4]>,
     /// Each program pair's values' number ([`GamePipeline::values`]).
-    /// (By the programs' text: [`Made`].)
-    value_ids: HashMap<(u64, u64, bool, bool), u32>,
+    value_ids: HashMap<ValuesKey, u32>,
     /// The places of the lights' values written this frame, by pipeline's
     /// values, stage and set (its number plus one: the particles', with
     /// none, `u32::MAX`, at 0); `u32::MAX` where not written.
@@ -2888,20 +2899,26 @@ impl GameShaders {
                     }
                 }
                 self.next_id += 1;
-                let value_ids = &mut self.value_ids;
-                let next_values_id = &mut self.next_values_id;
-                let values = *value_ids
-                    .entry((key.vs, key.fs, key.key.no_discard, key.key.skinned))
-                    .or_insert_with(|| {
-                        *next_values_id += 1;
-                        *next_values_id
-                    });
                 let declared = b
                     .stages
                     .iter()
                     .filter_map(|s| s.draw.as_ref())
                     .any(|p| p.material.iter().any(|(_, k)| matches!(k, Key::ParamOr(..))))
                     .then(|| (key.key.vs.to_ascii_lowercase(), key.key.fs.to_ascii_lowercase()));
+                let value_ids = &mut self.value_ids;
+                let next_values_id = &mut self.next_values_id;
+                let values = *value_ids
+                    .entry(ValuesKey {
+                        vs: key.vs,
+                        fs: key.fs,
+                        no_discard: key.key.no_discard,
+                        skinned: key.key.skinned,
+                        declared: declared.clone(),
+                    })
+                    .or_insert_with(|| {
+                        *next_values_id += 1;
+                        *next_values_id
+                    });
                 Some(Arc::new(GamePipeline {
                     id: self.next_id,
                     content: key.key.content(),

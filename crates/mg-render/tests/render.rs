@@ -4481,10 +4481,20 @@ void main ()
 /// A quad of `size` standing up at `at`, facing -Y (the camera), with
 /// texture `texture`.
 fn standing_quad(gpu: &Gpu, texture: &str, at: Vec3, size: f32) -> Instance {
+    standing_quad_with_material(gpu, texture, None, at, size)
+}
+
+fn standing_quad_with_material(
+    gpu: &Gpu,
+    texture: &str,
+    material: Option<&str>,
+    at: Vec3,
+    size: f32,
+) -> Instance {
     let mut model = quad();
-    if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
-        m.textures[0] = Some(texture.into());
-    }
+    let NodeKind::Mesh(mesh) = &mut model.nodes[1].kind else { unreachable!() };
+    mesh.textures[0] = Some(texture.into());
+    mesh.material = material.map(String::from);
     let model = Arc::new(GpuModel::new(gpu, Arc::new(model)));
     let t = Mat4::from_translation(at)
         * Mat4::from_rotation_x(90f32.to_radians())
@@ -4663,6 +4673,68 @@ void main ()
     assert_eq!(img.pixel(32, 32), [0, 0, 255, 255], "the object's tint");
     assert_eq!(img.pixel(51, 32), [255, 0, 0, 255], "the MTR's own");
     assert_eq!(img.pixel(32, 13), [0, 255, 0, 255], "scriptableVec1");
+}
+
+/// Two programs have identical text and sample the same texture. A
+/// sibling MTR sets the uniform on just one pair. Only this pair loses
+/// its blue initializer where no color was set, even in the next frame.
+#[test]
+fn shared_textures_keep_their_material_parameters_across_draws_and_frames() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.opaque("white", [255; 3]);
+    let fs = r#"
+#define SHADER_TYPE 2
+uniform sampler2D texUnit0;
+uniform vec4 MgDye = vec4(0.0, 0.0, 1.0, 1.0);
+varying vec2 vUv;
+varying vec3 vBlack;
+varying vec3 vWhite;
+void main ()
+{
+    vec3 t = texture2D(texUnit0, vUv).rgb * vWhite + vBlack;
+    gl_FragColor = vec4(t * MgDye.rgb, 1.0);
+}
+"#;
+    assets.shaders.insert("fsswatch".into(), fs.into());
+    for (name, dye) in [
+        ("plain", ""),
+        ("scarlet", "parameter float MgDye 1.0 0.0 0.0 1.0\n"),
+        ("grass", "parameter float MgDye 0.0 1.0 0.0 1.0\n"),
+    ] {
+        let text = format!("customshaderVS vslit\ncustomshaderFS fsswatch\ntexture0 white\n{dye}");
+        assets.materials.insert(name.into(), mg_image::mtr::Mtr::parse(text.as_bytes()));
+    }
+    assets.shaders.insert("fsother".into(), fs.into());
+    let other = b"customshaderVS vslit\ncustomshaderFS fsother\ntexture0 white\n";
+    assets.materials.insert("other".into(), mg_image::mtr::Mtr::parse(other));
+    let (_, camera) = clip_space_scene(&gpu);
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = true;
+    let mut draw = |names: [&str; 3]| {
+        let instances = names
+            .into_iter()
+            .zip([-2.5, 0.0, 2.5])
+            .map(|(name, x)| {
+                standing_quad_with_material(&gpu, "white", Some(name), Vec3::new(x, 0.0, 1.0), 0.75)
+            })
+            .collect();
+        let scene = Scene { instances, background: [0.5; 3], ..Default::default() };
+        let img = r.render_image(&gpu, &assets, &scene, &camera, 64, 64);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game, 3);
+        [13, 32, 51].map(|x| img.pixel(x, 32))
+    };
+    let red = [255, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    let black = [0, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    assert_eq!(draw(["plain"; 3]), [blue; 3]);
+    assert_eq!(draw(["scarlet", "grass", "scarlet"]), [red, green, red]);
+    assert_eq!(draw(["grass", "scarlet", "grass"]), [green, red, green]);
+    assert_eq!(draw(["plain"; 3]), [black; 3]);
+    assert_eq!(draw(["other", "plain", "other"]), [blue, black, blue]);
+    assert_eq!(draw(["plain", "other", "plain"]), [black, blue, black]);
 }
 
 /// The script uniforms a player's scripts set (`SetShaderUniformFloat`,
