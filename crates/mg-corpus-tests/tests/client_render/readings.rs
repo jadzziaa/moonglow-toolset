@@ -22,18 +22,27 @@ pub(super) const INVISIBLE: &str = "ApplyEffectToObject(DURATION_TYPE_PERMANENT,
 /// An entry script: `body` run as the player enters (with `pc`, `area`
 /// and `p`, the start position, in scope), the camera held at `(facing,
 /// distance, pitch)`, `MG_READY` written to the log four seconds after.
-pub(super) fn enter(body: &str, (facing, distance, pitch): (f32, f32, f32)) -> String {
-    // (Given at once, the client keeps its own camera but for the
-    // reference scenes' (which its view was fitted to): another is given a
-    // second later, as `save_area_module_facing` does.)
+pub(super) fn enter(body: &str, view: (f32, f32, f32)) -> String {
+    enter_after(body, view, 1.0, 4.0)
+}
+
+/// Give a slow load longer before setting the view and taking the picture.
+pub(super) fn enter_after(
+    body: &str,
+    (facing, distance, pitch): (f32, f32, f32),
+    turn: f32,
+    ready: f32,
+) -> String {
+    // The client keeps its own camera on entry. Delay the other views
+    // until the client's camera is ready, as in `save_area_module_facing`.
     let camera = format!(
         "AssignCommand(pc, SetCameraFacing({facing:.1}, {distance:.1}, {pitch:.1}, \
          CAMERA_TRANSITION_TYPE_SNAP))"
     );
-    let camera = if (facing, distance, pitch) == (90.0, 12.0, 45.0) {
+    let camera = if (facing, distance, pitch) == super::ENTRY_COMMAND {
         format!("{camera};")
     } else {
-        format!("DelayCommand(1.0, {camera});")
+        format!("DelayCommand({turn:.1}, {camera});")
     };
     format!(
         r#"
@@ -50,7 +59,7 @@ void main()
     LockCameraDirection(pc, TRUE);
     LockCameraPitch(pc, TRUE);
     LockCameraDistance(pc, TRUE);
-    DelayCommand(4.0, Log("MG_READY"));
+    DelayCommand({ready:.1}, Log("MG_READY"));
 }}
 "#
     )
@@ -143,8 +152,8 @@ impl Reading {
     }
 
     /// [`Reading::shoot`] with the reference scenes' camera (looking north
-    /// from the middle of the area: `SetCameraFacing(90, 12, 45)`, whose
-    /// view was fitted), and Moonglow's area view of the same area from the
+    /// from the middle of the area, with the entry view still in place),
+    /// and Moonglow's area view of the same area from the
     /// same camera beside it (`moonglow.png` with its own shader,
     /// `moonglow_on.png` with the game's). `view` changes the area view's
     /// settings.
@@ -199,9 +208,7 @@ pub(super) fn moonglow_beside_as(
     let pc =
         |model: &mg_area::AreaModel| player_stood(dir, game, model, glam::Vec2::new(20.0, 20.0));
     let size = (client.width, client.height);
-    let camera = |model: &mg_area::AreaModel| {
-        fitted_camera(pc(model), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH)
-    };
+    let camera = |model: &mg_area::AreaModel| entry_camera(pc(model));
     moonglow_at(dir, game, are, git, &camera, size, Some(client), view, name)
 }
 
@@ -282,8 +289,12 @@ pub(super) fn player_light(
 /// The entry script of [`Reading::shoot_beside`]: the player's place
 /// written to the log, for Moonglow's camera.
 pub(super) fn logged(body: &str) -> String {
+    logged_at(body, 3.5)
+}
+
+pub(super) fn logged_at(body: &str, seconds: f32) -> String {
     format!(
-        "{body}\n    DelayCommand(3.5, Log(\"MG_PC \" + FloatToString(GetPosition(pc).x, 0, 3) + \" \" \
+        "{body}\n    DelayCommand({seconds:.1}, Log(\"MG_PC \" + FloatToString(GetPosition(pc).x, 0, 3) + \" \" \
          + FloatToString(GetPosition(pc).y, 0, 3) + \" \" + FloatToString(GetPosition(pc).z, 0, 3)));"
     )
 }
@@ -763,7 +774,7 @@ fn reading_grass_sway() {
         v.split(',').filter_map(|s| s.trim().parse().ok()).collect()
     };
     let wind = env("MG_WIND", "2")[0] as i32;
-    let camera = env("MG_CAMERA", "90,12,45");
+    let camera = camera_override().unwrap_or([90.0, 12.0, 45.0]);
     let shots = env("MG_SHOTS", "3,1500");
     let mut r = Reading::new(&format!("grass_sway_{wind}"), "ttr01", light, &overrides);
     r.are.root.set("WindPower", Value::Int(wind));
@@ -1106,7 +1117,7 @@ fn reading_dropped_cloak_shine() {
 
 /// The direction the client lights an area from, read back
 /// (`lightAreaDiffuseDirection`, view space, through the debug
-/// `inc_standard`, turned back to the world by the fitted camera) for an
+/// `inc_standard`, turned back to the world by the entry camera) for an
 /// area's GIT without a sun direction and with two, beside Moonglow's.
 #[test]
 #[ignore]
@@ -1135,7 +1146,7 @@ fn reading_git_sun_uniform() {
         let v = |k| debug_value(&client, k, 1.0) * 2.0 - 1.0;
         let seen = Vec3::new(v(96), v(97), v(98));
         let pc = player_stood(&dir, &base, &model, glam::Vec2::new(20.0, 20.0));
-        let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let camera = entry_camera(pc);
         let world = camera.view().inverse().transform_vector3(seen);
         eprintln!(
             "{name}: GIT {sun:?}: the client's (view) {seen:.3}, in the world {world:.3}; \
@@ -1234,7 +1245,7 @@ fn reading_tile_border() {
         v.split(',').filter_map(|s| s.trim().parse().ok()).collect()
     };
     let tileset = std::env::var("MG_TILESET").unwrap_or_else(|_| "ttr01".into());
-    let camera = env("MG_CAMERA", "90,40,70");
+    let camera = camera_override().unwrap_or([90.0, 40.0, 70.0]);
     let pc = env("MG_PC", "20,20");
     let border = std::env::var("MG_BORDER").map_or(true, |b| b != "0");
     let name = std::env::var("MG_NAME").unwrap_or_default();
@@ -1311,11 +1322,14 @@ fn reading_tile_border() {
         "[graphics.tile-borders]\n\t\tenabled = false",
         &format!("[graphics.tile-borders]\n\t\t{on}"),
     );
-    let body = format!("{INVISIBLE}\n    SetCameraLimits(pc, 1.0, 89.0, 1.0, 200.0);");
-    let (dir, _) =
-        super::batch4::shoot_close(r, &body, &settings, (camera[0], camera[1], camera[2]), &|v| {
-            v.border = border
-        });
+    let (dir, _, _) = super::batch4::shoot_with_limit(
+        r,
+        INVISIBLE,
+        &settings,
+        camera.into(),
+        Some(200.0),
+        &|v, _| v.border = border,
+    );
     eprintln!("{}", dir.display());
 }
 

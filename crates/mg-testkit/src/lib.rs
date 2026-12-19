@@ -283,9 +283,45 @@ fn builder_files_in(
 /// ([`test_output`]).
 pub fn scratch_dir(name: &str) -> PathBuf {
     let dir = test_output().join(name);
+    // Replaying a capture into its original scratch folder would erase it
+    // before the test could read its first picture.
+    if let Some(earlier) = env::var_os("MG_CLIENT_PICTURES") {
+        let input = Path::new(&earlier);
+        assert!(
+            !contains_capture(&dir, input),
+            "use a separate MOONGLOW_TEST_OUTPUT to replay {}",
+            input.display()
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     dir
+}
+
+fn contains_capture(dir: &Path, input: &Path) -> bool {
+    let name = dir.file_name();
+    let (Ok(dir), Ok(input)) = (dir.canonicalize(), input.canonicalize()) else {
+        return false;
+    };
+    if input.starts_with(&dir) || dir.parent() == Some(input.as_path()) {
+        return true;
+    }
+    // A kept set may link an entire view or just its frames and log.
+    let Some(view) = name.and_then(|n| input.join(n).canonicalize().ok()) else {
+        return false;
+    };
+    if view.starts_with(&dir) || dir.starts_with(&view) {
+        return true;
+    }
+    let in_output = |p: PathBuf| p.canonicalize().is_ok_and(|f| f.starts_with(&dir));
+    in_output(view.join("user/logs/nwclientLog1.txt"))
+        || std::fs::read_dir(view).is_ok_and(|mut files| {
+            files.any(|file| {
+                file.is_ok_and(|f| {
+                    f.file_name().to_string_lossy().starts_with("client") && in_output(f.path())
+                })
+            })
+        })
 }
 
 /// Puts `from` at `to` for a test's scratch user folder (a builder's hak
@@ -417,6 +453,35 @@ mod tests {
             std::fs::write(d.join(f), b"").unwrap();
         }
         assert_eq!(unlisted_modules(&d), ["commented", "left_out"]);
+    }
+
+    #[test]
+    fn a_replay_cannot_empty_its_input() {
+        let d = scratch_dir("mg-testkit-replay");
+        let input = d.join("kept");
+        let shot = input.join("client_test");
+        let out = d.join("new/client_test");
+        std::fs::create_dir_all(&shot).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        assert!(contains_capture(&shot, &input));
+        assert!(contains_capture(&shot, &input.join("../kept")));
+        assert!(contains_capture(&input, &input));
+        assert!(contains_capture(&d, &input));
+        assert!(!contains_capture(&out, &input));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&input, d.join("alias")).unwrap();
+            assert!(contains_capture(&shot, &d.join("alias")));
+            let linked = d.join("linked");
+            std::fs::create_dir(&linked).unwrap();
+            std::os::unix::fs::symlink(&out, linked.join("client_test")).unwrap();
+            assert!(contains_capture(&out, &linked));
+            assert!(!contains_capture(&shot, &linked));
+            let frame = out.join("client_0.png");
+            std::fs::write(&frame, [1]).unwrap();
+            std::os::unix::fs::symlink(frame, shot.join("client_0.png")).unwrap();
+            assert!(contains_capture(&out, &input));
+        }
     }
 
     #[test]

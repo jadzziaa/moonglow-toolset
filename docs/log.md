@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Checked** the [camera on still and timed pictures](findings.md#the-camera-limits-and-timing), including the script's distance limit, the positions the game chose for creatures and the pointer over transitions. [Replays](locks.md#replaying-a-client-comparison) keep each view's log and each frame's time. Moved the camera comparison and the see-through order to the [settled list](deferred.md#settled-as-it-is-by-decision-or-by-design).
+
 * Checked a [long dropdown](deferred.md) through ten seconds of scrolling and a filter down to one choice. Kept the test independent of game data.
 
 * Timed a copy of depth alone on scenes that read it. The close views were faster. The overview result at 4× did not repeat. Kept the existing copy and recorded the clock checks in [deferred](deferred.md#frames-a-steady-144-a-second).

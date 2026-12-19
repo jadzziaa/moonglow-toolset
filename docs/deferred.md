@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:04:29Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:07:02Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -464,102 +464,6 @@ Nothing open.
     under the cut. What is left of the gap: 2.9 ms seen whole (15.9
     against 12.95, the calmest pair) and 6.5 turned (23.85 against 17.3).
     Kept open (the owner's word, 2026-11-29). (M)
-- **See-through meshes** are drawn in two parts: what is nearly opaque
-  of them (alpha from 0.95) with the depth written, then the rest over
-  everything solid, back to front, writing none. (A builder's report:
-  blue-white patches round plants and along shores at a slant, in a
-  base-game tileset: a plant's soft edge drawn before the ground behind
-  it kept the ground from showing, and the water under it showed. Shown
-  in a renderer test; the reporter's area, which isn't here, and a real
-  Mac were dropped from what waits, the owner's word, 2026-11-29;
-  compared with the client on a rural shore, ttr01's tile 7 and its
-  water (`reading_shore`, 2026-10-29): no patches in either, the water
-  as the client's with the Shaders switch on.) A mesh of mesh `alpha`
-  under 1 (of an instance drawn whole, not a cut-out) is drawn in one
-  part since 2026-11-02, blended and writing its depth, in its model's
-  order, as the client draws them (`reading_see_through_crossing`: a
-  card listed after another and behind it is hidden where they overlap;
-  a ribbon behind one is hidden too); its texture's soft edges blended
-  as they are, writing their depth as the client's do. Two models' such
-  meshes are put in order by their instances' origins (where each stands
-  from the eye, not its meshes), the meshes of one in its order, as the
-  client orders two dynamic placeables'
-  (`batch8d_see_through_two_models`, 2026-11-25; the origins against the
-  meshes in `batch9_see_through_statics`, 2026-11-26). An uncompressed
-  texture's smaller levels are plain means since 2026-11-26, its
-  transparent texels' colors counted, as the client makes them
-  (`batch9_soft_edge_levels`; [the findings](findings.md), "The client
-  makes an uncompressed texture's levels by plain means"); a compressed
-  DDS's own levels are used as stored. Static placeables' such meshes
-  are drawn as the client's since 2026-11-26, and tiles' since
-  2026-11-28 (`batch9_static_tile_alpha_mean`, 21 pairs predicted, all
-  held): by their textures' alpha means, the highest first, before the
-  dynamic ones', whichever is nearer (read from the client's code with
-  the owner's leave, after three batches had found no rule; the
-  placeables' runs of it (`batch9_static_alpha_mean`) are READ in the
-  findings, no table kept, no picture or log left; [the
-  findings](findings.md), "Static placeables' see-through meshes go by
-  their textures' alpha means"). Since 2026-11-28 every kind of
-  see-through mesh is in that list, as the client's
-  (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and
-  `batch10_see_through_confirmed`; [the findings](findings.md),
-  "See-through meshes of every kind go in one list"; made from 72 pairs,
-  computed 24 + 24 + 24; of 13 predicted from it 11 were right and it
-  was changed for the two others, so the final rule has had no fresh
-  test until 2026-12-01's, the findings; only test cards of ours were read): a soft texture's soft part
-  and a mesh of `alpha` under 1 alike, static ones by their means (a
-  bitmap naming an MTR by the mean of its own name's image, 1 without
-  one), then the dynamic objects by their
-  origins, an object's meshes in its model's order with those of
-  `transparencyhint` after the others, more than 16 of those in
-  libstdc++'s `std::sort` order (textures of one mean among the static
-  ones: "Settled"). Grass goes after the static meshes, as the client
-  drew it over three kinds of static card on December 19 (see
-  [the findings](findings.md#see-through-meshes-of-every-kind-go-in-one-list)).
-  Each see-through mesh of alpha 1 costs two draws.
-  On macOS the solid part's discarded fragments wrote their depth (the
-  plant's edge hid the ground again) until the shader stopped at each
-  discard: seen and mended on the CI's Mac, a virtual one. (S)
-- **The client tests rest on the camera fitted before the client's was read.**
-  The client's camera is read ([findings](findings.md#the-clients-camera-read):
-  45 degrees, the entry view 20 m at 50, a script's camera exactly as given,
-  the focus `HEIGHT` less 0.5), and `Camera::GAME_*` hold it. The client tests
-  keep the fit they were made with, `client_render.rs`'s `FITTED_48_*` (48
-  degrees, 19 m at 50, 11 m at 44) and `close_camera`'s 0.92 of the
-  distance, until each is judged again. The fit is off by 0 at the
-  picture's middle and up to 11 px at its edges and far rows at 1024 x 768
-  (20 px at 3 m). Seen before and put down to it: `batch8d_soft_foot_depths`
-  (the client's particle 23.10 m from the eye, Moonglow's 22.10),
-  `batch9_soft_edge_levels` (a shift measured by hand).
-  - [Seven comparisons](findings.md#the-measured-view-on-the-earlier-pictures)
-    now use the measured camera for their retained pictures. This covers
-    the armorer, inn, local-Z particles, unmarked surfaces, ordinary and
-    see-through shadows and the unmarked soft-particle comparison. The
-    marked program tests and high shadows still need separate checks.
-  - The [stock scene checks](findings.md#stock-scenes-at-entry-and-after-a-turn)
-    now use the measured camera too, including heads, upright particles
-    and the two far sky views. The earlier fit remains a negative control
-    for the reference scenes.
-  - The original survey counted 138 tests in 28 files including indirect
-    calls, plus the independent close views in `heads.rs`, `upright.rs`,
-    `batch8d.rs`, `batch10.rs` and `part_textures.rs`. Some tests use
-    the old fit deliberately as a comparison.
-  - What each needs: its camera moved to `Camera::GAME_*` (a script's camera
-    as given), then the test run on pictures kept before
-    (`MG_CLIENT_PICTURES`, `MG_CLIENT_CAPTURED`), redrawn and judged anew, no
-    client, against what it said before; a test whose verdict or figure
-    changes is told by itself (a bound made for the old camera isn't moved
-    to fit). Some 22 need the client (`animated_objects.rs` 10,
-    `transition_outlines.rs` 10 (the pointer's places),
-    `batch7_fountain_phase`, and some of `batch4.rs`'s shots): a batch of
-    their own after the rest (the owner's Q6 A, 2026-12-12).
-  - Size: days of looking, estimated; a test or two at a time, the judge and
-    Moonglow's picture of a test changing together.
-
-  Deferred as going beyond what was asked (item 5 read the camera and changed
-  the constants; the owner's Q2 B keeps the fit per test until it is judged
-  again). (December 2026)
-
 - **A stock tile's buckets at night: which alpha a keyed mesh takes.**
   - The day is settled. The client keeps Moonglow's order (A1): each tile model's
     meshes of one texture take its first mesh's alpha. Design 5's run read it on
@@ -1134,6 +1038,73 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Cameras in the client comparisons.** After comparing each
+  scene again, the tests use the [measured camera](findings.md#the-clients-camera-read).
+  A delayed command reaches its requested distance up to the script's
+  limit. The command at entry can leave the entry camera in effect.
+  We kept the earlier fit for comparison and for searches. The
+  [timed pictures](findings.md#timed-pictures) and
+  [transition checks](findings.md#where-to-point-at-a-transition)
+  followed the still pictures. The [replay instructions](locks.md#replaying-a-client-comparison)
+  cover the files to keep. (December 19, 2026)
+
+- **See-through meshes** are drawn in two parts: what is nearly opaque
+  of them (alpha from 0.95) with the depth written, then the rest over
+  everything solid, back to front, writing none. (A builder's report:
+  blue-white patches round plants and along shores at a slant, in a
+  base-game tileset: a plant's soft edge drawn before the ground behind
+  it kept the ground from showing, and the water under it showed. Shown
+  in a renderer test; the reporter's area, which isn't here, and a real
+  Mac were dropped from what waits, the owner's word, 2026-11-29;
+  compared with the client on a rural shore, ttr01's tile 7 and its
+  water (`reading_shore`, 2026-10-29): no patches in either, the water
+  as the client's with the Shaders switch on.) A mesh of mesh `alpha`
+  under 1 (of an instance drawn whole, not a cut-out) is drawn in one
+  part since 2026-11-02, blended and writing its depth, in its model's
+  order, as the client draws them (`reading_see_through_crossing`: a
+  card listed after another and behind it is hidden where they overlap;
+  a ribbon behind one is hidden too); its texture's soft edges blended
+  as they are, writing their depth as the client's do. Two models' such
+  meshes are put in order by their instances' origins (where each stands
+  from the eye, not its meshes), the meshes of one in its order, as the
+  client orders two dynamic placeables'
+  (`batch8d_see_through_two_models`, 2026-11-25; the origins against the
+  meshes in `batch9_see_through_statics`, 2026-11-26). An uncompressed
+  texture's smaller levels are plain means since 2026-11-26, its
+  transparent texels' colors counted, as the client makes them
+  (`batch9_soft_edge_levels`; [the findings](findings.md), "The client
+  makes an uncompressed texture's levels by plain means"); a compressed
+  DDS's own levels are used as stored. Static placeables' such meshes
+  are drawn as the client's since 2026-11-26, and tiles' since
+  2026-11-28 (`batch9_static_tile_alpha_mean`, 21 pairs predicted, all
+  held): by their textures' alpha means, the highest first, before the
+  dynamic ones', whichever is nearer (read from the client's code with
+  the owner's leave, after three batches had found no rule; the
+  placeables' runs of it (`batch9_static_alpha_mean`) are READ in the
+  findings, no table kept, no picture or log left; [the
+  findings](findings.md), "Static placeables' see-through meshes go by
+  their textures' alpha means"). Since 2026-11-28 every kind of
+  see-through mesh is in that list, as the client's
+  (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and
+  `batch10_see_through_confirmed`; [the findings](findings.md),
+  "See-through meshes of every kind go in one list"; made from 72 pairs,
+  computed 24 + 24 + 24; of 13 predicted from it 11 were right and it
+  was changed for the two others, so the final rule has had no fresh
+  test until 2026-12-01's, the findings; only test cards of ours were read): a soft texture's soft part
+  and a mesh of `alpha` under 1 alike, static ones by their means (a
+  bitmap naming an MTR by the mean of its own name's image, 1 without
+  one), then the dynamic objects by their
+  origins, an object's meshes in its model's order with those of
+  `transparencyhint` after the others, more than 16 of those in
+  libstdc++'s `std::sort` order (textures of one mean among the static
+  ones: "Settled"). Grass goes after the static meshes, as the client
+  drew it over three kinds of static card on December 19 (see
+  [the findings](findings.md#see-through-meshes-of-every-kind-go-in-one-list)).
+  Each see-through mesh of alpha 1 costs two draws.
+  On macOS the solid part's discarded fragments wrote their depth (the
+  plant's edge hid the ground again) until the shader stopped at each
+  discard: seen and mended on the CI's Mac, a virtual one. (S)
 
 - **A second run in the player's NWN folder.** With
   `mg serve --real-user-dir`, try a symbolic link for a hak or talk

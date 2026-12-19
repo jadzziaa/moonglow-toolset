@@ -121,12 +121,12 @@ fn reading_custom_skeleton_body() {
     let dir = r.dir.clone();
     for (camera, near) in [((90.0, 4.5, 80.0), true), ((90.0, 12.0, 45.0), false)] {
         r.save(&entry(camera), SETTINGS);
-        let Some(client) = client_screenshot(&dir, "MgScene") else {
+        let name = if near { "client_near" } else { "client" };
+        let Some(client) = common::client_still(&dir, "MgScene", name) else {
             panic!("the client did not reach the scene (see {})", dir.display());
         };
         print_log(&dir);
         if near {
-            std::fs::rename(dir.join("client.png"), dir.join("client_near.png")).unwrap();
             continue;
         }
         let game = GameData::open(&GameInstall::new(

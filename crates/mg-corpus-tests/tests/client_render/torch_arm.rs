@@ -222,14 +222,7 @@ fn torch_arm_held_as_the_client_holds_it() {
         let (dir, client) = shoot(run, facing, CLOSE, true, false);
         let (w, h) = (client.width as f32, client.height as f32);
         // The stick as a pose puts it, through the area view's camera.
-        let camera = camera_facing(
-            Vec3::new(20.0, 20.0, 0.0),
-            CLOSE.0,
-            FIT_FOV,
-            FIT_FOCUS,
-            CLOSE.1 * 0.92,
-            CLOSE.2 - 1.0,
-        );
+        let camera = client_view(Vec3::new(20.0, 20.0, 0.0), CLOSE.0, (CLOSE.1, CLOSE.2));
         let placed =
             Mat4::from_translation(Vec3::from(AT)) * Mat4::from_rotation_z(facing.to_radians());
         let seen = |hand: Mat4, up: f32| {

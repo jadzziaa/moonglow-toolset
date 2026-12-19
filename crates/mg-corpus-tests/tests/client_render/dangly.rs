@@ -43,7 +43,7 @@ const CLOCK: [u8; 3] = [0, 255, 255];
 
 /// The client's frames at a steady rate (`fps`), not waiting on the
 /// off-screen display (as `client_nui.rs`'s `FRAMES`).
-fn frames(fps: u32) -> String {
+pub(super) fn frames(fps: u32) -> String {
     format!(
         "\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
          \t\tenabled = true\n\t\t[graphics.framelimiter.background]\n\t\t\ttarget-fps = {fps}\n\

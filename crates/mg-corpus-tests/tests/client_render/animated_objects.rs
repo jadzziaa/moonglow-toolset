@@ -494,11 +494,31 @@ pub(super) fn creature_at(
     c
 }
 
+// Unlike readings::enter, entry always delays the command. That gives
+// the effect scenes their 12 m camera even at the usual entry facing.
+const EFFECT_VIEW: (f32, f32, f32) =
+    (FACING, Camera::GAME_SCRIPTED_12_45.0, Camera::GAME_SCRIPTED_12_45.1);
+
+fn effect_camera(pc: Vec3) -> Camera {
+    let (facing, distance, pitch) = EFFECT_VIEW;
+    client_view(pc, facing, (distance, pitch))
+}
+
+#[test]
+fn the_effect_view_takes_the_delayed_command() {
+    let command = entry("", "", EFFECT_VIEW);
+    assert!(
+        command.contains("DelayCommand(1.0, AssignCommand(pc, SetCameraFacing(90.0, 12.0, 45.0,")
+    );
+    let pc = Vec3::new(20.0, 20.0, 0.0);
+    assert_eq!(effect_camera(pc).eye, Camera::game(pc, 90.0, 12.0, 45.0, 1.25, 45.0).eye);
+}
+
 /// Moonglow's picture of a reading's scene with the effects the entry
 /// script applies applied through `mg_area::Live` (`on`: an object's tag,
 /// a row and how long it lasts; `at`: a location and a row), stepped
 /// `seconds` in frames of a
-/// 30th (its particles too), from the reference scenes' camera
+/// 30th (its particles too), from the delayed 12 m view
 /// (`{name}.png`, `{name}_on.png`).
 #[allow(clippy::too_many_arguments)]
 fn moonglow_effects(
@@ -562,7 +582,7 @@ fn moonglow_effects(
         eprintln!("Moonglow: row {row} at {p}: missing {missing:?}");
     }
     let pc = player_stood(dir, &game, &model, glam::Vec2::new(20.0, 20.0));
-    let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = effect_camera(pc);
     let v = View { fog: false, ..View::of(&model) };
     let mut sims = HashMap::new();
     let step = 1.0 / 30.0;
@@ -607,7 +627,7 @@ const RED_LIGHT: u32 = 168;
 
 /// Duration effects on their hooks (milestone M4's client comparison), on
 /// a rural field (ttr01) in a dim light, the sun's shadows on, from the
-/// reference scenes' camera (looking north from the invisible player at
+/// 12 m camera (looking north from the invisible player at
 /// (20, 20)). The front row (y = 23), west to east: A, a bandit
 /// (`nw_bandit001`, medium) with the shield and the mind effect; B, a
 /// halfling (`nw_halfling001`, small) with both; C, the invisible
@@ -731,7 +751,7 @@ string Counts() {{ return {counts}; }}
     );
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 4, Duration::from_secs(3));
@@ -805,7 +825,7 @@ void Ball(object area)
 "#;
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 10, Duration::from_millis(1500));
@@ -1017,7 +1037,7 @@ void On(string tag, int row)
 "#;
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 2, Duration::from_secs(2));
@@ -1175,7 +1195,7 @@ void Places(object area)
 "#;
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 6, Duration::from_millis(1500));
@@ -1299,7 +1319,7 @@ void Places(object area)
     );
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 13, Duration::from_millis(500));
@@ -1392,7 +1412,7 @@ fn reading_effects_fired_at_places() {
     let body = format!("{INVISIBLE}\n    DelayCommand(4.0, Fire(area));");
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 18, Duration::from_millis(500));
@@ -1521,7 +1541,7 @@ void Once(object area)
     );
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 18, Duration::from_millis(500));
@@ -1641,7 +1661,7 @@ void Fire(object area)
 "#;
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 24, Duration::from_millis(250));
@@ -1861,7 +1881,7 @@ void Fire(object area)
         noces = first + 4,
     );
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 50, Duration::from_millis(400));
@@ -1987,7 +2007,7 @@ void Fire(object area)
     );
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 60, Duration::from_millis(300));
@@ -2191,7 +2211,7 @@ void Fire(object area)
     );
     let (are, git) = (r.are.clone(), r.git.clone());
     r.save(
-        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &entry(&helpers, &super::readings::logged(&body), EFFECT_VIEW),
         &super::shadows::settings(),
     );
     let shots = common::client_screenshots(&r.dir, "MgScene", 70, Duration::from_millis(300));

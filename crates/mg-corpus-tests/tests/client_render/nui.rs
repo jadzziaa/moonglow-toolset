@@ -465,7 +465,7 @@ fn nui_readings_in_the_client() {
     let log = dir.join("user/logs/nwclientLog1.txt");
     let read = || String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
     let _only = common::client_lock();
-    let mut child = Command::new(common::repo().join("tools/nwclient/run-client.sh"))
+    let mut child = common::client_script()
         .arg(&dir)
         .args(["+TestNewModule", "MgNui"])
         .stdout(Stdio::null())
@@ -745,7 +745,7 @@ fn reading_scrollbar_end_buttons() {
     eprintln!("{fps} frames a second, the down button held {holds:?} s");
 
     let _only = common::client_lock();
-    let mut child = Command::new(common::repo().join("tools/nwclient/run-client.sh"))
+    let mut child = common::client_script()
         .arg(&dir)
         .args(["+TestNewModule", "MgNui"])
         .stdout(Stdio::null())

@@ -2427,7 +2427,7 @@ fn batch10_held_skin() {
         "moonglow",
         &kept,
         &client,
-        "3.68,49,1.0,48",
+        camera,
     );
     eprintln!("{}", kept.display());
 }
