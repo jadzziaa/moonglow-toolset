@@ -1,4 +1,4 @@
-//! `mg serve`: a module in the game's headless server, on a user
+//! `mg serve`: a module in the game's dedicated server, on a user
 //! directory that is not the player's (the player's `development`
 //! folder linked into it), its log followed and its console passed
 //! through. `mg test` runs its tests through the same.
@@ -31,8 +31,8 @@ pub(crate) struct Config {
     pub preload: Option<PathBuf>,
     /// Start again when the module's file (or folder) changes.
     pub restart_on_change: bool,
-    /// Lines typed on standard input go to the server's console
-    /// (`/restart` and `/quit` are Moonglow's).
+    /// Read `/restart` and `/quit` from standard input and, on Linux,
+    /// pass other commands to the server's console.
     pub stdin: bool,
     /// More arguments for the server.
     pub args: Vec<String>,
@@ -493,6 +493,32 @@ fn console_events(line: mg_serve::Line, h: &mut Heard) -> Vec<Event> {
     events
 }
 
+/// The Windows server can print a script's marker before we have the
+/// reply identifying the loaded module. Give that reply one short wait
+/// before stopping for the marker. A typed stop doesn't have to wait.
+fn window_event(server: &mut mg_serve::Server, h: &mut Heard, wait: Duration) -> Option<Event> {
+    if h.ready || h.failed || !server.has_window() {
+        return None;
+    }
+    let start = Instant::now();
+    loop {
+        match server.window_startup() {
+            Some(Ok(())) => {
+                h.ready = true;
+                return Some(Event::Ready { seconds: h.started.elapsed().as_secs_f32() });
+            }
+            Some(Err(why)) => {
+                h.failed = true;
+                return Some(Event::Note(why.to_string()));
+            }
+            None if start.elapsed() >= wait || interrupted() || server.exited().is_some() => {
+                return None;
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
 /// The last of the server's lines, after the loop: reported as the loop
 /// does, so a load that came late is still a `Ready`.
 fn drain_console(
@@ -724,8 +750,8 @@ pub(crate) fn serve(
             admin_password: Some(server.admin_password.clone()),
         };
         let mut heard = Heard::new(env.nwnx);
-        let mut log = mg_serve::Tail::new(server.log_path());
-        let mut engine = mg_serve::Tail::new(server.engine_log_path());
+        let (mut log, mut engine) = server.tails();
+        let window = server.has_window();
         // (Not the two the engine says at every start.)
         let grave = |l: &String| {
             (l.starts_with("E ") || l.starts_with("W "))
@@ -744,6 +770,11 @@ pub(crate) fn serve(
             dm: server.dm_password.clone(),
             admin: server.admin_password.clone(),
         });
+        if window {
+            each(&Event::Note(
+                "The Windows server has its own window. Use /restart or /quit here.".into(),
+            ));
+        }
         let (mut looked, mut quit) = (Instant::now(), false);
         // The server prints a command's answer when it next reads its
         // console: an empty line a moment after a command brings it out.
@@ -754,13 +785,29 @@ pub(crate) fn serve(
                 events.extend(console_events(line, &mut heard));
             }
             events.extend(engine.more().into_iter().filter(grave).map(Event::Engine));
+            events.extend(window_event(&mut server, &mut heard, Duration::ZERO));
+            if window && heard.failed {
+                flow = Flow::Stop;
+            }
             events.extend(log.more().into_iter().map(Event::Log));
             if let Some(typed) = typed.as_ref().filter(|_| typing) {
                 loop {
                     match typed.try_recv() {
                         Ok(line) => match line.trim() {
                             "/restart" => flow = Flow::Restart,
-                            "/quit" => flow = Flow::Stop,
+                            "/quit" => {
+                                quit = true;
+                                flow = Flow::Stop;
+                            }
+                            "quit" | "exit" if window => {
+                                quit = true;
+                                flow = Flow::Stop;
+                            }
+                            "" if window => {}
+                            _ if window => events.push(Event::Note(
+                                "The Windows server has no console here. Use /restart or /quit."
+                                    .into(),
+                            )),
                             said => {
                                 quit |= said == "exit" || said == "quit";
                                 let _ = server.say(said);
@@ -818,6 +865,9 @@ pub(crate) fn serve(
                 for line in log.more() {
                     each(&Event::Log(line));
                 }
+                if let Some(e) = window_event(&mut server, &mut heard, Duration::ZERO) {
+                    each(&e);
+                }
                 break Some(match (heard.failed, quit) {
                     (true, _) => End::NotLoaded,
                     (_, true) => End::Stopped,
@@ -829,8 +879,20 @@ pub(crate) fn serve(
         if let Some(end) = end {
             return Ok(end);
         }
+        if !quit
+            && !interrupted()
+            && flow == Flow::Stop
+            && let Some(e) = window_event(&mut server, &mut heard, Duration::from_millis(550))
+        {
+            each(&e);
+        }
         // (What it said last: `stop` reads all it printed.)
         server.stop(Duration::from_secs(5));
+        if window && !heard.failed && server.forced_stop() {
+            each(&Event::Note(
+                "The Windows server did not close. Moonglow stopped its process. The last log or database writes may be missing.".into(),
+            ));
+        }
         drain_console(server.lines().into_iter(), &mut heard, each);
         for line in engine.more().into_iter().filter(grave) {
             each(&Event::Engine(line));
@@ -838,7 +900,13 @@ pub(crate) fn serve(
         for line in log.more() {
             each(&Event::Log(line));
         }
+        if let Some(e) = window_event(&mut server, &mut heard, Duration::ZERO) {
+            each(&e);
+        }
         drop(serving);
+        if window && heard.failed {
+            return Ok(End::NotLoaded);
+        }
         if heard.nwnx_failed {
             return Ok(End::Nwnx);
         }
@@ -981,6 +1049,58 @@ mod tests {
             .ok()
             .zip(std::fs::canonicalize(b).ok())
             .is_some_and(|(a, b)| a == b)
+    }
+
+    /// The log line that ends --until can arrive on the same poll as
+    /// the first query for the running module. Read the reply once at
+    /// shutdown. An error in an unrelated engine log cannot replace it.
+    #[cfg(unix)]
+    #[test]
+    fn the_reply_just_after_a_windows_marker_still_counts() {
+        use std::net::UdpSocket;
+        use std::os::unix::fs::PermissionsExt;
+        for failed in [false, true] {
+            let dir = mg_testkit::scratch_dir(&format!("window-at-marker-{failed}"));
+            let exe = dir.join("nwserver.exe");
+            std::fs::write(&exe, "#!/bin/sh\nexec sleep 60\n").unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::create_dir(dir.join("logs")).unwrap();
+            let mut server = mg_serve::Server::start(&mg_serve::Options {
+                server: exe,
+                user_dir: dir,
+                module: "chess".into(),
+                console: true,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut heard = Heard::new(false);
+            let socket = UdpSocket::bind(("127.0.0.1", server.port)).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            std::fs::write(server.log_path(), "[a] Loading Module: chess\r\n[b] MARK\r\n").unwrap();
+            std::fs::write(server.engine_log_path(), "E LoadModule() Failed: example\r\n").unwrap();
+            assert!(window_event(&mut server, &mut heard, Duration::ZERO).is_none());
+            assert!(server.tails().0.more().iter().any(|l| l.ends_with("MARK")));
+            let (n, from) = socket.recv_from(&mut [0; 32]).unwrap();
+            assert_eq!(n, 6);
+            let name = if failed { "No Module" } else { "chess" };
+            let mut packet = b"BNXR".to_vec();
+            packet.extend_from_slice(&server.port.to_le_bytes());
+            packet.extend_from_slice(&[0; 13]);
+            packet.push(name.len() as u8);
+            packet.extend_from_slice(name.as_bytes());
+            socket.send_to(&packet, from).unwrap();
+            let e = window_event(&mut server, &mut heard, Duration::from_secs(5));
+            if failed {
+                assert!(matches!(e, Some(Event::Note(_))));
+                assert!(server.exited().is_some());
+            } else {
+                assert!(matches!(e, Some(Event::Ready { .. })));
+                assert!(server.exited().is_none());
+            }
+            assert_eq!(heard.failed, failed);
+            assert_eq!(heard.ready, !failed);
+            assert!(window_event(&mut server, &mut heard, Duration::ZERO).is_none());
+        }
     }
 
     /// The server's last lines, read after the loop has ended (at the

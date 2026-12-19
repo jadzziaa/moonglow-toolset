@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:29:40Z }
 ---
 
 # Build, verify and test
@@ -1167,13 +1167,15 @@ give), as it joins Test Module's own
 character list. If no server answers in time, the log says so, and
 Moonglow starts no game. A server in WSL answers at `127.0.0.1` only if
 WSL passes UDP through to Windows (its mirrored networking mode).
-Otherwise, give the address that WSL's own network has. (Moonglow cannot
-read that server's log, so it asks the server, as the game does. A
-server that Moonglow starts itself, the local server or `mg serve`, is
-ready only when its log says that the module is loaded, because a game
-that joins before then can quit.)
+Otherwise, give the address that WSL's own network has.
 
-`mg serve` runs a module in the game's headless server from a terminal.
+A server started by a command of your own can answer before a module
+loads. Moonglow cannot read that server's log. When Moonglow starts
+the server itself, it checks that the module loaded. On Linux it reads
+the server's console. On Windows it reads the new log and asks the
+server for the name of the running module.
+
+`mg serve` runs a module in the game's dedicated server from a terminal.
 `mg test` runs a module's test scripts there, and reports what they
 assert. See [Command-line tools](11-command-line.md).
 

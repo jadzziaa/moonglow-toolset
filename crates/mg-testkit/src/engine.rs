@@ -2,7 +2,7 @@
 //! with a throwaway user directory and read what its scripts log.
 //!
 //! Test scripts report with `WriteTimestampedLogEntry("...")`, which lands in
-//! `<userdir>/logs.0/nwserverLog1.txt`; the runner stops the server once a
+//! `nwserverLog1.txt` in `logs.0` on Linux or `logs` on Windows. The runner stops the server once a
 //! line containing the done marker appears, or at the timeout.
 //!
 //! The user directory is always one the test created, never the player's
@@ -117,21 +117,18 @@ fn why_unfinished(server: &mut mg_serve::Server, ran: Duration) -> String {
         std::thread::sleep(Duration::from_millis(100));
         status = server.exited();
     }
-    let tail = |path: std::path::PathBuf| {
-        let text = std::fs::read(&path)
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_else(|e| format!("(not read: {e})"));
-        let lines: Vec<&str> = text.lines().collect();
+    let tail = |mut log: mg_serve::Tail| {
+        let lines = log.more();
         lines[lines.len().saturating_sub(40)..].join("\n")
     };
-    let logs = server.log_path().with_file_name("nwserverError1.txt");
+    let (_, engine) = server.tails();
     format!(
         "the server did not finish after {:.1} s; it {}\n\
          nwengineLog.txt ends:\n{}\nnwserverError1.txt ends:\n{}",
         ran.as_secs_f64(),
         status.map_or("was still running".to_string(), |s| format!("ended: {s}")),
-        tail(server.engine_log_path()),
-        tail(logs),
+        tail(engine),
+        tail(server.error_tail()),
     )
 }
 
@@ -151,6 +148,12 @@ pub fn save_game(
 ) -> io::Result<std::path::PathBuf> {
     let server = server_binary(root)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, mg_serve::no_server(root)))?;
+    if cfg!(windows) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the Windows server has no console for the save command",
+        ));
+    }
     let _turn = SERVERS.take(1, SERVERS_AT_ONCE);
     let saves = user_dir.join("saves");
     let _ = std::fs::remove_dir_all(&saves);

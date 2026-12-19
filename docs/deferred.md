@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:07:02Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:50:27Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -131,10 +131,19 @@ Size: S (an hour or two), M (a day or so), L (several days).
   few seconds a creature; the numbers are those after the creature's
   spawn script, unless its scripts are taken out, as the test does.
   (M) (requested by a builder: BR101)
-- **`mg serve` on Windows:** not tried there: the server's console on
-  pipes, the links for haks, and Ctrl+C (the server in a console
-  process group of its own, `CREATE_NEW_PROCESS_GROUP`, told to `exit`
-  by `mg`). (S) (waits on a Windows machine)
+- **The dedicated server on Windows.** The Windows builds of `mg`
+  and `nwserver` ran together under Wine 11.23 in a private network
+  with only loopback. The server ignored the options after
+  `-interactive` or `-quiet`, including the private setting and the
+  passwords. The Windows command now omits both switches. The listing option
+  stayed off even when the saved setting was on.
+  We checked the listing box, password requirement, module name,
+  script log, failed load, restart and close. We also tested links
+  and ordinary copies of the hak and both talk tables. Still to check
+  on Windows itself are Ctrl+C, closing the window without a prompt,
+  the last database writes and a launch without permission to make
+  links. See [Running a module in the server](manual/11-command-line.md#running-a-module-in-the-server).
+  (S, waits on Windows with the game)
 - **Test Module and Steam:** a test of a Steam copy follows Read Steam
   Workshop content (5.1.0, the owner's ruling of 2026-11-22, after a
   builder's test looked other than the views): on, the game is told

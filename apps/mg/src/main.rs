@@ -379,11 +379,11 @@ enum Cmd {
     /// MOONGLOW_LOCK_WAIT seconds, and refuses past that with status 2;
     /// the command is told what is held (MOONGLOW_LOCKS_HELD).
     Lock(lock::LockArgs),
-    /// Run a module in the game's headless server (nwserver): privately
-    /// unless --public, on a scratch user directory unless --dir, its log
-    /// and console printed. What you type goes to the server's console
-    /// (`status`, `exit`…); `/restart` starts it again and `/quit` stops
-    /// it. With --json, each line printed is one JSON event.
+    /// Run a module in the game's dedicated server (nwserver), privately
+    /// unless --public, in a scratch user directory unless --dir. Read
+    /// its logs here. On Linux, type server commands here too. On Windows
+    /// the server has its own window. Type `/restart` to start it again
+    /// or `/quit` to stop. With --json, each line is one JSON event.
     Serve {
         /// A .mod, a module folder or a nasher project (packed for the
         /// server, which loads an archive only).

@@ -2,6 +2,13 @@
 
 ## 2026-12-19
 
+* Fixed [private server starts on Windows](manual/11-command-line.md#running-a-module-in-the-server).
+  The server ignored the settings after a console switch. We checked
+  its listing box and password requirement on an isolated network.
+  The Windows command reads fresh log lines and checks the running
+  module before reporting it ready. Updated [Test Module](manual/09-build-and-test.md),
+  the [plan](PLAN.md) and the [remaining Windows checks](deferred.md).
+
 * **Checked** the [camera on still and timed pictures](findings.md#the-camera-limits-and-timing), including the script's distance limit, the positions the game chose for creatures and the pointer over transitions. [Replays](locks.md#replaying-a-client-comparison) keep each view's log and each frame's time. Moved the camera comparison and the see-through order to the [settled list](deferred.md#settled-as-it-is-by-decision-or-by-design).
 
 * Checked a [long dropdown](deferred.md) through ten seconds of scrolling and a filter down to one choice. Kept the test independent of game data.

@@ -3,8 +3,9 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors. Includes per-program permissions for external plugins.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T20:29:43Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:29:40Z }
 sources:
+  - { id: server, resource: "crates/mg-serve/src/lib.rs, crates/mg-serve/src/window.rs, apps/mg/src/serve.rs" }
   - { id: gpu, resource: "apps/mg/src/lock.rs, crates/mg-lock/src/slots.rs, docs/locks.md" }
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - { id: lsp, resource: "apps/mg/src/lsp.rs, Server::scan and initialize" }
@@ -153,7 +154,7 @@ command names the layer by its kind and the path as you gave it:
 | `mg nwsync-haks [MODULE]` | Writes a module's haks and talk table from its [NWSync content](09-build-and-test.md#testing-with-nwsync-content), as `mg serve` does for its server. If the server publishes an origins file, the command writes each hak that the origins file names, with what the file lists. If the server publishes none, the command spreads the manifest's resources over the module's haks that are not on disk, each under 2 GiB. If a hak or talk table on disk is newer than the manifest, the command does not write it. It says that it used the file on disk over the manifest. The feminine talk table comes with the table. The command reads from the game's NWSync storage and from the cache. For what neither has, run `mg nwsync-pull` first. The command writes into the cache. It does not write again a hak that it wrote before, for this manifest or another. It shows each hak, whether it was written now, and how long it took. `--out DIR` puts them in `DIR/hak` and `DIR/tlk`, as hard links, or else as copies. `--copy` makes copies. The command makes each file beside the file that it replaces, and moves it into place. `--out` does not put them in your own NWN folder: the command refuses that folder, whether the game is installed or not. `--all` writes every hak that the origins file names. `--jobs N` sets how many at once (4). `--source`, `--manifest`, and `--cache` work as for `nwsync-status`. Without a module, but with `--source` and an origins file, the command writes every hak that the file names. |
 | `mg nwsync-cache-prune [MODULE]` | Takes out of Moonglow's NWSync cache what no kept manifest needs: data files, written haks and talk tables, and manifests and their files ([Cleaning up the cache](09-build-and-test.md#cleaning-up-the-cache)). The command keeps: the module's manifest and the manifest that it pins; the newest manifest that each server named; and the last `--keep N` manifests used. `N` is the project's `[nwsync] keep`, or else 3. What changed within `--min-age HOURS` (1) stays. `--dry-run` says what would go. `--cache DIR` sets the cache. If a server's latest manifest, or a manifest used lately, cannot be read here, the command passes over it and says so (`passed_over` in the JSON). The command never touches the game's NWSync storage. It is not `mg nwsync-prune`, which tidies a server's repository. |
 | `mg attach MODULE FILE…` | Copies haks and a talk table into the user folder's `hak` and `tlk`. They can come from anywhere, or from the `.zip`, `.7z`, or `.rar` archive that they came in. The command lists the haks at the top of the module's hak list in the order given, names the talk table, and saves. `--replace` replaces different files of the same names there. |
-| `mg serve MODULE` | Runs the module in the game's headless server and prints its log and console. `--no-nwsync` takes the haks and talk table from disk, not from the project's NWSync server. See [Running a module in the server](#running-a-module-in-the-server). |
+| `mg serve MODULE` | Runs the module in the game's dedicated server and prints its logs. `--no-nwsync` takes the haks and talk table from disk, not from the project's NWSync server. See [Running a module in the server](#running-a-module-in-the-server). |
 | `mg test MODULE [--filter TEXT]` | Runs the module's `test_*` scripts in the server and reports what they assert. `--no-nwsync` works as for `mg serve`. See [Testing scripts in the server](#testing-scripts-in-the-server). |
 | `mg watch PROJECT --dev-dir FOLDER` | Follows a module kept as files while you edit it. The command puts changed scripts (compiled) and blueprints into a development folder. `--no-nwsync` with `--serve` or `--test` works as for `mg serve`. See [Following a project as you edit](#following-a-project-as-you-edit). |
 | `mg compile MODULE [--uncompiled] [--all] [--ndb]` | Compiles the module's scripts and saves the module. It compiles the scripts changed since they were last compiled, by `mg compile` or by Compile All Scripts in the window. Both remember this in Moonglow's data folder, not in the module. `--all` compiles every script. `--uncompiled` compiles only the scripts without a compiled version, and remembers them as compiled too. `--ndb` also makes the debug file (`.ndb`) of each script, and compiles again a script that has none. If a script does not compile, the command prints it, saves what compiled, and fails. It also fails with `--json`, whose `failed` and `errors` say which script. So a pipeline stops there. |
@@ -461,18 +462,23 @@ If the project keeps several, the command uses the game's language.
   the other haks. `--no-nwsync` takes everything from disk, as without a
   server, for this run. `mg test` and `mg watch` take this option too.
   `source = ""` in your own `.moonglow/user.toml` does this always.
-- **What it prints.** The command prints where the server runs: the
-  port, the folders, and the two log files. Then it prints the server's
-  console, its log (what scripts write with `WriteTimestampedLogEntry`),
-  and the errors and warnings of the engine's own log (for example, a
-  script that failed). "module loaded" comes from the server when it says
-  so, not from its port, because the port answers before a module is
-  loaded. `--marker TEXT` marks the log lines with that text.
-- **What you type** goes to the server's console (`status`, `say`,
-  `exit`, and the commands that NWNX adds). `/restart` starts the server
-  again, and `/quit` stops it. Ctrl+C also stops it. The command tells the
-  server to `exit`, so that the server closes its database and logs in
-  order, and does not end with `mg`.
+- **What it prints.** The command shows the port, folders and log paths.
+  It prints script messages from `WriteTimestampedLogEntry` and the
+  engine's errors and warnings. `--marker TEXT` marks log lines that
+  contain that text.
+- **On Linux**, `mg serve` also prints the server's console. The console
+  reports when the module has loaded. Type server commands such as
+  `status`, `say` and `exit` here. You can also use commands from NWNX.
+- **On Windows**, the server opens its own window. `mg serve` reads
+  the logs in `logs` and asks the server which module is running.
+  A server can answer on the port even if the module failed to load.
+  The terminal accepts `/restart` and `/quit`. It also accepts `exit`
+  and `quit` to stop the server. It cannot send console commands.
+- **Restart and stop.** On either system, `/restart` starts the server
+  again. `/quit` and Ctrl+C stop it. Moonglow sends `exit` on Linux and
+  asks the server window to close on Windows. If it has to end the
+  Windows process, the command warns you. The server may have lost
+  its last log or database writes.
 - **Until.** `--until TEXT` stops the server at the first log line with
   that text. `--timeout SECONDS` stops it after that time. If `--until`
   was not seen, that is a failure. `--restart-on-change` starts the
@@ -485,14 +491,17 @@ If the project keeps several, the command uses the game's language.
   of `NAME=value` lines to the server's environment. These lines come
   after the project's lines, so the lines of the file win. `--preload
   LIBRARY` loads a library into the server (`LD_PRELOAD`, on Linux),
-  beside the project's NWNX. Arguments after `--` go to `nwserver` as
-  they are (`-- -maxclients 4 -servervault 1`).
+  beside the project's NWNX. Pass extra server options after `--`,
+  for example `-- -maxclients 4 -servervault 1`. To list the server,
+  use `--public`. Moonglow refuses `-publicserver` after `--`. On Windows
+  it also refuses `-module`, `-userdirectory` and `-port` there.
 - **`--json`** prints each of these as a line of JSON. The `event` is
   `started`, `passwords`, `ready`, `log`, `marker`, `console`, `engine`,
   `note`, `changed`, or `ended`. The last has `how` it ended and whether
-  it `failed`, as `mg watch --serve` ends too. The command reports
-  `ready` whenever the server says that its module loaded, also when that
-  line comes only as the server is stopping or exiting.
+  it `failed`, as `mg watch --serve` ends too. On Linux a `ready` event
+  can come from a console line read during shutdown. On Windows the
+  server must still be running to confirm `ready`. There are no `console`
+  events on Windows.
 
 ### NWNX
 
