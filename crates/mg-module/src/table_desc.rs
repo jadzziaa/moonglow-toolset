@@ -95,6 +95,21 @@ pub struct Column {
     pub note: Option<String>,
 }
 
+impl Column {
+    /// Roughly the bytes it takes in a description, without its name's text.
+    fn size(&self) -> usize {
+        let kind = match &self.kind {
+            Kind::List { entries, .. } | Kind::Flags { entries } => {
+                entries.capacity() * size_of::<Entry>()
+                    + entries.iter().map(|e| e.name.len() + e.value.len()).sum::<usize>()
+            }
+            Kind::Row(table) => table.len(),
+            _ => 0,
+        };
+        size_of::<(String, Column)>() + kind + self.note.as_ref().map_or(0, String::len)
+    }
+}
+
 /// A rule between cells: where `column` is `is` (a name or a value),
 /// `require` is filled.
 #[derive(Debug, Clone, PartialEq)]
@@ -830,6 +845,8 @@ impl<'s> Lines<'s> {
 struct Said<'s> {
     keep: bool,
     lines: Lines<'s>,
+    /// Asked for room before a part is kept ([`Description::parse_within`]).
+    hold: &'s dyn Fn(usize) -> Result<(), String>,
 }
 
 impl Said<'_> {
@@ -845,8 +862,11 @@ impl Said<'_> {
     }
 
     /// What is not understood and leaves the rest as it reads.
-    fn note(&self, notes: &mut Vec<String>, line: usize, message: String) {
-        notes.push(if self.keep { format!("line {line}: {message}") } else { message });
+    fn note(&self, notes: &mut Vec<String>, line: usize, message: String) -> Result<(), String> {
+        let message = if self.keep { format!("line {line}: {message}") } else { message };
+        (self.hold)(size_of::<String>() + message.len())?;
+        notes.push(message);
+        Ok(())
     }
 }
 
@@ -864,7 +884,20 @@ impl Description {
         source: &str,
         script: &dyn Fn(&str) -> Option<Vec<u8>>,
     ) -> Result<Description, String> {
-        Self::read_as(source, script, false)
+        Self::read_as(source, script, false, &|_| Ok(()))
+    }
+
+    /// [`Description::parse`] for a caller with only so much room: `hold`
+    /// is asked for roughly the bytes of each part before the description
+    /// keeps it (a script's constants again for each column that lists
+    /// them), and its error ends the read. What is let go of by the end
+    /// (the file and the scripts as parsed) is not asked for.
+    pub fn parse_within(
+        source: &str,
+        script: &dyn Fn(&str) -> Option<Vec<u8>>,
+        hold: &dyn Fn(usize) -> Result<(), String>,
+    ) -> Result<Description, String> {
+        Self::read_as(source, script, false, hold)
     }
 
     /// [`Description::parse`] for the builder at work on the table: a
@@ -877,22 +910,28 @@ impl Description {
         source: &str,
         script: &dyn Fn(&str) -> Option<Vec<u8>>,
     ) -> Result<Description, String> {
-        Self::read_as(source, script, true)
+        Self::read_as(source, script, true, &|_| Ok(()))
     }
 
     fn read_as(
         source: &str,
         script: &dyn Fn(&str) -> Option<Vec<u8>>,
         keep: bool,
+        hold: &dyn Fn(usize) -> Result<(), String>,
     ) -> Result<Description, String> {
         let file: toml::Table = source.parse().map_err(|e| format!("{e}"))?;
-        let said = Said { keep, lines: Lines::new(source) };
+        let said = Said { keep, lines: Lines::new(source), hold };
         let mut d = Description { rows: text(&file, "rows"), ..Default::default() };
         d.tables = patterns(&file);
+        hold(
+            size_of::<Description>()
+                + d.rows.as_ref().map_or(0, String::len)
+                + d.tables.iter().map(|t| size_of::<String>() + t.len()).sum::<usize>(),
+        )?;
         for key in file.keys() {
             if !["rows", "columns", "rules", "tables"].contains(&key.as_str()) {
                 let line = said.lines.key(&[key]);
-                said.note(&mut d.notes, line, format!("\"{key}\" is not a key this reads"));
+                said.note(&mut d.notes, line, format!("\"{key}\" is not a key this reads"))?;
             }
         }
         let none = toml::Table::new();
@@ -912,7 +951,11 @@ impl Description {
                 continue;
             };
             match d.kind(name, c, script, &said) {
-                Ok(kind) => d.columns.push((name.clone(), Column { kind, note: text(c, "note") })),
+                Ok(kind) => {
+                    let column = Column { kind, note: text(c, "note") };
+                    hold(name.len() + column.size())?;
+                    d.columns.push((name.clone(), column));
+                }
                 Err((key, message)) => {
                     let line = said.lines.key(&["columns", name, key]);
                     said.mistake(&mut d, line, message)?;
@@ -936,6 +979,7 @@ impl Description {
             let require = rule.get("require").and_then(|r| r.as_str());
             match (column, is, require) {
                 (Some(column), Some(is), Some(require)) => {
+                    hold(size_of::<Rule>() + column.len() + is.len() + require.len())?;
                     d.rules.push(Rule { column, is, require: require.to_string() });
                 }
                 _ => {
@@ -1051,11 +1095,14 @@ impl Description {
             };
             let (found, unread) =
                 constants_in(&source, &prefix, false, &|n| script(n).map(Arc::from));
-            for e in found {
-                if !entries.iter().any(|x| x.name == e.name) {
-                    entries.push(e);
-                }
-            }
+            // The script already gives each name once. Look only in the
+            // written values for names that would replace one of those.
+            let explicit = c.get("values").and_then(toml::Value::as_table);
+            entries.extend(
+                found
+                    .into_iter()
+                    .filter(|e| explicit.is_none_or(|values| !values.contains_key(&e.name))),
+            );
             if unread > 0 {
                 let message = format!(
                     "column {name}: {unread} of {from}'s values that begin {prefix} are not \
@@ -1063,13 +1110,17 @@ impl Description {
                      script runs: no const can be, the compiler refuses it), and are left out"
                 );
                 let line = said.lines.key(&["columns", name, "constants"]);
-                said.note(&mut self.notes, line, message);
+                said.note(&mut self.notes, line, message).map_err(|e| ("constants", e))?;
             }
         }
-        entries.sort_by(|a, b| match (whole(&a.value), whole(&b.value)) {
-            (Some(x), Some(y)) => x.cmp(&y).then_with(|| a.name.cmp(&b.name)),
-            _ => std::cmp::Ordering::Equal,
-        });
+        // A label or a fraction keeps its place in the list. Sort only
+        // runs of whole numbers, including names tied on the same value.
+        // Comparing text equal to every integer isn't a total order.
+        for numbers in entries.split_mut(|e| whole(&e.value).is_none()) {
+            numbers.sort_unstable_by(|a, b| {
+                whole(&a.value).cmp(&whole(&b.value)).then_with(|| a.name.cmp(&b.name))
+            });
+        }
         Ok(entries)
     }
 
@@ -1090,7 +1141,21 @@ impl Description {
         rows_of: &dyn Fn(&str) -> Option<usize>,
         tlk: TalkTables,
     ) -> Vec<CellFault> {
-        self.faults_in(t, 0..t.len(), rows_of, tlk)
+        let Ok(out) =
+            self.faults_within(t, rows_of, tlk, |_| Ok::<_, std::convert::Infallible>(()));
+        out
+    }
+
+    /// Like [`Self::faults`], asking for room before retaining each report.
+    /// Many rules can each report a fault on every row of a small table.
+    pub fn faults_within<E>(
+        &self,
+        t: &TwoDa,
+        rows_of: &dyn Fn(&str) -> Option<usize>,
+        tlk: TalkTables,
+        hold: impl FnMut(usize) -> Result<(), E>,
+    ) -> Result<Vec<CellFault>, E> {
+        self.faults_in(t, 0..t.len(), rows_of, tlk, hold)
     }
 
     /// Like [`Self::faults`], checking only the given row indices.
@@ -1101,17 +1166,26 @@ impl Description {
         rows_of: &dyn Fn(&str) -> Option<usize>,
         tlk: TalkTables,
     ) -> Vec<CellFault> {
-        self.faults_in(t, rows.iter().copied().filter(|&r| r < t.len()), rows_of, tlk)
+        let rows = rows.iter().copied().filter(|&r| r < t.len());
+        let Ok(out) =
+            self.faults_in(t, rows, rows_of, tlk, |_| Ok::<_, std::convert::Infallible>(()));
+        out
     }
 
-    fn faults_in(
+    fn faults_in<E>(
         &self,
         t: &TwoDa,
         rows: impl Iterator<Item = usize> + Clone,
         rows_of: &dyn Fn(&str) -> Option<usize>,
         tlk: TalkTables,
-    ) -> Vec<CellFault> {
+        mut hold: impl FnMut(usize) -> Result<(), E>,
+    ) -> Result<Vec<CellFault>, E> {
         let mut out = Vec::new();
+        let mut report = |f: CellFault| {
+            hold(size_of::<CellFault>() + f.message.len())?;
+            out.push(f);
+            Ok::<(), E>(())
+        };
         for (name, column) in &self.columns {
             let Some(at) = t.column(name) else { continue };
             let length = match &column.kind {
@@ -1121,7 +1195,7 @@ impl Description {
             for row in rows.clone() {
                 let Some(cell) = t.cell(row, at) else { continue };
                 if let Some(message) = cell_fault(&column.kind, cell, length, tlk) {
-                    out.push(CellFault { row, column: at, message });
+                    report(CellFault { row, column: at, message })?;
                 }
             }
         }
@@ -1139,7 +1213,7 @@ impl Description {
                 if is && t.cell(row, require).is_none() {
                     let message =
                         format!("empty, where {} is {}: it is to be filled", rule.column, rule.is);
-                    out.push(CellFault { row, column: require, message });
+                    report(CellFault { row, column: require, message })?;
                 }
             }
         }
@@ -1156,12 +1230,12 @@ impl Description {
                         "this table's rows are {table}.2da's, which has {length}: there is \
                          no row {row} there"
                     );
-                    out.push(CellFault { row, column, message });
+                    report(CellFault { row, column, message })?;
                 }
             }
         }
         out.sort_by_key(|f| (f.row, f.column));
-        out
+        Ok(out)
     }
 
     /// The columns described that the table does not have.
@@ -1276,6 +1350,85 @@ require = "Cures"
 
     fn table(text: &str) -> TwoDa {
         TwoDa::parse(format!("2DA V2.0\n\n{text}").as_bytes(), Codepage::default()).unwrap()
+    }
+
+    /// What a description asks room for, in all, and in how many parts.
+    fn held(text: &str) -> (usize, usize) {
+        let asked = std::cell::Cell::new((0, 0));
+        let hold = |n: usize| -> Result<(), String> {
+            let (bytes, parts) = asked.get();
+            asked.set((bytes + n, parts + 1));
+            Ok(())
+        };
+        let d = Description::parse_within(text, &script, &hold).unwrap();
+        assert_eq!(d, Description::parse(text, &script).unwrap());
+        asked.get()
+    }
+
+    #[test]
+    fn each_part_of_a_description_asks_for_its_room() {
+        for text in [
+            "rows = '@'",
+            "tables = '@'",
+            "tables = ['a', '@']",
+            "@ = 1",
+            "[columns.@]",
+            "[columns.A]\nnote = '@'",
+            "[columns.A]\nkind = 'row'\ntable = '@'",
+            "[columns.A]\nkind = 'list'\nvalues = { @ = 1 }",
+            "[columns.A]\nkind = 'list'\nvalues = { a = '@' }",
+            "[[rules]]\nwhen = { column = '@', is = 'b' }\nrequire = 'c'",
+            "[[rules]]\nwhen = { column = 'a', is = '@' }\nrequire = 'c'",
+            "[[rules]]\nwhen = { column = 'a', is = 'b' }\nrequire = '@'",
+        ] {
+            let of = |n: usize| held(&text.replace('@', &"x".repeat(n))).0;
+            assert_eq!(of(100) - of(1), 99, "{text}");
+        }
+        // Refused at any part, nothing is described.
+        let (_, parts) = held(DESCRIPTION);
+        for most in 0..=parts {
+            let left = std::cell::Cell::new(most);
+            let hold = |_: usize| -> Result<(), String> {
+                left.set(left.get().checked_sub(1).ok_or("no room")?);
+                Ok(())
+            };
+            let read = Description::parse_within(DESCRIPTION, &script, &hold);
+            assert_eq!(read.is_ok(), most == parts, "{most} of {parts}");
+            assert!(read.err().is_none_or(|e| e.contains("no room")));
+        }
+    }
+
+    #[test]
+    fn a_mixed_list_orders_whole_numbers_on_either_side_of_text() {
+        // Treating text as equal to every number gave the sorter a
+        // contradictory order. This list panicked while being read.
+        let values =
+            [46, 13, 48, 91, 6, 89, 8, 47, -1, 17, 72, 83, 2, 81, 88, 91, 62, 81, 84, -1, 94];
+        let mut text = String::from("[columns.A]\nkind = 'list'\n[columns.A.values]\n");
+        for (i, v) in values.iter().enumerate() {
+            let value = if *v == -1 { "'other'".to_string() } else { v.to_string() };
+            text.push_str(&format!("N{i:02} = {value}\n"));
+        }
+        let d = Description::parse(&text, &|_| None).unwrap();
+        let entries = d.column("A").unwrap().kind.entries();
+        let order: Vec<_> = entries.iter().map(|e| e.name[1..].parse::<usize>().unwrap()).collect();
+        assert_eq!(
+            order,
+            [4, 6, 1, 0, 7, 2, 5, 3, 8, 12, 9, 16, 10, 13, 17, 11, 18, 14, 15, 19, 20]
+        );
+    }
+
+    #[test]
+    fn a_list_s_own_value_takes_precedence_over_a_script_s_constant() {
+        let text = "[columns.A]\nkind = 'list'\nconstants = 'my_consts'\nprefix = 'DAMAGE_'\n\
+                    values = { DAMAGE_ACID = 99, NEW = 1 }";
+        let d = Description::parse(text, &script).unwrap();
+        let entries = d.column("A").unwrap().kind.entries();
+        let acid: Vec<_> = entries.iter().filter(|e| e.name == "DAMAGE_ACID").collect();
+        assert_eq!(acid.len(), 1);
+        assert_eq!(acid[0].value, "99");
+        assert!(entries.iter().any(|e| e.name == "DAMAGE_BOTH" && e.value == "48"));
+        assert!(entries.iter().any(|e| e.name == "NEW" && e.value == "1"));
     }
 
     #[test]

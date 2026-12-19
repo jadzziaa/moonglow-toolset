@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:17:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -786,13 +786,14 @@ contribution itself states as not done or not checked.
     something says what the hak holds: a listing of its resources kept
     beside the project (its build's manifest, say), which the builder
     team would provide. (M, API 0.13's brief, 2026-12-03)
-- **What a plugin's job makes the host hold, the owner's call:** 512 MB
-  (`HELD_LIMIT`), beside Luau's 256 MB, since one picture of the 64
-  million pixels a plugin may decode is 256 MB by itself; tables and
-  pictures give their bytes back when the plugin lets go of them, so
-  there is no line limit on `tlk:set` and no count limit on fixes (the
-  review's C2). Whether 512 MB is the bound wanted is asked. (S) (the
-  review of November 2026, C2)
+- **How much a plugin's job may make Moonglow hold, the owner's call.**
+  Keep 512 MB (`HELD_LIMIT`) beside Luau's 256 MB pending that decision.
+  A picture of the largest size allowed takes 256 MB on its own. The
+  [count](manual/17-plugin-api.md#limits) covers the tables and their
+  edits, descriptions and reports. Methods keep their data alive.
+  There is no separate row limit on `tlk:set` or count of fixes for a
+  script. A program has the limit on references for the whole job.
+  (S, November 2026 review, C2)
 - **A byte order mark on a conversation's CSV, the owner's call:** Import
   Lines reads a CSV that begins with one (the review's V5); should the
   CSV export begin with one, so that Excel reads its accents (other

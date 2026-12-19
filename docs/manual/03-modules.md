@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:40:45Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:07:50Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -3744,6 +3744,10 @@ require = "Cures"               # ...where another says so
   value written in the table's own way goes in quotes: `"0x0010"`. Or
   the values are read from a script: `constants` names the script, and
   `prefix` gives what the names begin with.
+  - You can use both. A value you write takes precedence over a script
+    constant of the same name.
+  - Moonglow sorts each run of whole numbers by value. Text and
+    fractions keep their places between runs.
   - The script is one of your project's scripts (in any folder of the
     project) or one of the game's.
   - Moonglow reads its constants when the table is opened, so the list

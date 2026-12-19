@@ -78,7 +78,7 @@ impl Tlk {
         Tlk { language, entries: Vec::new() }
     }
 
-    pub fn read(data: &[u8]) -> Result<Tlk, TlkError> {
+    fn header(data: &[u8]) -> Result<(Reader<'_>, Language, usize, usize), TlkError> {
         let mut r = Reader::new(data);
         if r.bytes(8)? != b"TLK V3.0" {
             return Err(TlkError::NotTlk);
@@ -87,6 +87,31 @@ impl Tlk {
         let count = r.u32_usize()?;
         let strings_offset = r.u32_usize()?;
         slice(data, 20, count.saturating_mul(40))?;
+        Ok((r, language, count, strings_offset))
+    }
+
+    /// Bytes in the entries and their contents, before allocating either.
+    /// A text named by several entries counts once for each copy.
+    pub fn read_size(data: &[u8]) -> Result<usize, TlkError> {
+        let (mut r, _, count, strings_offset) = Self::header(data)?;
+        let mut bytes = size_of::<TlkEntry>().saturating_mul(count);
+        for _ in 0..count {
+            r.bytes(4)?; // flags
+            bytes = bytes.saturating_add(r.fixed_bytes(16)?.len());
+            r.bytes(8)?; // volume and pitch
+            let offset = r.u32_usize()?;
+            let size = r.u32_usize()?;
+            if size > 0 {
+                slice(data, strings_offset.saturating_add(offset), size)?;
+                bytes = bytes.saturating_add(size);
+            }
+            r.bytes(4)?; // sound length
+        }
+        Ok(bytes)
+    }
+
+    pub fn read(data: &[u8]) -> Result<Tlk, TlkError> {
+        let (mut r, language, count, strings_offset) = Self::header(data)?;
         // Entries may all point at the same (large) text.
         let mut budget = CopyBudget::for_input(data.len());
         let mut entries = Vec::with_capacity(count);
@@ -156,13 +181,20 @@ impl Tlk {
         self.write(true)
     }
 
-    fn write(&self, nwn_tlk: bool) -> Result<Vec<u8>, TlkError> {
-        let n = self.entries.len();
-        let strings_offset = 20 + n * 40;
-        let total = strings_offset + self.entries.iter().map(|e| e.text.len()).sum::<usize>();
+    /// Size of the file [`Self::to_bytes`] would write.
+    pub fn write_size(&self) -> Result<usize, TlkError> {
+        let header = 20usize.saturating_add(self.entries.len().saturating_mul(40));
+        let total = self.entries.iter().fold(header, |n, e| n.saturating_add(e.text.len()));
         if u32::try_from(total).is_err() {
             return Err(TlkError::TooLarge);
         }
+        Ok(total)
+    }
+
+    fn write(&self, nwn_tlk: bool) -> Result<Vec<u8>, TlkError> {
+        let total = self.write_size()?;
+        let n = self.entries.len();
+        let strings_offset = 20 + n * 40;
         let mut out = Vec::with_capacity(total);
         out.put_bytes(b"TLK V3.0");
         out.put_u32(self.language.0);
@@ -208,6 +240,14 @@ mod tests {
         let mut bytes = t.to_bytes().unwrap();
         bytes[24..40].copy_from_slice(b"ab\0cd\0\0\0\0\0\0\0\0\0\0\0");
         let read = Tlk::read(&bytes).unwrap();
+        assert_eq!(Tlk::read_size(&bytes).unwrap(), size_of::<TlkEntry>() + 5 + 1);
+        assert_eq!(read.write_size().unwrap(), bytes.len());
+        for end in 0..bytes.len() {
+            assert!(Tlk::read_size(&bytes[..end]).is_err());
+        }
+        let mut bad = bytes.clone();
+        bad[52..56].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(Tlk::read_size(&bad).unwrap_err(), Tlk::read(&bad).unwrap_err());
         assert_eq!(
             (&read.entries[0].sound[..], read.entries[0].sound_name()),
             (&b"ab\0cd"[..], &b"ab"[..])

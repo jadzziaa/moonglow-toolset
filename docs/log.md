@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Clarified the [plugin memory limits](manual/17-plugin-api.md#limits) and [row edits](plugins/CHANGES.md#017). Explained [mixed lists and script constants](manual/03-modules.md#a-tables-description). Recorded the remaining choice of limit in [Deferred](deferred.md).
+
 * Checked [creature statistics](deferred.md) against the engine and Aurora. The editor now has a test that opening a level 30 wizard’s Statistics keeps all 20 base hit points and leaves the blueprint unchanged.
 
 * Checked [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) inside a private Toolset Flatpak with a compatible Viewer executable and an authored model. Explained where [Options](manual/10-options.md#moonglow-viewer) can find it. Host launch still needs an owner decision.

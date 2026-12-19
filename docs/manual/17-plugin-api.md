@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet, including the external program protocol. Includes JSON-RPC calls, values and limits for external programs.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
 ---
 
 # Plugin API reference
@@ -657,7 +657,7 @@ chose). `mg.twoda.new({ "Label", "Name" })` makes an empty one:
 | | |
 | --- | --- |
 | `twoda:set(row, column, value?)` | Sets a cell to text or a number. Nil empties the cell. The row and the column must be there. |
-| `twoda:add_row(cells?)` | Adds a row at the end and returns its number. `cells` are its values by column (`{ Label = "x", Cost = 5 }`). The other cells are empty. |
+| `twoda:add_row(cells?)` | Adds a row at the end and returns its number. `cells` are its values by column (`{ Label = "x", Cost = 5 }`). Give each column once. For example, `Label` and `label` name the same column. The other cells are empty. |
 | `twoda:add_column(name)` | Adds a column at the end, with empty cells. |
 | `twoda:write()` | The table as the bytes of a file, for `ctx.hak:write`. A table read from a file (`ctx.game:table`, `mg.twoda.parse`) is laid out as that file is: the file itself where the table is unchanged, its columns at least as wide as in the file, and its line ends (since Moonglow 2.13.0). A table made with `mg.twoda.new` is laid out as the game's own tables are. |
 
@@ -1371,13 +1371,16 @@ for a job. Moonglow notes how many more bytes it left out.
 
 - A job has 256 MB of memory. Past that, the job fails. This is for a
   script. A program has the limits of [Programs](#programs).
-- Moonglow also holds things for a job: the tables and talk tables that
-  it makes, the pictures that it has decoded, the edits that it makes,
-  the files that it wants written, and the claims-table cells that it
-  sets. These may use 512 MB more. A call
-  that would go past that fails. The job then fails too, unless it
-  catches the error. What the plugin no longer has (a table that it let
-  go of) does not count.
+- Moonglow can hold up to 512 MB more for a job. This includes tables,
+  table descriptions, talk tables, decoded pictures, edits, files to
+  write and changes to the claims table. The count includes room to read
+  or write a table and to list the problems in it. A call that would go
+  over the limit fails. The job fails too unless it catches the error.
+  A failed row edit leaves the row as it was.
+- A script can use the space again after the table and its methods have
+  been collected. Keeping just `t.get` keeps the table. A program's
+  references last for the job. The count estimates the space for these
+  items. It does not measure the memory used by the whole application.
 - Moonglow does not decode a picture of more than 64 million pixels
   (`mg.image`).
 - The handlers of an event that runs at once, within what the user does

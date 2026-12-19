@@ -980,6 +980,8 @@ prefix = "KIND_"
 kind = "row"
 table = "places"
 ]], { loot_inc = "const int KIND_GOLD = 0x01;\nconst int KIND_GEMS = 0x02;" })
+        assert(d:name("Kinds", 'a"b') == nil)
+        assert(d:name("Kinds", "two\nlines") == nil)
         local t = mg.twoda.parse("2DA V2.0\r\n\r\n  Label Chance Kinds Place\r\n0 a 50 0x03 1\r\n1 b 500 0x04 9\r\n")
         local faults = d:faults(t, { places = 3 })
         local said = {}

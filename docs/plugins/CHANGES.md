@@ -3,7 +3,7 @@ type: Changelog
 title: Plugin API changes
 description: What changed in each version of the plugin API, and what a plugin written for the version before has to change.
 tags: [plugins, api, changelog]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T12:27:36Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
 ---
 
 # Plugin API changes
@@ -65,6 +65,14 @@ is `"0.17"`.
 - **Typed 64-bit integers keep all their digits.** Luau and external
   programs can pass decimal text to `mg.dword64` and `mg.int64` and
   use the result in an edit, including a whole GFF document.
+- **Give each column once in `twoda:add_row`.** A row that gives both
+  `Name` and `name` now fails. Earlier versions kept whichever value
+  they read last, and the order could vary. This applies to earlier API
+  versions too.
+- **The 512 MB limit counts table edits and descriptions more closely.**
+  Each copy of a value counts. A method kept on its own still holds its
+  table or description. A table can fit even when writing it with all
+  its columns aligned would take too much room.
 
 `mg plugin check`,
 `mg plugin pack`, and the install of an archive read an external

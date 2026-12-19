@@ -103,9 +103,18 @@ pub(crate) struct Budget {
 const HELD_TOO_MUCH: &str = "held";
 
 impl Budget {
+    pub(crate) fn collect_with(&self, lua: &Lua) {
+        *self.lua.borrow_mut() = Some(lua.weak());
+    }
+
+    /// Bytes still available to the job, before garbage collection.
+    pub(crate) fn remaining(&self) -> usize {
+        crate::HELD_LIMIT - self.used.get()
+    }
+
     /// `bytes` more, for as long as the job lasts.
     pub(crate) fn keep(&self, bytes: usize) -> mlua::Result<()> {
-        let fits = || self.used.get().saturating_add(bytes) <= crate::HELD_LIMIT;
+        let fits = || bytes <= self.remaining();
         if !fits() {
             let lua = self.lua.borrow().as_ref().and_then(mlua::WeakLua::try_upgrade);
             if let Some(lua) = lua {
@@ -139,6 +148,28 @@ pub(crate) struct Charge {
 }
 
 impl Charge {
+    /// Reserve space until the operation finishes. On success a table can
+    /// keep the reservation. On any error the temporary gives it back.
+    pub(crate) fn reserve(&self, bytes: usize) -> mlua::Result<Charge> {
+        self.of.hold(bytes)
+    }
+
+    pub(crate) fn absorb(&self, other: Charge) {
+        debug_assert!(Rc::ptr_eq(&self.of, &other.of));
+        self.bytes.set(self.bytes.get() + other.bytes.replace(0));
+    }
+
+    /// Replace part of a value. On a refusal the old value and its charge remain.
+    pub(crate) fn replace(&self, old: usize, new: usize) -> mlua::Result<()> {
+        if new >= old {
+            return self.more(new - old);
+        }
+        let released = old - new;
+        self.bytes.set(self.bytes.get() - released);
+        self.of.give_back(released);
+        Ok(())
+    }
+
     /// `bytes` more (what it stands for grew).
     pub(crate) fn more(&self, bytes: usize) -> mlua::Result<()> {
         self.of.keep(bytes)?;
@@ -817,8 +848,7 @@ fn reader(lua: &Lua, sh: &Rc<Shared>, game: bool) -> mlua::Result<Table> {
                 }
                 let table = data.table(&name).or_else(fail)?;
                 let file = ResKey::from_filename(&file).and_then(|k| data.resman.get(&k).ok());
-                let file = file.map(|f| f.into_owned());
-                crate::tables::twoda(lua, &s.budget_held, table, file)
+                crate::tables::twoda(lua, &s.budget_held, table, file.as_deref())
             })?,
         )?;
         let s = sh.clone();
@@ -1981,7 +2011,7 @@ fn nwsync_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
 pub(crate) fn start(entry: Option<&str>, sh: &Rc<Shared>) -> mlua::Result<Lua> {
     let lua = Lua::new();
     lua.set_memory_limit(MEMORY_LIMIT)?;
-    *sh.budget_held.lua.borrow_mut() = Some(lua.weak());
+    sh.budget_held.collect_with(&lua);
     lua.set_named_registry_value("mg.api", api(&lua, sh)?)?;
     lua.set_named_registry_value("mg.modules", lua.create_table()?)?;
     let globals = lua.globals();
