@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:11:10Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:12:23Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -593,8 +593,16 @@ Nothing open.
     stops the paper by the owner's ruling. The renderer keeps the hypotheses
     as a hidden switch (`mg_render::TileBucket`, `Today` by default) for a
     paper to come.
-  - Paper A stopped at that gate. A new night run needs its own
-    design and must pass the same controls. (M, December 2026)
+  - A second, Moonglow-only control on December 19 also stopped at
+    that gate. To reduce sensitivity to small shifts in W, the search
+    favored smooth patches with a large color difference between the
+    predictions. It used clean pictures only, at least eight markers
+    and at least 1,600 pixels per pair. Of 719 eligible views it chose
+    the one at (8.8, 4.6), facing 230°, distance 27.5 m, pitch 55°.
+    With the same distortion, 5.58% of the 3,677 pixels in B1/B0
+    disagreed with the doctored B0. H still passed. No client ran.
+    A new night run needs a different design that passes the same
+    controls. (M, December 2026)
 
 - **The client's own dangly step rate under a steady 60:** whether its
   springs step once a frame isn't known. The client's pictures changed

@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Added the second failed control for a [stock tile's keyed windows at night](deferred.md). The five percent limit and the renderer's default stand.
+
 * Recorded the Linux screen reader checks in [Deferred work](deferred.md). Orca read controls in the native test window and in a locally built Flatpak on both Wayland and XWayland.
 
 * Checked the draw order in the Prelude and Chapter 1 with both
