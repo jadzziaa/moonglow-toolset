@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T16:05:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T16:36:04Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -819,16 +819,6 @@ contribution itself states as not done or not checked.
   6.7 without a layer). A cap in meshes needs a run of its own for its
   number, and cheaper meshes the renderer's draw list: beyond what was
   asked. (M)
-- **A layer's instances kept between frames** (plugin API 0.12): made
-  anew each frame drawn (READ): `Drawn::placed`, then
-  `AreaScene::placed_models`, which copies the node matrices for every
-  entry of a model with an idle. INFERRED, not profiled: 0.5 to 1.5 of a
-  tile's 5.3 to 6.4 microseconds, 1 to 2 of a dragon's 24 to 27; keeping
-  them would gain 10 to 25 % for the tile and under 10 % for the dragon,
-  no step of the caps. They change with the lists and Show, the load
-  order, the area's model, an object as dragged and whether creatures
-  cast shadows; not with the time, the selection or the lights. Beyond
-  what was asked. (S)
 
 ## Tileset authoring
 
@@ -1130,6 +1120,18 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Placing the models of a plugin layer.** Keep their positions live.
+  Instances of one model already share its pose at rest. Four runs of
+  `layer_timing` on Linux, two with each shader setting, turned the
+  view at 3440 by 1400 for 240 frames after 30 to warm up. We confirmed
+  that 116 dragons shared one set of node matrices. In a separate loop
+  of 2,048 calls, copying a saved list in place of building the instances
+  saved about 0.025–0.031 ms for 250 tiles, 0.049–0.061 for 500 tiles
+  and 0.012–0.015 for the 116 dragons. That amounted to at most 1.7% of
+  the extra CPU time. A second cache would have to track, among other
+  things, a moving object's attachment point as the builder drags it.
+  The larger cost was drawing the meshes. (December 2026)
 
 - **External programs in plugin API 0.17.** The [separate
   permission](manual/15-plugins.md#external-programs) covers commands,

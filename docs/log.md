@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Measured [plugin layer placement](deferred.md#settled-as-it-is-by-decision-or-by-design) with both shader settings. The models already share their pose at rest.
+
 * Recorded the 25 m script limit in the [night window control](deferred.md). The view chosen from clean pictures within that range still failed the 5% check. The night question stays open.
 
 * Recorded the [OpenGL depth targets and picture readback](framebuffer-proposal.md), the [reflection check](shaders-proposal.md) and the [drivers left to check](deferred.md).
