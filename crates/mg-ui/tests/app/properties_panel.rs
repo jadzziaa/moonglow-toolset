@@ -1935,3 +1935,65 @@ fn instance_comments_cancel_after_blur_restores_missing_or_short_file() {
         assert_eq!(ws.module.get(&gic), before.as_deref());
     }
 }
+
+/// A hand chosen in the panel changes just that side of both placed
+/// creatures. Zero is an explicit choice. Arrows browse until Enter.
+#[test]
+fn creature_part_pictures_edit_one_hand_on_the_selected_creatures() {
+    let Some((mut h, area)) = props_area("props-creature-parts", Mode::Tabs, 1280.0) else {
+        return;
+    };
+    let both = [(ObjectKind::Creature, 0), (ObjectKind::Creature, 1)];
+    select(&mut h, area, &both);
+    h.get_by_label("Right Dock").get_by_label("Properties").click();
+    settle(&mut h);
+    h.get_by_label("Pages").get_by_label("Appearance").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Pictures of").is_none());
+    h.get_by_label("Pages").get_by_label("Basic").click();
+    settle(&mut h);
+    h.get_by_label("Gallery…").scroll_to_me();
+    settle(&mut h);
+    h.get(
+        egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox).value("Human, Male 03"),
+    )
+    .click();
+    settle(&mut h);
+    type_into_hint(&mut h, "Filter", "Human");
+    h.get_by_label("Human").click();
+    settle(&mut h);
+    h.get_by_label("Pages").get_by_label("Appearance").click();
+    settle(&mut h);
+    let check = |h: &mut Harness<'_, Moonglow>, n| {
+        let git = field(h, &ResKey::new(area, ResType::GIT));
+        let creatures = git.list(ObjectKind::Creature.list()).unwrap();
+        assert_eq!(creatures.len(), 2);
+        for c in creatures {
+            assert_eq!(mg_rules::items::part_number(c, "BodyPart_RHand"), Some(n));
+            assert_eq!(mg_rules::items::part_number(c, "BodyPart_LHand"), Some(1));
+        }
+    };
+    check(&mut h, 1);
+    let hand =
+        || egui_kittest::kittest::by().role(egui::accesskit::Role::Button).label("Right hand");
+    h.get(hand()).scroll_to_me();
+    settle(&mut h);
+    h.get(hand()).click();
+    settle(&mut h);
+    h.get_by_label("Right hand 0 (none)").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("Right hand 0 (none)").click();
+    settle(&mut h);
+    check(&mut h, 0);
+    h.key_press(egui::Key::ArrowRight);
+    settle(&mut h);
+    check(&mut h, 0);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    check(&mut h, 1);
+    for n in [0, 1] {
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+        check(&mut h, n);
+    }
+}

@@ -1385,7 +1385,7 @@ pub(super) fn pick_ordered(
     pick_list(of, name, choices, current, 220.0).ordered().show(ui)
 }
 
-/// [`pick_ordered`], `width` wide, for a body part: the mouse wheel over
+/// [`pick_ordered`] for a body part: the mouse wheel over
 /// it, closed, steps through its choices too (a builder's ask: to see each
 /// on the model without opening the list).
 pub(super) fn pick_part(
@@ -1394,9 +1394,9 @@ pub(super) fn pick_part(
     name: &str,
     choices: &[Choice],
     current: i64,
-    width: f32,
+    mixed: bool,
 ) -> Option<i64> {
-    pick_list(of, name, choices, current, width).ordered().wheel().show(ui)
+    pick_list(of, name, choices, current, 220.0).ordered().wheel().show_group(ui, mixed)
 }
 
 /// A body or armor part's choices: none first (0, no part there: a

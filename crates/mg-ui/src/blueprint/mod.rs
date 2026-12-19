@@ -35,6 +35,7 @@ pub(crate) mod follow;
 mod inventory;
 mod inventory_together;
 mod item;
+mod part_gallery;
 pub(crate) mod picker;
 mod placeable;
 pub(crate) mod project_vars;

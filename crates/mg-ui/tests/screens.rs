@@ -3662,6 +3662,50 @@ fn armor_part_pictures() {
     shoot(&mut h, &dir, &named("armor-parts-shoulder"));
 }
 
+/// A human commoner's body parts on the Appearance page.
+#[test]
+#[ignore]
+fn creature_part_pictures() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let key = ResKey::parse("nw_commale", ResType::UTC).unwrap();
+    let size = egui::vec2(1340.0, 1240.0);
+    let mut h = pictured_blueprint(&root, &dir, ("nw_commale", ResType::UTC), "Appearance", size);
+    let fields = [
+        ("Appearance_Type", mg_gff::Value::Word(6)),
+        ("Appearance_Head", mg_gff::Value::Byte(2)),
+        ("BodyPart_Torso", mg_gff::Value::Byte(1)),
+        ("Color_Skin", mg_gff::Value::Byte(3)),
+        ("Color_Hair", mg_gff::Value::Byte(13)),
+        ("Color_Tattoo1", mg_gff::Value::Byte(30)),
+        ("Color_Tattoo2", mg_gff::Value::Byte(47)),
+    ];
+    let edits = fields
+        .into_iter()
+        .map(|(label, value)| mg_edit::Edit::SetField {
+            key,
+            path: GffPath::root(),
+            label: label.into(),
+            value: Some(value),
+        })
+        .collect();
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Human", edits)));
+    place(&mut h, &mg_ui::Tab::Blueprint(key), (20.0, 40.0), (size.x - 40.0, size.y - 50.0));
+    h.run_steps(60);
+    shoot(&mut h, &dir, "creature-parts");
+    h.get_by(|n| {
+        n.role() == egui::accesskit::Role::Button && n.label().as_deref() == Some("Torso")
+    })
+    .click();
+    h.run_steps(60);
+    shoot(&mut h, &dir, "creature-parts-torso");
+    h.set_size(egui::vec2(740.0, 1040.0));
+    place(&mut h, &mg_ui::Tab::Blueprint(key), (20.0, 40.0), (440.0, 970.0));
+    h.run_steps(60);
+    shoot(&mut h, &dir, "creature-parts-narrow");
+}
+
 /// A creature's appearances as pictures: the bandit as it is (its head,
 /// colors, armor and sword) in another appearance, beside the row the
 /// pointer rests on in its Appearance list, and in the Appearance Gallery

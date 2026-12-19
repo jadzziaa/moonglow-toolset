@@ -905,30 +905,10 @@ fn armor_part_choices(
 /// them, a click gives the armor that one. Only the rows in sight are
 /// made.
 fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
-    const SIDE: f32 = 96.0;
     let id = f.id("uti-part-gallery");
     let all: Vec<&(&str, &[&str], &str)> = ARMOR_PARTS.iter().chain(&LOWER_PARTS).collect();
-    let mut at: usize = ui.data(|d| d.get_temp(id)).unwrap_or(1).min(all.len() - 1);
-    // (The Pickers board's flat toggles, the one shown in the accent fill.)
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
-        crate::widgets::field_label(ui, "Pictures of");
-        for (i, title) in ARMOR_TITLES.iter().enumerate() {
-            // (On, the kit's toggle in the accent fill; off, flat, still
-            // said as a toggle that is off.)
-            let look = match at == i {
-                true => mg_uikit::ButtonLook::Toggle,
-                false => mg_uikit::ButtonLook::Flat,
-            };
-            let r = ui.add(mg_uikit::KitButton::new(None, *title).toggle(at == i).look(look));
-            let on = at == i;
-            r.widget_info(move || egui::WidgetInfo::selected(egui::Role::Button, true, on, *title));
-            if r.clicked() {
-                at = i;
-            }
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(id, at));
+    let titles: Vec<_> = ARMOR_TITLES.iter().copied().enumerate().collect();
+    let (at, _) = super::part_gallery::tabs(ui, id, &titles, 1);
     let &(text, labels, table) = all[at];
     let choices = armor_part_choices(ui.ctx(), f.app.load_order, game, table);
     let current = part_number(&f.root, labels[0]).unwrap_or(0);
@@ -936,102 +916,27 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
     // (Its number as the name, a torso's armor class the detail under it:
     // the board's "23" over "AC 8".)
     let detailed = table == "parts_chest";
-    let label = mg_uikit::gallery::label_height(false, 1, detailed);
-    let tall = SIDE + label;
-    let (mut keys, mut chosen) = (Vec::new(), None);
-    let in_sight =
-        ui.is_rect_visible(ui.available_rect_before_wrap().with_max_y(ui.cursor().top() + tall));
-    let here = choices.iter().position(|c| c.row as i64 == current);
-    let keys_allowed = !crate::shell::keys_blocked(ui.ctx());
-    let grid = mg_uikit::gallery::GalleryGrid::new(id.with(("pictures", at)), choices.len(), SIDE)
-        .label(label)
-        .cursor(here)
-        .keys_allowed(keys_allowed)
-        .name(format!("Pictures of {text}"));
-    // (Two rows high, from the grid's own layout in the room it gets: the
-    // cells grow with the page, and a height from SIDE cut the second
-    // row's "AC N" on a wide one. Two rows wherever it is on the page:
-    // low on a long page, the room left in the page's view was all egui
-    // gave it, 64 high.)
-    // (The room the grid gets in the scroll: its width in sight, as
-    // `GalleryGrid::show` takes it. Its bar decided by the count, not by
-    // egui's state: a bar shown only where needed took the room that made
-    // the cells smaller, two rows then fitted, the bar went, the cells grew
-    // past the height, and it came back each frame. All in two rows at the
-    // whole room: no bar; else the bar's room taken off, still more than
-    // two rows with fewer columns.)
-    let seen = ui.clip_rect().right() - ui.cursor().left();
-    let whole = ui.available_width().min(seen).max(1.0);
-    let full = grid.layout(whole);
-    let fits = choices.len() <= 2 * full.columns;
-    let layout = match fits {
-        true => full,
-        false => grid.layout((whole - ui.spacing().scroll.allocated_width()).max(1.0)),
-    };
-    // (And the room the grid takes above them for a selected ring.)
-    let high = mg_uikit::gallery::RING_ROOM + 2.0 * layout.cell.y + layout.gap.y;
-    // Opened at the part the armor has (once for each part, once it is in
-    // sight: scrolled out of it, the offset was not kept; and again where
-    // the page's width changes its columns, the offset being another row).
-    let placed = id.with(("placed", at, layout.columns));
-    let bar = match fits {
-        true => egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-        false => egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
-    };
-    let area = egui::ScrollArea::vertical()
-        .id_salt(id.with(at))
-        .scroll_bar_visibility(bar)
-        .max_height(high)
-        .min_scrolled_height(high)
-        .auto_shrink([false, true]);
     let mut slim = mg_preview::ItemLook::from_uti(&f.root).to_uti(0);
     let had_wide: [bool; 2] = [
         labels.first().is_some_and(|l| slim.get(&wide_label(l)).is_some()),
         labels.get(1).is_some_and(|l| slim.get(&wide_label(l)).is_some()),
     ];
-    let shown = area.show_nested(ui, |ui| {
-        let mut key_of = |f: &mut Form<'_>, n: u16| {
-            for (j, l) in labels.iter().enumerate() {
-                set_model_in_place(&mut slim, l, n, had_wide[j]);
-            }
-            f.app.thumbnails.item_part(&slim, wearer, Some(pieces))
-        };
-        let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
-            let c = &choices[i];
-            let n = c.row as u16;
-            let key = key_of(f, n);
-            let made = f.app.thumbnails.made(key);
-            let number = n.to_string();
-            let detail = (c.text.split_once(" (").map(|(_, d)| d.trim_end_matches(')')))
-                .filter(|_| detailed);
-            mg_uikit::gallery::GalleryCell::new(&number, crate::widgets::cell_picture(made))
-                .said(&c.text)
-                .detail(detail)
-                .lines(1)
-                .kind(mg_uikit::Icon::Item)
-                .selected(i64::from(n) == current)
-                .paint(ui, rect, tile, cell, r);
-            if r.clone().on_hover_text(format!("{text} {}", c.text)).clicked() {
-                chosen = Some(n);
-            }
-        });
-        // (Enter or Space on the keys' picture: its click.)
-        if let Some(i) = out.activated {
-            chosen = Some(choices[i].row as u16);
+    let pictures = super::part_gallery::Pictures {
+        id: id.with(at),
+        text,
+        choices: &choices,
+        current,
+        detailed,
+        kind: mg_uikit::Icon::Item,
+    };
+    let chosen = pictures.pick(ui, &mut f.app.thumbnails, |thumbnails, n| {
+        for (j, l) in labels.iter().enumerate() {
+            set_model_in_place(&mut slim, l, n, had_wide[j]);
         }
-        keys.extend(out.ahead.clone().map(|i| key_of(f, choices[i].row as u16)));
-        out
+        Some(thumbnails.item_part(&slim, wearer, Some(pieces)))
     });
-    if in_sight && !ui.data(|d| d.get_temp::<bool>(placed).unwrap_or(false)) {
-        let done = match here {
-            Some(at) => crate::widgets::open_gallery_at(ui.ctx(), &shown, &shown.inner, at),
-            None => true,
-        };
-        ui.data_mut(|d| d.insert_temp(placed, done));
-    }
-    f.app.thumbnails.show(keys);
-    if let Some(n) = chosen.filter(|&n| i64::from(n) != current) {
-        set_part(f, text, labels, i64::from(n));
+    if let Some(n) = chosen.filter(|&n| n != current) {
+        set_part(f, text, labels, n);
     }
 }
 

@@ -484,6 +484,9 @@ fn body_parts_lists_offer_the_default_phenotype_s_parts() {
     h.run();
     // The torso's list: beside its label, on its row. The wheel over it
     // steps to the next part it offers.
+    // The gallery precedes the lists in a narrow window.
+    label_nodes(&h, "Torso").next().unwrap().scroll_to_me();
+    settle(&mut h);
     let label = label_nodes(&h, "Torso").next().unwrap().rect();
     let list = h
         .get_all_by_role(egui::accesskit::Role::ComboBox)
@@ -5765,4 +5768,47 @@ fn a_creature_s_ok_sorts_its_feats_by_name() {
     h.state_mut().actions.push(mg_ui::Action::Undo);
     settle(&mut h);
     assert_eq!(feats(&mut h), before);
+}
+
+/// An extra head in the user's override sorts last. The cell carries
+/// its model number through to the Word field, even beyond the byte.
+#[test]
+fn creature_part_pictures_choose_a_custom_head_beyond_255() {
+    let root = mg_testkit::corpus!();
+    let user = mg_testkit::scratch_dir("ui-head-picture-wide");
+    std::fs::create_dir_all(user.join("override")).unwrap();
+    {
+        let app = game_app(&root, None);
+        let game = app.game.as_deref().unwrap();
+        let model = game.resman.get_named("pmh0_head001", ResType::MDL).unwrap();
+        std::fs::write(user.join("override/pmh0_head65535.mdl"), model.as_ref()).unwrap();
+    }
+    let Some((mut h, key)) =
+        blueprint_harness_with("nw_bandit001", "wide_picture", ResType::UTC, Some(user))
+    else {
+        return;
+    };
+    settle(&mut h);
+    let set = mg_edit::Edit::SetField {
+        key,
+        path: mg_edit::GffPath::root(),
+        label: "Appearance_Type".into(),
+        value: Some(mg_gff::Value::Word(6)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Human", vec![set])));
+    h.set_size(egui::vec2(1200.0, 1024.0));
+    own_window(&mut h, &Tab::Blueprint(key), egui::pos2(10.0, 10.0), egui::vec2(1180.0, 1000.0));
+    page(&mut h, "Appearance");
+    h.get_by_label("Head 1").click();
+    settle(&mut h);
+    h.key_press(egui::Key::End);
+    settle(&mut h);
+    h.get_by_label("Head 65535").click();
+    settle(&mut h);
+    let changed = field(&mut h, &key);
+    assert_eq!(changed.integer("Appearance_Head"), Some(255));
+    assert_eq!(changed.integer("xAppearance_Head"), Some(65535));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(mg_rules::items::part_number(&field(&mut h, &key), "Appearance_Head"), Some(1));
 }

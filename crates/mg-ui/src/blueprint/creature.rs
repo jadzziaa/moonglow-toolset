@@ -778,6 +778,20 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui) {
     appearance_fields(f, ui, &game, prefix.as_ref());
 }
 
+/// Compare the effective number, since two EE parts can have the same
+/// byte (255), and a missing wide field can still mean the same number.
+fn mixed_part(f: &mut Form<'_>, field: &str, current: i64) -> bool {
+    if f.also.is_empty() || f.also.len() > super::MIXED_LIMIT {
+        return false;
+    }
+    let Some(ws) = f.app.ws.as_mut() else { return false };
+    let wide = mg_rules::items::wide_label(field);
+    f.also.iter().any(|(key, path)| {
+        let other = ws.doc(key).ok().and_then(|d| path.get(&d.root));
+        other.and_then(|c| c.integer(&wide).or_else(|| c.integer(field))).unwrap_or(0) != current
+    })
+}
+
 /// The Appearance page's fields: wings, tail and colors, then the body
 /// parts of an appearance that has them (`prefix`: its parts' models',
 /// [`body_prefix`]).
@@ -802,8 +816,12 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
     });
     super::scale::note(f, ui);
     let Some(prefix) = prefix else { return };
-    let parts: Vec<(&str, &str)> = BODY_PARTS.iter().map(|(t, l, _)| (*t, *l)).collect();
-    if !f.any_shown(&parts) {
+    let parts: Vec<_> = BODY_PARTS
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(text, field, _))| Some((i, f.field(text, field)?)))
+        .collect();
+    if parts.is_empty() {
         return;
     }
     ui.add_space(crate::widgets::SECTION_GAP);
@@ -833,18 +851,80 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
             std::sync::Arc::new(built)
         },
     );
-    super::form_grid(ui, ("utc-parts", f.key)).spacing([12.0, 4.0]).show(ui, |ui| {
-        for ((text, label, _), choices) in BODY_PARTS.into_iter().zip(parts_choices.iter()) {
-            let current = part_number(&f.root, label).unwrap_or(0);
-            f.row(ui, text, label, |f, ui, name| {
-                f.mark_mixed(ui, label);
-                if let Some(v) = situated::pick_part(ui, f.picks(), label, choices, current, 220.0)
-                {
-                    super::item::set_part(f, name, &[label], v);
+    let mut numbers = [(0, false); BODY_PARTS.len()];
+    for &(i, _) in &parts {
+        let label = BODY_PARTS[i].1;
+        let current = part_number(&f.root, label).unwrap_or(0);
+        numbers[i] = (current, mixed_part(f, label, current));
+    }
+    // Above the mixed marker limit an explicit pick still applies to all.
+    let large_group = f.also.len() > super::MIXED_LIMIT;
+    // One list of visible fields and one list of numbers for both ways
+    // of choosing. A project can hide a slot or give it another name.
+    let lists = |f: &mut Form<'_>, ui: &mut Ui| {
+        super::form_grid(ui, ("utc-parts", f.key)).spacing([12.0, 4.0]).show(ui, |ui| {
+            for (i, shown) in &parts {
+                let label = BODY_PARTS[*i].1;
+                let (current, mixed) = numbers[*i];
+                shown.label(ui);
+                if mixed {
+                    f.paint_mixed(ui, label);
                 }
+                if let Some(v) = situated::pick_part(
+                    ui,
+                    f.picks(),
+                    label,
+                    &parts_choices[*i],
+                    current,
+                    mixed || large_group,
+                ) {
+                    super::item::set_part(f, &shown.name, &[label], v);
+                }
+                ui.end_row();
+            }
+        });
+    };
+    let pictures = |f: &mut Form<'_>, ui: &mut Ui| {
+        use crate::model_view::{Body, Pictured};
+        let id = f.id("utc-part-gallery");
+        let titles: Vec<_> = parts.iter().map(|(i, shown)| (*i, shown.name.as_str())).collect();
+        let (at, text) = super::part_gallery::tabs(ui, id, &titles, 0);
+        let field = BODY_PARTS[at].1;
+        let (current, mixed) = numbers[at];
+        if mixed {
+            ui.horizontal_wrapped(|ui| {
+                super::mixed_mark(ui, super::MIXED_TIP);
+                ui.weak(format!("{text} differs. The pictures show the first creature."));
             });
         }
-    });
+        let body = Body::of(&f.root);
+        let gallery = super::part_gallery::Pictures {
+            id: id.with((at, prefix)),
+            text,
+            choices: &parts_choices[at],
+            current,
+            kind: mg_uikit::Icon::Creature,
+            detailed: false,
+        };
+        if let Some(n) = gallery.pick(ui, &mut f.app.thumbnails, |_, n| {
+            (n != 0).then_some(Pictured::BodyPart(body, field, n))
+        }) && (n != current || mixed || large_group)
+        {
+            super::item::set_part(f, text, &[field], n);
+        }
+    };
+    // Beside the lists where both fit. In a narrow window keep the
+    // pictures in reach without scrolling past nineteen lists.
+    if !super::narrow(ui) && ui.available_width() >= 800.0 {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| lists(f, ui));
+            ui.add_space(12.0);
+            ui.vertical(|ui| pictures(f, ui));
+        });
+    } else {
+        pictures(f, ui);
+        lists(f, ui);
+    }
 }
 
 /// Alignment presets: (name, `GoodEvil`, `LawfulChaotic`).

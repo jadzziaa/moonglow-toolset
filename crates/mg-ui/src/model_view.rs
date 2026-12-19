@@ -2286,6 +2286,49 @@ struct Made {
     no_model: bool,
 }
 
+/// The body and palette shared by a creature's part pictures. No
+/// equipment, other parts or transformations can cover the part on show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Body {
+    appearance: u16,
+    gender: u8,
+    phenotype: u32,
+    colors: [u8; 4],
+}
+
+impl Body {
+    pub(crate) fn of(utc: &Struct) -> Self {
+        let number = |field| utc.integer(field).unwrap_or(0).max(0);
+        Self {
+            appearance: mg_rules::items::part_number(utc, "Appearance_Type")
+                .unwrap_or(0)
+                .try_into()
+                .unwrap_or(u16::MAX),
+            gender: number("Gender").try_into().unwrap_or(u8::MAX),
+            phenotype: number("Phenotype").try_into().unwrap_or(u32::MAX),
+            colors: ["Color_Skin", "Color_Hair", "Color_Tattoo1", "Color_Tattoo2"]
+                .map(|field| number(field).min(255) as u8),
+        }
+    }
+
+    fn with_part(self, field: &str, number: u16) -> Option<mg_preview::DressedLook> {
+        let mut look = mg_preview::DressedLook {
+            appearance: self.appearance,
+            gender: self.gender,
+            phenotype: self.phenotype,
+            colors: self.colors,
+            ..Default::default()
+        };
+        if field == "Appearance_Head" {
+            look.head = number;
+        } else {
+            let i = mg_rules::models::BODY_PARTS.iter().position(|&(_, f, _)| f == field)?;
+            look.body_parts[i] = number;
+        }
+        Some(look)
+    }
+}
+
 /// What a thumbnail is of: a blueprint or a model, or a creature's look
 /// (an appearance with a plain body, for choosing among appearances).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2305,6 +2348,8 @@ pub(crate) enum Pictured {
     /// wears), by those fields ([`Thumbnails::creature`]), in another
     /// appearance (an appearance.2da row), for choosing among them.
     Creature(u64, u16),
+    /// One bare part, by its GFF field and full EE model number.
+    BodyPart(Body, &'static str, u16),
     /// A placeable's model (a placeables.2da row's `ModelName`, of the
     /// Appearance Gallery or a hovered row): pictured from its front, −Y
     /// ([`front_yaw`]), which a model alone is not.
@@ -3076,6 +3121,14 @@ fn pictured_look(app: &Moonglow, (key, wearer): Kept) -> Option<(Source, Preview
             let source = Source::Resource(ResKey::parse("item", ResType::UTI)?);
             Some((source, mg_preview::replaced(game, preview, item)))
         }
+        Pictured::BodyPart(body, field, number) => {
+            let look = body.with_part(field, number)?;
+            let preview = mg_preview::dressed_look(app.game.as_deref()?, &look).ok()?;
+            if preview.parts.is_empty() {
+                return None;
+            }
+            Some((Source::Resource(ResKey::parse("appearance", ResType::TWODA)?), preview))
+        }
         Pictured::Creature(id, row) => {
             let mut utc = app.thumbnails.creatures.get(&id)?.clone();
             utc.set("Appearance_Type", mg_gff::Value::Word(row));
@@ -3692,6 +3745,44 @@ mod tests {
         queue.jobs.extend((1000..1010).map(job));
         let served: Vec<Kept> = queue.jobs.iter().map(|j| j.kept).collect();
         assert_eq!(served, next, "those asked for, in their order");
+    }
+
+    #[test]
+    fn creature_part_pictures_keep_wide_numbers_and_independent_sides() {
+        let body = Body { appearance: 6, gender: 1, phenotype: 301, colors: [2, 4, 6, 8] };
+        for (i, (_, field, _)) in mg_rules::models::BODY_PARTS.iter().enumerate() {
+            let look = body.with_part(field, 520).unwrap();
+            assert_eq!(look.phenotype, 301);
+            assert_eq!(look.colors, [2, 4, 6, 8]);
+            assert_eq!(look.head, 0);
+            assert_eq!(look.body_parts[i], 520);
+            assert_eq!(look.body_parts.iter().filter(|&&n| n > 0).count(), 1);
+        }
+        let head = body.with_part("Appearance_Head", 710).unwrap();
+        assert_eq!(head.head, 710);
+        assert_eq!(head.body_parts, [0; 18]);
+    }
+
+    #[test]
+    fn creature_part_pictures_omit_equipment_and_use_the_fallback_body() {
+        let Some(root) = mg_testkit::nwn_root() else { return };
+        let install = mg_resman::GameInstall::new(&root, None, "en");
+        let app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
+        let game = app.game.as_deref().unwrap();
+        let data = game.resman.get_named("nw_bandit001", ResType::UTC).unwrap();
+        let mut utc = Gff::read(&data).unwrap().root;
+        utc.set("Appearance_Type", mg_gff::Value::Word(6));
+        utc.set("Phenotype", mg_gff::Value::Int(1));
+        utc.set("Color_Tattoo1", mg_gff::Value::Byte(31));
+        let chest = |c: &Struct| Pictured::BodyPart(Body::of(c), "BodyPart_Torso", 1);
+        let key = chest(&utc);
+        let (_, one) = pictured_look(&app, (key, Wearer::default())).unwrap();
+        assert_eq!(one.parts.len(), 1);
+        assert_eq!(one.parts[0].model, "pmh0_chest001");
+        utc.set("Color_Tattoo1", mg_gff::Value::Byte(12));
+        assert_ne!(key, chest(&utc));
+        let (_, other) = pictured_look(&app, (chest(&utc), Wearer::default())).unwrap();
+        assert_ne!(one.parts[0].colors, other.parts[0].colors);
     }
 
     /// A creature pictured in another appearance (its Appearance list,

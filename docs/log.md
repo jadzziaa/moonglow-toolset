@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* **Added** pictures for each [creature body part](manual/05-blueprints.md) in Properties. The pictures show one part at a time with the creature's colors. Each list and its pictures use the same models, including the fallback phenotype.
+
 * **Checked** [the deferred list](deferred.md) against the 5.32.0 corpus and Windows and macOS runs. Closed the linked hak and release coverage checks. Narrowed the remaining platform, project command and tile checks. Updated the [wiki drafts](wiki-corrections/index.md) for Models and TLK against the December 18 mirror. No edits were submitted.
 
 * **Fixed** the water benchmark's camera setup. The 12- and 288-frame runs passed with both shader settings. The separate framebuffer timing comparison remains open.

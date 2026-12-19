@@ -6104,16 +6104,27 @@ impl<'a> RowChoice<'a> {
     /// [`show`](Self::show), where the row of none may be chosen
     /// (`Some(None)`).
     pub(crate) fn show_optional(self, ui: &mut Ui) -> Option<Option<i64>> {
-        self.show_inner(ui, None)
+        self.show_inner(ui, None, false)
     }
 
     /// Keep this form's filter across popup dismissal. The closed box
     /// shows the query and steps through the same rows as the popup.
     pub(crate) fn show_retaining(self, ui: &mut Ui, query: &mut String) -> Option<i64> {
-        self.show_inner(ui, Some(query)).flatten()
+        self.show_inner(ui, Some(query), false).flatten()
     }
 
-    fn show_inner(self, ui: &mut Ui, mut retained: Option<&mut String>) -> Option<Option<i64>> {
+    /// For a mixed group, choosing the first object's row explicitly
+    /// gives it to the others too. Stepping at an endpoint never does.
+    pub(crate) fn show_group(self, ui: &mut Ui, mixed: bool) -> Option<i64> {
+        self.show_inner(ui, None, mixed).flatten()
+    }
+
+    fn show_inner(
+        self,
+        ui: &mut Ui,
+        mut retained: Option<&mut String>,
+        mixed: bool,
+    ) -> Option<Option<i64>> {
         let RowChoice {
             id,
             choices: listed,
@@ -6403,6 +6414,7 @@ impl<'a> RowChoice<'a> {
         });
         // The arrow keys step through it, as in Aurora (in the order
         // shown), and the wheel where asked.
+        let explicit = pick.is_some();
         let stepping = r.clicked() || r.has_focus() || (wheel && r.hovered());
         if pick.is_none() && stepping {
             let nav_key = (r.clicked() || r.has_focus())
@@ -6484,7 +6496,7 @@ impl<'a> RowChoice<'a> {
         if let (Some(about), Some(Ok(row))) = (about, current.map(usize::try_from)) {
             response.on_hover_ui(|ui| about(ui, row));
         }
-        pick.filter(|&p| p != current)
+        pick.filter(|&p| p != current || (mixed && explicit))
     }
 }
 

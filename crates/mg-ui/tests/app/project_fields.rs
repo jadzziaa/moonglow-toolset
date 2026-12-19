@@ -492,3 +492,94 @@ fn the_gff_view_shows_the_project_s_name_beside_a_nested_field() {
     assert!(shown(&h, "MouseCursor"), "the field");
     assert!(shown(&h, "Pointer"), "the project's name beside it");
 }
+
+/// The gallery and the lists use the same project fields, phenotype
+/// fallback and single change for a group of blueprints.
+#[test]
+fn creature_part_pictures_follow_the_project_and_edit_the_group() {
+    use mg_gff::Value;
+    let fields = "[fields.creature]\n\
+        Appearance_Head = { hidden = true }\n\
+        BodyPart_Torso = { label = \"Chest Model\" }\n";
+    let Some((mut h, keys, _)) = project_harness_with(
+        "nw_bandit001",
+        &["body_group_a", "body_group_b"],
+        ResType::UTC,
+        fields,
+        1200.0,
+        |c| {
+            c.set("Appearance_Type", Value::Word(6));
+            c.set("Phenotype", Value::Int(1));
+            c.set("BodyPart_Torso", Value::Byte(1));
+            c.set("Appearance_Head", Value::Byte(5));
+        },
+    ) else {
+        return;
+    };
+    settle(&mut h);
+    page(&mut h, "Appearance");
+    let button = |name: &'static str| {
+        egui_kittest::kittest::by().role(egui::accesskit::Role::Button).label(name)
+    };
+    assert!(h.query(button("Head")).is_none());
+    assert!(h.query(button("Torso")).is_none());
+    h.get(button("Chest Model")).click();
+    settle(&mut h);
+    // Same narrow value on both, but the second has an EE override.
+    let set = mg_edit::Edit::SetField {
+        key: keys[1],
+        path: mg_edit::GffPath::root(),
+        label: "xBodyPart_Torso".into(),
+        value: Some(Value::Word(520)),
+    };
+    h.state_mut()
+        .actions
+        .push(mg_ui::Action::Apply(mg_edit::Command::new("Second chest", vec![set])));
+    settle(&mut h);
+    h.get_by_label_contains("Chest Model differs");
+    h.get(button("Chest Model 1")).click();
+    settle(&mut h);
+    let other = |h: &mut Harness<'_, Moonglow>| {
+        mg_rules::items::part_number(&field(h, &keys[1]), "BodyPart_Torso")
+    };
+    assert_eq!(other(&mut h), Some(1));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(other(&mut h), Some(520));
+    // Picking the highlighted row in the list also sets the group.
+    label_node(&h, "Chest Model").scroll_to_me();
+    settle(&mut h);
+    let y = label_node(&h, "Chest Model").rect().center().y;
+    h.get_all_by_role(egui::accesskit::Role::ComboBox)
+        .find(|n| (n.rect().center().y - y).abs() < 6.0)
+        .expect("the renamed torso list")
+        .click();
+    settle(&mut h);
+    h.get_by_label("1").click();
+    settle(&mut h);
+    assert_eq!(other(&mut h), Some(1));
+    h.get(button("Chest Model 2")).scroll_to_me();
+    settle(&mut h);
+    h.get(button("Chest Model 2")).click();
+    settle(&mut h);
+    let check = |h: &mut Harness<'_, Moonglow>, n| {
+        for key in &keys {
+            let c = field(h, key);
+            assert_eq!(c.integer("BodyPart_Torso"), Some(n));
+            assert_eq!(c.integer("Appearance_Head"), Some(5));
+            if n == 2 {
+                assert_eq!(c.integer("xBodyPart_Torso"), Some(n));
+            }
+        }
+    };
+    check(&mut h, 2);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    check(&mut h, 1);
+    h.state_mut().actions.push(mg_ui::Action::Redo);
+    settle(&mut h);
+    check(&mut h, 2);
+    h.get(button("Cancel")).click();
+    settle(&mut h);
+    check(&mut h, 1);
+}
