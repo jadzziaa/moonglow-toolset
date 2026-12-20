@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.33.0" date="2026-12-20">
+      <description>
+        <p>Windows test servers now honor the settings for public listing
+        and passwords. You can allow individual plugins to run as external
+        programs with your access rights.</p>
+        <p>Properties shows a picture for each creature body part.
+        Conversation merges now recognize lines that Aurora renumbered.
+        See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.32.0" date="2026-12-18">
       <description>
         <p>Rotate Area now turns the player start with the area. If a
