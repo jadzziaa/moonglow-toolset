@@ -3,8 +3,9 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:07:50Z }
 sources:
+  - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
     resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
   - id: folder-destination
@@ -986,38 +987,41 @@ with the driver.
   - a creature's special abilities merge by spell.
 - **A conversation's lines** (NPC entries and PC replies) have numbers
   from their place in their list. Its links name the lines by number.
-  - Moonglow's Conversation Editor adds a line at the end of its list.
-    Thus two builders who add lines to one conversation both keep their
-    lines. The driver numbers their lines after yours, and their links
-    with them (links to a line owned in another place too).
-  - A line's links merge link by link. A link is the line that it goes
-    to.
-  - The driver merges lines that both sides changed field by field.
-  - If both sides changed the word count, the result is the sum of the two
-    changes.
-  - A side can delete a line (which renumbers every line after it), move
-    a line under another line, or number the lines in another order. Then
-    that side has lines at numbers that were other lines' numbers. If the
-    driver merged it by number with a side that changed lines too, a
-    change would go on the wrong line. Thus that is one **conflict** of
-    all the lines: `CONFLICT /(lines): EntryList 3,
-    ReplyList 4, StartingList 1 -> ours EntryList 3, ReplyList 3,
-    StartingList 1, theirs …`. You settle it with one side's lines whole
-    (`--prefer`). What is not lines (the end scripts, the delays) merges
-    as usual.
-  - A side that deleted lines merges with a side that changed
-    no lines.
-  - Aurora numbers a conversation's lines again each time it saves a
-    conversation. Thus a line added in Aurora renumbers other lines, and a
-    merge of it with another builder's lines is that conflict.
-  - The next merge of two branches is that conflict too, if both branches
-    continue to add lines after one branch merged the other's lines. The
-    merged branch has the other's lines at numbers after its own lines,
-    and the other branch does not.
-  - A rebase of several commits that add lines, onto a branch that added
-    lines too, gets the same conflict at its second commit.
-  - Merge such a conversation by hand, in Moonglow. Or take one side's
-    lines with `--prefer`, and add the other side's lines again.
+  - If both sides changed the conversation's lines differently, the driver
+    checks that each original line still belongs to the same parent,
+    starting at the top. The speaker and the complete text (talk table
+    number and all translations) must identify just one line among its
+    siblings. Two identical replies can be ambiguous even if the number
+    of replies stayed the same.
+  - If both builders edited only text, the driver can merge those edits
+    by line number and language. All links and other line fields must
+    be unchanged, with no identical siblings. Two different edits to the
+    same translation conflict at that translation.
+  - Moving a reply between branches can leave the link numbers unchanged.
+    If an edited line takes another original line's complete text and
+    speaker, the driver treats it as a possible move, even under a
+    different parent. Two branches that already offered **Continue**
+    can still have their replies translated separately.
+  - Replacing a line in place with entirely new wording can look exactly
+    like rewriting it. If only the text changed, the driver treats it as
+    a rewrite. Check the translations after such a replacement.
+  - Matched lines merge field by field. Links merge by the line they
+    lead to. New lines keep the numbers you gave them. The driver numbers
+    the other builder's additions after yours and updates their links.
+    Even with `--prefer ours`, their additions stay in a successful merge.
+  - A second merge, a rebase or a save in Aurora can put the same line
+    at different numbers. To match it at a new number, the driver also
+    needs list positions as struct IDs and a word count that agrees with
+    the text stored in the file. Words from a talk table can prevent a
+    match. The order of replies on screen can differ from storage order.
+  - If the driver cannot match lines or links safely, the lines are one
+    **conflict**, `/(lines)`. For example, if one builder rewrote a
+    greeting and added replies while another added a script to a reply,
+    applying the script by number could put it on a different reply.
+  - For `/(lines)`, take one side's lines and links together with
+    `--prefer` and add the other changes by hand. The end scripts and
+    delays still merge separately. If only one side changed lines,
+    the driver takes that side's lines, including any deletions.
 - **Every other list** (tiles, skills) merges by place. An item is its
   number in the list. If both sides added items at one place, that is a
   conflict.
@@ -3562,7 +3566,16 @@ Undo, or by a change made elsewhere), what you typed goes to the cell's
 new place. If the cell itself is gone, Moonglow lets go of what you
 typed. It never puts it in the cell that took its number.
 
-Under the Value are the column's name, its kind in words, and its
+If you typed a name where a list requires its value, the Cell panel
+can offer the correction. For example, if the name `Cone` stands for
+`1`, click **Set to 1**. One Undo puts `Cone` back. For flags, you can
+give several names together, such as `Red | Blue`. Each must name a
+nonzero flag. Moonglow looks for the spelling you used first. If it
+cannot find it, it ignores the case of the letters A to Z and offers a
+correction only if the matches agree. It leaves numbers, unknown names,
+and missing references for you to correct.
+
+The panel also shows the column's name, its kind in words, and its
 choosers:
 
 - A list's values and a flags column's flags are one list of rows, each
@@ -3731,6 +3744,10 @@ require = "Cures"               # ...where another says so
   value written in the table's own way goes in quotes: `"0x0010"`. Or
   the values are read from a script: `constants` names the script, and
   `prefix` gives what the names begin with.
+  - You can use both. A value you write takes precedence over a script
+    constant of the same name.
+  - Moonglow sorts each run of whole numbers by value. Text and
+    fractions keep their places between runs.
   - The script is one of your project's scripts (in any folder of the
     project) or one of the game's.
   - Moonglow reads its constants when the table is opened, so the list

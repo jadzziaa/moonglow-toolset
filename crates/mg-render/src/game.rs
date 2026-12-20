@@ -1005,8 +1005,8 @@ const FB_NAMES: [&str; 2] = ["texFBColor", "texFBDepth"];
 /// sampler, then the depth and its.
 const FB_BINDING: u32 = 7;
 
-/// The framebuffer's entries of group 1's layout: the colour filtered, the
-/// depth (`R32Float`) not.
+/// The framebuffer's entries of group 1's layout. Filter the color and
+/// read the depth at the nearest pixel (Depth32Float on GL, R32Float elsewhere).
 fn fb_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
     let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
         binding,
@@ -1681,6 +1681,14 @@ struct Region {
 }
 
 impl Region {
+    /// Start with the material's bytes. Only the per-draw fields will change.
+    fn push_template(&mut self, template: &[u8]) -> (u32, &mut [u8]) {
+        debug_assert_eq!(template.len(), self.stride as usize);
+        let at = self.bytes.len();
+        self.bytes.extend_from_slice(template);
+        ((at / self.stride.max(1) as usize) as u32, &mut self.bytes[at..])
+    }
+
     /// Room for one more element, zeroed: its place and bytes.
     fn take(&mut self) -> (u32, &mut [u8]) {
         let at = self.bytes.len();
@@ -1774,6 +1782,18 @@ fn blocks_buffer(gpu: &Gpu, label: &str, size: u64) -> wgpu::Buffer {
     })
 }
 
+/// Which pipelines can share the values of their draws. Two programs
+/// can have identical source yet disagree on a uniform's default. The
+/// client tracks which uniforms the materials set by the pair's names.
+#[derive(Debug, Hash, PartialEq, Eq)]
+struct ValuesKey {
+    vs: u64,
+    fs: u64,
+    no_discard: bool,
+    skinned: bool,
+    declared: Option<(String, String)>,
+}
+
 /// The game's programs, their pipelines and the frame's blocks.
 #[derive(Debug)]
 pub(crate) struct GameShaders {
@@ -1824,8 +1844,7 @@ pub(crate) struct GameShaders {
     /// uploaded.
     regions: Vec<[Region; 4]>,
     /// Each program pair's values' number ([`GamePipeline::values`]).
-    /// (By the programs' text: [`Made`].)
-    value_ids: HashMap<(u64, u64, bool, bool), u32>,
+    value_ids: HashMap<ValuesKey, u32>,
     /// The places of the lights' values written this frame, by pipeline's
     /// values, stage and set (its number plus one: the particles', with
     /// none, `u32::MAX`, at 0); `u32::MAX` where not written.
@@ -2880,20 +2899,26 @@ impl GameShaders {
                     }
                 }
                 self.next_id += 1;
-                let value_ids = &mut self.value_ids;
-                let next_values_id = &mut self.next_values_id;
-                let values = *value_ids
-                    .entry((key.vs, key.fs, key.key.no_discard, key.key.skinned))
-                    .or_insert_with(|| {
-                        *next_values_id += 1;
-                        *next_values_id
-                    });
                 let declared = b
                     .stages
                     .iter()
                     .filter_map(|s| s.draw.as_ref())
                     .any(|p| p.material.iter().any(|(_, k)| matches!(k, Key::ParamOr(..))))
                     .then(|| (key.key.vs.to_ascii_lowercase(), key.key.fs.to_ascii_lowercase()));
+                let value_ids = &mut self.value_ids;
+                let next_values_id = &mut self.next_values_id;
+                let values = *value_ids
+                    .entry(ValuesKey {
+                        vs: key.vs,
+                        fs: key.fs,
+                        no_discard: key.key.no_discard,
+                        skinned: key.key.skinned,
+                        declared: declared.clone(),
+                    })
+                    .or_insert_with(|| {
+                        *next_values_id += 1;
+                        *next_values_id
+                    });
                 Some(Arc::new(GamePipeline {
                     id: self.next_id,
                     content: key.key.content(),
@@ -2996,8 +3021,7 @@ impl GameShaders {
                 });
                 let r = &mut self.regions[at][stage];
                 r.stride = p.size;
-                let (at, out) = r.take();
-                out.copy_from_slice(template);
+                let (at, out) = r.push_template(template);
                 fill_own(&p.own, f, d, out);
                 places[stage] = at;
             }
@@ -3771,6 +3795,26 @@ pub(crate) fn program_pair(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    #[test]
+    fn material_templates_keep_the_offsets_and_bytes_of_each_draw() {
+        let mut r = super::Region { stride: 4, ..Default::default() };
+        let template = [7, 2, 3, 4];
+        for index in 0..4 {
+            let (at, bytes) = r.push_template(&template);
+            assert_eq!(at, index);
+            assert_eq!(bytes, &template);
+            bytes[0] = index as u8;
+        }
+        let (at, zero) = r.take();
+        assert_eq!(at, 4);
+        assert_eq!(zero, &[0; 4]);
+        assert_eq!(r.bytes, [0, 2, 3, 4, 1, 2, 3, 4, 2, 2, 3, 4, 3, 2, 3, 4, 0, 0, 0, 0]);
+        r.bytes.clear();
+        let (at, fresh) = r.push_template(&template);
+        assert_eq!(at, 0);
+        assert_eq!(fresh, &template);
+    }
 
     /// The game's script uniforms by `inc_scriptable`'s names, 1 to 16 the
     /// places 0 to 15, written once a frame; other names alike are an

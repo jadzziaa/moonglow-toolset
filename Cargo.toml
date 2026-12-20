@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 # (Vendored crates patched below, which aren't Moonglow's to lint or
 # format.)
-exclude = ["vendor/winit", "vendor/egui_dock"]
+exclude = ["vendor/winit", "vendor/egui_dock", "vendor/eframe"]
 
 [workspace.package]
 # The release: the version of the two programs (apps/mg, apps/moonglow),
@@ -208,11 +208,11 @@ strip = "debuginfo"
 # report, the Open dialog resized. Dropped once winit fixes it, or eframe
 # moves to a winit that has. `vendor/winit/MOONGLOW.md` says what changed.
 [patch.crates-io]
+# eframe 0.37.0 keeps detached editors responsive with the main window
+# minimized. See vendor/eframe/MOONGLOW.md for the tests and removal rule.
+eframe = { path = "vendor/eframe" }
 winit = { path = "vendor/winit" }
-# egui_dock 0.22.0 with five additions for the editor area (the main
-# surface's tab bars without the leaf buttons, the windows' with them, a
-# call for the tab being dragged, a window's bar buttons painted by the
-# application, room at a window's bar's end and its least width, and its
-# collapse arrow first in the keys' order): `vendor/egui_dock/MOONGLOW.md`
-# says what changed, why and when to drop it.
+# egui_dock 0.22.0 with nine additions for editor surfaces, title bars,
+# tab dragging and desktop windows. See vendor/egui_dock/MOONGLOW.md
+# for the changes and when to drop them.
 egui_dock = { path = "vendor/egui_dock" }

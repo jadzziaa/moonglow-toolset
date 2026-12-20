@@ -567,10 +567,9 @@ impl Running {
             }
             None => Command::new("timeout"),
         };
-        let child = command
+        let child = mg_testkit::display::held_by_us(&mut command)
             .args(["-k", "5", &seconds.to_string()])
             .arg(repo().join("tools/nwclient/run-client.sh"))
-            .env("MOONGLOW_LOCKS_HELD", "display")
             .arg(dir)
             .args(["+TestNewModule", module])
             .stdout(Stdio::null())

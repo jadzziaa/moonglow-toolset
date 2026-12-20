@@ -103,6 +103,8 @@ mod player_light;
 mod plugin_kinds;
 mod plugin_layers;
 mod plugin_pages;
+#[cfg(unix)]
+mod plugin_programs;
 mod plugins;
 mod preview_panel;
 mod problems_filter;

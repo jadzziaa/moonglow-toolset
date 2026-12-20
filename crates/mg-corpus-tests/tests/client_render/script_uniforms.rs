@@ -184,8 +184,7 @@ fn script_uniforms_in_the_client() {
         ..mg_area::View::of(&model)
     };
     let scene = area_scene.scene(&model, &view);
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let size = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
     r.game_shaders = true;

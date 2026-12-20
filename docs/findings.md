@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-13T01:24:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:07:02Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -808,8 +808,8 @@ half-orc 2.25, the half-orc within 0.05); read since to be the rule
 ### The client's camera, read
 
 The client draws a script's `SetCameraFacing(facing, distance, pitch)`
-from exactly that distance and pitch, with a vertical field of view of
-45 degrees, about a point the player's `appearance.2da` `HEIGHT` less
+at that distance and pitch within the camera limits, with a vertical
+field of view of 45 degrees, about a point the player's `appearance.2da` `HEIGHT` less
 0.5 m over its feet (camera mode 1, top down). Its own camera as the
 player enters is 20 m at 50 degrees. Read in one batch of 11 client
 starts on a flat city square, each card judged by the middles of colored
@@ -842,9 +842,382 @@ card. The chase modes (0 and 2) were not read.
   out, was undecided and is kept as a lead).
 - **Moonglow:** `mg_render::Camera::GAME_FOV`, `GAME_ENTRY`,
   `GAME_SCRIPTED_12_45` and `GAME_FOCUS` (the elf's: no view of
-  Moonglow's has a player); the client tests not yet judged again keep
-  the fit as `FITTED_48_*` (`client_render.rs`).
+  Moonglow's has a player); `client_render.rs` retains
+  `FITTED_48_*` for controls and for reproducing the earlier searches.
 - **Wiki:** not described.
+
+#### The measured view on the earlier pictures
+
+On December 19, 2026 we redrew each scene below twice against the same
+client picture. Only the test camera changed. The figures give the
+range of mean absolute RGB errors per channel, out of 255. We used
+`client_render::picture_difference`'s rectangle, from 10% to 90% of the
+width and 10% to 70% of the height, to leave out the game's controls.
+A scene can have several drawings, for example with both shader settings.
+
+| Client test | Drawings | Earlier fit | Measured view |
+|---|---:|---:|---:|
+| `heed_armourer_look`, entry and three turns | 8 | 10.52–15.03 | 0.11–2.58 |
+| `heed_interior_look`, four lighting setups | 8 | 6.65–18.73 | 0.78–1.28 |
+| `local_z_particles_lie_as_the_client_lays_them` | 1 | 7.36 | 0.30 |
+| `surfaces_in_the_client`, unmarked | 3 | 16.83–17.71 | 9.45–10.50 |
+| `shadows_look`, seven scenes | 35 | 15.14–17.16 | 1.65–4.58 |
+| `shadows_on_see_through`, tree and water | 6 | 16.43–18.07 | 7.26–8.64 |
+| `soft_particles_in_the_client`, look | 2 | 7.29–7.34 | 0.28–0.32 |
+
+All 63 drawings got closer over that rectangle. The picture and region
+limits stayed the same. Individual samples can move the other way. Over
+the last eight rows where a particle meets the floor, the mean error with
+the fade went from 2.2 to 1.7 for Normal, stayed at 0.3 for Punch-Through
+and rose from 3.0 to 4.2 for Lighten. Without the fade, Lighten gave
+10.2 with either camera.
+
+#### Stock scenes at entry and after a turn
+
+On the same day we recorded each of these client views once and used
+it for both redraws. A command issued at entry left the initial camera
+in place. A delayed one set the view to the distance and pitch in the
+script. The test character's focus was 1.25 m above its feet.
+
+| Client test | Drawings | Earlier fit | Measured view |
+|---|---:|---:|---:|
+| `reference_scenes_match_the_client` | 4 | 5.05–5.91 | 0.29–0.34 |
+| `creatures_look` | 2 | 8.47 | 0.52 |
+| `items_look` | 2 | 50.57 | 4.18 |
+| `heads_look` | 5 | 18.33–18.49 | 1.16–1.25 |
+| `upright_particles_look` | 5 | 5.11–5.88 | 0.17–0.28 |
+| `panels_look` | 2 | 0.06 | 0.04 |
+| `placeables_look` | 2 | 8.39 | 3.49 |
+| `cutouts_look` | 2 | 7.45 | 0.28 |
+| `visual_transforms_look` | 2 | 8.60 | 3.65 |
+| `area_env_map_look` | 8 | 11.71–15.74 | 10.85–12.09 |
+| `grass_and_sky_look` | 2 | 14.71 | 6.24 |
+| `grass_overrides_look` | 2 | 17.72–18.72 | 11.30–12.53 |
+| `area_lighting_look` | 6 | 2.50–11.42 | 0.83–11.18 |
+| `shrine_pool_look` | 2 | 8.64–8.65 | 3.75–3.76 |
+| `sky_under_the_game_s_farthest_camera_look` | 4 | 5.49–8.45 | 0.23–6.30 |
+
+All 50 central errors decreased. Both reference scenes still pass the
+same color limits, and each now has to beat a redraw with the old fit.
+The two heads with models are still distinct (their difference went
+from 1.69 to 1.68). The upright particles still face the viewer, with
+the plain one now 103 to 104 pixels wide in place of 102. The narrower
+field of view culled two of the panel scene's 57 meshes. The separate
+`particles_look` capture has no Moonglow comparison by default.
+
+The table isolates the camera. Looking at the grass pictures also
+showed a separate fault in `grass_and_sky_look`. Its redraw omitted
+the grass and the armoire the script creates. With those restored the
+error at entry went from 14.71 to 10.67 with Shaders off and 11.88
+with them on. With `MG_CLOSE=1` (3 m, 80 degrees) it went from 67.21
+to 8.23 and 7.76. We checked both sets of pictures and added a check
+that the scene actually contains grass.
+
+The sky test also measures the ground and sky separately. The best
+ground matches with the measured field of view landed at exactly the
+two scripted views, so the test can now use those settings directly.
+At 25 m and 1 degree the ground error fell from 8.53 to 0.22 and the
+sky error from 0.34 to 0.27. At 25 m and 60 degrees the ground error
+fell from 8.87 to 1.99, but the sky error **rose from 7.91 to 9.15**
+over 221,566 pixels. Both shader settings gave the same sky readings.
+The two extra views at 150 m have no client equivalent.
+
+#### The camera limits and timing
+
+The default distance limit matters for a long view. We ran
+`part_emitters_torch_light` with the same 19 colored markers at three
+distances, looking north at a pitch of 10 degrees. The client's
+markers at 30 m landed on the same pixels as at 25 m. At 24 m they
+moved by a mean of 6.16 pixels. Drawing the 30 m request at 25 m
+brought the mean distance between corresponding markers down from
+19.22 to 0.22 pixels. All 30 drawings of the scene came closer to
+the client's. Their mean error fell from 17.37 to 7.02 per channel.
+
+`reading_tile_border` sets its own limit of 200 m with
+`SetCameraLimits`. The game took the requested 40 m view. Giving that
+test the default limit raised the error from 7.68 to 24.02. The sky
+test's two extra 150 m views belong to Moonglow alone and keep their
+full distance.
+
+#### Further comparisons on still pictures
+
+We drew 98 more tests on December 19, 2026, using the same client
+pictures for the earlier fit and the measured camera. Of the 616
+drawings, 610 came closer, five moved farther away and one was
+unchanged. The ranges below use the same central rectangle and units
+as the earlier comparisons. A program that paints a diagnostic color
+can make a large difference from ordinary shading. We kept those
+pictures in the count.
+
+| Client test | Drawings | Earlier fit | Measured view |
+|---|---:|---:|---:|
+| `batch10_casting_lights` | 3 | 10.46–10.62 | 0.48–0.90 |
+| `batch10_held_skin` | 2 | 24.72 | 5.40 |
+| `batch10_own_part_skin` | 2 | 9.25 | 0.84 |
+| `batch10_plane_world` | 3 | 6.44–6.48 | 0.34–0.41 |
+| `batch10_see_through_confirmed` | 2 | 14.35–14.37 | 1.74–1.75 |
+| `batch10_soft_kinds_in_a_model` | 2 | 14.83–14.84 | 1.74–1.76 |
+| `batch10_static_against_soft` | 2 | 14.90–14.94 | 1.72–1.89 |
+| `batch10_two_lamps` | 3 | 7.56–7.69 | 0.15–0.46 |
+| `batch8d_bucket_across_models` | 2 | 15.66–15.71 | 1.95–2.02 |
+| `batch8d_particle_size` | 1 | 8.88 | 0.34 |
+| `batch8d_phenotype_15_parts` | 2 | 23.79 | 10.72 |
+| `batch8d_see_through_two_models` | 2 | 14.49–14.50 | 1.80–1.82 |
+| `batch8d_soft_foot` | 4 | 7.47–7.53 | 0.24–0.46 |
+| `batch8d_soft_foot_depths` | 8 | 7.32–7.83 | 0.05–0.81 |
+| `batch8d_soft_foot_offsets` | 4 | 7.74–7.76 | 0.55–0.81 |
+| `reading_additive_blending` | 4 | 7.23–7.28 | 0.26–0.28 |
+| `reading_emitters_from_above` | 2 | 22.58–23.71 | 14.32–15.70 |
+| `reading_grass_placement` | 4 | 39.00–80.60 | 30.51–77.72 |
+| `reading_shadows_of_doors_items_and_heights` | 2 | 19.31–20.39 | 10.64–12.01 |
+| `reading_visual_transform_without_scope_0` | 2 | 7.07 | 0.27 |
+| `reading_wings_without_bones` | 2 | 8.99 | 0.54 |
+| `reading_far_water_by_part` | 10 | 13.71–24.24 | 5.83–16.45 |
+| `reading_framebuffer_copy_over_water` | 2 | 15.90–16.07 | 7.68–8.01 |
+| `reading_low_sun_building` | 10 | 11.11–13.93 | 4.61–4.82 |
+| `reading_ribbon_pieces_and_order` | 2 | 8.41 | 2.13 |
+| `reading_see_through_crossing` | 2 | 8.19 | 0.34 |
+| `reading_sky_fade` | 14 | 9.67–67.97 | 1.62–67.20 |
+| `reading_tangents` | 2 | 7.45–9.17 | 0.35–2.57 |
+| `reading_tangents_flat_in_uv` | 2 | 7.26–8.31 | 0.30–1.53 |
+| `batch6_bioware_dxt1` | 2 | 9.49 | 1.94 |
+| `batch6_bioware_dxt1_one_bit` | 2 | 14.30 | 0.50 |
+| `batch6_cut_out_lighter` | 9 | 0.45–210.13 | 0.02–208.83 |
+| `batch6_grass_material` | 14 | 17.31–107.85 | 11.67–102.25 |
+| `batch6_include_splicing` | 2 | 8.05–9.93 | 0.82–3.12 |
+| `batch6_item_env_map_own_model` | 2 | 18.75–21.02 | 1.27–4.54 |
+| `batch6_lamp_shadow_levels` | 60 | 4.56–17.48 | 0.11–1.06 |
+| `batch6_light_shadow_casters` | 5 | 9.10–18.21 | 5.72–17.32 |
+| `batch6_light_shadow_ring` | 10 | 1.13–7.84 | 0.76–1.25 |
+| `batch6_player_light_shadows` | 16 | 0.72–15.17 | 0.10–3.11 |
+| `batch6_procedure_on_dds` | 2 | 9.94 | 0.62 |
+| `batch6_replaced_textures` | 2 | 13.30 | 4.01 |
+| `batch6_ribbon_sizes` | 8 | 10.07–22.58 | 4.13–17.72 |
+| `batch6_supermodel_chain` | 2 | 8.92 | 0.33 |
+| `batch6_tga16_texture` | 2 | 11.29–25.22 | 1.56–18.73 |
+| `procedure_dds_beside_tga` | 4 | 9.11–9.12 | 0.51–0.52 |
+| `batch7_low_sun_city_tiles` | 68 | 10.72–14.89 | 2.07–6.25 |
+| `batch7_wall_sides` | 2 | 13.33 | 3.60 |
+| `batch9_see_through_statics` | 2 | 14.61–14.62 | 1.78–1.80 |
+| `batch9_soft_edge_levels` | 2 | 20.27–20.28 | 1.52 |
+| `batch9_static_alpha_mean` | 2 | 14.81–14.82 | 1.70–1.71 |
+| `batch9_static_alpha_mean_checks` | 2 | 14.29–14.30 | 1.73–1.75 |
+| `batch9_static_alpha_mean_in_a_model` | 2 | 14.20–14.21 | 1.70–1.73 |
+| `batch9_static_order` | 2 | 14.57–14.58 | 1.81–1.83 |
+| `batch9_static_tile_alpha_mean` | 2 | 11.94–11.95 | 3.23–3.25 |
+| `batch9_static_tiles` | 2 | 14.68–14.69 | 1.82–1.84 |
+| `chrome1_helmet_reflection_look` | 18 | 0.38–20.21 | 0.03–2.49 |
+| `chrome1_reflection_look` | 18 | 1.34–18.58 | 0.11–1.62 |
+| `the_player_s_light_lights_a_dark_scene` | 7 | 0.01–31.79 | 0.01–32.85 |
+| `reading_copy_order` | 2 | 19.49–19.50 | 12.16–12.23 |
+| `reading_custom_skeleton_body` | 2 | 8.95–9.01 | 0.47–0.58 |
+| `part_emitters_look` | 24 | 2.86–59.52 | 0.22–59.23 |
+| `part_textures_look` | 34 | 19.70–38.57 | 2.58–24.27 |
+| `part_textures_renamed_look` | 2 | 25.95–25.99 | 11.86–12.19 |
+| `program_choice_in_the_client` | 1 | 63.40 | 61.70 |
+| `reading_custom_cloak_base_item` | 2 | 8.90 | 0.37 |
+| `reading_dropped_cloak_shine` | 2 | 9.06 | 0.54 |
+| `reading_exact_tile_seams` | 2 | 22.66–23.18 | 17.72–18.17 |
+| `reading_facelift_cliffs` | 2 | 28.31 | 25.88 |
+| `reading_git_sun_direction` | 6 | 10.40–17.12 | 2.37–2.65 |
+| `reading_grass_on_placeables` | 2 | 19.30–20.23 | 11.49–12.62 |
+| `reading_grass_tufts` | 2 | 39.00–49.40 | 30.51–40.64 |
+| `reading_low_sun_shadow_length` | 6 | 15.48–20.50 | 9.18–11.65 |
+| `reading_placeable_without_its_state_s_animation` | 2 | 9.03 | 0.51 |
+| `reading_shore` | 2 | 18.00–18.79 | 9.33–10.30 |
+| `reading_tile_border` | 2 | 13.24 | 7.68 |
+| `reading_tile_heights` | 6 | 25.68–95.32 | 9.22–92.00 |
+| `reading_tile_replacement_texture` | 8 | 19.88–20.89 | 8.29–9.69 |
+| `script_uniforms_in_the_client` | 1 | 12.97 | 0.35 |
+| `high_shadows_beside_the_client` | 36 | 9.14–58.92 | 0.10–50.38 |
+| `reading_shift_height` | 2 | 13.78 | 3.82 |
+| `reading_punch_cut` | 2 | 19.06–20.12 | 10.21–11.55 |
+| `reading_soft_depth` | 2 | 19.75–20.68 | 10.64–11.62 |
+| `torch_arm_held_as_the_client_holds_it` | 8 | 14.09–14.81 | 1.34–2.26 |
+| `custom_shader_uvs_look` | 2 | 11.16–15.79 | 0.25–5.37 |
+| `reading_chunk_size` | 2 | 8.74 | 0.33–0.34 |
+| `reading_item_env_map` | 2 | 18.61–20.31 | 0.38–3.18 |
+| `reading_item_part_scopes` | 2 | 19.63–19.64 | 1.86 |
+| `reading_missing_helmet_model` | 2 | 14.89 | 4.59 |
+| `reading_motion_blur_rule` | 2 | 13.44 | 13.26 |
+| `reading_part_scopes` | 2 | 14.68 | 6.10 |
+| `reading_particle_spin_and_order` | 2 | 3.01 | 1.41 |
+| `reading_particle_turn_and_birth` | 2 | 4.24 | 2.55 |
+| `reading_see_through_cut_out` | 2 | 8.38–8.39 | 0.30–0.31 |
+| `reading_static_placeable_emitters` | 2 | 7.10 | 0.59 |
+| `torch_arm_look` | 12 | 14.33–15.21 | 0.90–2.99 |
+| `night_fog_matches_the_client` | 14 | 1.75–3.47 | 0.14–3.29 |
+| `tdod_custom_shaders_look` | 5 | 6.79–10.13 | 0.27–6.97 |
+| `part_emitters_torch_light` | 30 | 7.13–22.95 | 0.12–17.64 |
+
+The five increases and the tie occurred in three tests.
+
+* `reading_sky_fade` on the global setting went from 67.16 to 67.20
+  with Moonglow's shaders and from 24.74 to 25.68 with the game's.
+* `batch6_cut_out_lighter` on the black control went from 44.08 to
+  45.42 with Moonglow's shader.
+* `the_player_s_light_lights_a_dark_scene` on the light count pictures
+  went from 27.94 to 28.55 at `a7c` and 31.79 to 32.85 at `a80` with
+  Moonglow's shader. At `a7c` the game's shader gave 0.0124 both times.
+
+In all five pictures that moved farther away, the client used
+a diagnostic shader. The sky test paints the global color over
+the sky and the horizon band. Moonglow draws the band with its
+own fade on both settings. The cutout test paints black at the
+original opacity and the light test paints the number of lights
+in red. With the game's shaders off, Moonglow draws the room
+normally. Color differences in these pictures include both the
+change of view and what the shaders were asked to paint.
+
+Three tests read values from the pictures. In `batch7_bucket_order`
+the plain static placeable with the see-through mesh first gave
+`NO_DISCARD 0` on 100% of the pixels read, up from 99%. All the same
+programs and flags won. `fog_start_follows_the_camera` and
+`reading_git_sun_uniform` gave the same reported distances and
+directions.
+
+For `moonglow_light_shadows` we drew 15 scenes with each shader setting
+against the corresponding `reading_light_shadows` pictures. All 30
+came closer. Their mean error fell from 4.76 to 0.56.
+
+#### Where the client put the creatures
+
+The client separates creatures placed too close together. In
+`part_textures_tdod_look` it could also finish loading after the
+one-second camera command. We sent the command at 20 seconds,
+recorded the player's position and every creature's position and
+facing at 24.5 seconds and signaled readiness at 25 seconds. The
+capture followed the usual three-second wait.
+
+The first two redraws use the module's positions. The third uses
+the positions recorded in the game. Each cell gives mean error
+with Shaders off and then on, against the same client picture.
+
+| Group | Moved | Earlier fit | Measured view | Measured view and positions |
+|---|---:|---:|---:|---:|
+| 1 | 0 of 4 | 24.81, 22.26 | 6.23, 1.92 | 6.23, 1.92 |
+| 2 | 4 of 5 | 29.12, 26.53 | 13.49, 10.07 | 6.61, 2.25 |
+| 3 | 5 of 6 | 27.26, 26.30 | 16.05, 13.73 | 8.47, 3.53 |
+
+A stored picture now has a record of the camera, times, positions
+and a digest of its pixels. The test checks the whole record before
+replacing the earlier picture. It refuses incomplete records and
+records that belong to another picture. An old picture without a
+record carries a warning about the unverified camera. We excluded
+such pictures here.
+
+We drew all three groups again from the client logs and again
+from the records beside the pictures. Each replay reproduced the
+corresponding redraws byte for byte.
+
+
+#### Timed pictures
+
+The effect tests give the camera command one second after entry,
+including the command for 12 m at 45 degrees. The game takes that
+view. When the script issues the same command immediately on entry,
+the game keeps its 20 m view at 50 degrees. We check the command
+and the projection together.
+
+We recorded the time halfway through each screenshot. A replay
+reads those times and the same client pictures, including the
+separate still where a test takes one. It refuses missing frames
+and inconsistent times. We replayed the recordings twice.
+
+For each test we give the number of client pictures, the number
+of comparisons and the mean error in the same central rectangle
+as for still pictures. We compared each drawing to the same set
+of client frames with each camera. We used its corresponding
+frame where the test pairs them. The other comparisons cover the
+whole sequence, so several can use one drawing. The final columns
+count the comparisons where the measured view moved closer to the
+client or farther away. A dash means the test read the client's
+pictures alone. These figures include differences in animation
+phase, effects and lighting.
+
+| Test | Pictures | Comparisons | Earlier | Measured | Closer | Farther |
+|---|---:|---:|---:|---:|---:|---:|
+| `reading_effect_columns_and_places` | 13 | 26 | 13.02 | 2.38 | 26 | 0 |
+| `reading_effect_hooks_and_particles` | 6 | 24 | 21.50 | 8.73 | 24 | 0 |
+| `reading_effect_model_pairs` | 70 | 280 | 11.46 | 0.41 | 280 | 0 |
+| `reading_effect_particles_and_instants` | 18 | 36 | 17.78 | 8.76 | 36 | 0 |
+| `reading_effect_sizes` | 2 | 4 | 12.40 | 1.74 | 4 | 0 |
+| `reading_effects_fired_at_places` | 18 | 36 | 11.18 | 0.13 | 36 | 0 |
+| `reading_fired_effect_clock` | 60 | 240 | 11.64 | 0.73 | 240 | 0 |
+| `reading_instant_effects` | 10 | 60 | 14.67 | 5.39 | 60 | 0 |
+| `reading_kept_particle_flags` | 24 | 48 | 21.75 | 5.81 | 48 | 0 |
+| `reading_visual_effects_on_hooks` | 4 | 8 | 26.17 | 5.43 | 8 | 0 |
+| `reading_chunk_spin` | 4 | 8 | 9.37 | 1.33 | 8 | 0 |
+| `reading_rippling_glow` | 4 | 8 | 20.45 | 13.55 | 8 | 0 |
+| `reading_static_placeable_default_animation` | 6 | 12 | 2.12 | 0.69 | 12 | 0 |
+| `batch7_fountain_phase` | 3 | 9 | 15.04 | 9.90 | 9 | 0 |
+| `batch8d_item_without_model` | 4 | 0 | — | — | — | — |
+
+Across the 799 comparisons the mean fell from 13.12 to 2.19.
+The measured view came closer in every comparison. These are
+several comparisons of the same frames, including adjacent
+pictures in an animation.
+
+
+#### Where to point at a transition
+
+For each test we ran the client with the earlier and the measured
+projection. We kept the same vertical sweep. Only the horizontal
+coordinate of a move or click could change. The runs column counts
+launches per projection. In each pair we checked which outlines
+appeared on hover and with Tab held, and where applicable which
+clicks moved the player or took a transition.
+
+| Test | Runs | Points | Moved | Most pixels | Changed outcomes |
+|---|---:|---:|---:|---:|---:|
+| `transition_outlines_before_and_after_the_fix` | 5 | 3 | 2 | 1 | 0 |
+| `transition_outlines_by_field` | 1 | 6 | 6 | 8 | 0 |
+| `transition_outlines_by_height` | 1 | 5 | 4 | 6 | 0 |
+| `transition_outlines_by_size_off_the_ground` | 1 | 3 | 3 | 7 | 0 |
+| `transition_outlines_by_z_position` | 1 | 4 | 4 | 5 | 0 |
+| `transition_outlines_control` | 1 | 4 | 4 | 9 | 0 |
+| `transition_outlines_fix_clicked_and_raised_by_position` | 2 | 4 | 4 | 5 | 0 |
+| `transition_outlines_height_tolerance` | 1 | 6 | 6 | 8 | 0 |
+| `transition_outlines_with_a_lone_corner` | 6 | 10 | 4 | 6 | 0 |
+| `transitions_not_drawn_clicked_and_crossed` | 6 | 6 | 0 | 0 | 0 |
+
+The horizontal coordinate changed for 37 of the 51
+points, by at most 9 pixels. All
+outcomes agreed over 25 launches per projection.
+
+#### Repeated frames in a light test
+
+In `batch4::reading_custom_light_flicker` a red torch lights two
+patches of floor. The western light is static. The eastern one can
+flicker. In the first run the eight screenshots spanned 4.46 s but
+showed only three different pictures. Five in a row were identical.
+The range of red on the eastern patch was 3.16 out of 255, below
+the required 4. Changing the camera used to draw the comparison
+cannot change these readings. Both come from the running game.
+
+We asked the game for 120 frames per second with vertical sync off.
+Even with the game presenting over 120 pictures a second, five runs
+gave only 2, 5, 2, 5 and 2 different screenshots out of eight. Taking
+a picture first to prime the capture left repeats too. One of those
+runs still failed at 3.41.
+
+We now wait 400 ms between attempts and take the first eight
+pictures whose bottom fifth differs from all those kept. That strip
+contains the moving compass and excludes both patches of floor.
+The test stops after 40 attempts and fails if it has fewer than
+eight. It never consults the readings to pick a picture. Replays
+keep the original pictures, repeats and all.
+
+In five runs and a control with two steady lights, 48 of 80 pictures
+qualified. The 32 rejected pictures were exact repeats. In the five
+runs the western ranges were 0.051 to 0.094 and the eastern ones
+were 8.364, 4.275, 8.446, 8.510 and 5.544. In the control both ranges were zero.
+It failed the flicker test as intended. Replaying all 18 recorded
+sets reproduced their readings and results, including the failures.
+
+Five more runs with the final test and no presentation monitor
+took 74 attempts for 40 pictures. The eastern ranges were
+6.097, 4.997, 5.318, 7.680 and 7.320. Each replay reproduced the times and readings.
 
 ### Point lights
 
@@ -1739,10 +2112,12 @@ is `default` too, the area's, not `chrome1`.
 - **Two static placeables of one texture** keep each model's
   `NO_DISCARD` and opacity: the client's buckets do not reach across
   models.
-- **A particle's size** is right: beside a card of its width at the
-  same depth it is as wide in both (1.00); the fitted camera of
-  `surfaces_in_the_client` draws the whole picture 3 to 5 percent
-  smaller.
+- **A particle's size** agrees with a card of the same width and
+  depth. With the measured camera on December 19 the nearer and farther
+  cards were 32.07 and 27.72 pixels wide in the client, 31.72 and 27.68
+  in Moonglow. The particles measured 32.00 and 28.00 in the client,
+  31.64 and 27.26 in Moonglow. The earlier fit made the whole picture
+  3 to 5 percent smaller.
 - **The sandboxed client's CD key copy goes with its run:** a joined DM
   run with `MG_CLIENT_CDKEY` set joined its server (the character
   list), and no `cdkey.ini` was left in its scratch folder afterwards
@@ -1753,36 +2128,39 @@ is `default` too, the area's, not `chrome1`.
 ### A texture replacement's new name: its material, or the old texture kept
 
 `ReplaceObjectTexture` (and the `TextureReplace` field it saves) draws
-the new name through its material: an MTR of the name with a
-`texture0` is drawn with that texture over a TGA or PLT of the name.
-Where the new name has nothing to draw (an MTR with no `texture0`, even
-beside a TGA of the name, or no resource at all) the client keeps the
-old texture. A body part's own name, put on the part's meshes that name
+the new name through its material. An MTR of the name with a
+`texture0` supplies that texture even beside a TGA or PLT of the name.
+Without a `texture0` it supplies the material over the old bitmap's
+own image. A missing resource leaves the bitmap and its same-name
+material in place. Both can drop a separate `materialname`, as the
+[next test](#a-texture-replacement-on-a-mesh-with-a-material) shows.
+A body part's own name, put on the part's meshes that name
 another texture, is drawn the other way: without its material, its PLT
-(`part_textures_look`, row J). Creatures and placeables are alike.
+(`part_textures_look`, row J). This holds for creatures and dynamic placeables.
 
 - **Checked:** `part_textures_renamed_look` (2026-11-25; six chests
   and six placeable boxes renamed by the script call, beside Moonglow's
   field), and `part_textures_look`'s row J again (group `GHIJKL`).
 - **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced`,
-  `Lookup::renames_to_a_picture`); a part's own name marked
+  `Lookup::has_replacement`); a part's own name marked
   `mg_image::plt::plain_name` in `creature.rs` (`every_mesh_in`), which
   the renderer's `image_of` draws without its MTR.
 - **Wiki:** missing.
 
 ### A texture replacement on a mesh with a material
 
-A replacement (`ReplaceObjectTexture`, or the `TextureReplace` field)
-reaches only a mesh's own bitmap: never its material's `texture0`, nor
-the material's name. Its new name is asked for as a material first; if
-there is an MTR of that name, it becomes the mesh's material and its
-texture is drawn. Otherwise the new picture becomes the mesh's own
-bitmap, but a material named like the old bitmap is still the mesh's,
-and its `texture0` wins over the new picture: the replacement shows
-nothing. A material named by `materialname` is lost after any
-replacement on the object, even one of a name the mesh does not have;
-the mesh is then drawn in its own bitmap (or in the new picture, where
-the bitmap was replaced).
+A static placeable ignores texture replacements. On a dynamic
+placeable `ReplaceObjectTexture` and the `TextureReplace` field act on
+the mesh's bitmap. A new material (MTR) supplies its own maps and
+parameters. If it omits `texture0` it draws the old bitmap's plain
+image, even when there is a material of the old name. A new picture
+can still be hidden by the old bitmap's same-name material. Replacing
+a normal, specular or roughness map by name leaves that map alone.
+
+A nonempty replacement drops the materials named with `materialname`
+on **all** meshes of the dynamic object, including when the new name
+is missing or no mesh has the old name. A material named for the
+bitmap can take over.
 
 The table has the colors of GitHub issue 59's seventeen cards (a flat
 square, `selfillumcolor 1 1 1`, a red bitmap of its own name; green,
@@ -1810,26 +2188,24 @@ whose `texture0` is yellow with no TGA of its own name.
 | p | separate, `texture0` blue | a name nothing uses to green | red |
 | q | same, `texture0` blue | a name nothing uses to green | blue |
 
-- **Checked:** by the reporter of GitHub issue 59, in the unmodified
-  Linux client (2026-12), with ASCII and compiled models, by the field
-  and by the script call alike. Not run by Moonglow's own client tests.
-  The rule for same-name materials and for a new name that is a
-  material was read in the client by the reporter (`Gob::ReplaceTexture`,
-  `Material::ReplaceTexture`, `Material::BindAllStandardTextures`). The
-  loss of a `materialname` material (cards i, j, k, n, p) is an
-  observation of those runs only: where the client does it is not
-  traced. Not measured: replacements of normal and specular maps, a
-  new name that is an MTR with no `texture0`, a model with more than
-  one mesh, and Windows.
-- **Moonglow:** `crates/mg-render/src/renderer.rs` (`replaced_material`,
-  through `Instance::replaced`), filled by `mg_preview::replaced`
-  (`Part::replaced`). A plain-picture replacement does not rename the
-  normal, specular, or roughness slots (the client renames only the
-  first texture); a new name that is an MTR brings all its slots and
-  parameters. Both are read from the rule, not measured.
-  `crates/mg-preview/tests/previews.rs`
-  (`texture_replacements_on_materials_look_as_in_the_game`) draws the
-  seventeen cards with Moonglow's shader and the game's.
+- **Checked:** the reporter's Linux results for these 17 cards and
+  Moonglow's 40-card `client_render` test `replaced_materials`
+  (2026-12-19, Linux). The same colors came back three times each for
+  ASCII and compiled models, by field and by script. The two meshes
+  on one object lost their separate materials together. Four static
+  controls kept their original colors. A shader that shows one channel
+  of each map, and a parameter that changes its output, distinguish a
+  new material from a change of diffuse image alone. One prediction
+  was corrected after the run. With both kinds of old material, an
+  empty new one showed the original red image. A second set of
+  controls confirmed the difference from a missing new name, which
+  showed the old bitmap's blue material.
+- **Moonglow:** `mg-preview` (`replacements`) keeps the object's pairs
+  apart from the editor's own renames. `mg-render` (`replaced_material`)
+  applies the object's pairs before looking up the material's slots.
+  `replaced_moonglow` checks both shader choices. With Shaders off the
+  map-reading shader does not run. Those cards show the diffuse color,
+  including the card with a zero roughness map.
 - **Wiki:** missing.
 
 ### Flails, a rider's shield, the chain's scale and a bodak's tail, read in one run
@@ -2733,10 +3109,21 @@ draws a picture of the image's own (a pale swirl of it, not the gray).
   `tdod_custom_shaders_look` with `MG_FOUNTAIN_OVERRIDE`, `shadows.rs`
   with `MG_SEE_THROUGH_OVERRIDE`: the client's water painted by
   patched `fswater` programs). That is the game's `fswater`'s picture
-  (the Shaders switch on): Moonglow's own water, which draws the water
-  opaque and sees no floor under it, keeps the gray (`TextureEntry`'s
-  `lost`; test `moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`),
-  its pictures the same as before pixel for pixel.
+  (the Shaders switch on). With the switch off Moonglow keeps the
+  procedure's flat gray but takes the opacity from the center of the
+  smallest mip in the same DDS. It blends the water over the scene
+  without the depth refraction of the game's shader. Tested with a blue
+  DDS whose finer mips are opaque, over a red card
+  (`moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`).
+  When the DDS header gives an opaque mean and the surface reflects,
+  Moonglow learns only at this step that it must blend the water.
+  It projects the mesh's box onto the screen before deciding which
+  draws can go together. In
+  `the_nearer_ripple_stays_in_front_of_a_pool_between_two_instances`
+  a red pool shows through the nearer of two copies of a ripple.
+  Comparing the three boxes in different coordinate systems let the
+  renderer draw both copies together and hide the red. Drawing the
+  meshes separately and in batches now gives the same picture.
 - **Wiki:** missing.
 
 ### A material's Specularity and Roughness on the game's programs
@@ -2762,7 +3149,24 @@ against a reference card set to the initializer (0.4): a float and a
 vec4 uniform left unset on a program no MTR sets read the initializer
 (1.013, 1.004); on a program a sibling MTR sets to 0.8, they read 0
 (0.000), not the sibling's value; the siblings themselves 2.008 and
-2.027. Whether the order things are drawn in matters was not read.
+2.027.
+
+The names of the vertex and fragment programs identify a pair even
+when two pairs have the same source. On December 19, 2026,
+`identical_programs_keep_their_own_material_defaults` used the
+same white bitmap on eight cards and named their materials separately.
+Two fragment programs had identical text and declared `MgDye` with
+a blue initializer. Two materials set it to red and green on the
+first pair. The unset cards on that pair drew black. On the other
+pair they drew blue. The last two cards checked a separately named
+uniform and an explicit blue setting.
+
+The client gave the same eight colors in both starts when we
+exchanged the program names and reversed the order of the meshes.
+Moonglow had drawn the two unset cards on the second pair black.
+With the names included in the cache key for programs with
+initializers, the RGB values in all sixteen 13 × 13 squares matched
+the client exactly with Shaders on.
 
 Checked: `client_render`'s `item6d` (paper D), one start, 12 December
 2026, markers worst 0.07 pixel; every pair the same with equal MTRs.
@@ -3420,25 +3824,35 @@ before it) asked the three cases the first left, with an own image of mean
 as `texture0`, names no `texture0`, or has no `transparency` (the mesh
 `transparencyhint 1`). In all three the client drew the card before the
 one of 0.6 and after the one of 0.8, as the own image's mean has it; 1 would have
-put it first in both, 0 or 0.5 last in both. The run does not cover: a mean
-of a texture's TXI (`alphamean`), an image of TGA, PLT or DXT1, shiny
-water (a static mesh of its own kind), a renamed bitmap, `materialname`
-and a dynamic holder. (Of an own image that is a PLT Moonglow takes 0.5,
-as of any PLT: our own rule here, not seen in the client.) Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
-and static water (patched `fswater`): two of the four pairs' overlaps
-failed the test's own measure of a mixed color, so no rule is taken from
-it. Those overlaps, read after the run, are within 2 of 255 of the water
-laid over a copy in which the card is already drawn, and 14 or more off
-in one color from the card drawn after the water or not seen: what that rule predicts, but a
-reading made afterwards. The client's picture has the area's fog and
-Moonglow's, from which the measure was tried, has none. Drawn again with
-it (`see_through_fresh_fog`, no client run, the limits as they were),
-Moonglow's picture gives 0 mixed pixels for the two pairs that give 580
-and 609 without it: the measure fails under fog whatever the order, in
-Moonglow's order too, so it can't be read there. In that picture the
-four pairs' colors (both cards alone, the overlap) are the client's
-within 1 of 255, read after the run: the rule isn't contradicted, and
-nothing is changed by it; the test's verdict stays neither. Still untested is the order of
+put it first in both, 0 or 0.5 last in both. Two more sets of 40 pairs
+(`client_render`, `material_means`, 2026-12-19) varied the bitmap,
+`materialname` and `texture0` independently. A separate material still
+left the original bitmap in charge of the order. A mean of 0.3 on the
+bitmap put the card after 0.6 even with 0.9 on the visible picture.
+Changing only the bitmap's mean to 0.9 put it first. A missing bitmap,
+a 24-bit TGA and a PLT on an uncolored placeable all went before 0.6.
+A 32-bit TGA with alpha 77 went after. DXT1 headers and TXI
+`alphamean` overrode the visible pixels. An attempted rename on a
+static placeable left the original order. A dynamic holder followed
+the static card. Shiny water went after the card at mesh `alpha` 1
+and 0.7.
+
+The Icewind Dale water `iwd01_water01` in `doiwd.hak` uses
+`vslit_nm` and `fslit_nm`. Its DDS mean of about 0.924 placed it before
+0.90 and after 0.95. This held with a diagnostic material and with
+the game's material. Against the nearer card alone, all 24 overlaps
+predicted to hide the other card matched exactly at the center
+(median of 9 by 9 pixels). The other 24 differed by 11 to 24 steps
+out of 255 in at least one channel. Three captures per scene.
+
+The four pairs of dynamic mesh against static water in
+`see_through_fresh` had been unreadable under fog. On December 19 the
+same test gave 0, 0, 0 and 0 mixed pixels under fog. With only `GetFog`
+returning zero it gave 0, 580, 0 and 609 in each of three captures.
+The original thresholds now identify water drawn over the copy that
+includes the dynamic mesh. The other 36 pairs kept their results.
+
+Still untested is the order of
 static textures of one mean: Moonglow takes the depth's (the client's is
 its `std::sort`'s over its whole texture list).
 
@@ -3472,13 +3886,13 @@ its `std::sort`'s over its whole texture list).
   draw the same: `tti01_iceclear` reflects an environment map and keeps its
   own alpha, read in Moonglow's shader only) since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
-  same pictures drawn again, Shaders on 85 of 85 (computed: 24 + 24 + 24
-  + 13); off 84 of 84 read, 1 not readable: the rule was made from 72 of
-  them and altered after the 13 others, so agreement with them is no test
-  of it. The one is `static`'s pair 17, a static card behind static
-  water, the [deferred list](deferred.md)'s "Static water and a static
-  card". Replayed 2026-11-29 at b78c80d6, e9f82cbb and e89c9cd0, whose
-  picture of `static` with the Shaders off is the same byte for byte; and
+  same pictures drawn again, Shaders on 85 of 85 (24 + 24 + 24 + 13),
+  off 84 of 84 read, with one unreadable at the time. The rule was
+  made from 72 of them and altered after the 13 others. They cannot
+  serve as independent predictions. The last was `static`'s pair 17,
+  a static card behind static water. Replayed 2026-11-29 at b78c80d6,
+  e9f82cbb and e89c9cd0, whose pictures of `static` with the Shaders
+  off are the same byte for byte, and
   at 797a8fcd, the same file still. Pair 16, the card before the water,
   is the client's since 2026-11-30, read off by the red: Moonglow's own
   water with `transparencyhint` was drawn with the see-through meshes'
@@ -3489,12 +3903,17 @@ its `std::sort`'s over its whole texture list).
   (all 83 of ttr01's water meshes have the hint, and 2,013 of the 2,915
   of the stock tiles, counted 2026-11-30). A soft edge before it now lies
   over what is under the water, darker where that is darker, as with the
-  Shaders on. No stock water mesh of alpha 1 has a soft part (with the
-  Shaders off and the default reflection: its texture names a
-  `bumpyshinytexture`, so its alpha is the reflection's; placeables whose
-  `Reflection` is overridden were not checked), so its soft parts are
-  only custom content's. Nothing with the Shaders on changed: the
-  replay's picture and three views' are the same files.
+  Shaders on. On December 19 a new run of `batch10_static_against_soft`
+  with plain and marked water confirmed the order in pairs 16 and 17.
+  The front card keeps its red over water, while the back card shows
+  through with a much darker red. With Shaders off, the old gray
+  material hid the back card. Reading the smallest mip's alpha even
+  on meshes of alpha 1 and blending the water last gave a red channel
+  of 58 over water against 117 on the ground in pair 17. The two
+  control patches on water alone can differ in brightness because
+  the floor shows through. The test checks each for a neutral color.
+  All 24 pairs agree on both paths. The picture with Shaders on
+  stayed byte for byte the same.
   Moonglow's own water of mesh `alpha` under 1 (ttu01's 80 water meshes,
   2 other tiles' of the stock ones) goes after them too since 2026-11-30,
   keeping its blending: no game picture, code read only (with the Shaders
@@ -3505,14 +3924,31 @@ its `std::sort`'s over its whole texture list).
   Test `moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card`. The record of what the client drew first is
   `client_render/see_through_client.txt`, made by
   `tools/nwclient/see_through_table.py` from the client runs' logs,
-  and the tests hold Moonglow (and a client's picture) to it, pair 17
-  as known. A card that was not drawn would give no mixed
+  and the tests hold Moonglow and the client's picture to it.
+  A card that was not drawn would give no mixed
   pixels either, which reads as the nearer one first: the tests look for
   each card's own color where the other does not stand. Tests
   `see_through_kinds_are_drawn_in_one_list`,
   `static_see_through_meshes_go_by_their_textures_alpha_means`,
-  `equal_keys_go_in_std_sort_s_order`. Grass is put after the static
-  meshes, by its own depth: the client's order for it was not read.
+  `equal_keys_go_in_std_sort_s_order`.
+- **Grass over translucent static meshes** (December 19, 2026).
+  The client draws grass after these meshes. In the rural tileset,
+  a horizontal red card above a black floor let us tell the orders
+  apart. The grass shader gave each blade green at half opacity.
+  Over the low card a single blade left about 63 red and 128 green.
+  Red drawn last would leave about 125 red. The high card hid the
+  grass behind it, as a check.
+  We tried mesh alpha, a translucent DDS and a transparency hint.
+  Three client pictures of each kind gave 534 pixels of grass over
+  red in the low sample, none in reverse and 5,401 clear red pixels
+  in the high sample. Moonglow agreed on the order. The number of
+  blades over the sample differed. This checks order, not tuft placement.
+  `batch10::grass_order::static_cards_and_grass` checks Moonglow and
+  saves the three test modules. For a replay, set `MG_GRASS_ORDER` to
+  the folder holding the three `client_reading_grass_order_*` folders,
+  each with the client's pictures `client_0.png` through `client_2.png`
+  at 1280 by 800. Keep the pictures separate from the current run's
+  output.
 - **Wiki:** missing.
 
 ### The client makes an uncompressed texture's levels by plain means
@@ -3541,6 +3977,15 @@ as stored.
   weighted the colors by alpha, and the fields were gray-white. A
   texture written to a file (`mg texture convert`) keeps its levels
   weighted by alpha, which the client then draws as stored.
+- **Repeated on December 19 with the measured camera.** The cards
+  project to 101.4 and 15.5 pixels across. The near sample gave
+  (124, 184, 119) in all three pictures. On the far card the street
+  hides the lower half. A square about the projected center included
+  four rows of bare street and averaged (107, 134, 94) in the client.
+  We took the sample from the upper half instead, at the same
+  projected coordinates in all three pictures. Every pixel in each
+  square had more green than red or blue. The client gave
+  (112, 171, 109) and both paths in Moonglow gave (112, 170, 108).
 - **Wiki:** missing: "DDS" says BioWare used TGAs for interface
   pictures, which don't mipmap; nothing on how a TGA's levels are made.
 
@@ -3730,7 +4175,8 @@ road 69% and 16%, its splotch 3% and 33%, its tree leaves 39% and 2%.
   0.264 with the Shaders switch on since 2026-11-26 (0.002 before, its
   floor hidden by the rippling procedure's gray: [A DDS with a
   rippling procedure loses its picture](#a-dds-with-a-rippling-procedure-loses-its-picture));
-  Moonglow's own water, with it off, hides its floor as before. Test
+  Moonglow's own water now lets the floor show through according to
+  the smallest mip's opacity. The water itself takes no shadow. Test
   `grass_and_see_through_receivers_are_darkened_in_the_shadow`.
 - **Wiki:** "Model Shadows" says what casts; not what receives.
 
@@ -3893,17 +4339,29 @@ each linearizes its own depth.
   The copy took the first sample until then, (−0.125, −0.375) at 4x:
   the foot faded 0.37 rows early (the depth behind 0 at row 346.42
   against 346.05 with one sample); for a day it took the samples' mean.
-  The fade's half over the foot against the client's, Normal particle:
+  With the earlier camera fit, the half fade on a Normal particle was
   0 against 1x 2.65 / 2.52; 2 against 2x 2.89 / 2.74; 4 against 4x 3.01 /
   2.86 (2.11 with the first sample); 8 and 16 against 8x 2.95 / 2.88
   (against 4x 2.86; Lighten within 0.04 of these). The 0.13 to 0.15 rows
   left at 0, 2 and 4 (0.07 at 8 and 16) are what was left at 0 before: 0.08 is the comparison's camera, and the
-  rest within the reading's noise. Moonglow's fitted camera stands a
-  metre nearer (the particle 22.10 m away against 23.10 m in the
+  rest within the reading's noise. Moonglow's fitted camera stood a
+  meter nearer (the particle 22.10 m away against 23.10 m in the
   client), and the floor's depth grows 3% faster a row (0.0329 m
   against 0.0319), which alone puts the half 0.08 rows nearer the foot
   (2.58 rows against 2.66, from the depths). Test
   `a_soft_particle_s_foot_reads_the_depth_where_the_client_does`.
+
+  On December 19 we repeated the comparison with the measured
+  camera. Both depths now read 23.1014 m at the particle.
+  In `batch8d_soft_foot_depths` the floor met it at row 344.982 in
+  the client and 344.996 in Moonglow at 1×, with the half fade 2.662
+  and 2.663 rows from the foot. At 4× the floor met it at 344.630,
+  0.366 rows earlier than at 1×. In `batch8d_soft_foot` the Normal
+  particle reached half intensity 2.65, 2.89, 3.01 and 2.94 rows
+  from the edge at 1×, 2×, 4× and 8×. The first three agree with
+  the client readings above to two decimal places. The fourth differs
+  by 0.01 rows.
+
   Shiny water, which reads the same copy, is unchanged against the
   client's picture at mode 0 (`surfaces_in_the_client`,
   `MG_RUNS=unmarked`: the far water 11.2 of 255 away and the

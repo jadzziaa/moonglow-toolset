@@ -131,11 +131,17 @@ fn reading_shift_height() {
         "[graphics.tile-borders]\n\t\tenabled = false",
         "[graphics.tile-borders]\n\t\tenabled = true",
     );
-    let body = format!("{INVISIBLE}\n    SetCameraLimits(pc, 1.0, 89.0, 1.0, 200.0);");
-    let (dir, _) = super::batch4::shoot_close(r, &body, &settings, (90.0, 22.0, 60.0), &|v| {
-        v.border = true;
-        v.shadows = true;
-    });
+    let (dir, _, _) = super::batch4::shoot_with_limit(
+        r,
+        INVISIBLE,
+        &settings,
+        (90.0, 22.0, 60.0),
+        Some(200.0),
+        &|v, _| {
+            v.border = true;
+            v.shadows = true;
+        },
+    );
     // The player stood on the shifted ground (the client's log).
     let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
     let stood: Option<f32> =

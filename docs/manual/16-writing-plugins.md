@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Writing plugins
-description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
+description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins, and writing an external program. Covers both Luau and a separate program written in Python.
 tags: [manual, plugins, luau]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
 ---
 
 # Writing plugins
@@ -19,7 +19,12 @@ people who use them.
 You need a text editor and Moonglow. You do not compile or build
 anything.
 
-The plugin API is **experimental** (version 0.15). It may change in a
+Since API 0.17, a plugin's code can be a program of its own instead of
+Luau. A program is not sandboxed, and the person who installs it is asked
+before it runs. Most plugins stay scripts. [Programs](#programs), below,
+tells when to choose a program and how to write one.
+
+The plugin API is **experimental** (version 0.17). It may change in a
 later release. The Versions section, below, says what that means for a
 plugin.
 
@@ -127,7 +132,8 @@ it applies a change from an editor: as one undoable step, all or none.
 If the handler fails or is canceled, Moonglow discards the edits, and
 nothing changes. A plugin has no other way to change anything.
 
-**A sandbox.** The code has [Luau's own libraries](https://luau.org/library)
+**A sandbox.** This is for a script. A program is not sandboxed
+([Programs](#programs)). The code of a script has [Luau's own libraries](https://luau.org/library)
 and `ctx`. The libraries are `string`, `table`, `math`, `utf8`, `bit32`,
 `buffer`, `vector`, and `coroutine`, and of `os`, only the clock and the
 date. The code cannot open files of its own choice. It has no network,
@@ -258,11 +264,14 @@ plugin adds.
 | `id` | Needed. The plugin's name for programs. It is the same wherever the plugin is installed: `author.plugin-name`, in lower-case letters, digits, `.`, `-`, and `_`. Moonglow keeps the settings and the keys under it, so do not change it between versions. |
 | `name` | Needed. The plugin's name for people. |
 | `version` | Needed. The plugin's own version, as you number it. |
-| `api` | Needed. The plugin API that the plugin was written for: `"0.15"`. A plugin that uses nothing added since an earlier API can give that earlier one (`"0.14"`, `"0.13"`, `"0.12"`, `"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`). The plugin then runs in older versions of Moonglow too. |
+| `api` | Required. Use `"0.17"` for the current plugin API. A plugin that uses nothing added since an earlier API can give that earlier one (`"0.16"`, `"0.15"`, `"0.14"`, `"0.13"`, `"0.12"`, `"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`). The plugin then runs in older versions of Moonglow too. |
 | `license` | Needed. The plugin's license, as an [SPDX](https://spdx.org/licenses/) name. Moonglow is GPL-3.0, and a plugin runs inside it. Thus choose a license that is compatible with the GPL (`GPL-3.0-or-later`, `MIT`, `Apache-2.0`…). |
 | `description` | One or two sentences on what the plugin does. The Plugins tab shows it. |
 | `author` | Who wrote the plugin. Repeat the line for each author. |
-| `entry` | The script that registers the handlers. If you do not give one, it is `main.luau`. It is a file of the plugin's folder. |
+| `entry` | The script that registers the handlers. If you do not give one, it is `main.luau`. It is a file of the plugin's folder. A program plugin gives `program` in its place, and `entry` is then an error. |
+| `runtime` | Choose `"luau"` (the default) or `"external"` for a separate program. See [Programs](#programs). Requires API 0.17. |
+| `program` | For `runtime = "external"`. Needed there. The file of the plugin's folder that Moonglow runs, as a path with `/` (`"tags.py"`, `"bin/tool"`). |
+| `interpreter` | For `runtime = "external"`. What runs the file, as a bare name that Moonglow finds on the `PATH` (`"python3"`). Leave it out for a file that is an executable itself. |
 
 `[command]`, once for each command:
 
@@ -357,6 +366,12 @@ importers](#exporters-and-importers)):
 | `title` | Needed. What the bar over the area's view calls the layer. |
 | `hint` | What the layer's tooltip says. |
 | `refresh` | When the layer runs again, besides when the area opens and after a job of the plugin's. With `"edits"`, it runs again on each change of the module. If you leave it out, it runs at no other time. |
+
+A program plugin has `[command]`, `[check]`, `[event]`, and `[setting]`
+as a script has them. It has no `[exporter]`, `[importer]`, `[wizard]`,
+`[panel]`, or `[layer]`, and the manifest is an error with one of them.
+`runtime`, `program`, and `interpreter` are errors under an `api` before
+`"0.17"`.
 
 A key or a section that Moonglow does not know is an error. Most likely,
 it is misspelled. A command that is declared but not registered is also
@@ -1299,6 +1314,243 @@ end)
   there, because there is nobody to ask. Run its command with
   `mg plugin run`.
 
+## Programs
+
+Since API 0.17, a plugin's code can be a program of its own. The program
+can be in Python, Nim, a shell script, or any language that reads and
+writes its standard input and output. It brings its own libraries and its
+own debugger. It has the commands, checks, events, and settings of a
+script plugin, and it calls the same API.
+
+**Choose a program only when you need one.** A script is sandboxed. A
+program has the rights of the user. It can read, change, and delete the user's files, use
+the network, and start other programs, so Moonglow asks the user about
+that program alone, in a question of its own. A plugin that names an
+interpreter needs it on the user's machine. In the Flatpak, the
+interpreter must be available inside the sandbox. A program cannot make
+an exporter, an importer, a wizard, a panel, or a layer. If a script can do the work, write a script.
+
+### The manifest of a program
+
+`runtime = "external"` and `program` replace `entry`. The example
+`program-tags` runs the same check as `tag-conventions` in Python.
+
+```ini
+; Example of a separate program. It runs with your permissions.
+[plugin]
+id = "example.program-tags"
+name = "Creature tags in Python"
+version = "1.0.0"
+api = "0.17"
+license = "GPL-3.0-or-later"
+description = "Use Python 3 to check creature tags and offer a fix for each. The command changes all the tags in one Undo step."
+author = "Moonglow Toolset"
+runtime = "external"
+program = "tags.py"
+interpreter = "python3"
+
+[command]
+id = "fix-tags"
+title = "Fix Creature Tags with Python"
+
+[check]
+id = "tag-case"
+title = "Creature tags are upper case"
+```
+
+The rules for the two files are strict, because Moonglow runs what they
+name.
+
+- `program` is a path of the plugin's folder with `/`, at most 200
+  characters. Each part has only ASCII letters, digits, `.`, `_`, and `-`.
+  A part does not start with `.` or `-`, does not end with `.`, is not
+  `tests`, and is not a name that Windows keeps for a device (`con`,
+  `nul`, `com1`). Without an `interpreter` the file is not a `.bat` or a
+  `.cmd`.
+- `interpreter` is a bare name of at most 64 characters (`python3`,
+  `node`). Moonglow looks for it in the directories of the `PATH` that are
+  absolute paths, never in the plugin's folder or the project. It is not a
+  command interpreter (`cmd`, `command`, a batch file), has no path, and
+  takes no arguments. On Windows Moonglow adds `.exe`. Moonglow runs the
+  interpreter with the program's file as the one argument.
+  Windows installations of Python often provide only `python.exe`.
+  Use `interpreter = "python"` for that installation. A plugin that
+  names `python3` needs a working `python3.exe` on the Windows `PATH`.
+  Moonglow asks permission for the interpreter it finds.
+- With no `interpreter`, the file is an executable itself. A file that
+  starts with `#!` is refused, and the error asks for an interpreter. On
+  Windows the file must be an `.exe`.
+
+### What Moonglow starts
+
+Moonglow starts a new process for each job. Before that, it writes the
+plugin's files into a new folder of its own and runs the program from
+there. The folder has the files that the user's answer covers, which are
+the plugin's files without hidden files, links, and the top-level `tests`
+folder, and no other file. The program must not expect a file of the
+plugin's folder that is one of those left out. The working directory is
+the new folder. Moonglow removes the folder when the job ends.
+
+The process reads requests on its standard input, writes messages to its
+standard output, and writes text for the log to its standard error. Each
+line of standard error is a warning in the log (up to 256 KiB for a job).
+Anything else on standard output, even a stray `print`, fails the job.
+Moonglow also removes `APPIMAGE`, `APPDIR`, `ARGV0`, and `OWD` from the
+environment.
+
+### The protocol
+
+The program exchanges JSON-RPC 2.0 messages with Moonglow. Each
+message has a `Content-Length` header as in the Language Server Protocol.
+The [reference](17-plugin-api.md#programs) describes the fields and
+limits for each step.
+
+1. Moonglow sends `run` with `id` 1. Its `params` has `api`, `kind`
+   (`"command"`, `"check"`, or `"event"`), `id` (the command's, the
+   check's, or the event's), `plugin`, `settings`, `values`, `selection`,
+   `open`, and `event`.
+2. The program calls the API. A call is a request with an `id` of its
+   own, the `method` as the reference names it (`"ctx.module:gff"`,
+   `"ctx.edit:set"`), and `params`, an array. Moonglow runs the call as a
+   script's call, and replies with the `result` or an `error`. The program
+   sends one call, waits for the reply, and then sends the next.
+3. The program answers `run` with what a handler returns. A command
+   returns nothing, text, or `{ "label": "…" }`. A check returns its
+   findings, each with the fix that `ctx.fix` made. After the answer the
+   program sends nothing and ends by itself with exit status 0. Moonglow
+   closes its input at the answer, so a program that reads to the end
+   ends.
+
+The complete example handles both a check and a command. It reads
+`run` and finds creature tags that need to be in uppercase. The check
+offers a fix for each finding. The command edits the tags.
+
+```python
+"""A Moonglow program plugin. Use stdout only for replies and API calls."""
+import json
+import sys
+
+
+def read():
+    stream = sys.stdin.buffer
+    length = None
+    for header in stream:
+        if not header.strip():
+            break
+        name, _, value = header.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    if length is None or not 0 < length <= 32 * 1024 * 1024:
+        raise ValueError("expected a Moonglow request or response")
+    return json.loads(stream.read(length))
+
+
+def send(message):
+    body = json.dumps({"jsonrpc": "2.0", **message}, allow_nan=False).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+def call(method, *params):
+    # Only one call is outstanding at a time.
+    send({"method": method, "id": "call", "params": params})
+    reply = read()
+    if "error" in reply:
+        raise ValueError(reply["error"]["message"])
+    return reply["result"]
+
+
+def run(job):
+    findings = []
+    changed = 0
+    for name in call("ctx.module:resources", "utc"):
+        tag = call("ctx.module:gff", name).get("Tag", "")
+        if tag == tag.upper():
+            continue
+        if job["kind"] == "command":
+            call("ctx.edit:set", name, "Tag", tag.upper())
+            changed += 1
+        else:
+            fix = call("ctx.fix", "Upper-case this tag")
+            call("fix:set", fix, name, "Tag", tag.upper())
+            findings.append({
+                "resource": name,
+                "at": "Tag",
+                "message": 'tag "%s" is not upper case' % tag,
+                "fix": fix,
+            })
+    if job["kind"] == "check":
+        return findings
+    call("ctx.log:info", "%d creature tags changed" % changed)
+    return {"label": "Upper-case creature tags"}
+
+
+if __name__ == "__main__":
+    request = read()
+    result = run(request["params"])
+    send({"id": request["id"], "result": result})
+```
+
+Four things about it matter in any language.
+
+- **Calls and replies go one at a time.** There is no batch and no
+  notification, and no call goes out while another waits.
+- **A reply can be an error.** The API raises an error where a script
+  would, and the program gets it as an `error` that it may handle. A
+  method that Moonglow does not know gets one too.
+- **Values have a JSON form.** Text that is not UTF-8 goes as
+  `{ "$bytes": "…" }` (base64). An object that has methods comes with a
+  `$ref` handle, which the program passes back as the first argument of
+  the method (`"fix:set"`). A struct that `gff` read comes with `$struct`,
+  and the program passes it back whole to keep its path. A 64-bit number
+  beyond 2⁵³ − 1 goes as text. A function cannot go at all, so
+  `area:batch` takes a list of strokes. The [reference](17-plugin-api.md#programs)
+  has the table.
+- **Events are lazy and come once.** A program for `resource-saving`,
+  `resource-saved`, or `resource-created` runs once for every resource of
+  the save. `event` is the first resource, with `count` and `index`, and
+  the program calls `ctx.event:next` to get each next one. `old`, `new`,
+  and `changed` are read with `ctx.event.old`, `ctx.event.new`, and
+  `ctx.event.changed` when it needs them. Read every resource unless you
+  refuse the save. Returning early without a refusal fails the job.
+
+### What a program cannot do
+
+A program cannot register a handler or use `require`. It has
+no panel, layer, exporter, importer, or wizard, and it cannot call a
+method with a function as an argument. Its job works on the private copy
+of the module as a script's job does, so its edits are data that Moonglow
+applies as one step of Undo, all or none. What the program does by itself
+(files it writes, the network, other programs) is not an edit and Undo
+does not take it back.
+
+Answer `run` once, send nothing more and exit with status 0 within
+10 seconds. If the job fails, Moonglow discards the proposed edits and
+fixes. A refusal already given still stops the save. When available, the
+error includes the last line from standard error.
+
+In the window a user can cancel a command or check. A program started
+by `mg` has 120 seconds. Handlers that run during a save or paste have a
+shorter limit, 5 seconds by default. Moonglow starts counting when it
+starts the program. See [Limits of a program](17-plugin-api.md#limits-of-a-program).
+
+### Trying a program
+
+- **`mg plugin check DIR`** reads the manifest and the test files. It
+  never starts the program.
+- **`mg plugin list DIR`** says that the plugin is a program, which
+  interpreter it found, and the digest of its files.
+- **`mg plugin test DIR --allow-external ID=sha256:DIGEST`** runs the
+  tests, which start the program. The pin allows that plugin, as it is
+  now, for that run and for no other. The digest changes with every edit
+  of a plugin file, so read it again with `mg plugin list`. Without a pin,
+  Moonglow refuses to run the tests and says so. `mg plugin run` takes the same option.
+- **Run Tests** on the Plugins tab is dimmed until the user allows the
+  program.
+
+The tests are `tests/*.toml`, as for a script, and `tests/` is not part
+of the files that a user allows.
+
 ## More than one file
 
 `require("rules")` runs `rules.luau` of the plugin's folder, once, and
@@ -1337,7 +1589,8 @@ return rules
   a command would make, as an edit file
   ([Command-line tools](11-command-line.md)). It changes nothing. Run it
   on a copy of a module, and compare the result with what you expect.
-- **`mg plugin test DIR`** runs the plugin's own tests, below.
+- **`mg plugin test DIR`** runs the plugin's own tests, below. For a
+  program, see [Programs](#programs).
 - While you work on a plugin in the plugins folder, Install from File
   leaves the plugin's folder alone. Install from File only ever replaces
   what it installed.
@@ -1644,8 +1897,9 @@ Luau can check types. An editor with the
 completes `ctx.` and flags a misspelled call. Moonglow's source has the
 types of the API in
 [`docs/plugins/types/moonglow.luau`](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins/types).
-Copy that file next to your plugins. Then point the alias `moonglow` at
-it in a `.luaurc` file in or above the plugin's folder:
+Put `moonglow.luau` in a folder named `types`. Beside `types`, make a
+file named `.luaurc` with the alias below. Put your plugin in this
+folder or a subfolder.
 
 ```json
 { "aliases": { "moonglow": "./types/moonglow" } }
@@ -1658,7 +1912,7 @@ Moonglow never reads that file. It only tells the editor what
 local mg = require("@moonglow")
 
 mg.command("count", function(ctx: mg.Context)
-    …
+    ctx.log:info("Count the resources")
 end)
 ```
 
@@ -1714,6 +1968,13 @@ keep `id` the same in every version, so that a new version replaces the
 old one, and raise `version`. Say in the plugin's notes which Moonglow it
 needs. Choose a license under which others can use it.
 
+A program plugin goes in the same kind of archive. Installing it runs
+nothing, and the plugin stays off. Moonglow asks the user about that
+program alone, and asks again when its files, its version, its
+interpreter, or its location change. A new version therefore asks again.
+Say in the notes which interpreter the program needs. The archive does
+not hold one.
+
 ### With a project
 
 A team's plugin can come with the team's project instead. Its folder is
@@ -1722,7 +1983,9 @@ is beside `nasher.cfg`, or it is the folder that `moonglow.toml` names:
 `[plugins] folder = "tools/plugins"`. Every builder who checks out the
 project has the plugin, in step with the module, with nothing to install.
 Moonglow asks each builder before the plugin runs: the first time, and
-again whenever the plugin's files change. It keeps the answer in
+again whenever the plugin's files change. For a program plugin, the
+question comes after the one for the project's scripts, and it is a
+question of its own for each program ([Plugins](15-plugins.md#external-programs)). It keeps the answer in
 Moonglow's own folder, never in the project
 ([Plugins](15-plugins.md#a-projects-own-plugins)). Thus a plugin cannot
 come pre-allowed with the checkout. The plugin's `tests/` stay with it,
@@ -1730,6 +1993,8 @@ and a change to them does not ask anybody again.
 
 In a build pipeline, nobody is asked.
 `mg verify PROJECT --allow-project-plugins` runs the checks of every
-plugin of the project. `mg plugin test plugins/NAME` runs a plugin's
+script plugin of the project. It never runs a program. The builder who
+runs the pipeline allows a project's program once with
+`mg plugin allow PROJECT ID --external`. `mg plugin test plugins/NAME` runs a plugin's
 tests. Keep the plugin's `id` the same. Give a version that you want
 builders to see when Moonglow asks them.

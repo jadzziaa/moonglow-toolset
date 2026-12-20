@@ -94,16 +94,25 @@ fn aurora(s: &mut Struct) {
     s.set("LinkedTo", Value::String(b"WP_TT_DEST".to_vec()));
 }
 
-/// The client's window position of ground point `p` for the entry
-/// script's camera (`SetCameraFacing(90, 12, 45)`, fitted: `FIT_*`) with
-/// the player at `pc`, in a `size` window.
+/// The window position of ground point `p` from the client's entry
+/// camera with the player at `pc`, in a `size` window.
 fn on_screen(pc: Vec3, p: Vec3, size: (u32, u32)) -> (i32, i32) {
-    let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(pc);
     let clip = camera.projection(size.0 as f32 / size.1 as f32) * camera.view() * p.extend(1.0);
     let ndc = clip.truncate() / clip.w;
     let x = (ndc.x + 1.0) / 2.0 * size.0 as f32;
     let y = (1.0 - ndc.y) / 2.0 * size.1 as f32;
     (x.round() as i32, y.round() as i32)
+}
+
+/// The two outer columns of the six-trigger sweep in `transition_outlines_by_field`.
+/// The old fit sent the pointer eight pixels closer to the center at each end.
+#[test]
+fn the_pointer_takes_the_entry_view_for_the_trigger_row() {
+    let pc = Vec3::new(PC[0], PC[1], 0.0);
+    let project = |x| on_screen(pc, Vec3::new(x, ROW_Y + DEPTH / 2.0, 0.025), (1024, 768));
+    assert_eq!(project(13.5), (276, 273));
+    assert_eq!(project(26.5), (748, 273));
 }
 
 /// What the client is made to do once the scene is ready, one step a
@@ -186,7 +195,7 @@ fn client_driven(dir: &Path, steps: &str, after: Duration) -> bool {
     std::fs::write(dir.join("driver.py"), DRIVER).unwrap();
     std::fs::write(dir.join("steps.txt"), steps).unwrap();
     let _only = common::client_lock();
-    let mut child = Command::new(common::repo().join("tools/nwclient/run-client.sh"))
+    let mut child = common::client_script()
         .arg(dir)
         .args(["+TestNewModule", "MgScene"])
         .stdout(Stdio::null())
@@ -315,7 +324,7 @@ fn shoot_row(
     } else {
         // (Down a column through each trigger's middle, a shot every
         // [`SWEEP`] pixels: where the client picks it is not quite where
-        // the fitted camera puts it.)
+        // its projection puts it.)
         for (i, (_, (x, _))) in middles.iter().enumerate() {
             for (k, y) in (SWEEP_FROM..SWEEP_TO).step_by(SWEEP).enumerate() {
                 steps += &format!(

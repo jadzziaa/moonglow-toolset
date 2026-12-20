@@ -206,18 +206,25 @@ enum Cmd {
         /// With --fix, print the fixes it would make; change nothing.
         #[arg(long, requires = "fix")]
         dry_run: bool,
-        /// Run the checks of every plugin the project comes with (its
-        /// `plugins/`), not only those you allowed in Moonglow: for a
+        /// Run the checks of every script plugin the project comes with
+        /// (its `plugins/`), not only those you allowed in Moonglow: for a
         /// build pipeline, where nobody is asked. Without it, a project's
         /// plugin runs only as you allowed it (`.moonglow/user.toml`), and
-        /// one not allowed is said.
+        /// one not allowed is said. It never allows an external program,
+        /// which runs with your rights: `mg plugin allow PROJECT ID
+        /// --external` answers for one, by itself.
         #[arg(long)]
         allow_project_plugins: bool,
         /// Print how long each part of the check took, to stderr.
         #[arg(long)]
         timings: bool,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
-    /// Plugins: list them, check them, run one's command on a module.
+    /// Plugins: list them, check them, run one's command on a module. A script
+    /// plugin is sandboxed. An external program (API 0.17) is not: it runs with
+    /// your rights, so it is allowed by itself and never by a broad answer
+    /// (--yes, --allow-project-plugins, `plugin allow` of the project's scripts).
     Plugin {
         #[command(subcommand)]
         cmd: PluginCmd,
@@ -366,16 +373,17 @@ enum Cmd {
     /// as tools/locks.sh does: `mg lock hold quiet -- CMD` (the machine
     /// alone, for a timing run), `mg lock share quiet -- CMD` (an ordinary
     /// heavy run), `mg lock hold display -- CMD` (the off-screen display),
-    /// or a lock file by its name (`mg lock share --file PATH --name
-    /// library -- CMD`). It waits while the lock is held, saying so, up to
+    /// `mg lock hold gpu -- CMD` (one GPU slot), or a lock file by its name
+    /// (`mg lock share --file PATH --name library -- CMD`).
+    /// It waits while the lock is held, saying so, up to
     /// MOONGLOW_LOCK_WAIT seconds, and refuses past that with status 2;
     /// the command is told what is held (MOONGLOW_LOCKS_HELD).
     Lock(lock::LockArgs),
-    /// Run a module in the game's headless server (nwserver): privately
-    /// unless --public, on a scratch user directory unless --dir, its log
-    /// and console printed. What you type goes to the server's console
-    /// (`status`, `exit`…); `/restart` starts it again and `/quit` stops
-    /// it. With --json, each line printed is one JSON event.
+    /// Run a module in the game's dedicated server (nwserver), privately
+    /// unless --public, in a scratch user directory unless --dir. Read
+    /// its logs here. On Linux, type server commands here too. On Windows
+    /// the server has its own window. Type `/restart` to start it again
+    /// or `/quit` to stop. With --json, each line is one JSON event.
     Serve {
         /// A .mod, a module folder or a nasher project (packed for the
         /// server, which loads an archive only).
@@ -1058,6 +1066,8 @@ enum Cmd {
         /// A plugin's warning of the save stops it too, as a refusal does.
         #[arg(long)]
         strict: bool,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
     /// Build a nasher project's module: compile its scripts and pack its
     /// target as nasher does (filters, modName and the rest). Fails if a
@@ -1472,6 +1482,8 @@ enum Cmd {
         /// A plugin's warning of the save stops it too, as a refusal does.
         #[arg(long)]
         strict: bool,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
     /// Apply a file of edits (JSON: fields set and removed, list items
     /// inserted and removed, resources written and removed) to a module and
@@ -1489,6 +1501,8 @@ enum Cmd {
         /// A plugin's warning of the save stops it too, as a refusal does.
         #[arg(long)]
         strict: bool,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
 }
 
@@ -1540,7 +1554,8 @@ enum ModelCmd {
 enum PluginCmd {
     /// List plugins and what each adds: its commands, checks, events and
     /// settings. A folder is a plugin's own, or one that holds plugins'
-    /// folders.
+    /// folders. An external program says so, with the digest of its files for
+    /// `--allow-external ID=sha256:DIGEST`.
     List {
         folders: Vec<PathBuf>,
         /// Also the plugins this project comes with (a module folder, a
@@ -1560,15 +1575,23 @@ enum PluginCmd {
         #[arg(required_unless_present = "prune")]
         project: Option<PathBuf>,
         /// The plugins' ids (`mg plugin list --project` shows them); none:
-        /// every one of the project's.
+        /// every one of the project's scripts (never an external program).
         ids: Vec<String>,
         /// Keep them off.
         #[arg(long)]
         deny: bool,
+        /// Answer for ONE external program of the project (name its id): it
+        /// is not sandboxed and runs with your rights, so it is allowed by
+        /// itself, for its files, its interpreter and this project, kept
+        /// apart from the scripts' answers. Without this, an external
+        /// program is never allowed, not by naming it, and not among
+        /// "every one".
+        #[arg(long)]
+        external: bool,
         /// Instead, take out the answers kept for projects no longer on
         /// disk (a removed checkout or worktree), and list them. A project
         /// on a drive not mounted is not on disk either: mount it first.
-        #[arg(long, conflicts_with_all = ["project", "ids", "deny"])]
+        #[arg(long, conflicts_with_all = ["project", "ids", "deny", "external"])]
         prune: bool,
     },
     /// Check plugins: the manifest reads, and the code registers what it
@@ -1663,6 +1686,8 @@ enum PluginCmd {
         /// Print the edits it would make; change nothing.
         #[arg(long)]
         dry_run: bool,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
     /// Run a plugin's exporter on a module (API 0.6), as File › Export ›
     /// (its title) does: it writes the file OUT, or into the folder OUT
@@ -1721,6 +1746,8 @@ enum PluginCmd {
         /// a nasher project), in place of those the test files name.
         #[arg(long)]
         module: Option<PathBuf>,
+        #[command(flatten)]
+        pins: plugins::Pins,
     },
     /// Pack a plugin's folder into an archive to hand around (a zip that
     /// Install Plugin from File and `mg plugin install` take). Hidden
@@ -2228,7 +2255,13 @@ fn main() -> ExitCode {
         (Cmd::Search(a), Some((_, m))) => a.negated_from(m),
         _ => Ok(()),
     };
-    let result = order.and_then(|()| run(&cli)).and_then(|out| {
+    let result = order.and_then(|()| run(&cli)).and_then(|mut out| {
+        // (A signal that stopped a plugin's program ends `mg` with a failure, whatever else
+        // finished since.)
+        if plugins::interrupted() {
+            out.note("interrupted: a signal stopped a plugin's program");
+            out.failed = true;
+        }
         let failed = out.failed;
         out.print(json)?;
         Ok(failed)
@@ -2723,11 +2756,12 @@ fn run(cli: &Cli) -> Result<Output> {
             out.notes.splice(0..0, notes.notes);
             out
         }
-        Cmd::Set { module, resource, fields, remove, dry_run, plugins, strict } => {
+        Cmd::Set { module, resource, fields, remove, dry_run, plugins, strict, pins } => {
             let m = crate::open_module(module)?;
             let codepage = module_codepage(cli, &m);
             let mut notes = Output::default();
-            let guard = save_guard(cli, &m, plugins, &mut notes)?.map(|g| g.strict(*strict));
+            let guard = save_guard(cli, &m, plugins, &pins.allow_external, &mut notes)?
+                .map(|g| g.strict(*strict));
             let gi = install(cli).ok();
             let gi = gi.as_ref();
             let mut out =
@@ -2735,7 +2769,7 @@ fn run(cli: &Cli) -> Result<Output> {
             out.notes.splice(0..0, notes.notes);
             out
         }
-        Cmd::BakeWalkmesh { module, area, object, unbake, dry_run, plugins, strict } => {
+        Cmd::BakeWalkmesh { module, area, object, unbake, dry_run, plugins, strict, pins } => {
             let asked = bake::Asked {
                 module,
                 area,
@@ -2743,15 +2777,17 @@ fn run(cli: &Cli) -> Result<Output> {
                 unbake: *unbake,
                 dry_run: *dry_run,
                 plugins,
+                pins: &pins.allow_external,
                 strict: *strict,
             };
             bake::run(cli, &asked)?
         }
-        Cmd::Apply { module, edits, dry_run, plugins, strict } => {
+        Cmd::Apply { module, edits, dry_run, plugins, strict, pins } => {
             let m = crate::open_module(module)?;
             let codepage = module_codepage(cli, &m);
             let mut notes = Output::default();
-            let guard = save_guard(cli, &m, plugins, &mut notes)?.map(|g| g.strict(*strict));
+            let guard = save_guard(cli, &m, plugins, &pins.allow_external, &mut notes)?
+                .map(|g| g.strict(*strict));
             let gi = install(cli).ok();
             let gi = gi.as_ref();
             let mut out = edits::apply(m, edits, *dry_run, codepage, guard.as_ref(), gi)?;
@@ -2860,9 +2896,14 @@ fn run(cli: &Cli) -> Result<Output> {
             dry_run,
             allow_project_plugins,
             timings,
+            pins,
         } => {
             let fixes = Fixes { checks: fix, dry_run: *dry_run };
-            let plugins = plugins::Chosen { dirs: plugins, project: *allow_project_plugins };
+            let plugins = plugins::Chosen {
+                dirs: plugins,
+                project: *allow_project_plugins,
+                pins: &pins.allow_external,
+            };
             let mut times = mg_module::doctor::Timings::default();
             let started = std::time::Instant::now();
             let words: Vec<String> =
@@ -2884,14 +2925,18 @@ fn run(cli: &Cli) -> Result<Output> {
                 plugins::tidy(project, dirs, *dry_run)?
             }
             PluginCmd::Allow { prune: true, .. } => plugins::prune()?,
-            PluginCmd::Allow { project, ids, deny, .. } => {
+            PluginCmd::Allow { project, ids, deny, external, .. } => {
                 // (Clap requires a project without --prune.)
-                plugins::allow(project.as_deref().unwrap_or(Path::new(".")), ids, *deny)?
+                let project = project.as_deref().unwrap_or(Path::new("."));
+                plugins::allow(project, ids, *deny, *external)?
             }
             // (A plugin that reads no game data needs no game.)
-            PluginCmd::Test { plugin, module } => {
-                plugins::test(install(cli).ok().as_ref(), plugin, module.as_deref())?
-            }
+            PluginCmd::Test { plugin, module, pins } => plugins::test(
+                install(cli).ok().as_ref(),
+                plugin,
+                module.as_deref(),
+                &pins.allow_external,
+            )?,
             PluginCmd::Run {
                 module,
                 plugin,
@@ -2909,6 +2954,7 @@ fn run(cli: &Cli) -> Result<Output> {
                 yes,
                 setting,
                 dry_run,
+                pins,
             } => {
                 let host = plugins::CliHost::new(answer, answers.as_deref(), file, *yes)?;
                 // (A plugin that reads no game data needs no game.)
@@ -2936,6 +2982,7 @@ fn run(cli: &Cli) -> Result<Output> {
                     settings: setting,
                     was: was.as_deref(),
                     by: by.as_deref(),
+                    pins: &pins.allow_external,
                 };
                 plugins::run(gi.as_ref(), module, plugin, &what, host, hak_dir, *dry_run)?
             }
@@ -4141,7 +4188,7 @@ fn run(cli: &Cli) -> Result<Output> {
             // (The project's plugins asked, then the files copied, last,
             // just before the save: a refusal copies nothing.)
             let mut out = Output::default();
-            let guard = save_guard(cli, &m, &[], &mut out)?;
+            let guard = save_guard(cli, &m, &[], &[], &mut out)?;
             if let Some(g) = &guard {
                 g.before(&was, &m, &mut out)?;
             }
@@ -5613,15 +5660,17 @@ fn save_guard(
     cli: &Cli,
     m: &Module,
     dirs: &[PathBuf],
+    pins: &[String],
     out: &mut Output,
 ) -> Result<Option<plugins::SaveGuard>> {
-    // (Only a module of a project has plugins of its own.)
+    // (Only a module of a project has plugins of its own. A pin without a plugin named
+    // is an error, said by the guard.)
     let project = m.location.as_ref().and_then(mg_module::project_file::ProjectFile::root_of);
-    if dirs.is_empty() && project.is_none() {
+    if dirs.is_empty() && project.is_none() && pins.is_empty() {
         return Ok(None);
     }
     let gi = install(cli).ok();
-    plugins::save_guard(gi.as_ref(), m, dirs, out)
+    plugins::save_guard(gi.as_ref(), m, dirs, pins, out)
 }
 
 /// Saves a module a command changed, as `mg set` saves: the project's own
@@ -5634,7 +5683,7 @@ fn save_guard(
 /// with `m.save()` wrote what the project's plugin refuses of another
 /// (the manual lists them, in Plugins).
 fn save_asked(cli: &Cli, was: &Module, m: &mut Module, out: &mut Output) -> Result<()> {
-    let guard = save_guard(cli, m, &[], out)?;
+    let guard = save_guard(cli, m, &[], &[], out)?;
     if let Some(g) = &guard {
         g.before(was, m, out)?;
     }
@@ -5653,7 +5702,7 @@ pub(crate) fn save_workspace_asked(
     out: &mut Output,
 ) -> Result<()> {
     ws.flush()?;
-    let Some(guard) = save_guard(cli, &ws.module, &[], out)? else {
+    let Some(guard) = save_guard(cli, &ws.module, &[], &[], out)? else {
         ws.save()?;
         return Ok(());
     };
@@ -6104,7 +6153,7 @@ fn make_fixes(
     if !fixed.is_empty() && !asked.dry_run {
         // (The project's own plugins asked first, as `mg set` asks them.)
         ws.flush()?;
-        let guard = plugins::save_guard(Some(gi), m, &[], out)?;
+        let guard = plugins::save_guard(Some(gi), m, &[], &[], out)?;
         if let Some(g) = &guard {
             g.before(m, &ws.module, out)?;
         }

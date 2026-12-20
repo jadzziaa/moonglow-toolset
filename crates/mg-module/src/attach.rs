@@ -76,9 +76,9 @@ fn archive_entries(kind: archive::Kind, path: &Path) -> Result<Vec<(String, Stri
 }
 
 /// Whether two files have the same bytes.
-fn same_bytes(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
-    if ma.len() != mb.len() {
+    if !ma.is_file() || !mb.is_file() || ma.len() != mb.len() {
         return false;
     }
     let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else {
@@ -91,7 +91,7 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
             Err(_) => return false,
         };
         if n == 0 {
-            return true;
+            return matches!(fb.read(&mut bb[..1]), Ok(0));
         }
         if fb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
             return false;

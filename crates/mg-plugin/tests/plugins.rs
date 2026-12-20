@@ -604,6 +604,9 @@ fn values_written_by_hand_are_read_as_meant() {
             })
             local copy = ctx.module:raw("guard.utc")
             copy.SkillList = { type = "list", value = {} }
+            copy.Maximum = mg.dword64("18446744073709551615")
+            copy.Minimum = mg.int64("-9223372036854775808")
+            ctx.edit:set("guard.utc", "Wide", mg.dword64("9007199254740993"))
             -- A localized string with its type, from either shape.
             copy.LastName = mg.locstring({ [0] = "Stone", [4] = "Stein", strref = 9 })
             copy.Description = mg.locstring(ctx.module:raw("guard.utc").FirstName.value)
@@ -634,6 +637,9 @@ fn values_written_by_hand_are_read_as_meant() {
     assert_eq!(classes[1].get("KnownList0"), Some(&Value::List(Vec::new())));
     let copy = ws.module.gff(&key("copy.utc")).unwrap().unwrap();
     assert_eq!(copy.root.get("SkillList"), Some(&Value::List(Vec::new())));
+    assert_eq!(copy.root.get("Maximum"), Some(&Value::Dword64(u64::MAX)));
+    assert_eq!(copy.root.get("Minimum"), Some(&Value::Int64(i64::MIN)));
+    assert_eq!(guard.root.get("Wide"), Some(&Value::Dword64((1 << 53) + 1)));
     assert_eq!(copy.root.list("ClassList").unwrap().len(), 2);
     let mut name = LocString::from_strref(StrRef(9));
     name.strings = vec![(LocStringKey(0), b"Stone".to_vec()), (LocStringKey(4), b"Stein".to_vec())];
@@ -974,6 +980,8 @@ prefix = "KIND_"
 kind = "row"
 table = "places"
 ]], { loot_inc = "const int KIND_GOLD = 0x01;\nconst int KIND_GEMS = 0x02;" })
+        assert(d:name("Kinds", 'a"b') == nil)
+        assert(d:name("Kinds", "two\nlines") == nil)
         local t = mg.twoda.parse("2DA V2.0\r\n\r\n  Label Chance Kinds Place\r\n0 a 50 0x03 1\r\n1 b 500 0x04 9\r\n")
         local faults = d:faults(t, { places = 3 })
         local said = {}
@@ -1002,6 +1010,135 @@ table = "places"
             "true",
         ]
     );
+}
+
+/// A module whose `module.ifo` names `tlk` as its custom talk table
+/// (none: it names none).
+fn module_naming(tlk: Option<&str>) -> Module {
+    let mut m = module();
+    let mut ifo = Gff::new(*b"IFO ");
+    if let Some(name) = tlk {
+        ifo.root.set("Mod_CustomTlk", Value::String(name.as_bytes().to_vec()));
+    }
+    m.set_info(&ifo).unwrap();
+    m
+}
+
+/// Game data whose `dialog.tlk` has `base` strings and whose module's talk
+/// table, if it has one, `custom`.
+fn game_with(base: usize, custom: Option<usize>) -> std::sync::Arc<mg_rules::GameData> {
+    let strings = |n: usize| {
+        let mut t = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+        t.entries = (0..n).map(|_| mg_tlk::TlkEntry::text("x")).collect();
+        t
+    };
+    let mut game = mg_rules::GameData::new(mg_resman::ResMan::new(), strings(base));
+    game.set_custom_tlk(custom.map(strings));
+    std::sync::Arc::new(game)
+}
+
+/// What `d:faults` says of a table of string numbers in a column `Name`
+/// (rows 0 to 6: the last and first missing string of each talk table, a
+/// word, an empty cell and a negative number) with `args` after the table
+/// (`d:faults(t` and `)` around them), as `row:message` for each fault,
+/// the quotes in a message made apostrophes.
+fn strref_faults(input: Input, args: &str) -> String {
+    faults_after(input, args, "")
+}
+
+fn faults_after(input: Input, args: &str, prefix: &str) -> String {
+    use mg_plugin::run_console;
+    let code = r#"PREFIX
+        local mg = require("@moonglow")
+        local d = mg.twoda.describe("[columns.Name]\nkind = \"strref\"\n")
+        local t = mg.twoda.parse("2DA V2.0\n\n   Label Name\n0 a 2\n1 b 3\n2 c 16777217\n3 d 16777218\n4 e abc\n5 f ****\n6 g -1\n")
+        local out = {}
+        for _, f in d:faults(t ARGS) do
+            table.insert(out, f.row .. ":" .. (f.message:gsub('"', "'")))
+        end
+        return table.concat(out, " | ")
+    "#
+    .replace("ARGS", args)
+    .replace("PREFIX", prefix);
+    let host = Rc::new(TestHost::default());
+    run_console(&code, input, host.clone()).unwrap();
+    host.log_texts()[0].trim_matches('"').to_string()
+}
+
+/// API 0.16: `d:faults(table, lengths, strings)` holds a string's number to
+/// the job's talk tables when `strings` is true, and to none (as before)
+/// when it is false or nil; any other value is refused.
+#[test]
+fn a_table_s_strings_are_held_to_the_job_s_talk_tables_when_asked() {
+    use mg_plugin::run_console;
+    const WORD: &str = "4:'abc' is not a string's number";
+    const NEGATIVE: &str = "6:'-1' is not a string's number";
+    const BASE: &str = "1:string 3 doesn't exist: dialog.tlk has 3 strings";
+    const CUSTOM: &str = "3:string 16777218 doesn't exist: the custom talk table has 2 strings";
+    const NONE_2: &str = "2:string 16777217 doesn't exist: the module has no custom talk table";
+    const NONE_3: &str = "3:string 16777218 doesn't exist: the module has no custom talk table";
+    let words_only = format!("{WORD} | {NEGATIVE}");
+    let game = || Input::new(module_naming(Some("mytlk")), Some(game_with(3, Some(2))));
+
+    // Asked: the base table's last string is there and its next is not, the
+    // custom table's likewise; a word and a negative number are none either
+    // way, and an empty cell is a reference to nothing.
+    let held = format!("{BASE} | {CUSTOM} | {WORD} | {NEGATIVE}");
+    assert_eq!(strref_faults(game(), ", nil, true"), held);
+    assert_eq!(strref_faults(game(), ", { places = 3 }, true"), held);
+    // Editing the IFO cannot load another talk table into the running job.
+    let remove = r#"ctx.edit:remove("module.ifo", "/Mod_CustomTlk")"#;
+    assert_eq!(faults_after(game(), ", nil, true", remove), held);
+    let rewrite = r#"
+        local info = ctx.module:raw("module.ifo")
+        info.Mod_CustomTlk = nil
+        ctx.edit:write_gff("module.ifo", info)
+    "#;
+    assert_eq!(faults_after(game(), ", nil, true", rewrite), held);
+    // Not asked (nil, false, no argument): the number is not looked up.
+    for args in ["", ", nil", ", nil, nil", ", nil, false", ", { places = 3 }, false"] {
+        assert_eq!(strref_faults(game(), args), words_only, "{args:?}");
+    }
+
+    // No game: dialog.tlk counts 0, and the module's table is not counted.
+    let no_game = || Input::new(module_naming(Some("mytlk")), None);
+    assert_eq!(strref_faults(no_game(), ", nil, true"), words_only);
+    assert_eq!(strref_faults(no_game(), ""), words_only);
+    // A game with no dialog.tlk read (no strings): none of base's missing.
+    let empty = Input::new(module_naming(Some("mytlk")), Some(game_with(0, Some(2))));
+    assert_eq!(strref_faults(empty, ", nil, true"), format!("{CUSTOM} | {WORD} | {NEGATIVE}"));
+
+    // A custom table named but not in the game's data (or a module.ifo not
+    // read): its strings are not counted, dialog.tlk's are.
+    let not_loaded = Input::new(module_naming(Some("mytlk")), Some(game_with(3, None)));
+    assert_eq!(strref_faults(not_loaded, ", nil, true"), format!("{BASE} | {WORD} | {NEGATIVE}"));
+    let no_info = Input::new(Module::new(), Some(game_with(3, Some(2))));
+    assert_eq!(strref_faults(no_info, ", nil, true"), format!("{BASE} | {WORD} | {NEGATIVE}"));
+
+    // No custom table named (a blank name is none): its numbers name no string.
+    let none = format!("{BASE} | {NONE_2} | {NONE_3} | {WORD} | {NEGATIVE}");
+    for named in [None, Some(""), Some("  ")] {
+        let input = Input::new(module_naming(named), Some(game_with(3, Some(2))));
+        assert_eq!(strref_faults(input, ", nil, true"), none, "{named:?}");
+    }
+    let input = Input::new(module_naming(None), Some(game_with(3, Some(2))));
+    assert_eq!(strref_faults(input, ""), words_only);
+
+    // Any other third argument is refused, truthy or not.
+    let code = r#"
+        local mg = require("@moonglow")
+        local d = mg.twoda.describe("[columns.Name]\nkind = \"strref\"\n")
+        local t = mg.twoda.parse("2DA V2.0\n\n   Label Name\n0 a 2\n")
+        local said = {}
+        for _, bad in { 0, 1, "true", "yes", {}, function() end } do
+            local ok, err = pcall(function() return d:faults(t, nil, bad) end)
+            table.insert(said, tostring(ok) .. " " .. tostring(tostring(err):find("strings is true, false or nil", 1, true) ~= nil))
+        end
+        return table.concat(said, ", ")
+    "#;
+    let host = Rc::new(TestHost::default());
+    run_console(code, game(), host.clone()).unwrap();
+    assert_eq!(host.log_texts()[0].trim_matches('"'), ["false true"; 6].join(", "));
 }
 
 /// API 0.4: what is selected and open, as a plugin reads it. Each entry
@@ -1805,8 +1942,9 @@ fn a_plugin_reads_a_variable_s_field() {
         check = "vars"
         [[test.finding]]
         resource = "module.ifo"
-        message = "0.15 bool true Breakable nil, string waypoint nil nil, dlg false, string false, 4"
-    "#;
+        message = "API_VERSION bool true Breakable nil, string waypoint nil nil, dlg false, string false, 4"
+    "#
+    .replace("API_VERSION", mg_plugin::API);
     std::fs::write(source.join("tests").join("own.toml"), tests).unwrap();
     let plugin = Plugin::load(&source).unwrap();
     let results = mg_plugin::run_tests(&plugin, None, &|_, _| Ok(None));
@@ -2062,3 +2200,5 @@ fn placed_comments_follow_each_plugin_call_and_replay_once() {
         assert_eq!(read(&mut ws, gic, "Comment"), "Y");
     }
 }
+#[path = "programs.rs"]
+mod programs;

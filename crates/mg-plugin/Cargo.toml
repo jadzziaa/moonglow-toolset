@@ -1,6 +1,6 @@
 [package]
 name = "mg-plugin"
-description = "Plugins: manifests, the sandboxed Luau runtime and the API a plugin reads and edits a module through"
+description = "Moonglow plugin host and API for sandboxed Luau scripts and approved external programs"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ name = "plugins"
 path = "tests/groups/plugins.rs"
 
 [dependencies]
+base64.workspace = true
 mg-2da.workspace = true
 mg-core.workspace = true
 mg-edit.workspace = true
@@ -35,6 +36,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 zip.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [dev-dependencies]
 mg-testkit.workspace = true

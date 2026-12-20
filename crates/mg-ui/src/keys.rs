@@ -178,6 +178,7 @@ pub enum Cmd {
     ReopenTab,
     MaximizeWindow,
     SplitEditor,
+    TabMenu,
     /// The keys to the next pane (the module tree, the middle, the
     /// palettes), or the one before.
     NextPane,
@@ -210,7 +211,7 @@ const SHIFT: Modifiers = Modifiers::SHIFT;
 const NONE: Modifiers = Modifiers::NONE;
 
 impl Cmd {
-    pub const ALL: [Cmd; 101] = [
+    pub const ALL: [Cmd; 102] = [
         Cmd::NewModule,
         Cmd::OpenModule,
         Cmd::Save,
@@ -293,6 +294,7 @@ impl Cmd {
         Cmd::ReopenTab,
         Cmd::MaximizeWindow,
         Cmd::SplitEditor,
+        Cmd::TabMenu,
         Cmd::NextPane,
         Cmd::PreviousPane,
         Cmd::ExpandAll,
@@ -413,6 +415,7 @@ impl Cmd {
             Cmd::PreviousTab => ("previous-tab", None, General),
             Cmd::ReopenTab => ("reopen-tab", None, General),
             Cmd::MaximizeWindow => ("maximize-window", None, General),
+            Cmd::TabMenu => ("tab-menu", None, General),
             Cmd::SplitEditor => ("split-editor", None, General),
             Cmd::NextPane => ("next-pane", None, General),
             Cmd::PreviousPane => ("previous-pane", None, General),
@@ -564,6 +567,7 @@ impl Cmd {
             Cmd::PreviousTab => vec![k(CTRL | SHIFT, Key::Tab), k(CTRL, Key::PageUp)],
             Cmd::ReopenTab => vec![k(CTRL | SHIFT, Key::T)],
             Cmd::MaximizeWindow => vec![k(CTRL | SHIFT, Key::M)],
+            Cmd::TabMenu => vec![k(CTRL | SHIFT, Key::F10)],
             Cmd::SplitEditor => vec![k(CTRL, Key::Backslash)],
             Cmd::NextPane => vec![k(NONE, Key::F6)],
             Cmd::PreviousPane => vec![k(SHIFT, Key::F6)],
@@ -762,8 +766,9 @@ impl Eq for Keymap {}
 /// ([`Keymap::give_way`]). Quick Open's Ctrl+P; the bookmarks' Next and
 /// Previous (Ctrl+F2, Ctrl+Shift+F2) and the 2DA editor's Toggle Bookmark
 /// (F5), of 5.13.0; the area view's Ruler (M); Select All Tiles (Ctrl+A);
-/// Script Editor (Ctrl+Alt+S, New Script's before).
-const GIVES_WAY: [Cmd; 13] = [
+/// Script Editor (Ctrl+Alt+S, New Script's before) and Tab Menu (Ctrl+Shift+F10).
+const GIVES_WAY: [Cmd; 14] = [
+    Cmd::TabMenu,
     Cmd::QuickOpen,
     Cmd::ScriptEditor,
     Cmd::Ruler,
@@ -1016,9 +1021,24 @@ impl Keymap {
     /// text field has the keyboard (`typing`), a key the field uses is
     /// the field's ([`field_s_key`]).
     pub fn consume_outside_text(&self, i: &mut InputState, id: &str, typing: bool) -> bool {
+        self.consume_in_window(i, id, typing, false)
+    }
+
+    // Focus normally protects plain keys, including Menu. A document
+    // title yields just its menu key to an explicit shortcut.
+    pub(crate) fn consume_in_window(
+        &self,
+        i: &mut InputState,
+        id: &str,
+        typing: bool,
+        title_menu: bool,
+    ) -> bool {
         let Some(keys) = self.keys.get(id) else { return false };
-        let types = |s: &KeyboardShortcut| field_s_key(s, cfg!(target_os = "macos"));
-        take_press(i, |e| keys.iter().find(|s| is(e, s) && !(typing && types(s))))
+        take_press(i, |e| {
+            let protected = typing && !(title_menu && mg_uikit::is_menu_key(e));
+            keys.iter()
+                .find(|s| is(e, s) && !(protected && field_s_key(s, cfg!(target_os = "macos"))))
+        })
     }
 
     /// Whether `e` presses a key some command was given (a plugin's or a
@@ -1195,6 +1215,22 @@ mod tests {
         assert_eq!(map.keys(Cmd::NewScript), [ctrl_alt_s]);
         assert!(map.keys(Cmd::ScriptEditor).is_empty(), "the user's key wins");
         assert!(map.conflicts().is_empty(), "{:?}", map.conflicts());
+    }
+
+    #[test]
+    fn tab_menu_gives_way_to_a_chosen_or_registered_key() {
+        let key = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::F10);
+        assert_eq!(Keymap::default().keys(Cmd::TabMenu), [key]);
+        let mut chosen = BTreeMap::new();
+        chosen.insert("build-module".into(), vec!["Ctrl+Shift+F10".into()]);
+        let map = Keymap::new(&chosen);
+        assert!(map.keys(Cmd::TabMenu).is_empty());
+        assert_eq!(map.keys_of("build-module"), [key]);
+        assert!(map.conflicts().is_empty());
+        let mut map = Keymap::default();
+        map.set_default("some-plugin.go", vec![key]);
+        map.give_way();
+        assert!(map.keys(Cmd::TabMenu).is_empty());
     }
 
     /// Quick Open's Ctrl+P gives way to a command the user, a plugin or a

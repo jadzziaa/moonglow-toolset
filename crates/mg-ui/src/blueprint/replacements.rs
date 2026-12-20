@@ -640,10 +640,9 @@ fn list_game_textures(game: &mg_rules::GameData) -> Arc<Textures> {
     // ResRef sorted and made a name once: listed type by type, a
     // world's 135,000 textures took 36 ms.)
     let names = sorted_names(
-        (game.resman.layers().iter())
-            .flat_map(|l| l.container.keys())
-            .filter(|k| k.restype == ResType::DDS || k.restype == ResType::TGA)
-            .map(|k| k.resref),
+        (game.resman.keys_where(|_| true))
+            .filter(|(_, k)| k.restype == ResType::DDS || k.restype == ResType::TGA)
+            .map(|(_, k)| k.resref),
     );
     Arc::new(Textures::of(names, &icon_prefixes(game)))
 }

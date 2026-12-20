@@ -3,7 +3,7 @@ type: Reference
 title: The machine's locks - quiet, the off-screen display and the GPU
 description: The protocol every program shares to keep the machine quiet for a timing run, to take turns at the off-screen display (the game client, Aurora, the display's restarts) and at the GPU devices that tests open - the lock files, their modes, the order, MOONGLOW_LOCKS_HELD, the holder line, the waits and messages, who takes what and what takes nothing - for an outside program that wants to honor it.
 tags: [locks, flock, quiet, display, gpu, tests, oracle, protocol]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:07:02Z }
 sources:
   - id: code
     resource: "crates/mg-lock/src/{common,display,file,order,places,quiet,slots}.rs, apps/mg/src/lock.rs, crates/mg-testkit/src/{lib,joined,quiet_tests}.rs, crates/mg-testkit-gpu/src/gpu.rs, tools/locks.sh, tools/aurora/{headless,run-aurora}.sh, tools/nwclient/run-{client,server-and-client}.sh, tools/dx12/{dxc,fxc}.sh"
@@ -163,8 +163,17 @@ nothing. A process told `gpu` takes no slot of the machine and has one
 place (`places()` is 1): it shares its parent's slot; it opens one more
 device, and a grandchild a told child tells in turn one more again. Only for a child
 the holder waits on: the hold must outlive the child (Moonglow Viewer's
-`mgv --lock` runs under a test this way). `mg lock hold gpu`, a slot for
-any command, is not built (`deferred.md`).
+`mgv --lock` runs under a test this way).
+
+**A slot for a command.** `mg lock hold gpu` shares quiet first and takes
+one of the same slots. A nested hold borrows it. The marker is `gpu`
+without an `-alone` suffix. Run GPU work serially inside the command,
+since sibling processes would all borrow that slot. On Unix the slot
+descriptor survives exec. On Windows the waiting parent keeps it.
+Forcing that parent to exit frees the slot even if its child is still
+running.
+An unusable slot folder or a timeout stops the command with status 2.
+There is no `share gpu`.
 
 ## The order
 
@@ -194,7 +203,7 @@ TDoD takes no GPU slot. Every taker refuses a lock where
 shares first too), `locks.sh`'s display and quiet takes, and
 `mg_testkit::display::hold` in a test, which refuses at once. Each
 refuses a hold where an ancestor only shares the lock: nobody upgrades.
-The display is only ever held alone, and told as `display`.
+The display and each GPU slot are exclusive, named `display` and `gpu`.
 
 ## Any lock file, and `mg lock`
 
@@ -206,6 +215,7 @@ the same files, waits, words, status 2 on refusal and
 mg lock hold quiet -- CMD...      # the machine alone (a timing run)
 mg lock share quiet -- CMD...     # an ordinary heavy run
 mg lock hold display -- CMD...    # the off-screen display (shares quiet first)
+mg lock hold gpu -- CMD...        # one GPU slot (shares quiet first)
 mg lock share --file PATH --name library -- CMD...   # any lock file, by its name
 mg lock hold --file PATH --name NAME --after plugin -- CMD...
 ```
@@ -260,7 +270,7 @@ and refuse to write under one, so a run under `mg lock share --file ...
 | `tools/aurora/headless.sh check` | nothing. It refuses `:0` and anything not `:N`, a display not the running session's, a session whose `session.id` (PID, start time, boot id; `session.pid` keeps its one PID) names another process, and a display whose Xwayland does not descend from the session (found after `xdpyinfo` opens it: `check` needs `xdpyinfo`, and says so where it is missing). The desktop's `:1` is told apart by that |
 | `mg lock` | what it is asked for, for its command's life |
 | `tools/nwclient/run-client.sh`, `run-server-and-client.sh` (not with `MG_CLIENT=none`) | the quiet lock shared and the display, for the client's life (a `kill -9` of the sandbox frees it) |
-| Client tests (`mg-corpus-tests`: `common::client_lock`, `mg_testkit::joined::start`) | display, once per test binary, kept to the end of its run (a batch reads `DISPLAY` once); runs replaying an earlier run's pictures (`MG_CLIENT_PICTURES`) take nothing (`MG_CLIENT_CAPTURED` takes it: a picture not kept yet is taken with the client) |
+| Client tests in `mg-corpus-tests` (`common::client_lock`, `mg_testkit::joined::start`) | The display once per test binary, kept to the end. A batch reads `DISPLAY` once. A [replay](#replaying-a-client-comparison) can draw without the display. |
 | `mg_testkit::gpu` users (mg-render, mg-ui, mg-preview, the corpus tests, the viewer's tests) | one GPU slot per test |
 | A person or agent at the shell | `tools/locks.sh hold display -- CMD...` (which shares the quiet lock too) for anything driven by hand: one client run with xdrive calls under it, a whole Aurora capture session |
 
@@ -271,6 +281,33 @@ may restart the display, so a number read outside the hold can name a
 session that is gone. A batch by hand is one hold around a script that
 starts the display and runs everything:
 `tools/locks.sh hold display -- bash -c 'export DISPLAY=$(tools/aurora/headless.sh start) && ...'`.
+
+## Replaying a client comparison
+
+For a still picture or a timed sequence in `client_render`, set
+`MG_CLIENT_PICTURES` to the earlier run's output directory, above
+the folders for the individual scenes. Set `MOONGLOW_TEST_OUTPUT`
+to a separate directory. The test empties its output folder when
+it starts. It refuses to empty its recording. It still takes a GPU
+slot to draw Moonglow's side of a comparison. The replay needs no
+display. A test that needs to move the pointer or send keys refuses
+this mode.
+
+Keep the scene folder intact. A still has a picture and the log for
+that picture. A second angle can have its own pair, such as
+`client_near.png` and `client_near.log`. The usual `client.png` goes
+with `client.log` or, on an older single capture, the game's log
+under `user/logs`. When a sequence follows the still, the game's
+log belongs to the sequence. Keep it with `client.frames` and
+`client_0.png`, `client_1.png` and the rest. The times in
+`client.frames` are seconds since the first picture. They include
+the time spent taking the pictures.
+
+Some tests also keep named pictures in the oracle folder.
+`MG_CLIENT_CAPTURED=1` checks those first. On its own it still
+takes the display lock, since a missing picture needs a fresh run.
+With both variables set, a miss goes to the recording. Leave
+`MG_CLIENT_CAPTURED` unset to use only the recording.
 
 ## The display's history
 
@@ -361,5 +398,5 @@ Moonglow's test binaries needs nothing more: they share it themselves.
 4. If you run Moonglow's test suites, nothing else is needed: they take the quiet lock, the display and the slots themselves.
 
 **Or `mg lock`.** A program with Moonglow's `mg` on its `PATH` can run
-under `mg lock hold|share quiet|display -- CMD...` or the file form
-instead of the shell above: the same protocol, the same files.
+under `mg lock hold quiet|display|gpu -- CMD...`, `mg lock share quiet -- CMD...`,
+or the file form. These use the same protocol and files as the shell above.

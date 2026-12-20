@@ -46,7 +46,8 @@ pub(crate) struct Kept {
     checked: Option<u32>,
     /// How much of the stale textures is kept, bytes.
     pub(crate) stale_bytes: u64,
-    /// How many textures have been let go so far.
+    /// How many textures have been let go so far (an image several names
+    /// read is one).
     pub(crate) let_go: usize,
 }
 
@@ -91,7 +92,8 @@ impl Kept {
 /// ([`Renderer::texture_memory`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TextureMemory {
-    /// The textures held, and their bytes in all.
+    /// The textures held, and their bytes in all: an image several names
+    /// read (MTRs of one `texture0`) is one.
     pub textures: usize,
     pub bytes: u64,
     /// Of those, the bytes of the ones held uncompressed (RGBA8: TGA,
@@ -125,15 +127,14 @@ impl Renderer {
     pub fn texture_memory(&self) -> TextureMemory {
         let mut m = TextureMemory { let_go: self.kept.let_go, ..Default::default() };
         for (_, cache) in self.all_caches() {
-            let last = self.last_drawn(cache);
-            for (name, entry) in &cache.textures {
-                let Some(e) = entry else { continue };
+            for image in images_in(cache, &self.kept.materials) {
+                let e = image.entry;
                 m.textures += 1;
                 m.bytes += e.bytes;
                 if e.gpu.texture.format() == wgpu::TextureFormat::Rgba8Unorm {
                     m.uncompressed += e.bytes;
                 }
-                if self.stale(last.get(name.as_str()).copied(), e) {
+                if self.stale(image.at) {
                     m.stale += e.bytes;
                 }
             }
@@ -151,14 +152,8 @@ impl Renderer {
         std::iter::once((self.source, &self.cache)).chain(self.caches.iter().map(|(s, c)| (*s, c)))
     }
 
-    /// When each texture of `cache` a material binds was last drawn (by
-    /// its materials: a texture's own stamp is in its entry).
-    fn last_drawn<'a>(&self, cache: &'a Cache) -> HashMap<&'a str, u32> {
-        last_drawn_in(cache, &self.kept.materials)
-    }
-
-    fn stale(&self, by_material: Option<u32>, e: &super::TextureEntry) -> bool {
-        let at = by_material.unwrap_or(0).max(e.used.load(Ordering::Relaxed));
+    /// Whether what was last drawn at `at` is stale.
+    fn stale(&self, at: u32) -> bool {
         self.kept.now.saturating_sub(at) >= STALE_AFTER.as_secs() as u32
     }
 
@@ -167,7 +162,9 @@ impl Renderer {
     /// (every source's) take more than is kept of them, lets go of the
     /// longest unused until half that is left, and of only the materials,
     /// surfaces, and game-shader groups that bound those evicted textures,
-    /// in their own source's cache. Says how many textures were let go.
+    /// in their own source's cache. An image several names read goes with
+    /// all of them, once none has been drawn lately: it takes its room as
+    /// long as one is kept. Says how many textures were let go.
     pub(crate) fn let_go_of_stale_textures(&mut self) -> usize {
         if self.kept.checked == Some(self.kept.now) {
             return 0;
@@ -179,16 +176,14 @@ impl Renderer {
         if held <= self.kept.stale_bytes {
             return 0;
         }
-        let mut stale: Vec<(u32, u64, &str, u64)> = Vec::new();
+        // (An image's names in order: which of several as old goes first
+        // does not change from run to run.)
+        let mut stale: Vec<(u32, u64, Vec<&str>, u64)> = Vec::new();
         for (source, cache) in self.all_caches() {
-            let last = self.last_drawn(cache);
-            stale.extend(cache.textures.iter().filter_map(|(name, entry)| {
-                let e = entry.as_ref()?;
-                let by_material = last.get(name.as_str()).copied();
-                self.stale(by_material, e).then(|| {
-                    let at = by_material.unwrap_or(0).max(e.used.load(Ordering::Relaxed));
-                    (at, source, name.as_str(), e.bytes)
-                })
+            let images = images_in(cache, &self.kept.materials);
+            stale.extend(images.into_iter().filter(|i| self.stale(i.at)).map(|mut i| {
+                i.names.sort_unstable();
+                (i.at, source, i.names, i.entry.bytes)
             }));
         }
         let mut bytes: u64 = stale.iter().map(|s| s.3).sum();
@@ -196,18 +191,18 @@ impl Renderer {
             return 0;
         }
         stale.sort_unstable();
+        let mut count = 0;
         let mut gone: HashMap<u64, HashSet<String>> = HashMap::new();
-        for (_, source, name, b) in stale {
+        for (_, source, names, b) in stale {
             if bytes <= self.kept.stale_bytes / 2 {
                 break;
             }
             bytes -= b;
-            gone.entry(source).or_default().insert(name.to_string());
+            count += 1;
+            gone.entry(source).or_default().extend(names.into_iter().map(String::from));
         }
-        let mut count = 0;
         let mut gone_mats: HashSet<u32> = HashSet::new();
         for (source, gone_names) in gone {
-            count += gone_names.len();
             let cache = if source == self.source {
                 Some(&mut self.cache)
             } else {
@@ -223,6 +218,34 @@ impl Renderer {
         self.kept.let_go += count;
         count
     }
+}
+
+/// An image of a cache's textures, as its names together hold it.
+struct HeldImage<'a> {
+    /// When any of them was last drawn: by its materials, or looked up.
+    at: u32,
+    names: Vec<&'a str>,
+    /// One of them: what they share is the same in each.
+    entry: &'a super::TextureEntry,
+}
+
+/// The images `cache`'s textures hold, each once (`drawn_at`: when each
+/// material was last drawn, [`Kept::materials`]).
+fn images_in<'a>(cache: &'a Cache, drawn_at: &[u32]) -> Vec<HeldImage<'a>> {
+    let last = last_drawn_in(cache, drawn_at);
+    let mut images: HashMap<usize, HeldImage<'a>> = HashMap::new();
+    for (name, entry) in &cache.textures {
+        let Some(e) = entry.as_deref() else { continue };
+        let by_material = last.get(name.as_str()).copied().unwrap_or(0);
+        let image = images.entry(e.image()).or_insert_with(|| HeldImage {
+            at: e.used.load(Ordering::Relaxed),
+            names: Vec::new(),
+            entry: e,
+        });
+        image.at = image.at.max(by_material);
+        image.names.push(name);
+    }
+    images.into_values().collect()
 }
 
 /// Lets go of the textures `gone` in `cache`, and of the materials that
@@ -242,12 +265,11 @@ fn let_go_in(cache: &mut Cache, gone: &HashSet<String>, drawn_at: &[u32]) -> Has
     }
     drop(last);
     for name in gone {
-        if let Some(Some(e)) = cache.textures.remove(name) {
-            cache.textures_bytes = cache.textures_bytes.saturating_sub(e.bytes);
-        }
+        cache.remove_texture(name);
     }
+    cache.pictures.prune();
     let binds_gone = |key: &super::MaterialKey| {
-        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(texture_of(n)))
+        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(n.as_str()))
     };
     let mats: HashSet<u32> =
         cache.materials.iter().filter(|(key, _)| binds_gone(key)).map(|(_, &i)| i).collect();
@@ -270,18 +292,11 @@ fn last_drawn_in<'a>(cache: &'a Cache, drawn_at: &[u32]) -> HashMap<&'a str, u32
     for (key, &i) in &cache.materials {
         let at = drawn_at.get(i as usize).copied().unwrap_or(0);
         for name in key.0.iter().flatten().chain([&key.1]) {
-            let e = last.entry(texture_of(name)).or_default();
+            let e = last.entry(name.as_str()).or_default();
             *e = (*e).max(at);
         }
     }
     last
-}
-
-/// The texture a material key's name binds: a texture's gray, as
-/// Moonglow's own water draws it, is under the texture's name and
-/// [`super::LOST_SUFFIX`], and kept in the texture's entry.
-fn texture_of(name: &str) -> &str {
-    name.strip_suffix(super::LOST_SUFFIX).unwrap_or(name)
 }
 
 #[cfg(test)]

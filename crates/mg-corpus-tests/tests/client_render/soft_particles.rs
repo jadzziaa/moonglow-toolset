@@ -340,8 +340,7 @@ fn soft_in_moonglow(game: &GameData, are: &Gff, git: &Gff, client: &Rgba, dir: &
     let tileset = mg_area::tileset(game, ResRef::from_str("tic01").unwrap()).ok();
     let model = mg_area::AreaModel::read(game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, game, &model);
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let view = mg_area::View { fog: false, time: 6.0, ..mg_area::View::of(&model) };
     let mut scene = area_scene.scene(&model, &view);
     let mut sims = HashMap::new();
@@ -356,9 +355,8 @@ fn soft_in_moonglow(game: &GameData, are: &Gff, git: &Gff, client: &Rgba, dir: &
     // A particle's foot, where it meets the floor: in each picture, down
     // each column of its middle (from the camera's projection, a fifth of
     // its width each side), the last rows it shows before the floor, as
-    // seen by its colour; their mean colour row by row from the edge up,
-    // [`FOOT_ROWS`] of them. (Each picture's own edge: the fitted camera
-    // is a few pixels off the client's.)
+    // seen by its color. Read the mean color of the last `FOOT_ROWS` rows
+    // from each picture's visible edge. The fade can change that edge.
     let feet: Vec<(&str, u32, u32, u32, Shows)> = FLOOR_EMITTERS
         .iter()
         .zip([

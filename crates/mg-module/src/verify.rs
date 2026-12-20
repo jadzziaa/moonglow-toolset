@@ -168,11 +168,8 @@ pub fn only_local(module: &Module, resman: &ResMan, key: &ResKey) -> Option<Loca
         return None;
     }
     let found = Local::of_priority(resman.layers()[resman.find(key)?].priority)?;
-    let elsewhere = resman
-        .layers()
-        .iter()
-        .any(|l| Local::of_priority(l.priority).is_none() && l.container.contains(key));
-    (!elsewhere).then_some(found)
+    let elsewhere = resman.find_where(key, |l| Local::of_priority(l.priority).is_none());
+    elsewhere.is_none().then_some(found)
 }
 
 impl Missing {
@@ -1196,6 +1193,26 @@ mod tests {
         );
         let names: Vec<String> = unused(&m).iter().map(|u| u.key.to_string()).collect();
         assert_eq!(names, ["other.ncs"]);
+    }
+
+    #[test]
+    fn a_local_copy_depends_on_the_copies_below_it() {
+        let m = Module::new();
+        let k = key("just_here", ResType::NCS);
+        let mut rm = ResMan::new();
+        let mut over = MemContainer::new();
+        over.insert(k, vec![1]);
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, over);
+        let read = |rm: &ResMan, expected| {
+            let r = rm.record();
+            assert_eq!(only_local(&m, rm, &k), expected);
+            r.finish()
+        };
+        let alone = read(&rm, Some(Local::Override));
+        let mut base = MemContainer::new();
+        base.insert(k, vec![2]);
+        rm.add(priority::KEY, "base", LayerClass::Key, base);
+        assert_ne!(alone, read(&rm, None));
     }
 
     /// What only the player's own content has (userpatch.ini's haks, the

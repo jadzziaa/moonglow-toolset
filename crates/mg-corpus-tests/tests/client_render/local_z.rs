@@ -156,8 +156,7 @@ fn local_z_particles_lie_as_the_client_lays_them() {
     let tileset = mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok();
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let view = mg_area::View { fog: false, time: 6.0, ..mg_area::View::of(&model) };
     let mut scene = area_scene.scene(&model, &view);
     let mut sims = HashMap::new();

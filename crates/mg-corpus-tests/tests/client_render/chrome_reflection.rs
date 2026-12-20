@@ -11,11 +11,9 @@
 //! a face of their own to each of their six sides (flat normals), turned 0
 //! and 45 degrees, and two of eight shared corners in one smoothing group
 //! (the normals of a corner shared). Seen from three cameras: the client's
-//! own as the player enters (looking north, 19 m, 50 degrees from straight
+//! own as the player enters (looking north, 20 m, 50 degrees from straight
 //! down), `SetCameraFacing(180, 12, 45)` (looking west) and one from above
-//! (`SetCameraFacing(90, 8, 15)`: Moonglow's eye for it is unfitted, the
-//! ratio of `FITTED_48_SCRIPTED_12_45` to 12 and 45, so each face is
-//! sampled well inside), each under the area's sun (diffuse white, ambient
+//! (`SetCameraFacing(90, 8, 15)`), each under the area's sun (diffuse white, ambient
 //! gray), without (ambient gray, no diffuse) and in the dark (ambient
 //! near 0).
 //!
@@ -101,19 +99,16 @@
 use super::readings::{Reading, enter, logged, print_log};
 use super::*;
 
-/// A camera: its name, the script's (facing, distance, pitch), and whether
-/// Moonglow's eye for it is fitted (`FITTED_48_ENTRY` and
-/// `FITTED_48_SCRIPTED_12_45`).
+/// The name and the script's facing, distance and pitch.
 struct View {
     name: &'static str,
     script: (f32, f32, f32),
-    fitted: bool,
 }
 
 const VIEWS: [View; 3] = [
-    View { name: "entry", script: (90.0, 12.0, 45.0), fitted: true },
-    View { name: "west", script: (180.0, 12.0, 45.0), fitted: true },
-    View { name: "above", script: (90.0, 8.0, 15.0), fitted: false },
+    View { name: "entry", script: (90.0, 12.0, 45.0) },
+    View { name: "west", script: (180.0, 12.0, 45.0) },
+    View { name: "above", script: (90.0, 8.0, 15.0) },
 ];
 
 /// A light: its name, the area's ambient and diffuse colors.
@@ -527,12 +522,7 @@ fn boxes_run(
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(gpu, &game, &model);
     let pc = player_stood(&dir, &game, &model, glam::Vec2::new(20.0, 20.0));
-    let camera = if view.fitted {
-        scripted_camera(pc, facing)
-    } else {
-        let (_, d, p) = view.script;
-        Camera::game(pc, facing, d * 0.92, p - 1.0, FIT_FOCUS, FIT_FOV)
-    };
+    let camera = scripted_camera(pc, view.script);
     let mut scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
     if player == PlayerLight::Both {
@@ -926,12 +916,7 @@ fn chrome1_helmet_reflection_look() {
             let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
             let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
             let pc = player_stood(&dir, &game, &model, glam::Vec2::new(20.0, 20.0));
-            let camera = if view.fitted {
-                scripted_camera(pc, facing)
-            } else {
-                let (_, d, p) = view.script;
-                Camera::game(pc, facing, d * 0.92, p - 1.0, FIT_FOCUS, FIT_FOV)
-            };
+            let camera = scripted_camera(pc, view.script);
             let scene = area_scene
                 .scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
             let size = (client.width, client.height);

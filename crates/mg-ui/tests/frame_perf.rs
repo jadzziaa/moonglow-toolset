@@ -1,6 +1,10 @@
 //! Frame times against a 144 fps budget: 6.94 ms for all a frame does on
 //! the CPU (the interface laid out and tessellated, a 3D view's scene posed
-//! and its draws encoded), and as long again for the GPU to draw it. Each
+//! and its draws encoded), and as long again for the GPU to draw it.
+//! In the window rows, `gpu` measures how long the CPU still waits
+//! after tessellation. The GPU can already be drawing by then.
+//! For example, less CPU work on an overlay can lengthen that wait
+//! without changing how long the GPU takes to draw the picture. Each
 //! view is timed as the desktop app runs it (no accessibility tree, the
 //! clock moving on by a 144th of a second a frame), at the development
 //! machine's screen (3440×1440, in a window 3440×1400: the screen less its
@@ -13,7 +17,8 @@
 //! "spikes" says that one is over the budget.) Needs the game (Tyrants of the Moonsea) and a GPU; run in release:
 //! `cargo test --release -p mg-ui --test frame_perf -- --ignored --nocapture`.
 //! `FRAME_SHOTS=1` saves each view as it was timed instead
-//! (`target/test-output/frame-shots`; an area's animations at a fixed
+//! (`frame-shots` in `MOONGLOW_TEST_OUTPUT`, by default under
+//! `target/test-output`, with an area's animations at a fixed
 //! clock, [`SHOT_CLOCK`], so that two runs' pictures compare). `FRAME_VIEW=<part of a name>` times
 //! only those views, `FRAME_COUNT=<frames>` that many frames of each,
 //! `FRAME_DETAIL=1` prints each frame's time and who asked for the next,
@@ -92,9 +97,6 @@ const MARGIN: f64 = 1.25;
 /// Views known to be over the budget, by a part of their names, and the
 /// entry of `docs/deferred.md` that holds each: named, but not failed.
 const KNOWN_OVER: &[(&str, &str)] = &[
-    // A drag on Area Properties › Grass: 13.3 to 13.6 ms, 2026-12-05
-    // (review 5.16's question 15), held to GRASS_GROWN below.
-    ("grass grown again (a drag's frame)", GRASS_GROWN_ENTRY),
     // 13 to 16 ms seen whole, 21 to 28 turning, 2026-10-27.
     ("area woods (", "A dense area seen whole is still slower with the switch on"),
     // The wheel zooming over the whole of area084 (16,000 meshes drawn):
@@ -180,13 +182,6 @@ const KNOWN_OVER: &[(&str, &str)] = &[
 const TIMING: &str = "The review of November 2026's performance fixes without a timing view";
 /// The entry of `docs/deferred.md` for the largest areas' frames.
 const LARGEST: &str = "The largest areas in full view";
-/// The entry of `docs/deferred.md` for the grass grown again in a drag.
-const GRASS_GROWN_ENTRY: &str = "A drag on Area Properties › Grass grows the grass again";
-/// The most the grass grown again in a drag on Area Properties › Grass may
-/// take (its median): over the frame's budget (`GRASS_GROWN_ENTRY`), and
-/// held there so that it grows no more unseen (13.3 to 13.6 ms when it was
-/// set, 2026-12-05).
-const GRASS_GROWN: Duration = Duration::from_millis(16);
 
 const CAMPAIGN: &str = "Neverwinter Nights - Tyrants of the Moonsea.nwm";
 
@@ -241,10 +236,14 @@ struct Report {
 impl Report {
     fn new() -> Report {
         let var = |name: &str| std::env::var(name).ok();
+        let shots = var("FRAME_SHOTS").is_some();
+        if !shots {
+            println!("In window rows, gpu is the remaining wait after tessellation.");
+        }
         Report {
             over: Vec::new(),
             failed: Vec::new(),
-            shots: var("FRAME_SHOTS").is_some(),
+            shots,
             only: var("FRAME_VIEW"),
             count: var("FRAME_COUNT").and_then(|n| n.parse().ok()).unwrap_or(FRAMES),
             detail: var("FRAME_DETAIL").is_some(),
@@ -304,6 +303,7 @@ fn rect_of(app: &Moonglow, tab: &Tab) -> Option<egui::Rect> {
 struct Frames {
     ui: Vec<Duration>,
     tessellate: Vec<Duration>,
+    /// Time blocked on the device after the CPU finishes the frame.
     gpu: Vec<Duration>,
     vertices: usize,
     passes: usize,
@@ -596,12 +596,29 @@ fn view_in(
         // are the run before's where tiles animate.)
         each(h.state_mut(), 0);
         h.run_steps(2);
+        if !h.state().area_views.is_empty() {
+            // Entry timestamps and the number of emitter updates during
+            // asynchronous loading vary between runs. Restart the effects
+            // together and give them the same number of frames to develop.
+            for time in &mut h.state_mut().log.times {
+                *time = "00:00:00".to_string();
+            }
+            let still = h.state().settings.still_objects;
+            if !still {
+                h.state_mut().settings.still_objects = true;
+                h.run_steps(1);
+                h.state_mut().settings.still_objects = false;
+                for v in h.state_mut().area_views.values_mut() {
+                    v.set_clock(SHOT_CLOCK - 1.0);
+                }
+                h.run_steps(24);
+            }
+        }
         for v in h.state_mut().area_views.values_mut() {
             v.set_clock(SHOT_CLOCK);
         }
         h.run_steps(1);
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/test-output/frame-shots");
+        let dir = mg_testkit::test_output().join("frame-shots");
         std::fs::create_dir_all(&dir).unwrap();
         let name: String =
             what.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
@@ -3753,12 +3770,6 @@ fn grass_frames_at_144() {
     let grown = pick(times, 0.5);
     println!("  grown again (a drag's frame): {:.2} ms", ms(grown));
     r.took("grass grown again (a drag's frame)".into(), grown);
-    assert!(
-        grown <= GRASS_GROWN,
-        "the grass grown again took {:.2} ms, over its {:.2} ms (\"{GRASS_GROWN_ENTRY}\")",
-        ms(grown),
-        ms(GRASS_GROWN)
-    );
     r.end();
 }
 

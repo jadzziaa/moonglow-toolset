@@ -782,17 +782,12 @@ pub(crate) fn game_entries(resman: &mg_resman::ResMan, cancel: &AtomicBool) -> O
     let labels: Vec<Arc<str>> = layers.iter().map(|l| Arc::from(shown_layer(l))).collect();
     let mut seen = std::collections::HashSet::new();
     let mut keys = Vec::new();
-    for (i, layer) in layers.iter().enumerate() {
-        if layer.label == mg_resman::MODULE_LABEL {
-            continue;
+    for (n, (i, key)) in resman.keys_where(|l| l.label != mg_resman::MODULE_LABEL).enumerate() {
+        if n % 4096 == 0 && cancel.load(Ordering::Relaxed) {
+            return None;
         }
-        for (n, key) in layer.container.keys().enumerate() {
-            if n % 4096 == 0 && cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            if seen.insert(key) {
-                keys.push((key, i as u16));
-            }
+        if seen.insert(key) {
+            keys.push((key, i as u16));
         }
     }
     if cancel.load(Ordering::Relaxed) {
@@ -1301,6 +1296,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::ReopenTab
         | Id::MaximizeWindow
         | Id::SplitEditor
+        | Id::TabMenu
         | Id::NextPane
         | Id::PreviousPane
         | Id::ClearLog
@@ -2287,6 +2283,28 @@ mod tests {
 
     fn key(name: &str, t: ResType) -> ResKey {
         ResKey::parse(name, t).unwrap()
+    }
+
+    /// The game's part is made from the layers' names: a recording sees
+    /// them listed, and a hak that gains a resource changes what it saw.
+    #[test]
+    fn a_recording_sees_the_game_s_part_listed() {
+        use mg_resman::{LayerClass, ListOf, MemContainer, Read, priority};
+        let noted = |names: &[&str]| {
+            let mut hak = MemContainer::new();
+            names.iter().for_each(|n| hak.insert(key(n, ResType::UTC), &b"x"[..]));
+            let mut rm = mg_resman::ResMan::new();
+            rm.add(priority::HAK, "hak:x", LayerClass::Erf, hak);
+            let r = rm.record();
+            let part = game_entries(&rm, &AtomicBool::new(false)).unwrap();
+            (part.entries.len(), r.finish())
+        };
+        let (n, one) = noted(&["orc"]);
+        assert_eq!(n, 1);
+        assert!(matches!(&one[..], [Read::Listing { of: ListOf::All, .. }]), "{one:?}");
+        let (n, two) = noted(&["orc", "ogre"]);
+        assert_eq!(n, 2);
+        assert_ne!(two, one);
     }
 
     /// A part of these resources, each with its name where given.

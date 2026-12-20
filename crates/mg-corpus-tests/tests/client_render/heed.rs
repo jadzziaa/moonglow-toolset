@@ -262,7 +262,7 @@ fn heed_interior_look() {
         let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
         let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
         let pc = player_stood(&dir, &game, &model, pc);
-        let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let camera = entry_camera(pc);
         let size = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
         // (Without the editor's markers of sounds, waypoints and the like:
         // the client shows none.)

@@ -3,7 +3,7 @@ type: Changelog
 title: Plugin API changes
 description: What changed in each version of the plugin API, and what a plugin written for the version before has to change.
 tags: [plugins, api, changelog]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
 ---
 
 # Plugin API changes
@@ -13,6 +13,81 @@ Moonglow runs a plugin only if it has that API; while the API is at 0.x,
 each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
+
+## 0.17
+
+Plugins written for 0.16 or earlier still run. A program plugin
+declares `api = "0.17"`. The Luau names stay the same. `mg.api`
+is `"0.17"`.
+
+- **A plugin can be a program of its own.** The manifest's `[plugin]`
+  takes `runtime = "external"`, `program` (a file of the plugin's
+  folder), and `interpreter` (a bare name such as `python3`, found on the
+  `PATH`). An external plugin has `program` in place of `entry`. It
+  declares `[command]`, `[check]`, `[event]`, and `[setting]` as a script
+  does, and the manifest refuses `[exporter]`, `[importer]`, `[wizard]`,
+  `[panel]`, and `[layer]`. A manifest that names an `api` before 0.17
+  and has one of the three keys is an error.
+
+  ```ini
+  [plugin]
+  id = "example.program-tags"
+  api = "0.17"
+  runtime = "external"
+  program = "tags.py"
+  interpreter = "python3"
+  ```
+
+- **The program speaks JSON-RPC 2.0** over its standard input and
+  output, framed with `Content-Length` headers. Moonglow sends one
+  request, `run`, and the program calls the API by the names of the
+  reference and answers `run` with what a handler returns. A job has one
+  process. [Writing plugins](../manual/16-writing-plugins.md#programs)
+  tells how to write one, and the
+  [API reference](../manual/17-plugin-api.md#programs) has the
+  protocol, the encoding of values, and the limits.
+- **A program runs with the user's rights outside the Luau sandbox.**
+  Moonglow starts one only after an answer for that program alone, for
+  its files, its interpreter, and its location. The answer to a project's
+  script plugins (Allow All), an enabled plugin id, the same files in
+  another place, `--yes`, and `--allow-project-plugins` allow nothing.
+  `mg` allows one program for one run with
+  `--allow-external ID=sha256:DIGEST`, and a project's program for good
+  with `mg plugin allow PROJECT ID --external`. `mg plugin list` shows
+  the digest.
+- **A job succeeds only if** the program answers `run`, sends nothing
+  more, and ends by itself with exit status 0. If it fails, the job
+  changes nothing.
+- **A save refusal stands even if the handler then fails or times
+  out.** This also applies to Luau plugins written for earlier
+  versions. A failure on its own still gives a warning. Moonglow
+  discards any fixes the failed handler offered.
+- **Typed 64-bit integers keep all their digits.** Luau and external
+  programs can pass decimal text to `mg.dword64` and `mg.int64` and
+  use the result in an edit, including a whole GFF document.
+- **Give each column once in `twoda:add_row`.** A row that gives both
+  `Name` and `name` now fails. Earlier versions kept whichever value
+  they read last, and the order could vary. This applies to earlier API
+  versions too.
+- **The 512 MB limit counts table edits and descriptions more closely.**
+  Each copy of a value counts. A method kept on its own still holds its
+  table or description. A table can fit even when writing it with all
+  its columns aligned would take too much room.
+
+`mg plugin check`,
+`mg plugin pack`, and the install of an archive read an external
+plugin's manifest and files and never start its program.
+
+## 0.16
+
+Plugins written for 0.15 and earlier keep working. Set `api = "0.16"`
+to use the new argument to `d:faults`, where `d` is a description from
+`mg.twoda.describe`.
+
+- `d:faults(t, lengths, true)` checks string numbers in the described
+  columns against the job's talk tables. Give `nil` for `lengths` if you
+  have no row counts to pass. Omit the last argument or give `false`
+  to check the numbers without looking them up, as before.
 
 ## 0.15
 

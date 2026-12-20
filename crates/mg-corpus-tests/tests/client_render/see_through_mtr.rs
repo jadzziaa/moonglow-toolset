@@ -26,8 +26,8 @@
 //! - `see_through_mtr_moonglow` (by hand, the game and a GPU, no display and
 //!   no client) writes the module, draws it by both shader paths and puts
 //!   the pictures, and those that must fail, through the judge. The rule
-//!   Moonglow's renderer is asked to show is `MG_SM_RULE`: `R0` (today's) or
-//!   `M1` (with the change that takes the own image's mean).
+//!   Moonglow's renderer is asked to show is `MG_SM_RULE`. The default
+//!   `M1` takes the own image's mean. Use `R0` to check the older code.
 //! - `see_through_mtr_judge` (by hand, after the client's run) reads the
 //!   client's pictures: `MG_SM_SHEET`, `MG_SM_LOG`, `MG_SM_PICTURES`
 //!   (separated as `PATH` is).
@@ -1700,7 +1700,7 @@ fn word_of(t: &Table, test: u32, rule: &str) -> String {
 fn see_through_mtr_moonglow() {
     let _ = corpus!();
     let _ = oracle_tool!("nwn_script_comp");
-    let rule = std::env::var("MG_SM_RULE").unwrap_or_else(|_| "R0".into());
+    let rule = std::env::var("MG_SM_RULE").unwrap_or_else(|_| "M1".into());
     assert!(["R0", "M1"].contains(&rule.as_str()), "{rule}");
     mg_testkit::gpu::hold();
     let gpu = &Gpu::headless().expect("a GPU");

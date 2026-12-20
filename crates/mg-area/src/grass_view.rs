@@ -20,7 +20,7 @@
 //! wind sway (`SWAY_NODE`), whereas completed chunk meshes are static.
 
 use std::collections::HashMap;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Weak, mpsc};
 
 use glam::{Mat4, Vec3};
 use mg_mdl::{Mesh, Model, Node, NodeKind};
@@ -133,13 +133,50 @@ pub(crate) struct TileGrass {
     pub(crate) radius: f32,
 }
 
+/// Each tuft is a vertical card with +Z normals and half of a texture
+/// along each axis. The two triangles have the same tangent, twice
+/// the foot edge, and the bitangent points up. Reversing both faces
+/// changes neither. The general mesh uploader would split every vertex
+/// along the UV seam and compute the same tangent on both copies.
+pub(crate) fn tuft_tangents(mesh: &Mesh) -> Vec<[f32; 4]> {
+    let mut out = Vec::with_capacity(mesh.vertices.len());
+    for [a, b, _, _] in mesh.vertices.as_chunks::<TUFT_VERTICES>().0 {
+        let edge = (Vec3::from(*b) - Vec3::from(*a)) * 2.0;
+        let make = |t: Vec3| {
+            let tangent = if t.length_squared() > 1e-12 {
+                t.normalize()
+            } else {
+                Vec3::Z.any_orthonormal_vector()
+            };
+            tangent.extend(1.0).to_array()
+        };
+        // Both front triangles reach the diagonal. As in made_tangents,
+        // take the length test on their sum (even on very small tufts).
+        let both = make(edge + edge);
+        let one = make(edge);
+        out.extend([both, one, both, one]);
+    }
+    out
+}
+
 impl TileGrass {
     /// `grass` ([`crate::grass::tufts`]), its meshes `densities` dense.
-    pub(crate) fn new(gpu: &Gpu, grass: Model, densities: Vec<f32>) -> TileGrass {
+    pub(crate) fn new(gpu: &Gpu, mut grass: Model, densities: Vec<f32>) -> TileGrass {
         let vertices = grass.nodes.iter().filter_map(Node::mesh).flat_map(|m| &m.vertices);
         let (min, max) =
             mg_render::box_of(vertices.map(|p| Vec3::from(*p))).unwrap_or((Vec3::MAX, Vec3::MIN));
-        let all = Arc::new(GpuModel::new(gpu, Arc::new(grass)));
+        for node in &mut grass.nodes {
+            if let NodeKind::Mesh(mesh) = &mut node.kind {
+                mesh.tangents = tuft_tangents(mesh);
+            }
+        }
+        let mut all = GpuModel::new(gpu, Arc::new(grass));
+        // These tangents are generated. Keep both shader paths as they
+        // were when the renderer generated them.
+        for mesh in &mut all.meshes {
+            mesh.tangents_made = true;
+        }
+        let all = Arc::new(all);
         // (A tuft's indices: three to each of its faces. Each of the
         // model's meshes is uploaded: a grown mesh has a tuft at least.)
         let per_tuft = (TUFT_FACES * 3) as u32;
@@ -264,16 +301,23 @@ impl ChunkGrass {
 }
 
 /// A chunk to put together: the generation, GPU, chunk, and what of.
-type Job = (u64, Gpu, (i32, i32), MadeOf);
+type Job = (Weak<()>, Gpu, (i32, i32), MadeOf);
+type Completed = (Weak<()>, (i32, i32), Option<ChunkGrass>);
+
+/// A density drag can replace a whole area's grass in the time it takes
+/// to make one chunk. Drop the old jobs before building their GPU models.
+fn current(job: &Job) -> bool {
+    job.0.strong_count() != 0
+}
 
 /// Puts chunks together on a thread of its own, so that no frame waits on
 /// one: a frame hands them over and takes those that are ready.
 #[derive(Debug)]
 pub(crate) struct ChunkWorker {
     jobs: mpsc::Sender<Job>,
-    done: mpsc::Receiver<(u64, (i32, i32), Option<ChunkGrass>)>,
-    /// Invalidates in-flight results from earlier grass/tile configurations.
-    generation: u64,
+    done: mpsc::Receiver<Completed>,
+    /// The only strong reference. Jobs and replies expire on reset or drop.
+    generation: Arc<()>,
     /// The chunks handed over and not yet taken back, with what of.
     pending: HashMap<(i32, i32), MadeOf>,
     /// Those that failed, with what of: drawn tile by tile from then on,
@@ -298,7 +342,7 @@ impl ChunkWorker {
         std::thread::Builder::new()
             .name("grass chunks".into())
             .spawn(move || {
-                for (generation, gpu, key, tiles) in todo {
+                for (generation, gpu, key, tiles) in todo.into_iter().filter(current) {
                     let chunk =
                         mg_render::guard::guarded("grass", || ChunkGrass::new(&gpu, key, tiles));
                     if made.send((generation, key, chunk)).is_err() {
@@ -308,12 +352,12 @@ impl ChunkWorker {
             })
             .ok()?;
         let (pending, failed) = (HashMap::new(), HashMap::new());
-        Some(ChunkWorker { jobs, done, generation: 0, pending, failed })
+        Some(ChunkWorker { jobs, done, generation: Arc::new(()), pending, failed })
     }
 
     /// Invalidates in-flight jobs and forgets previous chunk failures.
     pub(crate) fn reset(&mut self) {
-        self.generation += 1;
+        self.generation = Arc::new(());
         self.pending.clear();
         self.failed.clear();
     }
@@ -328,14 +372,14 @@ impl ChunkWorker {
         }
         self.failed.remove(&key);
         self.pending.insert(key, tiles.clone());
-        let _ = self.jobs.send((self.generation, gpu.clone(), key, tiles));
+        let _ = self.jobs.send((Arc::downgrade(&self.generation), gpu.clone(), key, tiles));
     }
 
     /// The chunks made since the last call.
     pub(crate) fn made(&mut self) -> Vec<((i32, i32), ChunkGrass)> {
         let mut out = Vec::new();
         while let Ok((generation, key, chunk)) = self.done.try_recv() {
-            if generation != self.generation {
+            if generation.strong_count() == 0 {
                 continue;
             }
             let made_of = self.pending.remove(&key);
@@ -497,13 +541,14 @@ mod tests {
         let mut worker = ChunkWorker {
             jobs: jobs_tx,
             done: done_rx,
-            generation: 0,
+            generation: Arc::new(()),
             pending: HashMap::from([((1, 1), Vec::new())]),
             failed: HashMap::from([((2, 2), Vec::new())]),
         };
-        done_tx.send((0, (1, 1), None)).unwrap();
+        let old = Arc::downgrade(&worker.generation);
+        done_tx.send((old.clone(), (1, 1), None)).unwrap();
         worker.reset();
-        assert_eq!(worker.generation, 1);
+        assert!(old.upgrade().is_none());
         assert!(worker.failed.is_empty());
         assert!(worker.pending.is_empty());
         // Stale gen 0 failure must not re-blacklist (1, 1) after reset.
@@ -521,7 +566,7 @@ mod tests {
         let mut worker = ChunkWorker {
             jobs: jobs_tx,
             done: done_rx,
-            generation: 0,
+            generation: Arc::new(()),
             pending: HashMap::new(),
             failed: HashMap::new(),
         };
@@ -533,15 +578,27 @@ mod tests {
         };
         let tiles: MadeOf = vec![(0, grass(1.0), Mat4::IDENTITY)];
         worker.make(&gpu, (0, 0), tiles.clone());
-        assert_eq!(jobs_rx.try_iter().count(), 1);
-        done_tx.send((0, (0, 0), None)).unwrap();
+        let waiting = jobs_rx.try_recv().unwrap();
+        assert!(current(&waiting));
+        worker.reset();
+        assert!(!current(&waiting));
+        worker.make(&gpu, (0, 0), tiles.clone());
+        let active = jobs_rx.try_recv().unwrap();
+        assert!(current(&active));
+        done_tx.send((waiting.0, (0, 0), None)).unwrap();
+        assert!(worker.made().is_empty());
+        assert!(worker.pending.contains_key(&(0, 0)));
+        done_tx.send((active.0, (0, 0), None)).unwrap();
         assert!(worker.made().is_empty());
         // (An area update, the same tiles: not again.)
         worker.make(&gpu, (0, 0), tiles.clone());
         assert_eq!(jobs_rx.try_iter().count(), 0, "failed of the same tiles");
         // Its tiles edited (another grass on the tile): again.
         worker.make(&gpu, (0, 0), vec![(0, grass(2.0), Mat4::IDENTITY)]);
-        assert_eq!(jobs_rx.try_iter().count(), 1, "of other tiles");
+        let last = jobs_rx.try_recv().expect("of other tiles");
+        assert!(current(&last));
         assert!(!worker.failed.contains_key(&(0, 0)));
+        drop(worker);
+        assert!(!current(&last));
     }
 }

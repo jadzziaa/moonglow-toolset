@@ -854,6 +854,64 @@ fn render_draws_a_window_into_a_png_at_its_scale() {
     assert_eq!(png_size(&out), (500, 320));
 }
 
+#[cfg(feature = "nui-preview")]
+#[test]
+fn render_refuses_a_missing_backend_before_writing_a_picture() {
+    mg_testkit::gpu::hold();
+    let file = crier_files("mg-nui-no-backend");
+    let png = file.with_extension("png");
+    let args = ["--json", "nui", "render", file.to_str().unwrap(), "-o", png.to_str().unwrap()];
+    let (flag, name) =
+        if cfg!(target_os = "macos") { ("dx12", "Direct3D 12") } else { ("metal", "Metal") };
+    let mut cmd = command(None, &args);
+    cmd.env_remove("WGPU_BACKEND").args(["--backend", flag]);
+    let (ok, answer) = crate::json_out(&mut cmd);
+    assert!(!ok && answer["error"].as_str().is_some_and(|s| s.contains(name)), "{answer}");
+    assert!(!png.exists());
+    for invalid in ["gl", "bogus"] {
+        let out = command(None, &args).args(["--backend", invalid]).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--backend"));
+        assert!(!png.exists());
+    }
+    let out = output(None, &["nui", "layout", file.to_str().unwrap(), "--backend", "vulkan"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--backend"));
+}
+
+#[cfg(feature = "nui-preview")]
+#[test]
+fn render_uses_the_backend_asked_for_and_says_when_the_environment_wins() {
+    mg_testkit::gpu::hold();
+    let file = crier_files("mg-nui-with-backend");
+    let png = file.with_extension("png");
+    let args = [file.to_str().unwrap(), "-o", png.to_str().unwrap()];
+    let Some(automatic) = render(&args) else { return };
+    let flag = match automatic["backend"].as_str() {
+        Some("Direct3D 12") => "dx12",
+        Some("Metal") => "metal",
+        Some("Vulkan") => "vulkan",
+        Some("OpenGL") => "gl",
+        _ => panic!("{automatic}"),
+    };
+    let draw = |requested: &str, env: Option<&str>| {
+        std::fs::remove_file(&png).unwrap();
+        let mut cmd = command(None, &["--json", "nui", "render"]);
+        cmd.args(args).args(["--backend", requested]).env_remove("WGPU_BACKEND");
+        if let Some(value) = env {
+            cmd.env("WGPU_BACKEND", value);
+        }
+        let (ok, answer) = crate::json_out(&mut cmd);
+        assert!(ok && png.exists(), "{answer}");
+        assert_eq!(answer["backend"], automatic["backend"]);
+        assert_eq!(answer["notes"].to_string().contains("WGPU_BACKEND overrides"), env.is_some());
+    };
+    if flag != "gl" {
+        draw(flag, None);
+    }
+    draw(if flag == "metal" { "dx12" } else { "metal" }, Some(flag));
+}
+
 /// A window that only the project's hak target packs: `validate` and Verify
 /// say whose it is, and give no include line (Verify only with a game
 /// install).

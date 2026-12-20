@@ -22,7 +22,8 @@
 
 use std::fmt;
 
-use wgpu::{AdapterInfo, Backend, DeviceType, PowerPreference};
+pub use wgpu::Backend;
+use wgpu::{AdapterInfo, DeviceType, PowerPreference};
 
 /// AMD's PCI vendor ID (4098).
 pub const AMD: u32 = 0x1002;
@@ -633,24 +634,44 @@ pub fn describe_adapters(adapters: &[AdapterInfo]) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AdapterChoice {
-    /// The adapter's name or a part of it, in capitals or not (blank: as
-    /// none). It says the GPU, which is listed once for each backend:
-    /// which of those is taken stays Moonglow's choice (`WGPU_BACKEND`
-    /// where it is set). An adapter named so whole is taken before those
-    /// the name is a part of ("Radeon RX 9070" beside "Radeon RX 9070
-    /// XT"). A name of no adapter is an error, never another adapter.
+    /// An adapter name or part of one. Matching ignores case. A blank
+    /// name leaves the choice open. An exact name wins over a partial
+    /// match ("Radeon RX 9070" beside "Radeon RX 9070 XT"). If the
+    /// requested name matches no adapter, opening the device fails.
     pub name: Option<String>,
+    /// Require this backend. A recognized `WGPU_BACKEND` takes precedence.
+    /// With neither set, use Automatic.
+    pub backend: Option<Backend>,
 }
 
 impl AdapterChoice {
     /// The adapter named `name` ([`AdapterChoice::name`]).
     pub fn named(name: impl Into<String>) -> AdapterChoice {
-        AdapterChoice { name: Some(name.into()) }
+        AdapterChoice { name: Some(name.into()), ..Self::default() }
+    }
+
+    /// Require `backend` as well as any name already given.
+    pub fn with_backend(mut self, backend: Backend) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+
+    /// An explicit request starts only the drivers it names. Even probing
+    /// OpenGL as a fallback can crash a machine with a bad driver.
+    pub(crate) fn headless_backends(
+        &self,
+        environment: Option<wgpu::Backends>,
+        platform: Platform,
+        adapters: impl FnMut(wgpu::Backends) -> Vec<AdapterInfo>,
+    ) -> wgpu::Backends {
+        environment
+            .or_else(|| self.backend.map(wgpu::Backends::from))
+            .unwrap_or_else(|| instance_backends(None, None, platform, adapters))
     }
 }
 
-/// The adapter `choice` asks for of `adapters`, as [`pick_adapter`] on
-/// Automatic takes it of those so named. The error lists what there is.
+/// The adapter [`pick_adapter`] takes among those meeting both parts of
+/// `choice`. The error lists what there is.
 /// (wgpu's own reading of a name, `util::initialize_adapter_from_env`,
 /// panics where none has it, and takes the first of the name, an OpenGL
 /// one or a Vulkan one on an AMD GPU on Windows included.)
@@ -662,9 +683,11 @@ pub(crate) fn pick_chosen(
 ) -> Result<Pick, String> {
     let name = choice.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
     let wanted = name.map(str::to_lowercase);
+    let backend = if from_environment { None } else { choice.backend };
     let has = |of: &dyn Fn(&str, &str) -> bool| -> Vec<usize> {
         let named = |a: &AdapterInfo| {
-            wanted.as_deref().is_none_or(|w| of(a.name.trim().to_lowercase().as_str(), w))
+            backend.is_none_or(|b| a.backend == b)
+                && wanted.as_deref().is_none_or(|w| of(a.name.trim().to_lowercase().as_str(), w))
         };
         (0..adapters.len()).filter(|&i| named(&adapters[i])).collect()
     };
@@ -674,13 +697,15 @@ pub(crate) fn pick_chosen(
     }
     let infos: Vec<AdapterInfo> = among.iter().map(|&i| adapters[i].clone()).collect();
     let high = PowerPreference::HighPerformance;
-    match pick_adapter(&infos, None, from_environment, high, platform, &[]) {
+    match pick_adapter(&infos, backend, from_environment, high, platform, &[]) {
         Some(pick) => Ok(Pick { index: among[pick.index], ..pick }),
         None => {
             let of = describe_adapters(adapters);
-            Err(match name {
-                Some(name) => format!("none is named \"{name}\" (there is: {of})"),
-                None => of,
+            Err(match (backend.map(backend_name), name) {
+                (Some(b), Some(n)) => format!("no {b} adapter named \"{n}\" (available: {of})"),
+                (Some(b), None) => format!("no {b} adapter (available: {of})"),
+                (None, Some(name)) => format!("none is named \"{name}\" (there is: {of})"),
+                (None, None) => of,
             })
         }
     }
@@ -1131,6 +1156,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_required_backend_starts_no_other_driver_even_if_it_is_unavailable() {
+        let request = AdapterChoice::default().with_backend(Backend::Metal);
+        let never = |_| panic!("an explicit backend needs no probe of other drivers");
+        let linux = Platform::Linux;
+        assert_eq!(request.headless_backends(None, linux, never), wgpu::Backends::METAL);
+        let env = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+        assert_eq!(request.headless_backends(Some(env), linux, never), env);
+        let list = windows(AMD, 1, DeviceType::DiscreteGpu);
+        for adapters in [&list[..], &[]] {
+            let message = pick_chosen(adapters, &request, false, linux).unwrap_err();
+            assert!(message.contains("Metal") && message.contains("available"), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_backend_and_the_name_must_both_match_unless_the_environment_chooses_the_backend() {
+        let mut list = windows(AMD, 1, DeviceType::DiscreteGpu);
+        list[0].name = "Radeon XT".into();
+        list[1].name = "Radeon".into();
+        let pick = |choice, env| pick_chosen(&list, choice, env, Platform::Windows);
+        let choice = AdapterChoice::named("radeon").with_backend(Backend::Vulkan);
+        let chosen = pick(&choice, false).unwrap();
+        assert_eq!(chosen.index, 0);
+        assert_eq!(chosen.why, Why::Chosen(Backend::Vulkan));
+        assert_eq!(pick(&choice, true).unwrap().index, 1);
+        let absent = AdapterChoice::named("XT").with_backend(Backend::Dx12);
+        let message = pick(&absent, false).unwrap_err();
+        assert!(message.contains("XT") && message.contains("Direct3D 12"), "{message}");
     }
 
     /// A part of a name, in capitals or not, names the second GPU; a name

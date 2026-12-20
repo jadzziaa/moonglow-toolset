@@ -1,15 +1,15 @@
 ---
 type: Guide
 title: 'Plugins: for authors'
-description: Starting point for plugin authors - the example plugins, the editor type file, the API changes, where the manual covers plugins, and the mg plugin commands for checking, testing, running and packing one.
+description: Starting point for plugin authors - the example plugins, the editor type file, the API changes, where the manual covers plugins, and the mg plugin commands for checking, testing, running and packing one. Includes the Python example and its one-run approval.
 tags: [plugins, authors, examples]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
 ---
 
 # Plugins: for authors
 
-Plugins are experimental: the plugin API is at 0.9, and a later release
-may change it ([`CHANGES.md`](CHANGES.md) lists each change).
+Plugins are experimental. Moonglow supports API 0.17 and earlier versions.
+A later release may change the API ([`CHANGES.md`](CHANGES.md) lists each change).
 
 What a plugin author needs besides the manual:
 
@@ -70,22 +70,38 @@ What a plugin author needs besides the manual:
     pane of what the module has and of what is selected, its areas to
     open, a button running the plugin's command; tests of its own of what
     it shows.
+  - [`lock-notes`](examples/lock-notes) adds a Lock Notes page to the
+    properties of a door or placeable (API 0.15). It shows the lock,
+    key and difficulty classes. Set or clear the `lock_note` variable
+    on the selected objects, then undo the change in one step.
   - [`tileset-import`](examples/tileset-import): outside the module. A
     folder the user chooses (a tileset's files, as NWN Mapper exports
     them) goes into a hak, and an area is made with one of the
     tileset's groups placed.
+  - [`program-tags`](examples/program-tags) uses API 0.17 to run the
+    `tag-conventions` check and command in Python 3. It offers a fix
+    for each finding and exchanges JSON with Moonglow over standard
+    input and output. It runs with the
+    user's rights, so Moonglow asks before it runs, and `mg` runs it
+    only for the one run that `--allow-external` names. Its tests need
+    `python3`.
 - [`types/moonglow.luau`](types/moonglow.luau): the API's types, for
   editors with the Luau language server (`.luaurc` here points the
   examples at it).
 - [`CHANGES.md`](CHANGES.md): what changed in each version of the plugin
   API, and what a plugin has to change.
 
+A plugin whose code is a program (API 0.17) has no Luau, so the type
+file has no use for it.
+[Writing plugins](../manual/16-writing-plugins.md#programs) tells how
+to write one, and the
+[reference](../manual/17-plugin-api.md#programs) has the protocol.
+
 The manual has the rest: [Plugins](../manual/15-plugins.md) (for the
 people who use them), [Writing plugins](../manual/16-writing-plugins.md)
 and the [Plugin API reference](../manual/17-plugin-api.md). The design
-and its reasons are in the [proposal](../plugin-proposal.md); what is
-planned beyond API 0.9 is in the [deferred list](../deferred.md)
-(Automation).
+and its reasons are in the [proposal](../plugin-proposal.md). See the
+[deferred list](../deferred.md) for the remaining work.
 
 To check a plugin, run its own tests, try a command without the window,
 and pack a plugin into the archive that Plugins › Install Plugin from
@@ -100,4 +116,12 @@ mg plugin run mymodule.mod docs/plugins/examples/tag-conventions fix-tags --dry-
 mg plugin export mymodule.mod docs/plugins/examples/creature-sheet creatures-csv creatures.csv
 mg plugin wizard mymodule.mod docs/plugins/examples/store-wizard new-store --answer name=Smithy
 mg plugin pack docs/plugins/examples/tag-conventions
+mg plugin list docs/plugins/examples/program-tags
+mg plugin test docs/plugins/examples/program-tags --allow-external example.program-tags=sha256:DIGEST
 ```
+
+`mg plugin list` prints the `DIGEST` of a program's files. The pin
+allows those files for that one run and nothing else. On Windows the
+example needs `python3.exe` on the `PATH`. If you have only `python.exe`,
+set `interpreter = "python"` in a copy and list it again to get the new
+digest.

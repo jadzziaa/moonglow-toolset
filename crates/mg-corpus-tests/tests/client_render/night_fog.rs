@@ -128,12 +128,8 @@ const PC: [f32; 2] = [20.0, 6.0];
 /// the ground's profile).
 const THINGS: [[f32; 2]; 4] = [[17.0, 11.0], [23.5, 16.0], [16.0, 21.0], [24.5, 26.0]];
 
-/// The client's camera, as the script gives it, and Moonglow's for it
-/// (distance, pitch, focus: fitted to `rural_night_22`'s and
-/// `shard_night_45`'s pictures with `MG_FIT=1`, both the same; Moonglow
-/// Client had fitted the Shard's as 5.25 m, 83 degrees, 1.5 m).
+/// The script's facing, distance and pitch.
 const SCRIPTED: (f32, f32, f32) = (90.0, 5.5, 84.0);
-const FITTED: (f32, f32, f32) = (5.0, 84.0, 1.25);
 
 /// What a case's run gives: the client's fog uniforms (with
 /// `Paint::Uniforms`) and the means compared (`(what, client, Moonglow's
@@ -178,8 +174,8 @@ impl Setup {
 /// Each case (or those `MG_NIGHT_FOG_CASES` names; `MG_FOG_PAINT=fog`
 /// shoots them with [`Paint::Fog`] instead) in the client and in
 /// Moonglow, both drawing paths, with Moonglow's fog for the client's
-/// camera (`View::camera`, 5.5 m; drawn from 5 m at 84 degrees about
-/// 1.25 m up, fitted to these pictures with `MG_FIT=1`): the gray level of
+/// camera (5.5 m at 84 degrees about 1.25 m up).
+/// The gray level of
 /// the ground in the view's middle column at each view depth and above
 /// the horizon within 1.5 of 255 of the client's, of each thing (an
 /// armoire, 40 cm about its middle) within 5 (the post effects' case,
@@ -218,11 +214,22 @@ fn night_fog_matches_the_client() {
     } else {
         Paint::No
     };
+    if !only.is_empty() {
+        for name in only.split(',') {
+            assert!(CASES.iter().any(|c| c.name == name), "unknown night fog case {name:?}");
+        }
+    }
     let mut failures = Vec::new();
     for case in CASES.iter().filter(|c| only.is_empty() || only.split(',').any(|o| o == c.name)) {
         let shot = shoot(case, Setup::of(case), paint);
         if paint != Paint::No || case.player {
             continue;
+        }
+        // The same four objects and eight clear patches of ground must
+        // stay in the picture when the projection changes.
+        for (kind, count) in [("thing", 4), ("ground", 8)] {
+            let seen = shot.means.iter().filter(|(what, ..)| what.starts_with(kind)).count();
+            assert_eq!(seen, count, "{}: {kind} samples", case.name);
         }
         for (what, client, off, on) in shot.means {
             let tolerance = if what.starts_with("thing") { 5.0 } else { 1.5 };
@@ -392,14 +399,12 @@ fn shoot(case: &Case, setup: Setup, paint: Paint) -> Shot {
         return Shot { uniforms: Some((start, end)), means: Vec::new() };
     }
     crate::common::gpu_after_display();
-    let Some(gpu) = Gpu::headless() else {
-        return Shot { uniforms: None, means: Vec::new() };
-    };
+    let gpu = Gpu::headless().expect("night fog needs a GPU for the comparison");
     let tileset = mg_area::tileset(&game, are.root.resref("Tileset").unwrap()).ok();
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let pc = player_stood(&dir, &game, &model, glam::Vec2::new(PC[0], setup.pc_y));
-    let camera = camera_facing(pc, SCRIPTED.0, FIT_FOV, FITTED.2, FITTED.0, FITTED.1);
+    let camera = scripted_camera_with_limit(pc, scripted, 200.0);
     // (The fog for the client's camera: its distance as the script gave it.)
     let v = mg_area::View {
         fog: true,
@@ -466,7 +471,8 @@ fn shoot(case: &Case, setup: Setup, paint: Paint) -> Shot {
         let p = Vec3::new(x, y, pc.z + 1.0);
         let d = depth(p);
         let (px, py) = pixel(p);
-        let half = (0.2 * h as f32 / (2.0 * d * (FIT_FOV.to_radians() / 2.0).tan())).max(2.0);
+        let half =
+            (0.2 * h as f32 / (2.0 * d * (Camera::GAME_FOV.to_radians() / 2.0).tan())).max(2.0);
         if d > 0.0 && clear(px, py, half) {
             region(format!("thing {d:.1} m"), rect(px, py, half, half));
         }

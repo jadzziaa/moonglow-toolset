@@ -417,11 +417,30 @@ fn a_plugin_s_own_tests_run_as_in_a_pipeline() {
 
     // A folder of plugins: each one's tests, its lines under its id.
     let examples = example.parent().unwrap();
-    let (ok, json) = mg(&["plugin", "test", examples.to_str().unwrap()]);
-    assert!(ok, "{json}");
-    let ids: Vec<&str> =
-        json["plugins"].as_array().unwrap().iter().map(|p| p["plugin"].as_str().unwrap()).collect();
+    let folder = examples.to_str().unwrap();
+    let (ok, json) = mg(&["plugin", "test", folder]);
+    assert!(!ok, "the program must be allowed separately: {json}");
+    let results = json["plugins"].as_array().unwrap();
+    let ids: Vec<_> = results.iter().map(|p| p["plugin"].as_str().unwrap()).collect();
     assert!(ids.contains(&"example.tag-conventions") && ids.len() >= 2, "{ids:?}");
+    assert!(results.iter().all(|p| p["failed"] == 0), "{json}");
+    assert!(!ids.contains(&"example.program-tags"));
+    let pin = format!("example.program-tags={}", program_digest(&examples.join("program-tags")));
+    assert!(json["notes"].to_string().contains(&pin), "{json}");
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        let (ok, json) = mg(&["plugin", "test", folder, "--allow-external", &pin]);
+        assert!(ok, "{json}");
+        assert!(json["notes"].to_string().contains("example.program-tags uses "), "{json}");
+        let results = json["plugins"].as_array().unwrap();
+        assert!(results.iter().any(|p| p["plugin"] == "example.program-tags" && p["passed"].as_u64().unwrap() > 0));
+        assert_eq!(results.len(), ids.len() + 1);
+    } else {
+        assert!(std::env::var_os("MOONGLOW_REQUIRE_CORPUS").is_none(), "missing python3");
+    }
 
     // `mg plugin check` reads the test files too (not running them).
     let work = dir.join("checked");
@@ -1493,4 +1512,565 @@ fn a_save_handler_sees_the_hak_list_as_edited() {
     let notes = json["notes"].to_string();
     assert!(notes.contains("Looker: hak tdod_top true"), "{json}");
     assert!(!notes.contains("hak gone"), "{json}");
+}
+
+// ---------------------------------------------------------------------------
+// External programs (API 0.17): a program runs with the user's rights, so each
+// is allowed by itself and nothing broader allows it. These tests never allow
+// one to run: a program that would leave a marker file is refused every way, and
+// the marker is not there. What they allow they only list.
+
+const PROGRAM_ID: &str = "test.program";
+
+/// A plugin that is a program of its own, in `dir/program`, whose program (a
+/// script, a file of the plugin) would leave `marker` if it ever ran, and the
+/// marker's path. `interpreter`: none, or the name of one (one that is not on
+/// any PATH makes a pinned run fail where the program is looked for).
+fn program_plugin(dir: &Path, interpreter: Option<&str>) -> (PathBuf, PathBuf) {
+    let plugin = dir.join("program");
+    std::fs::create_dir_all(plugin.join("tests")).unwrap();
+    let marker = dir.join("marker");
+    let interpreter = interpreter.unwrap_or(if cfg!(windows) { "python" } else { "python3" });
+    let interpreter = format!("interpreter = \"{interpreter}\"\n");
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        format!(
+            "[plugin]\nid = \"{PROGRAM_ID}\"\nname = \"Program\"\nversion = \"1\"\n\
+             api = \"0.17\"\nlicense = \"MIT\"\nruntime = \"external\"\nprogram = \"tool.py\"\n\
+             {interpreter}\n[command]\nid = \"go\"\ntitle = \"Go\"\nhint = \"Leaves the marker\"\n\n\
+             [check]\nid = \"look\"\ntitle = \"Look\"\n\n[event]\nid = \"saving\"\n\
+             on = \"resource-saving\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("tests/a.toml"),
+        "module = \"module\"\n\n[[test]]\nname = \"look\"\ncheck = \"look\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("tool.py"),
+        format!("open({}, 'w').close()\n", serde_json::to_string(&marker).unwrap()),
+    )
+    .unwrap();
+    (plugin, marker)
+}
+
+/// `from`'s files and folders, copied to `to`.
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), &target).unwrap();
+        }
+    }
+}
+
+/// The digest of a program's files, as `mg plugin list` says it for pinning.
+fn program_digest(plugin: &Path) -> String {
+    let (ok, listed) = mg(&["plugin", "list", plugin.to_str().unwrap()]);
+    assert!(ok, "{listed}");
+    let digest = listed["plugins"][0]["program"]["digest"].as_str().unwrap().to_string();
+    assert!(digest.starts_with("sha256:") && digest.len() == 71, "{digest}");
+    digest
+}
+
+/// What an `mg` that failed said, in the JSON or in a message of its own (a
+/// command line it did not take).
+fn refusal(out: &std::process::Output) -> String {
+    assert!(!out.status.success(), "{out:?}");
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+/// A project (a module folder with a creature) whose `plugins/` holds the program.
+fn project_with_program(name: &str, interpreter: Option<&str>) -> (PathBuf, PathBuf) {
+    let dir = mg_testkit::scratch_dir(name);
+    let mut m = Module::new();
+    m.set_info(&Gff::new(*b"IFO ")).unwrap();
+    let mut captain = Gff::new(*b"UTC ");
+    captain.root.set("Tag", Value::String(b"captain".to_vec()));
+    m.set_gff(key("captain.utc"), &captain).unwrap();
+    let project = dir.join("project");
+    m.save_as(&ModuleLocation::Folder(project.clone())).unwrap();
+    // (A project is known by its moonglow.toml, as the other tests' are.)
+    std::fs::write(project.join("moonglow.toml"), "[plugins.\"test.program\"]\n").unwrap();
+    let (made, marker) = program_plugin(&dir, interpreter);
+    copy_tree(&made, &project.join("plugins/program"));
+    (project, marker)
+}
+
+/// A program named on the command line is listed as one, with the digest that
+/// allows these files; a script's listing has no such part.
+#[test]
+fn a_program_is_listed_with_the_digest_that_allows_it() {
+    let dir = mg_testkit::scratch_dir("mg-program-list");
+    let (plugin, marker) = program_plugin(&dir, None);
+    let digest = program_digest(&plugin);
+    let (_, listed) = mg(&["plugin", "list", plugin.to_str().unwrap()]);
+    let program = &listed["plugins"][0]["program"];
+    assert_eq!(program["file"], "tool.py");
+    assert_eq!(program["interpreter"], if cfg!(windows) { "python" } else { "python3" });
+    assert_eq!(program["allowed"], false);
+    assert_eq!(program["allow_with"], format!("--allow-external {PROGRAM_ID}={digest}"));
+    let out = crate::mg_alone().args(["plugin", "list"]).arg(&plugin).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("runs with your rights"), "{text}");
+    assert!(text.contains(&format!("--allow-external {PROGRAM_ID}={digest}")), "{text}");
+    // The same files, the same digest, wherever they are; other files, another.
+    let other = dir.join("copy/program");
+    copy_tree(&plugin, &other);
+    assert_eq!(program_digest(&other), digest);
+    std::fs::write(other.join("tool.py"), "pass\n").unwrap();
+    assert_ne!(program_digest(&other), digest);
+    // A script's listing is what it was: no part for a program.
+    let fixtures = fixtures();
+    let (_, scripts) = mg(&["plugin", "list", fixtures.to_str().unwrap()]);
+    assert!(scripts["plugins"].as_array().unwrap().iter().all(|p| p.get("program").is_none()));
+    assert!(!marker.exists(), "listing runs nothing");
+}
+
+/// Checking a program reads it: its manifest and its tests' files, and starts none.
+#[test]
+fn checking_a_program_starts_none() {
+    let dir = mg_testkit::scratch_dir("mg-program-check");
+    let (plugin, marker) = program_plugin(&dir, None);
+    // (Its tests' files are looked at, and may be found wanting: no matter here.)
+    let (_, checked) = mg(&["plugin", "check", plugin.to_str().unwrap()]);
+    assert_eq!(checked["plugins"][0]["plugin"], PROGRAM_ID, "{checked}");
+    assert!(checked["notes"].to_string().contains("nothing run"), "{checked}");
+    assert!(!marker.exists(), "checking runs nothing");
+}
+
+/// `mg plugin run` and the other commands that run a plugin's code refuse a
+/// program that is not allowed for this run: with nothing, with `--yes`, with a
+/// pin for other files or another id, a pin for a script. The marker its program
+/// would leave is never there.
+#[test]
+fn a_program_runs_only_when_pinned() {
+    let dir = mg_testkit::scratch_dir("mg-program-run");
+    let (plugin, marker) = program_plugin(&dir, Some("no-such-interpreter-moonglow"));
+    let plugin = plugin.to_str().unwrap();
+    let keep = module(&dir);
+    let m = keep.to_str().unwrap();
+    let digest = program_digest(Path::new(plugin));
+    let pin = format!("{PROGRAM_ID}={digest}");
+    let other = format!("{PROGRAM_ID}=sha256:{}", "0".repeat(64));
+    let refused = |args: &[&str]| refusal(&crate::mg_alone().args(args).output().unwrap());
+    for args in [
+        vec!["plugin", "run", m, plugin, "go"],
+        vec!["plugin", "run", m, plugin, "go", "--yes"],
+        vec!["plugin", "run", m, plugin, "saving", "--event"],
+        vec!["plugin", "export", m, plugin, "out", "out.txt", "--yes"],
+        vec!["plugin", "import", m, plugin, "in", "in.txt", "--yes"],
+        vec!["plugin", "wizard", m, plugin, "w", "--yes"],
+        vec!["plugin", "test", plugin, "--module", m],
+    ] {
+        let said = refused(&args);
+        assert!(said.contains("is an external program"), "{args:?}: {said}");
+        assert!(said.contains("runs with your rights"), "{args:?}: {said}");
+        assert!(said.contains(&format!("--allow-external {pin}")), "{args:?}: {said}");
+        assert!(!marker.exists(), "{args:?} started the program");
+    }
+    // A pin for other files allows nothing, and says what the files are.
+    for args in [
+        vec!["plugin", "run", m, plugin, "go", "--allow-external", &other],
+        vec!["plugin", "export", m, plugin, "out", "o", "--allow-external", &other],
+        vec!["plugin", "test", plugin, "--allow-external", &other],
+    ] {
+        let said = refused(&args);
+        assert!(said.contains("do not match this digest") && said.contains(&digest), "{said}");
+        assert!(!marker.exists());
+    }
+    // A pin for another id, one given twice, and one for a script: refused.
+    let elsewhere = format!("other.id={digest}");
+    let said = refused(&["plugin", "run", m, plugin, "go", "--allow-external", &elsewhere]);
+    assert!(said.contains("no plugin named on this command line has that id"), "{said}");
+    let said = refused(&[
+        "plugin",
+        "run",
+        m,
+        plugin,
+        "go",
+        "--allow-external",
+        &pin,
+        "--allow-external",
+        &pin,
+    ]);
+    assert!(said.contains("given twice"), "{said}");
+    let tags = fixtures().join("tag-conventions");
+    let on_script = format!("example.tag-conventions={digest}");
+    let said = refused(&[
+        "plugin",
+        "run",
+        m,
+        tags.to_str().unwrap(),
+        "fix-tags",
+        "--allow-external",
+        &on_script,
+    ]);
+    assert!(said.contains("not an external program"), "{said}");
+    assert_eq!(tag(&keep), "gate_guard", "nothing was changed");
+    // The pin that matches is taken: what is left is the interpreter, which is
+    // looked for before anything starts, and is not there.
+    let said = refused(&["plugin", "run", m, plugin, "go", "--allow-external", &pin]);
+    assert!(said.contains("cannot find the interpreter"), "{said}");
+    assert!(!marker.exists(), "no interpreter: nothing started");
+    // What a script does is as it was, with or without a pin that is not one.
+    let (ok, done) = mg(&["plugin", "run", m, tags.to_str().unwrap(), "fix-tags"]);
+    assert!(ok, "{done}");
+    assert_eq!(tag(&keep), "GATE_GUARD");
+    // (A pin is syntax: `ID=sha256:` and 64 hexadecimal digits.)
+    for bad in ["x", "=sha256:00", "x=00", &format!("x=sha256:{}", "A".repeat(64)), "x=sha256:ab"] {
+        let said = refused(&["plugin", "run", m, plugin, "go", "--allow-external", bad]);
+        assert!(said.contains("allow-external"), "{bad}: {said}");
+    }
+    assert!(!marker.exists());
+}
+
+/// A folder of plugins' tests: a program with tests that is not pinned fails
+/// the run, and is said; it is not skipped.
+#[test]
+fn a_folder_of_plugins_does_not_run_its_program_unpinned() {
+    let dir = mg_testkit::scratch_dir("mg-program-test-folder");
+    let (plugin, marker) = program_plugin(&dir, None);
+    assert!(plugin.starts_with(&dir));
+    let out = crate::mg_alone().args(["plugin", "test"]).arg(&dir).output().unwrap();
+    let said = refusal(&out);
+    assert!(said.contains("is an external program"), "{said}");
+    assert!(!marker.exists());
+    // A pin for a program that is not among them is an error, run or not.
+    let stray = format!("other.id=sha256:{}", "0".repeat(64));
+    let mut cmd = crate::mg_alone();
+    cmd.args(["plugin", "test"]).arg(&dir).args(["--allow-external", &stray]);
+    let said = refusal(&cmd.output().unwrap());
+    assert!(said.contains("no plugin named on this command line has that id"), "{said}");
+    assert!(!marker.exists());
+}
+
+/// Two plugins named that share the id of a program: ambiguous, so refused,
+/// whatever pin is given.
+#[test]
+fn two_plugins_of_one_id_do_not_share_a_pin() {
+    let dir = mg_testkit::scratch_dir("mg-program-twins");
+    let (first, marker) = program_plugin(&dir, None);
+    let second = dir.join("copy/program");
+    copy_tree(&first, &second);
+    let digest = program_digest(&first);
+    let keep = module(&dir);
+    let pin = format!("{PROGRAM_ID}={digest}");
+    let out = crate::mg_alone()
+        .args(["--json", "set", keep.to_str().unwrap(), "guard.utc", "Tag=X", "--plugins"])
+        .arg(&first)
+        .arg("--plugins")
+        .arg(&second)
+        .args(["--allow-external", &pin])
+        .output()
+        .unwrap();
+    assert!(refusal(&out).contains("two of the plugins named have this id"));
+    assert_eq!(tag(&keep), "gate_guard");
+    assert!(!marker.exists());
+}
+
+/// `mg set` and `mg apply` with a program among `--plugins`: it is a save
+/// handler, and it is never started for a save it is not pinned for; no flag but
+/// its own pin matters; a pin with no `--plugins` is an error, and nothing is
+/// written.
+#[test]
+fn a_program_does_not_see_a_save_unless_pinned() {
+    let dir = mg_testkit::scratch_dir("mg-program-save");
+    let (plugin, marker) = program_plugin(&dir, Some("no-such-interpreter-moonglow"));
+    let keep = module(&dir);
+    let m = keep.to_str().unwrap();
+    let digest = program_digest(&plugin);
+    let pin = format!("{PROGRAM_ID}={digest}");
+    let edits = dir.join("edits.json");
+    std::fs::write(
+        &edits,
+        r#"{ "label": "Rename", "edits": [ { "op": "set_field", "resource": "guard.utc",
+             "field": "/Tag", "value": { "type": "cexostring", "value": "NEW" } } ] }"#,
+    )
+    .unwrap();
+    let set = |extra: &[&str]| {
+        let mut cmd = crate::mg_alone();
+        cmd.args(["--json", "set", m, "guard.utc", "Tag=NEW"]).args(extra);
+        cmd.output().unwrap()
+    };
+    let apply = |extra: &[&str]| {
+        let mut cmd = crate::mg_alone();
+        cmd.args(["--json", "apply", m, edits.to_str().unwrap()]).args(extra);
+        cmd.output().unwrap()
+    };
+    let named = ["--plugins", plugin.to_str().unwrap()];
+    for out in [set(&named), apply(&named), set(&[&named[..], &["--strict"]].concat())] {
+        let said = refusal(&out);
+        assert!(said.contains("is an external program"), "{said}");
+        assert!(said.contains(&format!("--allow-external {pin}")), "{said}");
+    }
+    // The pin, its interpreter missing: nothing started, nothing saved.
+    for out in [
+        set(&[&named[..], &["--allow-external", &pin]].concat()),
+        apply(&[&named[..], &["--allow-external", &pin]].concat()),
+    ] {
+        assert!(refusal(&out).contains("cannot find the interpreter"));
+    }
+    // A pin with no plugin named.
+    assert!(refusal(&set(&["--allow-external", &pin])).contains("no plugin named"));
+    assert_eq!(tag(&keep), "gate_guard", "nothing was saved");
+    assert!(!marker.exists(), "no save started the program");
+}
+
+/// `mg bake-walkmesh --plugins` is a save too.
+#[test]
+fn bake_walkmesh_takes_the_same_pins() {
+    let dir = mg_testkit::scratch_dir("mg-program-bake");
+    let (plugin, marker) = program_plugin(&dir, None);
+    let keep = module(&dir);
+    let out = crate::mg_alone()
+        .args(["bake-walkmesh", keep.to_str().unwrap(), "--area", "x", "--object", "0"])
+        .arg("--plugins")
+        .arg(&plugin)
+        .output()
+        .unwrap();
+    // (Whatever else the command finds wrong, a program not allowed is the plugins' error.)
+    assert!(refusal(&out).contains("is an external program"));
+    assert!(!marker.exists());
+}
+
+/// Only explicit pruning discards a missing project's program answer.
+/// An identical program in a different project keeps its own answer.
+#[test]
+fn pruning_covers_programs_and_leaves_current_projects_alone() {
+    let (kept, marker) = project_with_program("mg-prune-program-kept", None);
+    let (gone, _) = project_with_program("mg-prune-program-gone", None);
+    let home = mg_testkit::scratch_dir("mg-prune-program-home");
+    for project in [&kept, &gone] {
+        let (ok, json) =
+            mg_at(&home, &["plugin", "allow", project.to_str().unwrap(), PROGRAM_ID, "--external"]);
+        assert!(ok, "{json}");
+    }
+    let old = gone.canonicalize().unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    let (ok, json) = mg_at(&home, &["plugin", "allow", "--prune"]);
+    assert!(ok, "{json}");
+    let rows = json["pruned"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{json}");
+    assert_eq!(rows[0]["project"], old.display().to_string());
+    assert_eq!(rows[0]["id"], PROGRAM_ID);
+    let (_, json) = mg_at(&home, &["plugin", "list", "--project", kept.to_str().unwrap()]);
+    assert_eq!(json["plugins"][0]["project"]["trust"], "allowed");
+    let (ok, json) = mg_at(&home, &["plugin", "allow", "--prune"]);
+    assert!(ok && json["pruned"].as_array().unwrap().is_empty(), "{json}");
+    assert!(!marker.exists());
+}
+
+/// A project's program: no broad answer allows it. Not `mg plugin allow` of
+/// all, not of its id, not `--yes`; a save in the project does not start it, and
+/// `mg verify --allow-project-plugins` does not either. Only `mg plugin allow
+/// PROJECT ID --external` answers, for that program alone.
+#[test]
+fn a_project_s_program_is_allowed_by_itself_alone() {
+    let (project, marker) = project_with_program("mg-program-project", None);
+    let home = mg_testkit::scratch_dir("mg-program-project-home");
+    let p = project.to_str().unwrap();
+    let programs = home.join("data/moonglow/external-programs.toml");
+    let save = |tag: &str| {
+        let (ok, saved) = mg_at(&home, &["set", p, "captain.utc", &format!("Tag={tag}")]);
+        assert!(ok, "{saved}");
+        saved["notes"].to_string()
+    };
+    assert!(!save("unasked").contains(PROGRAM_ID));
+    let (ok, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert!(ok, "{listed}");
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "not asked");
+    assert_eq!(listed["plugins"][0]["project"]["runs"], false);
+    assert_eq!(listed["plugins"][0]["program"]["allow_with"], Json::Null, "no pin for a project's");
+    // Every one of the project's: the program is said not answered, and no answer kept.
+    let (ok, all) = mg_at(&home, &["plugin", "allow", p]);
+    assert!(ok, "{all}");
+    assert_eq!(all["programs_not_answered"], json!([PROGRAM_ID]), "{all}");
+    assert_eq!(all["plugins"], json!([]));
+    assert!(!programs.exists());
+    assert!(!answers_in(&home).exists(), "no answer for scripts kept for a program");
+    // By its id, without --external: an error that says how.
+    for deny in [false, true] {
+        let mut args = vec!["plugin", "allow", p, PROGRAM_ID];
+        if deny {
+            args.push("--deny");
+        }
+        let said = refusal(&mg_in(&home).arg("--json").args(&args).output().unwrap());
+        assert!(said.contains("--external"), "{said}");
+    }
+    assert!(!programs.exists() && !answers_in(&home).exists());
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "not asked");
+    // A save in the project asks its plugins that look at saves; the program is not
+    // among those allowed: the save goes through, and the program is not started.
+    let (ok, set) = mg_at(&home, &["set", p, "captain.utc", "Tag=CAPTAIN"]);
+    assert!(ok, "{set}");
+    assert!(!marker.exists());
+    // --external: one id, and a program.
+    let ext = |extra: &[&str]| {
+        let mut args = vec!["--json", "plugin", "allow", p];
+        args.extend_from_slice(extra);
+        mg_in(&home).args(&args).output().unwrap()
+    };
+    assert!(refusal(&ext(&["--external"])).contains("one program at a time"));
+    assert!(refusal(&ext(&["--external", "nobody.else"])).contains("has no plugin nobody.else"));
+    assert!(
+        refusal(&mg_in(&home).args(["plugin", "allow", "--prune", "--external"]).output().unwrap())
+            .contains("--external")
+    );
+    assert!(!programs.exists());
+    // Answered: allowed (in its own file, never the project's or the scripts'),
+    // and listed as allowed; the project's files are untouched.
+    let out = ext(&["--external", PROGRAM_ID]);
+    let allowed: Json = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{allowed}");
+    assert_eq!(allowed["plugins"][0]["allow"], true);
+    assert_eq!(allowed["plugins"][0]["external"], true);
+    assert!(allowed["notes"].to_string().contains("with your rights"), "{allowed}");
+    assert!(programs.is_file());
+    assert!(!answers_in(&home).exists());
+    assert!(!project.join(".moonglow").exists(), "nothing written into the project");
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "allowed");
+    assert_eq!(listed["plugins"][0]["program"]["allowed"], true);
+    // A broad answer afterwards changes nothing about it (denying all leaves it).
+    mg_at(&home, &["plugin", "allow", p, "--deny"]);
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "allowed");
+    // The same files in another project: not allowed by that yes.
+    let (elsewhere, _) = project_with_program("mg-program-project-elsewhere", None);
+    copy_tree(&project.join("plugins/program"), &elsewhere.join("plugins/program"));
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", elsewhere.to_str().unwrap()]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "not asked", "{listed}");
+    // Changed since: asked again.
+    let tool = project.join("plugins/program/tool.py");
+    let code = std::fs::read_to_string(&tool).unwrap();
+    std::fs::write(&tool, format!("{code}# changed\n")).unwrap();
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "changed since allowed");
+    assert_eq!(listed["plugins"][0]["program"]["allowed"], false);
+    let notes = save("changed");
+    assert!(notes.contains(PROGRAM_ID) && notes.contains("changed since"), "{notes}");
+    // Denied: stays off.
+    let out = ext(&["--external", PROGRAM_ID, "--deny"]);
+    assert!(out.status.success(), "{out:?}");
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "denied");
+    assert!(!save("denied").contains(PROGRAM_ID));
+    // An answer file that does not read allows nothing, and is said.
+    std::fs::write(&programs, "not toml [").unwrap();
+    let (_, listed) = mg_at(&home, &["plugin", "list", "--project", p]);
+    assert_eq!(listed["plugins"][0]["project"]["trust"], "not asked");
+    assert!(listed["notes"].to_string().contains("not allowed until its answer reads"), "{listed}");
+    let notes = save("broken");
+    assert!(notes.contains(PROGRAM_ID) && notes.contains("not allowed until"), "{notes}");
+    assert!(!marker.exists(), "nothing here started the program");
+}
+
+/// `mg verify` of a project with a program: `--allow-project-plugins` runs every
+/// script and not the program, which is said; a program among `--plugins` needs
+/// its pin. (On the game's own data: skipped without one.)
+#[test]
+fn verify_does_not_run_a_program_a_flag_allows_broadly() {
+    let root = mg_testkit::corpus!();
+    let (project, marker) = project_with_program("mg-program-verify", None);
+    let home = mg_testkit::scratch_dir("mg-program-verify-home");
+    let args = ["--root", root.to_str().unwrap(), "verify", project.to_str().unwrap()];
+    let (_, all) = mg_at(&home, &[&args[..], &["--allow-project-plugins"]].concat());
+    let notes = all["notes"].to_string();
+    assert!(notes.contains("the project's plugin test.program 1 did not run"), "{notes}");
+    assert!(notes.contains("--allow-project-plugins never allows one"), "{notes}");
+    assert!(notes.contains("plugin allow PROJECT test.program --external"), "{notes}");
+    // Not by a script's answer either.
+    mg_at(&home, &["plugin", "allow", project.to_str().unwrap()]);
+    let (_, broad) = mg_at(&home, &[&args[..], &["--allow-project-plugins"]].concat());
+    assert!(broad["notes"].to_string().contains("did not run"), "{broad}");
+    // Named, and not pinned: an error, not a skipped plugin.
+    let (made, _) = program_plugin(&home, None);
+    let named = [&args[..], &["--plugins", made.to_str().unwrap()]].concat();
+    let out = mg_in(&home).arg("--json").args(&named).output().unwrap();
+    let said = refusal(&out);
+    assert!(said.contains("is an external program"), "{said}");
+    assert!(!marker.exists() && !home.join("marker").exists());
+}
+
+/// The help says what a program is, where it matters.
+#[test]
+fn the_help_warns_that_a_program_runs_with_your_rights() {
+    for cmd in [
+        &["plugin", "run", "--help"][..],
+        &["plugin", "test", "--help"],
+        &["plugin", "export", "--help"],
+        &["plugin", "allow", "--help"],
+        &["verify", "--help"],
+        &["set", "--help"],
+        &["apply", "--help"],
+        &["bake-walkmesh", "--help"],
+    ] {
+        let out = crate::mg_output(cmd);
+        let help = String::from_utf8_lossy(&out.stdout).replace('\n', " ");
+        let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(out.status.success(), "{cmd:?}");
+        assert!(help.contains("external"), "{cmd:?}: {help}");
+        assert!(help.contains("your rights"), "{cmd:?}: {help}");
+    }
+    // Nothing allows a program broadly: there is no --allow-all-external or such.
+    let out = crate::mg_output(&["plugin", "run", "--help"]);
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("--allow-external <ID=sha256:DIGEST>"), "{help}");
+    assert!(!help.contains("--allow-all"), "{help}");
+}
+
+#[test]
+fn a_failed_save_handler_cannot_take_back_a_refusal() {
+    let dir = tavern("mg-plugin-save-refuse-fail", "");
+    let plugin = dir.join("refuse");
+    refuser(&plugin);
+    std::fs::write(
+        plugin.join("main.luau"),
+        r#"local mg = require("@moonglow")
+mg.on("no", function(ctx)
+    ctx.event:refuse("Keep the old tag")
+    error("failed after refusing")
+end)"#,
+    )
+    .unwrap();
+    let original = std::fs::read(dir.join("tavern.are")).unwrap();
+    let out = crate::mg_alone()
+        .args([
+            "--json",
+            "set",
+            dir.to_str().unwrap(),
+            "tavern.are",
+            "Tag=INN",
+            "--plugins",
+            plugin.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success() && text.contains("Keep the old tag"), "{text}");
+    let out = crate::mg_alone()
+        .args([
+            "--json",
+            "plugin",
+            "run",
+            dir.to_str().unwrap(),
+            plugin.to_str().unwrap(),
+            "no",
+            "--event",
+            "--changed",
+            "tavern.are",
+        ])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("refused: tavern.are: Keep the old tag"), "{text}");
+    assert_eq!(std::fs::read(dir.join("tavern.are")).unwrap(), original);
 }

@@ -6,14 +6,17 @@
 //! and five controls. Two see-through cards a pair, read as `batch10`'s.
 //!
 //! - `see_through_fresh_table`, `_layout`, `_scene`, `_judge_words` run
-//!   with no game (the layout's focus height awhich is given).
+//!   with no game (the layout's focus height is given).
 //! - `see_through_fresh_moonglow` (by hand, the game and a GPU, no display
 //!   and no client) writes the module and its override, draws them by both
 //!   shader paths from the client's camera and puts the pictures, and those
 //!   that must fail, through the judge.
 //! - `see_through_fresh_judge` (by hand, after the client's run) reads the
 //!   client's pictures: `MG_SF_SHEET`, `MG_SF_LOG`, `MG_SF_PICTURES`
-//!   (separated as `PATH` is).
+//!   (separated as `PATH` is). For the fog comparison, make two copies of
+//!   the prepared user directory before running the client. In one copy
+//!   put the supplied `inc_fog.shd` into the override. Set `MG_SF_FOG` to
+//!   `on` (stock) or `off` (override) to check the corresponding verdict.
 //!
 //! The camera is the script's order itself ([`ORDER`]), given a second
 //! after entry, drawn with 45 degrees about the player's `HEIGHT` less 0.5
@@ -477,6 +480,11 @@ fn scene(change: Change) -> Scene_ {
             s.models.pop();
         }
     }
+    add_controls(&mut s, change);
+    s
+}
+
+fn add_controls(s: &mut Scene_, change: Change) {
     for i in PAIRS..PAIRS + 2 {
         let near = s.texture(&format!("mgf{i}n"), &alpha_card('R', 1.0));
         let far = s.texture(&format!("mgf{i}f"), &alpha_card('B', 1.0));
@@ -534,7 +542,6 @@ fn scene(change: Change) -> Scene_ {
             statics: true,
         });
     }
-    s
 }
 
 /// Pair `i`'s models (of the placeables, the nearer placed first).
@@ -1196,6 +1203,34 @@ fn settings() -> String {
     format!("{SETTINGS}\t\t[graphics.video.anti-aliasing]\n\t\t\tmode = 0\n")
 }
 
+/// Flat ground under the cards, clear of walls and trees.
+fn cobbles(name: &str, files: &[(String, Vec<u8>)]) -> Reading {
+    let light = Lighting { ambient: 0xA0A0A0, diffuse: 0x606060, main_light: 0, only_tile: None };
+    let mut r = Reading::new(name, "tcn01", light, &as_refs(files));
+    let tiles = r.are.root.list("Tile_List").unwrap();
+    let mut plain = tiles[0].clone();
+    for (label, v) in [("Tile_ID", TILE as i32), ("Tile_Orientation", 0), ("Tile_Height", 0)] {
+        plain.set(label, Value::Int(v));
+    }
+    for label in ["Tile_AnimLoop1", "Tile_AnimLoop2", "Tile_AnimLoop3"] {
+        plain.set(label, Value::Byte(0));
+    }
+    r.are.root.set("Tile_List", Value::List(vec![plain; (SIDE * SIDE) as usize]));
+    r.are.root.set("Width", Value::Int(SIDE));
+    r.are.root.set("Height", Value::Int(SIDE));
+    r
+}
+
+fn save_cards(r: &mut Reading, script: &str) {
+    let body = format!(
+        "{INVISIBLE}\n    {script}Log(\"MG_PLAYER \" + IntToString(GetAppearanceType(pc)));"
+    );
+    let enter = enter(&logged(&body), ORDER);
+    assert!(enter.contains("DelayCommand(1.0, AssignCommand(pc, SetCameraFacing(90.0, 16.0, 52.0"));
+    r.save(&enter, &settings());
+    std::fs::write(r.dir.join("mg_enter.nss"), enter).unwrap();
+}
+
 /// What is wrong with a settings text: the antialiasing's table, once, and
 /// its mode 0 the line after.
 fn settings_faults(text: &str) -> Option<String> {
@@ -1220,8 +1255,11 @@ fn see_through_fresh_settings() {
 }
 
 fn built(name: &str, change: Change) -> Reading {
+    placed(name, scene(change), change, |_| None)
+}
+
+fn placed(name: &str, s: Scene_, change: Change, field: impl Fn(&str) -> Option<Value>) -> Reading {
     let base = base_game();
-    let s = scene(change);
     let mut files = s.files;
     for m in &s.models {
         files.push((format!("{}.mdl", m.name), m.text.clone().into_bytes()));
@@ -1233,29 +1271,15 @@ fn built(name: &str, change: Change) -> Reading {
         s.models.iter().map(|m| (m.name.as_str(), u8::from(m.statics))).collect();
     let (rows, first) = placeables_with(&base, &list);
     files.push(("placeables.2da".into(), rows.into_bytes()));
-    let light = Lighting { ambient: 0xA0A0A0, diffuse: 0x606060, main_light: 0, only_tile: None };
-    let mut r = Reading::new(name, "tcn01", light, &as_refs(&files));
-    let tiles = r.are.root.list("Tile_List").unwrap();
-    let mut plain = tiles[0].clone();
-    for (label, v) in [("Tile_ID", TILE as i32), ("Tile_Orientation", 0), ("Tile_Height", 0)] {
-        plain.set(label, Value::Int(v));
-    }
-    for label in ["Tile_AnimLoop1", "Tile_AnimLoop2", "Tile_AnimLoop3"] {
-        plain.set(label, Value::Byte(0));
-    }
-    r.are.root.set("Tile_List", Value::List(vec![plain; (SIDE * SIDE) as usize]));
-    r.are.root.set("Width", Value::Int(SIDE));
-    r.are.root.set("Height", Value::Int(SIDE));
+    let mut r = cobbles(name, &files);
     for (n, m) in s.models.iter().enumerate() {
-        let fields = [("Static", Value::Byte(u8::from(m.statics)))];
+        let mut fields = vec![("Static", Value::Byte(u8::from(m.statics)))];
+        if let Some(value) = field(&m.name) {
+            fields.push(("TextureReplace", value));
+        }
         r.place(first + n as u32, [m.at[0], m.at[1], 0.0], 0.0, &fields);
     }
-    let body =
-        format!("{INVISIBLE}\n    Log(\"MG_PLAYER \" + IntToString(GetAppearanceType(pc)));");
-    let enter = enter(&logged(&body), ORDER);
-    assert!(enter.contains("DelayCommand(1.0, AssignCommand(pc, SetCameraFacing(90.0, 16.0, 52.0"));
-    r.save(&enter, &settings());
-    std::fs::write(r.dir.join("mg_enter.nss"), enter).unwrap();
+    save_cards(&mut r, "");
     r
 }
 
@@ -1437,8 +1461,15 @@ impl Proofs {
     }
 }
 
+/// Which column of the original table the client runs bore out. The
+/// first two rows put a static mesh by the mean of its own image, even
+/// when its bitmap names an MTR. Keep the predictions and judge intact.
+fn observed(test: u32) -> &'static str {
+    if matches!(test, 1 | 2) { "M1" } else { "R0" }
+}
+
 /// Moonglow's pictures of the scene by both shader paths, read by the
-/// judge: R0's column; and what must fail, failing. Writes the module, its
+/// judge against the client, with negative controls. Writes the module, its
 /// override, the sheet and the pictures to its scratch directory.
 #[test]
 #[ignore]
@@ -1449,6 +1480,13 @@ fn see_through_fresh_moonglow() {
     let gpu = &Gpu::headless().expect("a GPU");
     let label = |what: &str| format!("see_through_fresh{what}");
     let r = built(&label(""), Change::No);
+    // Fog is always on in the game, even at amount zero. The second
+    // run changes only this function in the scratch user directory.
+    let fog = r.game.resman.get_named("inc_fog", ResType::SHD).unwrap();
+    let fog = String::from_utf8_lossy(&fog);
+    let from = "return (fogEnabled == 0.0) ? 0.0 : (fDistance - fogStart) * fogInvEndMinusStart;";
+    assert_eq!(fog.matches(from).count(), 1);
+    std::fs::write(r.dir.join("inc_fog.shd"), fog.replace(from, "return 0.0;")).unwrap();
     let (row, height) = player_height(&r.game);
     let camera = camera(focus_of(height));
     let mut sheet = format!(
@@ -1481,14 +1519,15 @@ fn see_through_fresh_moonglow() {
             continue;
         }
         for (n, &test) in TESTS.iter().enumerate() {
-            let r0 = t[&test].iter().find(|l| l.rule == "R0").unwrap();
-            for (k, &(_, want)) in r0.cells.iter().enumerate() {
+            let rule = observed(test);
+            let expected = t[&test].iter().find(|l| l.rule == rule).unwrap();
+            for (k, &(_, want)) in expected.cells.iter().enumerate() {
                 let i = 4 * n + k;
                 if no_claim(p, i) {
                     eprintln!("{} pair {i}: no claim", PATHS[p]);
                 } else if j.pairs[i] != Ok(want) {
                     failed.push(format!(
-                        "{} pair {i} (test {test}): {:?}, R0 {want:?}",
+                        "{} pair {i} (test {test}): {:?}, {rule} {want:?}",
                         PATHS[p], j.pairs[i]
                     ));
                 }
@@ -1498,7 +1537,8 @@ fn see_through_fresh_moonglow() {
         eprintln!("{}, by the client's numbers: {}", PATHS[p], as_client.verdict());
         for (what, j) in [("by Moonglow's", &j), ("by the client's", &as_client)] {
             for (test, word) in &j.tests {
-                if !(p == 0 && *test == 11) && !word.starts_with("as R0") {
+                if !(p == 0 && *test == 11) && !word.starts_with(&format!("as {}", observed(*test)))
+                {
                     failed.push(format!("{} {what} numbers: {test} {word}", PATHS[p]));
                 }
             }
@@ -1510,7 +1550,8 @@ fn see_through_fresh_moonglow() {
         for i in (0..PAIRS + CONTROLS.len()).filter(|&i| !no_claim(p, i)) {
             let (read, n, _) = read_pair(Side::Moonglow, img, &camera, i);
             let want = if i < PAIRS {
-                t[&TESTS[i / 4]].iter().find(|l| l.rule == "R0").unwrap().cells[i % 4].1
+                let test = TESTS[i / 4];
+                t[&test].iter().find(|l| l.rule == observed(test)).unwrap().cells[i % 4].1
             } else {
                 CONTROLS[i - PAIRS].1
             };
@@ -1529,7 +1570,7 @@ fn see_through_fresh_moonglow() {
         }
     }
     let mut out = Proofs::default();
-    let passed = "VERDICT 1 as R0";
+    let passed = "VERDICT 1 as M1";
     // The camera: the right one passes, each other is refused, no pair read.
     let others = [
         ("the toolset's fitted (19 m, 50) at its 48 degrees", {
@@ -1630,11 +1671,13 @@ fn see_through_fresh_moonglow() {
     for (side, n) in
         [(Side::Client, 1), (Side::Client, 100), (Side::Client, 253), (Side::Moonglow, 100)]
     {
-        for (what, i, words) in
-            [("pair 0", 0, "void (pair 0: can't tell"), ("C3", PAIRS + 2, "control C3: can't tell")]
-        {
+        for (what, i, words) in [
+            ("pair 24", 24, "void (pair 24: can't tell"),
+            ("C3", PAIRS + 2, "control C3: can't tell"),
+        ] {
             let (_, was, _) = read_pair(side, img, &camera, i);
-            let mut left = n - was.min(n);
+            assert_eq!(was, 0, "{what} must start with no mixed pixels");
+            let mut left = n;
             let b = pair_box(&camera, i);
             // (Where both cards stand: `drawn` reads the rest.)
             let third = (b[2] - b[0]) / 3.0;
@@ -1680,11 +1723,24 @@ fn see_through_fresh_moonglow() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// The client's pictures (or the stand-ins', `MG_SF_SIDE=moonglow`), read
-/// with the sheet's camera. Fails where the run is void.
-/// Moonglow's pictures with the area's fog as the client has it (the rule's
-/// limits were set from pictures without it), for what row 11's overlaps
-/// come to: printed, nothing asserted but that the fog is drawn.
+/// Row 11. With fog, the mixed-color test misses both overlaps. Without
+/// fog, all four pairs tell the order. In both cases the other rows must
+/// still give their original readings.
+fn check_fog(j: &Judged, fog: bool) {
+    assert!(j.void.is_none(), "{}", j.said());
+    let t = table(TABLE);
+    for (row, &test) in TESTS.iter().enumerate() {
+        let line = t[&test].iter().find(|l| l.rule == observed(test)).unwrap();
+        for (k, &(_, want)) in line.cells.iter().enumerate() {
+            let i = 4 * row + k;
+            let expected = if fog && ROW_11.contains(&i) { Order::Near } else { want };
+            assert_eq!(j.pairs[i], Ok(expected), "fog {fog}, pair {i}: {}", j.said());
+        }
+    }
+}
+
+/// Moonglow's picture, with and without the area's fog, under both
+/// judges. Only the game's shader draws the green water control.
 #[test]
 #[ignore]
 fn see_through_fresh_fog() {
@@ -1710,6 +1766,9 @@ fn see_through_fresh_fog() {
             for side in [Side::Moonglow, Side::Client] {
                 let j = judge(side, &img, &camera);
                 eprintln!("== fog {fog}, the game's shaders {on}\n{}", j.said());
+                if on {
+                    check_fog(&j, fog);
+                }
             }
             img
         })
@@ -1717,6 +1776,8 @@ fn see_through_fresh_fog() {
     assert!((0..2).all(|p| pictures[0][p].data != pictures[1][p].data));
 }
 
+/// The client's pictures (or the stand-ins', `MG_SF_SIDE=moonglow`), read
+/// with the sheet's camera. Fails where the run is void.
 #[test]
 #[ignore]
 fn see_through_fresh_judge() {
@@ -1752,6 +1813,12 @@ fn see_through_fresh_judge() {
         panic!("VERDICT VOID: the pictures don't say the same");
     }
     eprintln!("{side:?}, the run's {}", all[0].verdict());
+    if let Ok(mode) = std::env::var("MG_SF_FOG") {
+        assert!(matches!(mode.as_str(), "on" | "off"));
+        for j in &all {
+            check_fog(j, mode == "on");
+        }
+    }
 }
 
 /// What the client's log must say: ready, the player's appearance, and
@@ -1787,3 +1854,9 @@ fn see_through_fresh_log() {
         assert!(e.contains(why), "{e}");
     }
 }
+
+#[path = "replaced_materials.rs"]
+mod replaced_materials;
+
+#[path = "material_means.rs"]
+mod material_means;

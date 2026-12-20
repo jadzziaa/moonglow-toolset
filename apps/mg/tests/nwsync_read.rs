@@ -253,6 +253,15 @@ fn a_module_s_haks_are_written_from_its_nwsync_content() {
     assert!(ok, "{j}");
     assert!(j["haks"].as_array().unwrap().iter().all(|h| h["written"] == false), "{j}");
 
+    // The cache and output can already be two names for the same file.
+    // A repeat must leave only the two haks and one talk table.
+    for (folder, count) in [("hak", 2), ("tlk", 1)] {
+        let files: Vec<_> = std::fs::read_dir(out.join(folder))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(files.len(), count, "{files:?}");
+    }
     let (ok, j) = crate::mg_json(&["--no-user-dir", "nwsync-cache-prune", f, "--cache", c]);
     assert!(ok, "{j}");
     assert_eq!(j["kept"][0], written.sha1.as_str());

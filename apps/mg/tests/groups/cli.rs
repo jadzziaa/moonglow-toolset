@@ -56,6 +56,8 @@ mod nwsync_upload;
 mod palette_groups;
 #[path = "../places.rs"]
 mod places;
+#[path = "../plugin_signals.rs"]
+mod plugin_signals;
 #[path = "../plugins.rs"]
 mod plugins;
 #[path = "../replace.rs"]

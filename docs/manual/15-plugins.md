@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Plugins
-description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
+description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong, and how to allow one external program. Covers the permissions for scripts and external programs.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
 ---
 
 # Plugins
@@ -18,7 +18,12 @@ that Moonglow does not have. A plugin can add:
 A plugin is a folder with a few text files. Anyone can write one
 ([Writing plugins](16-writing-plugins.md)).
 
-**Plugins are experimental.** The plugin API (version 0.15) may change in a
+Most plugins are scripts, and a script runs in a sandbox. Since API 0.17,
+a plugin can be an **external program** instead. A program has no
+sandbox. It runs with your rights, so Moonglow asks about each one by
+itself ([External programs](#external-programs)).
+
+**Plugins are experimental.** The plugin API (version 0.17) may change in a
 later release, as the people who write plugins try it.
 
 - A plugin written for an older version of the API runs. Each version
@@ -33,7 +38,11 @@ build with plugins, and what you miss.
 
 ## What a plugin can and cannot do
 
-The code of a plugin runs in a sandbox. A plugin can:
+Moonglow runs script plugins in a sandbox. The following permissions
+and limits apply to scripts. [External programs](#external-programs)
+have the same access to your computer as Moonglow.
+
+A script can do the following things.
 
 - read the open module and the game's data (2DA tables, the talk table,
   and the game's own resources);
@@ -105,11 +114,11 @@ that Edit › Undo takes back**. Moonglow applies all of them, or none of
 them if one does not apply. A check only reads. A check that tries to
 edit fails.
 
-Thus a plugin is safe for your computer, but not for your module. The
-command of an enabled plugin can change or delete anything in the module
-that you run it on. Undo takes it back, and nothing is on disk until you
-save. But install plugins only from people that you would trust with the
-module.
+Thus a script plugin is safe for your computer, but not for your module.
+The command of an enabled plugin can change or delete anything in the
+module that you run it on. Undo takes it back, and nothing is on disk
+until you save. But install plugins only from people that you would trust
+with the module.
 
 ## The Plugins tab
 
@@ -188,7 +197,9 @@ none of its code runs. The Plugins tab lists each plugin with:
 - its license;
 - the commands and checks that it adds.
 
-To enable a plugin, check its box. Moonglow remembers this. Some plugins
+To enable a plugin, check its box. Moonglow remembers this. For an
+external program, the box opens a question first, and the program stays
+off until you allow it ([External programs](#external-programs)). Some plugins
 come with tests of their own. Beside such a plugin, **Run Tests** runs
 these tests, and the log tells you the result of each
 ([Writing plugins](16-writing-plugins.md#a-plugins-own-tests)).
@@ -236,7 +247,8 @@ each, it shows what the plugin adds:
 For each plugin, choose **Allow** or **Don't Allow**.
 
 - **Allow All** allows each of the plugins as it is. It is there only when
-  Moonglow asks about more than one plugin.
+  Moonglow asks about more than one plugin. It never allows an external
+  program. Moonglow asks about each of those after this question.
 - **Decide Later** leaves all of them off now, and asks again at the next
   opening. If the plugin's own files change before then (for example, by a pull), Moonglow asks about that plugin earlier. It does not do this for
   other changes in the folder.
@@ -260,10 +272,11 @@ More rules:
   Moonglow keeps them in its own folder (`project-plugins.toml` beside the
   plugins folder). It keeps them by the place of the project on your disk,
   the plugin, and the digest of the plugin's files.
-  - A yes holds for those exact files, wherever they are. If you move or
-    copy the project to a different place on disk (another clone, a
-    worktree), Moonglow runs the plugins that you allowed, as they were,
-    without asking again.
+  - A yes to a script holds for those exact files, wherever they are. If
+    you move or copy the project to a different place on disk (another
+    clone, a worktree), Moonglow runs the scripts that you allowed, as
+    they were, without asking again. An external program is the
+    exception, because its answer includes its place.
   - A no holds only for that project.
   - The files of a project cannot answer for you. A checkout can come with
     answers of its own, for example a `[project_plugins]` section in a
@@ -279,11 +292,115 @@ More rules:
 - If a project's plugin has the same id as a plugin that you installed,
   the project's plugin runs in place of yours while the project is open,
   once you allow it.
-- An allowed project plugin runs as any plugin does. It is sandboxed, and
-  it asks before it reads or writes a file of yours.
+- An allowed project script runs as any script does. It is sandboxed, and
+  it asks before it reads or writes a file of yours. A project's external
+  program is not sandboxed, and what you answered for the scripts does not
+  cover it.
 
 A module that is kept in one file (`.mod`) has no project, and no plugins
 of its own.
+
+## External programs
+
+A plugin may be a program of its own (API 0.17) in place of a script. It
+can be written in Python or any other language, and it brings its own
+libraries. It adds commands, checks, things done by itself, and settings,
+as a script does, and the plugin's manifest names the program and its
+interpreter ([Writing plugins](16-writing-plugins.md#programs)).
+
+**A program is not sandboxed.** It runs as you, with your rights. It can
+read, change, and delete your files, use the network, and start other
+programs. Undo takes back only the changes that it hands to Moonglow, and
+nothing that the program does by itself. Only install a program from
+people whom you trust with your computer as well as your module.
+
+You know a program by the **External program** mark beside its name on
+the Plugins tab, by "(external program)" after its name in the lists of commands and
+checks and in the log, and by the note over the list.
+
+**Allowing a program.** Each program stays off until you allow it
+individually.
+
+- For an installed program, check its box on the Plugins tab to open
+  **Allow This Program?** Choose **Allow This Program** to turn it on.
+  **Don't Allow** leaves it off until you check its box again.
+  **Decide Later** leaves it off without recording an answer.
+- When you open a project, Moonglow asks about its scripts first, then
+  about each program separately. If you choose **Decide Later**,
+  Moonglow asks again the next time you open the project, or sooner if
+  the program changes.
+
+The question shows the program's name, version, and id, what the plugin
+says of itself, the commands, checks, and events that it adds, the file
+that it runs, the **interpreter** with its full path (and where the path
+leads, if it is a link), and the **location** of the plugin. If Moonglow
+cannot find the interpreter, it says so and **Allow This Program** is
+dimmed.
+
+**What your yes covers.** Moonglow checks three things before it
+accepts an earlier answer.
+
+- The plugin files, including the manifest and version. Moonglow
+  leaves out the `tests` folder, hidden files, and links.
+- The path where Moonglow found the interpreter and the path it leads
+  to if it is a link.
+- The folder of the installed plugin or the project.
+
+If anything on this list changes, Moonglow asks again. This can happen
+after a pull, an update, a change to `PATH`, or a move to another folder.
+Before each job, Moonglow reads your answer again. It copies the files
+it loaded and you approved to a private folder, runs them there, and
+removes that folder afterward. Changes to the plugin on disk take
+effect when Moonglow loads it again. A **no** holds for the place, whatever changes. If a program
+checks saves and its approval changed or cannot be read, `mg` reports
+the skipped check when you save. A skipped check does not block the
+command-line save.
+
+**What your yes does not cover.**
+
+- The interpreter's own files, its libraries, and whatever else the
+  program loads or reaches can change with no question.
+- What the program does with your rights. Moonglow does not watch it, and
+  cannot take it back.
+- The same files in another folder or another project, which are another
+  program to Moonglow.
+
+**What does not allow a program.**
+
+- A yes to a project's scripts, including **Allow All**.
+- An enabled plugin id, or the same files allowed somewhere else.
+- A script. No script can answer for a program.
+- The answers that a checkout brings in its own files. They allow nothing.
+- On the command line, `--yes` and `--allow-project-plugins`.
+  [From the command line](#from-the-command-line) tells what does.
+
+Moonglow saves your answers in `external-programs.toml`, beside
+`project-plugins.toml`, in its own data folder. If it cannot read an
+approval, Moonglow leaves the program off and tells you in the log.
+If it cannot save a **no**, the program stays off until you close
+Moonglow.
+
+**In Flatpak.** A program runs in the same Flatpak sandbox as
+Moonglow. It can use only interpreters, libraries and folders available
+in that sandbox. Installing an interpreter on the host may leave the
+program unavailable in Flatpak. Check the interpreter shown on the
+Plugins tab. You can use the AppImage to run a program with your
+system’s interpreter.
+
+**Time and stopping.** Commands and checks in the window can run until
+you press **Cancel**. A handler that runs during a save or a paste has
+5 seconds by default. You can change **Time within a save or a paste**
+on the Plugins tab. One handler gets that time for all the resources
+it checks together.
+
+A program must answer, send nothing more, and exit successfully within
+10 seconds of its answer. If it fails, Moonglow discards any edits the
+program proposed through the API. A refusal the program already gave
+still stops the save. The log shows errors from the program.
+
+When a job stops, Moonglow tries to stop its child processes too. A
+program can leave another process running. Turning a program off prevents
+future jobs. Use **Cancel** to stop a job already running.
 
 ## Settings
 
@@ -511,10 +628,9 @@ Moonglow leaves out the entries past a limit, but it always tells you.
 The bar tells you how many are drawn (**250 of 300 models**). The bar and
 the log tell you how many are left out, and by which limit (**50 of 300
 left out: a layer has at most 250 entries**). A hidden layer still counts.
-While you turn a view, the limits keep each picture within the time of
-one frame at 144 frames per second. This was measured on one machine (a Radeon RX 9070
-XT). There, the cost came from the entries, the work of the processor for
-each model drawn, not from the triangles.
+A dense layer can still slow the view. If turning the view is slow,
+hide a layer to see how much time it costs. Try showing fewer
+copies of the model or using a simpler one.
 
 ## Checks
 
@@ -577,9 +693,11 @@ players are kept by.
   you see.
 - A plugin can fail, or take longer than it may. The limit is 5 seconds,
   or what **Time within a save or a paste** on the Plugins tab sets. Then
-  the plugin is a warning in that window ("could not check the save"),
-  never a refusal. Thus a broken plugin never keeps you from saving.
-  Disable such a plugin on the Plugins tab.
+  the window warns that the plugin could not check the save. It also
+  warns if the program had permission and Moonglow can no longer confirm
+  it. If a handler already refused the save, the refusal still stands
+  and any fix from the failed job is discarded. You can disable a
+  broken plugin on the Plugins tab.
 - After a save, a plugin may read what was written, for example to copy
   it to a place that you chose.
 
@@ -644,8 +762,10 @@ mg verify mymodule.mod --plugins plugins/tag-conventions --fix example.tag-conve
 mg verify myproject --allow-project-plugins
 mg plugin list --project myproject
 mg plugin allow myproject example.builder-tags
+mg plugin allow myproject example.program-tags --external
 mg plugin run myproject myproject/plugins/builder-tags prefix-tags --select guard.utc --setting code=ab
 mg plugin test plugins/tag-conventions
+mg plugin test plugins/program-tags --allow-external example.program-tags=sha256:DIGEST
 mg plugin export mymodule.mod plugins/creature-sheet creatures-csv creatures.csv
 mg plugin import mymodule.mod plugins/creature-sheet creatures-csv creatures.csv
 mg plugin wizard mymodule.mod plugins/store-wizard new-store --answers store.json --answer kind=Smith
@@ -656,10 +776,36 @@ mg plugin remove example.tag-conventions plugins
 `mg` has no list of enabled plugins. It runs the plugin that you name. It
 also runs the project's own plugins as you allowed them in Moonglow.
 `mg verify` tells you each plugin that did not run, and why.
-`--allow-project-plugins` runs every one of the project's plugins. It is
-for a build pipeline, where nobody is asked.
+`--allow-project-plugins` runs every one of the project's script plugins.
+It is for a build pipeline, where nobody is asked. It never runs an
+external program.
 `mg plugin list --project` lists the project's plugins with what you
 answered and with their settings.
+
+`mg` runs an external program in two ways only, and each answers for one
+program.
+
+- `--allow-external ID=sha256:DIGEST` allows one program for one run. It
+  goes with `mg plugin run`, `mg plugin test`, `mg verify`, `mg set`,
+  `mg apply`, and `mg bake-walkmesh`, and it is for a program in a folder
+  that the command line names. `mg plugin list FOLDER` prints the line.
+  Moonglow checks the id and the digest of the plugin's files, and nothing
+  else. The pin keeps nothing, reads none of your answers in the window,
+  and does not fix the interpreter. `mg` runs the one that the `PATH` gives
+  at that run and says which on standard error. Give the option once for
+  each program. If one pin is wrong, no program is allowed. A program that
+  the command line names and that no pin allows is an error. `mg` does not
+  skip it.
+- `mg plugin allow PROJECT ID --external` answers for one program of a
+  project, and `--deny` answers no. It keeps the answer in the file that the
+  window uses, for the program's files, its interpreter, and the project's
+  place, so the window and `mg` share it. Without `--external`, `mg
+  plugin allow` never answers for a program, even when no ids are named.
+
+A Ctrl+C or a TERM signal that `mg` gets while a program runs stops the
+program and what it started. `mg` then ends with a failure and applies and
+saves nothing more. `mg plugin check`, `mg plugin pack`, and
+`mg plugin install` read a program's files and never start it.
 
 The command line and the editor share your plugin settings in
 `plugin-settings.json`. Both read the team's settings in `moonglow.toml`
@@ -707,7 +853,14 @@ A panel is only in the window.
 ## When something goes wrong
 
 - **A plugin's command fails.** The log has the error, with the line of
-  the script. Nothing was changed.
+  the script. Nothing was changed. For an external program, the error has
+  the last line that the program wrote to its standard error, and what the
+  program did by itself stays.
+- **An external program does not run.** Moonglow starts it only if it is
+  allowed as it is now. The Plugins tab says "Not allowed yet" or that its
+  files or its interpreter changed, and the log says "its program was not
+  started". Check its box to be asked again. If the interpreter is not
+  found, install it, start Moonglow again, and check the box.
 - **A plugin is not listed.** The folder of the plugin needs `plugin.cfg`
   directly in it, not in a folder deeper. Then press **Reload**.
 - **An archive is not installed.** The log and the Plugins tab tell you

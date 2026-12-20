@@ -308,6 +308,10 @@ pub(crate) fn repo() -> PathBuf {
 /// ([`client_script`]).
 #[allow(dead_code)]
 pub(crate) fn client_lock() -> std::sync::MutexGuard<'static, ()> {
+    assert!(
+        std::env::var_os("MG_CLIENT_PICTURES").is_none(),
+        "this test needs a live client and cannot use MG_CLIENT_PICTURES"
+    );
     static ONE_CLIENT: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let only = ONE_CLIENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     mg_testkit::display::hold();
@@ -363,19 +367,75 @@ pub(crate) fn client_script() -> Command {
 /// drawn again (after a change to the renderer) beside the client's
 /// picture without the client or the off-screen display.
 pub(crate) fn client_screenshot(dir: &Path, module: &str) -> Option<Rgba> {
+    client_still(dir, module, "client")
+}
+
+const CLIENT_LOG: &str = "user/logs/nwclientLog1.txt";
+
+/// Keep a scene the client failed to load distinct from a recording
+/// missing one of its files. Only the former can answer "no picture".
+pub(crate) fn replay_still(from: &Path, dir: &Path, name: &str) -> Option<Rgba> {
+    let kept = format!("{name}.log");
+    let mut log = from.join(&kept);
+    // An older single picture has only the game's log. With a later
+    // sequence in the same folder that log belongs to the sequence.
+    if name == "client"
+        && !log.try_exists().unwrap()
+        && !from.join("client.frames").try_exists().unwrap()
+        && !from.join("client_0.png").try_exists().unwrap()
+    {
+        log = from.join(CLIENT_LOG);
+    }
+    let text = std::fs::read_to_string(&log)
+        .unwrap_or_else(|e| panic!("cannot replay {}: {e}", log.display()));
+    let picture = format!("{name}.png");
+    let path = from.join(&picture);
+    if !text.contains("MG_READY") {
+        assert!(!path.try_exists().unwrap(), "no ready signal for {}", path.display());
+        eprintln!("the client did not reach the scene in {}", log.display());
+        return None;
+    }
+    let shot = read_png(&path);
+    std::fs::create_dir_all(dir.join("user/logs")).unwrap();
+    std::fs::write(dir.join(CLIENT_LOG), &text).unwrap();
+    std::fs::write(dir.join(kept), text).unwrap();
+    std::fs::copy(&path, dir.join(picture)).unwrap();
+    eprintln!("the client's picture from {}", path.display());
+    Some(shot)
+}
+
+/// A retry must not leave the previous attempt looking successful.
+/// A timed sequence keeps the earlier still, which has its own log.
+pub(crate) fn begin_capture(dir: &Path, still: Option<&str>) {
+    remove_if_present(&dir.join(CLIENT_LOG));
+    if let Some(name) = still {
+        remove_if_present(&dir.join(format!("{name}.png")));
+        remove_if_present(&dir.join(format!("{name}.log")));
+    } else {
+        // Only a complete sequence has its times written.
+        remove_if_present(&dir.join("client.frames"));
+    }
+}
+
+pub(crate) fn remove_if_present(file: &Path) {
+    if let Err(e) = std::fs::remove_file(file)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        panic!("cannot remove {}: {e}", file.display());
+    }
+}
+
+/// Keep each picture's log alongside it. A later launch for another
+/// view or a timed sequence replaces the game's log.
+pub(crate) fn client_still(dir: &Path, module: &str, name: &str) -> Option<Rgba> {
     if let Some(earlier) = std::env::var_os("MG_CLIENT_PICTURES") {
         let from = Path::new(&earlier).join(dir.file_name()?);
-        let log = "user/logs/nwclientLog1.txt";
-        std::fs::create_dir_all(dir.join("user/logs")).ok()?;
-        std::fs::copy(from.join(log), dir.join(log)).ok()?;
-        std::fs::copy(from.join("client.png"), dir.join("client.png")).ok()?;
-        eprintln!("the client's picture of {}", from.display());
-        return Some(read_png(&dir.join("client.png")));
+        return replay_still(&from, dir, name);
     }
     let _only = client_lock();
     // In single player the game's server logs to the client's log.
-    let log = dir.join("user/logs/nwclientLog1.txt");
-    let _ = std::fs::remove_file(&log);
+    let log = dir.join(CLIENT_LOG);
+    begin_capture(dir, Some(name));
     let mut child = client_script()
         .arg(dir)
         .args(["+TestNewModule", module])
@@ -398,7 +458,7 @@ pub(crate) fn client_screenshot(dir: &Path, module: &str) -> Option<Rgba> {
         std::thread::sleep(Duration::from_millis(500));
     }
     std::thread::sleep(Duration::from_secs(3));
-    let shot = dir.join("client.png");
+    let shot = dir.join(format!("{name}.png"));
     let ok = ready
         && Command::new("python3")
             .arg(repo().join("tools/aurora/xdrive.py"))
@@ -407,6 +467,9 @@ pub(crate) fn client_screenshot(dir: &Path, module: &str) -> Option<Rgba> {
             .status()
             .is_ok_and(|s| s.success());
     stop_client(&mut child);
+    if ok {
+        std::fs::copy(&log, dir.join(format!("{name}.log"))).unwrap();
+    }
     ok.then(|| read_png(&shot))
 }
 
@@ -424,6 +487,9 @@ pub(crate) fn client_capture(dir: &Path, module: &str, name: &str) -> Option<Rgb
         return Some(read_png(&p));
     }
     let shot = client_screenshot(dir, module)?;
+    if std::env::var_os("MG_CLIENT_PICTURES").is_some() {
+        return Some(shot);
+    }
     let base = std::env::var_os("MOONGLOW_ORACLE").map(PathBuf::from).or_else(|| {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/moonglow-oracle"))
     });
@@ -461,9 +527,27 @@ pub(crate) fn client_screenshots_with(
     gap: Duration,
     env: &[(&str, &str)],
 ) -> Option<Vec<(f64, Rgba)>> {
+    client_series(dir, module, shots, gap, env, shots, |_, _| true)
+}
+
+/// A live recording can reject repeats, up to a fixed number of
+/// attempts. Replay uses the frames as recorded, even for old runs.
+pub(crate) fn client_series(
+    dir: &Path,
+    module: &str,
+    shots: usize,
+    gap: Duration,
+    env: &[(&str, &str)],
+    attempts: usize,
+    keep: impl Fn(&[(f64, Rgba)], &Rgba) -> bool,
+) -> Option<Vec<(f64, Rgba)>> {
+    if let Some(earlier) = std::env::var_os("MG_CLIENT_PICTURES") {
+        let from = Path::new(&earlier).join(dir.file_name()?);
+        return Some(replay_frames(&from, dir, shots));
+    }
     let _only = client_lock();
-    let log = dir.join("user/logs/nwclientLog1.txt");
-    let _ = std::fs::remove_file(&log);
+    let log = dir.join(CLIENT_LOG);
+    begin_capture(dir, None);
     let mut child = client_script()
         .arg(dir)
         .args(["+TestNewModule", module])
@@ -488,11 +572,12 @@ pub(crate) fn client_screenshots_with(
     std::thread::sleep(Duration::from_secs(3));
     let mut out = Vec::new();
     let mut first = None;
-    for i in 0..shots {
-        if !ready {
+    for attempt in 0..attempts {
+        let i = out.len();
+        if !ready || i == shots {
             break;
         }
-        if i > 0 {
+        if attempt > 0 {
             std::thread::sleep(gap);
         }
         let shot = dir.join(format!("client_{i}.png"));
@@ -509,10 +594,55 @@ pub(crate) fn client_screenshots_with(
         }
         let at = before + (after - before) / 2;
         let first = *first.get_or_insert(at);
-        out.push(((at - first).as_secs_f64(), read_png(&shot)));
+        let frame = read_png(&shot);
+        if keep(&out, &frame) {
+            out.push(((at - first).as_secs_f64(), frame));
+        } else {
+            eprintln!("repeated picture at {:.3} s", (at - first).as_secs_f64());
+        }
     }
     stop_client(&mut child);
-    (out.len() == shots).then_some(out)
+    if out.len() != shots {
+        return None;
+    }
+    // The gap is only the wait between screenshots. The readback itself
+    // takes time too. Keep the actual midpoint of each exposure.
+    let times: String = out.iter().map(|(t, _)| format!("{t}\n")).collect();
+    std::fs::write(dir.join("client.frames"), times).unwrap();
+    Some(out)
+}
+
+/// Restore exactly the frames and times that the live comparison saw.
+/// A missing or incomplete sequence cannot stand in for a shorter one.
+pub(crate) fn replay_frames(from: &Path, dir: &Path, shots: usize) -> Vec<(f64, Rgba)> {
+    let times = from.join("client.frames");
+    let saved = std::fs::read_to_string(&times)
+        .unwrap_or_else(|e| panic!("cannot replay {}: {e}", times.display()));
+    let elapsed: Vec<f64> = saved.lines().map(|s| s.parse().expect("frame time")).collect();
+    assert_eq!(elapsed.len(), shots, "wrong number of frames in {}", times.display());
+    assert!(
+        elapsed.first() == Some(&0.0)
+            && elapsed.windows(2).all(|p| p[1].is_finite() && p[0] < p[1]),
+        "bad frame times in {}",
+        times.display()
+    );
+    let log = from.join(CLIENT_LOG);
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("MG_READY"), "no ready signal in {}", log.display());
+    std::fs::create_dir_all(dir.join("user/logs")).unwrap();
+    std::fs::write(dir.join(CLIENT_LOG), text).unwrap();
+    let frames = elapsed
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let name = format!("client_{i}.png");
+            std::fs::copy(from.join(&name), dir.join(&name)).unwrap();
+            (t, read_png(&dir.join(name)))
+        })
+        .collect();
+    std::fs::write(dir.join("client.frames"), saved).unwrap();
+    eprintln!("replayed {shots} frames from {}", from.display());
+    frames
 }
 
 #[allow(dead_code)]

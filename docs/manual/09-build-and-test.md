@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:47:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:29:40Z }
 ---
 
 # Build, verify and test
@@ -627,14 +627,18 @@ the game:
   into their server's own folder, as hard links to the cache's files.
   These files stay while the server runs, whatever a cleanup of the
   cache does. Where the system has no hard links, the haks are links or
-  copies. With `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, Moonglow
-  never replaces a file of your own there (a file that is not a link
-  that Moonglow made). The module goes into your `modules` folder as
-  `NAME.moonglow.mod`, never over your own `NAME.mod`. If the manifest's file would replace such a file,
-  the run stops, and it says so. Moonglow never writes into your own
-  `hak` folder, or into the game's NWSync storage. The server's folder
-  has your `development` folder as a link, as `test-user` has it. Thus
-  your work in progress there is the server's too.
+  copies. The server's folder has a link to your `development` folder,
+  as `test-user` does. Moonglow never writes into the game's NWSync
+  storage.
+- **If you serve from your own NWN folder.** With
+  `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, the module goes into
+  your `modules` folder as `NAME.moonglow.mod`. Your own `NAME.mod` stays
+  in place. Moonglow makes symbolic links in your `hak` and `tlk`
+  folders where it can. Otherwise it copies the files. A later run
+  can update a link. It reuses a regular file with the same bytes.
+  If it needs different bytes, it stops and names the file. This
+  protects your files even when they look like copies from an earlier
+  run. To keep both versions, leave out `--dir` and `--real-user-dir`.
 
 **What Test Module does with your user folder.** Test Module (and Test
 From Here) starts the game with a user folder of Moonglow's: `test-user`
@@ -730,6 +734,10 @@ work is still running. You can use them again when the work is done or
 canceled.
 
 ## Verify Module
+
+Verify needs the game data, even for a plugin's checks. If the game
+couldn't be loaded, Verify opens the Log to explain. Check the game folder
+in **Tools › Options › Folders**.
 
 **Build › Verify Module** (or **Verify** at the right end of the Top
 Bar) writes to the log what is missing and what is wrong with the
@@ -1159,13 +1167,15 @@ give), as it joins Test Module's own
 character list. If no server answers in time, the log says so, and
 Moonglow starts no game. A server in WSL answers at `127.0.0.1` only if
 WSL passes UDP through to Windows (its mirrored networking mode).
-Otherwise, give the address that WSL's own network has. (Moonglow cannot
-read that server's log, so it asks the server, as the game does. A
-server that Moonglow starts itself, the local server or `mg serve`, is
-ready only when its log says that the module is loaded, because a game
-that joins before then can quit.)
+Otherwise, give the address that WSL's own network has.
 
-`mg serve` runs a module in the game's headless server from a terminal.
+A server started by a command of your own can answer before a module
+loads. Moonglow cannot read that server's log. When Moonglow starts
+the server itself, it checks that the module loaded. On Linux it reads
+the server's console. On Windows it reads the new log and asks the
+server for the name of the running module.
+
+`mg serve` runs a module in the game's dedicated server from a terminal.
 `mg test` runs a module's test scripts there, and reports what they
 assert. See [Command-line tools](11-command-line.md).
 

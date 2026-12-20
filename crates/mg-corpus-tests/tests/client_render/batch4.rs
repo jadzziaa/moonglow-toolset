@@ -24,12 +24,8 @@ pub(super) fn probe_model(name: &str, nodes: &[String]) -> String {
     )
 }
 
-/// [`Reading::shoot`] from the camera `(facing, distance, pitch)` (given a
-/// second after entry, which the client takes), with Moonglow's area view
-/// beside it from about the camera the client shows for it (as
-/// [`TURNED_DISTANCE`] and [`TURNED_PITCH`] were fitted for (f, 12, 45):
-/// 0.92 of the distance, a degree less pitch; not fitted for these):
-/// `moonglow.png`, `moonglow_on.png`.
+/// [`Reading::shoot`] from the delayed scripted camera, with both paths
+/// of the area view beside it in `moonglow.png` and `moonglow_on.png`.
 pub(super) fn shoot_close(
     r: Reading,
     body: &str,
@@ -59,9 +55,29 @@ pub(super) fn shoot_close_beside_at(
     r: Reading,
     body: &str,
     settings: &str,
-    (facing, distance, pitch): (f32, f32, f32),
+    camera: (f32, f32, f32),
     view: &dyn Fn(&mut mg_area::View, Vec3),
 ) -> (PathBuf, Rgba, Option<(Rgba, Rgba)>) {
+    shoot_with_limit(r, body, settings, camera, None, view)
+}
+
+/// Give the script and the comparison the same maximum distance when
+/// a scene sets its own camera limits.
+pub(super) fn shoot_with_limit(
+    r: Reading,
+    body: &str,
+    settings: &str,
+    (facing, distance, pitch): (f32, f32, f32),
+    limit: Option<f32>,
+    view: &dyn Fn(&mut mg_area::View, Vec3),
+) -> (PathBuf, Rgba, Option<(Rgba, Rgba)>) {
+    let extended;
+    let body = if let Some(limit) = limit {
+        extended = format!("{body}\n    SetCameraLimits(pc, 1.0, 89.0, 1.0, {limit:.1});");
+        &extended
+    } else {
+        body
+    };
     let (are, git) = (r.are.clone(), r.git.clone());
     let dir = r.dir.clone();
     let game = GameData::open(&GameInstall::new(
@@ -80,7 +96,10 @@ pub(super) fn shoot_close_beside_at(
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let pc = player_stood(&dir, &game, &model, glam::Vec2::new(20.0, 20.0));
-    let camera = close_camera(pc, (facing, distance, pitch));
+    let camera = match limit {
+        Some(max) => scripted_camera_with_limit(pc, (facing, distance, pitch), max),
+        None => close_camera(pc, (facing, distance, pitch)),
+    };
     let mut v = mg_area::View { fog: false, ..mg_area::View::of(&model) };
     view(&mut v, pc);
     let mut scene = area_scene.scene(&model, &v);
@@ -104,14 +123,9 @@ pub(super) fn shoot_close_beside_at(
     (dir, client, Some(pictures))
 }
 
-/// Moonglow's camera for the client's `(facing, distance, pitch)` given a
-/// second after entry over the player standing at `pc` ([`shoot_close`]),
-/// as fitted before the client's was read: 0.92 of the distance, a degree
-/// less pitch, at `FITTED_48_FOV`. The client draws such a camera exactly
-/// (item 5, `camera_refs.rs`); the tests here keep the fit until they are
-/// judged again.
-pub(super) fn close_camera(pc: Vec3, (facing, distance, pitch): (f32, f32, f32)) -> Camera {
-    camera_facing(pc, facing, FIT_FOV, FIT_FOCUS, distance * 0.92, pitch - 1.0)
+/// The camera for [`shoot_close`] over the player standing at `pc`.
+pub(super) fn close_camera(pc: Vec3, view: (f32, f32, f32)) -> Camera {
+    scripted_camera(pc, view)
 }
 
 /// An emitter of [`probe_model`] `model` at (x, y, z): 12 cm white squares
@@ -1116,12 +1130,36 @@ fn reading_static_placeable_default_animation() {
     print_log(&dir);
 }
 
+/// The display can give the same picture several times, even while
+/// the client keeps presenting frames. Compare the strip containing
+/// the moving compass, well below both light samples.
+fn new_picture(earlier: &[(f64, Rgba)], picture: &Rgba) -> bool {
+    fn strip(img: &Rgba) -> &[u8] {
+        let row = img.height as usize * 4 / 5;
+        &img.data[row * img.width as usize * 4..]
+    }
+    earlier.iter().all(|(_, old)| strip(old) != strip(picture))
+}
+
+#[test]
+fn a_light_reading_does_not_choose_the_frame() {
+    let mut img = Rgba { width: 1, height: 10, data: vec![0; 40] };
+    let mut kept = vec![(0.0, img.clone())];
+    img.data[4 * 4] = 255;
+    assert!(!new_picture(&kept, &img));
+    img.data[8 * 4] = 1;
+    assert!(new_picture(&kept, &img));
+    kept.push((0.5, img.clone()));
+    img.data[8 * 4] = 0;
+    assert!(!new_picture(&kept, &img));
+}
+
 /// Whether a Custom Light's flicker plays in the client (the flicker
 /// of `mg_module::lights`, the model and the placeables.2da rows it
 /// makes): a dark tic01 room, the light of a Torch flicker, red 255 0 0,
 /// radius 4, its generated binary model, placed twice 5 m apart, west a
 /// static instance (its row `Static` 1) and east a dynamic one (its row
-/// `Static` 0, as the light's own row is). Eight pictures 0.4 s apart
+/// `Static` 0, as the light's own row is). Eight distinct pictures, at least 0.4 s apart
 /// (the torch's cycle is 1.5 s): the floor's red under each.
 ///
 /// Seen (2026-11-25, 89.8193.37; the floor's red, 0 to 255, in the two
@@ -1155,12 +1193,21 @@ fn reading_custom_light_flicker() {
     let mut r = Reading::new("custom_light_flicker", "tic01", light, &overrides);
     r.place(first, [17.5, 23.0, 0.0], 0.0, &[("Static", Value::Byte(1))]);
     r.place(first + 1, [22.5, 23.0, 0.0], 0.0, &[("Static", Value::Byte(0))]);
-    let (dir, _) = r.shoot_beside(INVISIBLE, SETTINGS, &|v| {
+    let settings = format!("{}{}", SETTINGS, super::dangly::frames(120));
+    let (dir, _) = r.shoot_beside(INVISIBLE, &settings, &|v| {
         v.animate = true;
         v.time = 0.0;
     });
-    let shots = common::client_screenshots(&dir, "MgScene", 8, Duration::from_millis(400))
-        .expect("the client's pictures");
+    let shots = common::client_series(
+        &dir,
+        "MgScene",
+        8,
+        Duration::from_millis(400),
+        &[("vblank_mode", "0")],
+        40,
+        new_picture,
+    )
+    .expect("eight distinct pictures of the client within 40 tries");
     let (mut west, mut east) = (Vec::new(), Vec::new());
     for (i, (t, img)) in shots.iter().enumerate() {
         let w = mean(img, [0.37, 0.43, 0.43, 0.48]);

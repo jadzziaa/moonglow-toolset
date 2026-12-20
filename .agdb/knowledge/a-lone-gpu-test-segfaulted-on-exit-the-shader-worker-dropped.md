@@ -1,11 +1,11 @@
 ---
 type: Gotcha
 title: "A lone GPU test segfaulted on exit: GPU threads dropped their device as the process ended (debug builds, validation layer)"
-description: "Why lone GPU tests crashed after passing in debug builds, why the shader worker and the lit check now join their threads on drop, and why the texture and picture readers do not"
+description: "Why lone GPU tests crashed after passing in debug builds, why the shader worker and the lit check now join their threads on drop, and how the texture, picture and gallery workers finish"
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-22T10:55:45Z }
-touches: ["crates/mg-render/src/game.rs:WorkerLink", "crates/mg-render/src/game.rs:Worker::run", "crates/mg-ui/src/renderer_check.rs:LitCheck"]
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T05:55:18Z }
+touches: ["crates/mg-render/src/game.rs:WorkerLink", "crates/mg-render/src/game.rs:Worker::run", "crates/mg-ui/src/renderer_check.rs:LitCheck", "crates/mg-ui/src/jobs.rs:Retired", "crates/mg-ui/src/model_view.rs:PictureReader", "crates/mg-render/src/renderer.rs:TextureReader"]
 asks:
   - "Why does a test binary segfault after the test passes, at exit?"
   - Can Moonglow crash on quit because of a GPU thread?
@@ -21,6 +21,6 @@ What is shown (M5 S1 and its review, 2026-11-22): a crash at process exit in deb
 
 Can Moonglow crash on quit because of a GPU thread? In a debug build with the layer, it could; both of those threads are now joined at drop. `WorkerLink`'s Drop sets a stop flag, drops the job sender and done receiver, and joins (the worker finishes the program it is making, takes no queued job, and leaves the `guard::hold_programs` test loop when told). `LitCheck` keeps its JoinHandle and joins at drop (one `probe_lit` at most, at quit). After: 0 in 20 for each lone test.
 
-Not joined, by the owner's ruling (filed in docs/deferred.md): the texture readers ("moonglow textures", `mg_render::renderer`) and the picture readers ("moonglow pictures", `model_view`) hold `Gpu` clones and end detached the same way, but are replaced mid-session (the texture reader whenever the game data changes), where a join would hold the window. Picture readers: 0 crashes in 10.
+Rechecked December 19. Both `TextureReader` and `PictureReader` already stop their queues and join in Drop. The gallery's "moonglow let go" thread used to have a static sender with no join handle. `Thumbnails` now owns one lazy `jobs::Retired` across edits and reloads. Closing the sender drains the queue before joining at shutdown. Dropping every model on the window thread or joining on every resource change would stall a frame. The queue test verifies all 64 drops on one worker before shutdown returns. Both original tests also passed 12 runs each in separate debug processes on Linux with RADV. No crash had been reproduced on the gallery thread itself.
 
 Test: `game::tests::the_shader_worker_has_let_the_gpu_go_when_its_renderer_goes` drops the renderer's shaders on a helper thread and waits 5 s with `recv_timeout`, then checks the waker Arc's count is 1. It needs the 100 ms pause before the drop, or a just-started worker ends within the drop by itself and the test passes with the join removed; with the stop check removed from the hold loop it fails in about 5 s.

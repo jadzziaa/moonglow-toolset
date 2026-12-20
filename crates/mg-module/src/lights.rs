@@ -420,7 +420,9 @@ pub fn plan(
     // read: a light numbered after its rows, in a table made from it, was
     // not the table the game had.)
     let top = crate::bake::placeables_layer(rm).ok_or("the game data has no placeables.2da")?;
-    let layers = rm.layers();
+    // A listed hak below the first table cannot supply a light. Even
+    // a refusal depends on the presence and position of the lower hak.
+    let layers = rm.listed_layers();
     let label = format!("hak:{}", hak.name.to_lowercase());
     let at = layers.iter().position(|l| l.label.eq_ignore_ascii_case(&label));
     let read_over = match at {
@@ -442,7 +444,7 @@ pub fn plan(
             hak.name
         ));
     }
-    let data = layers[top].container.read(&key).map_err(|e| format!("placeables.2da: {e}"))?;
+    let data = rm.get_in(top, &key).map_err(|e| format!("placeables.2da: {e}"))?;
     let mut table = TwoDa::parse(&data, codepage).map_err(|e| format!("placeables.2da: {e}"))?;
     // (The row of these settings by their name, or by the name they had
     // before their hundredths were rounded: a light placed then is the
@@ -459,7 +461,7 @@ pub fn plan(
     // has this light's label.)
     let earlier = spec.name_before_rounding();
     let this_light = |row: usize| match at
-        .and_then(|i| layers[i].container.read(&ResKey::new(earlier, ResType::MDL)).ok())
+        .and_then(|i| rm.get_in(i, &ResKey::new(earlier, ResType::MDL)).ok())
     {
         Some(model) => model_has(&model, &spec),
         None => table.get(row, "Label").is_some_and(|l| l == spec.label()),
@@ -469,10 +471,8 @@ pub fn plan(
     let model = found.map_or(spec.model_name(), |(_, name)| name);
     let had = found.map(|(r, _)| r);
     let model_text = model.to_string();
-    let has_model = match at {
-        Some(i) => layers[i].container.contains(&ResKey::new(model, ResType::MDL)),
-        None => false,
-    };
+    let in_hak = |l: &mg_resman::Layer| l.label.eq_ignore_ascii_case(&label);
+    let has_model = rm.find_where(&ResKey::new(model, ResType::MDL), in_hak).is_some();
     if let Some(row) = had.filter(|_| has_model) {
         return Ok(Plan {
             spec,
@@ -694,6 +694,23 @@ mod tests {
         assert!(again.describe().contains("Nothing is written"));
         let other = plan(&rm, cp, LightSpec { radius: 8.0, ..spec }, listed, None).unwrap();
         assert_eq!((other.row, other.reused), (20001, false));
+    }
+
+    #[test]
+    fn a_refusal_depends_on_the_position_of_the_hak_even_without_its_own_table() {
+        let other =
+            ("hak:other", priority::HAK_USER, Some(table(&["Chest **** plc_c01 **** 1 0 0"])));
+        let target = ("hak:lights", priority::HAK_USER, None);
+        let check = |rm: ResMan, expected: bool| {
+            let hak = HakChoice { name: "lights".into(), path: "lights.hak".into(), new: false };
+            let recording = rm.record();
+            let plan = plan(&rm, Codepage::default(), LightSpec::default(), hak, None);
+            assert_eq!(plan.is_ok(), expected, "{plan:?}");
+            recording.finish()
+        };
+        let refused = check(game(&[other.clone(), target.clone()]), false);
+        assert_ne!(refused, check(game(std::slice::from_ref(&other)), true));
+        assert_ne!(refused, check(game(&[target, other]), true));
     }
 
     /// A module file's own placeables.2da is not the copy the game reads

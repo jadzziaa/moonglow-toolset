@@ -4144,9 +4144,9 @@ pub(crate) fn models_named(
     most: usize,
 ) -> (Vec<String>, usize) {
     let find = find.trim().to_ascii_lowercase();
-    let mut names: Vec<String> = (game.resman.layers().iter())
-        .flat_map(|l| l.container.keys().filter(|k| k.restype == ResType::MDL).map(|k| k.resref))
-        .map(|r| r.to_string())
+    let mut names: Vec<String> = (game.resman.keys_where(|_| true))
+        .filter(|(_, k)| k.restype == ResType::MDL)
+        .map(|(_, k)| k.resref.to_string())
         .filter(|n| n.contains(&find))
         .collect();
     names.sort();
@@ -4870,5 +4870,27 @@ mod tests {
         assert_eq!(snap_reveal_x(&lefts, &widths, 0, 400.0), 0.0);
         // A column wider than the viewport aligns its left edge to the gutter.
         assert_eq!(snap_reveal_x(&lefts, &[80.0, 500.0], 1, 300.0), 80.0);
+    }
+
+    /// The models to choose from are noted as a listing of the layers.
+    #[test]
+    fn the_models_to_choose_from_are_noted() {
+        use mg_resman::{LayerClass, ListOf, MemContainer, Read, ResMan, priority};
+        let mut rm = ResMan::new();
+        for (p, label, names) in
+            [(priority::HAK, "hak:x", vec!["plc_a"]), (priority::KEY, "base", vec!["plc_a", "b"])]
+        {
+            let mut c = MemContainer::new();
+            for n in names {
+                c.insert(ResKey::parse(n, ResType::MDL).unwrap(), &b"x"[..]);
+            }
+            rm.add(p, label, LayerClass::Erf, c);
+        }
+        let tlk = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+        let game = mg_rules::GameData::new(rm, tlk);
+        let r = game.resman.record();
+        assert_eq!(models_named(&game, "PLC", 9), (vec!["plc_a".to_string()], 1));
+        let reads = r.finish();
+        assert!(matches!(&reads[..], [Read::Listing { of: ListOf::All, .. }]), "{reads:?}");
     }
 }

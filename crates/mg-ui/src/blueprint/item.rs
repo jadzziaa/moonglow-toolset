@@ -316,8 +316,8 @@ pub(super) fn model_numbers(
 /// install's and a world's haks' 135,000 textures took 45 ms.)
 fn numbered(game: &GameData, types: &[ResType], prefix: &str) -> Vec<u16> {
     let start = prefix.as_bytes();
-    let mut v: Vec<u16> = (game.resman.layers().iter())
-        .flat_map(|l| l.container.keys())
+    let mut v: Vec<u16> = (game.resman.keys_where(|_| true))
+        .map(|(_, k)| k)
         .filter(|k| types.contains(&k.restype))
         .filter(|k| k.resref.as_bytes().starts_with(start))
         .filter_map(|k| number_after(&k.resref.to_string(), prefix))

@@ -2210,6 +2210,7 @@ fn steer(ui: &egui::Ui, view: &mut ModelView, response: &egui::Response) {
 /// are let go when there are many.
 #[derive(Default)]
 pub struct Thumbnails {
+    retired: crate::jobs::Retired,
     /// The pictures made; those asked for this frame and not made (or made
     /// before the module last changed), in the order asked; the frames,
     /// counted (the kit's [`Pictures`](mg_uikit::pictures::Pictures)).
@@ -2689,7 +2690,7 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     let gone: Vec<Ready> =
         app.thumbnails.ready.extract_if(|k, _| !asked.contains(k)).map(|(_, r)| r).collect();
     if !gone.is_empty() {
-        crate::jobs::let_go(gone);
+        app.thumbnails.retired.let_go(gone);
     }
     if let Some(reader) = &app.thumbnails.reader {
         for kept in reader.keep(&asked) {
@@ -2721,7 +2722,7 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     }
     let drawn = std::mem::take(&mut app.thumbnails.drawn_models);
     if !drawn.is_empty() {
-        crate::jobs::let_go(drawn);
+        app.thumbnails.retired.let_go(drawn);
     }
     app.thumbnails.pictures.set_wanted(waiting);
     // Those not shown any more go, the longest unseen first, when there

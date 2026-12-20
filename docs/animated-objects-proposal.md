@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the rule read on the client's test strips (in the toolset, the model and blueprint previews only; the area view swings none).
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:23:12Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:30:23Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -1080,7 +1080,7 @@ speed paints the time since the last step.
 | `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `a` (tightness 2): a ratio of two searched optima on one row, 2.05 at 30 and 2.03 at 60 (recomputed by the pipeline). `t05` goes one or two pixels past and back (recomputed by the pipeline). |
 | Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192 (west: 274, 139 and 94, east 312, 166 and 94: the spread between sides ±20 ms, computed from 312 − 274 over 2 and 166 − 139 over 2; recomputed by the pipeline; the times' lateness: below). Stiffness ∝ c. |
 | World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
-| Frame rate | none | **A ratio of about 2 between two runs**, between 1.6 and 2.4 by what is assumed (`a` 1.95 at ramp 34 ms, lateness 0: recomputed by the pipeline), the frame limiter at 60 and at 30, whose own frame counts are unread. Whether the springs step once a frame isn't known. |
+| Frame rate | none | The strips move at every present, including two with the same world clock. The length of a step has a lower and an upper bound in the fitted rule below. |
 | ASCII or compiled | the same | `g` against `gb` at 30 only, rows 0–2 and 5–10: median 0.008, largest 0.0275 m; 249 of 2,700 pairs are over a pixel (recomputed by the pipeline). `ab` and `a` not compared. |
 
 The first batch read the old sense backwards. Its strips (0 at the top,
@@ -1099,16 +1099,74 @@ Each vertex of constraint 0 < c < 255 is a damped spring anchored where
 its node carries it, in the **model's** space. Its values:
 
 - **Reach**: `displacement` × (1 − c / 255) m.
-- **Stiffness**: `STIFFNESS` (180) × `tightness` × c / 127.5 s⁻², at
+- **Stiffness**: `STIFFNESS` (64) × `tightness` × c / 127.5 s⁻², at
   most `STIFFEST`² (120²).
-- **Damping**: `DAMPING` (2.4) × `period` per second.
+- **Damping**: `DAMPING` (1.5) × `period` per second.
 
 Constraints of 0, of 255 and above, and of no number are fixed, and are
-not simulated. The constants lie within the
-searches' spread, a check after the fact; how 180 and 2.4 were chosen
-isn't recorded (per-probe searches on one row of the strips, two of them
-at their grid's edge, then two constants chosen by hand, no calculation
-kept). The reach and the exponent of c come from `limits30`, a run limited to 30.
+not simulated. These coefficients are estimates from test strips.
+
+#### Frame counts and swing at the limit, December 19, 2026
+
+The world clock repeats within a pair of frames under the game's limiter.
+Counting its changes missed half the pictures. An observer on the private
+X display followed the game's window with XDamage and Present. With limits of
+30, 60 and 120 it saw 804, 1,452 and 3,302 frames. A strip can move in both
+pictures of a pair even when the clock advances by 31 ms and then zero.
+With vertical sync at 60, 2,430 samples took 40.48 s.
+
+To read the center of a partly hidden strip, the test shader subtracts
+the distance from its center given by the texture coordinate. A full
+turn of the red channel is one meter. One count is about 3.92 mm.
+The old single west reading at constraint 127 therefore no longer sets
+the target. In the run limited to 60, the peak was about 0.17 m at
+127 and about 0.12 m at 192. With steady vertical sync at 60 the two
+directions gave 0.129 and 0.133 m at 127. The time between frames
+matters even at the same nominal rate.
+
+For each positive finite frame, take the elapsed time bounded to
+12.8–34.7 ms. Update velocity from the spring and damping, then
+advance with the new velocity. Divide the step for stiff or heavily
+damped springs to keep it stable. At the reach, bound the position
+and keep the velocity. Removing the outward speed there brings a
+vertex back too soon. No step elapses while paused.
+
+The table gives root mean square position error in millimeters against
+the client, replaying the marker's movement with `Dangly::update` and
+reading the vertices with `apply`. Each row combines the samples from
+its probes. The previous rule used 180 and 2.4 and steps up to 1/120 s.
+The first eight runs informed the fit. The last four were held back.
+The numbers in the names are frame limits. Sync and HalfSync are the
+steady 60 and 30 Hz runs.
+
+| Client run | Positions | Previous (mm) | Fitted (mm) |
+| --- | ---: | ---: | ---: |
+| `limits60` | 2,704 | 40.45 | 1.60 |
+| `limits120` | 2,800 | 19.43 | 1.59 |
+| `limits30` | 2,640 | 95.90 | 1.53 |
+| `limitsSync` | 2,704 | 84.68 | 1.63 |
+| `stripsSync` | 3,380 | 91.22 | 2.49 |
+| `strips60` | 3,370 | 40.76 | 2.58 |
+| `strips30` | 3,300 | 82.85 | 2.55 |
+| `strips120` | 3,500 | 20.65 | 2.12 |
+| `strips90` | 3,430 | 19.52 | 2.50 |
+| `limits144` | 2,864 | 49.45 | 6.55 |
+| `stripsHalfSync` | 3,330 | 79.75 | 2.71 |
+| `limitsHalfSync` | 2,664 | 90.74 | 1.62 |
+
+These are measurements of strips. They do not establish how a particular
+cape or hairstyle swings. We did not measure area wind. The preview passes
+no wind and the area view still draws without swing. The mesh stays fixed
+for period at least 60 or nonpositive tightness. Offsets within 0.2 mm
+of rest need no vertex upload.
+
+#### Earlier estimates, November 2026
+
+The following is the evidence used for the previous constants. Its
+inference about frame counts and the uncertainty about the reach are
+superseded by the December runs above.
+
+The reach and the exponent of c come from `limits30`, a run limited to 30.
 
 - **The exponent of c** (stiffness proportional to c): a grid of four
   (0.5, 1, 1.5, 2) on `limits30`, 1 best (errors 0.1252, 0.0742, 0.0968,
@@ -1199,36 +1257,6 @@ by the pipeline).
 in the pictures (row 3: 7.8 to 11.2% of their pixels are the strip's, row 4: 4.1 to
 10.1%, the others 94.7 to 100%): the rows read are 0 to 2 and 5 to 10
 (recomputed by the pipeline).
-
-**Where a vertex meets its limit** the rule may under-swing: `limits30`,
-west, at constraint 127, 0.21 m past the anchor was seen (0.208, one
-picture, the same as 128's; 0.157 east in four) and the rule's own code,
-averaged over phase at 60 updates a second, draws 0.174; at 192, 0.129
-seen west, 0.106 east and 0.123 drawn (recomputed by the pipeline).
-One west picture decides it. Whether it does isn't settled ([deferred](deferred.md), "Rendering").
-
-Other parts of the rule:
-
-- The steps are 1/120 s with implicit damping, stable however damped.
-- `period` from 60 up locks the mesh, as the wiki says (not re-read).
-- A tightness of 0 or less is no spring: the mesh is not simulated.
-- A mesh whose vertices are all within `SHOWN` (0.2 mm) of their anchors
-  is drawn as the model has it, moving or not. This is a fifth of a
-  pixel 1 m away. A creature's breathing does not upload its hair anew
-  every frame.
-
-**Where it diverges from the client, and why:**
-
-- **Time, not frames.** Moonglow steps by the time passed (in steps of at
-  most 1/120 s), at a speed near what the client's strips give under its frame
-  limiter at 60 (the constants lie within the searches' spread, a check
-  after the fact; how 180 and 2.4 were chosen isn't recorded); the client's own step isn't known. If the client
-  steps once a frame, its springs move by the frame: a view at 144
-  frames a second would swing 2.4 times as fast if it stepped so
-  ([deferred](deferred.md), "Rendering").
-- **Wind is not read.** The client's area wind (`WindPower`) was not
-  read. `step_seen` passes none; `Composed::swing` takes one for a
-  caller that has it.
 
 ### The API
 

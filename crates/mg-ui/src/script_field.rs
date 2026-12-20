@@ -514,11 +514,11 @@ impl Moonglow {
             names.extend(ws.module.keys_of(ResType::NSS).map(|k| k.resref));
         }
         if let Some(game) = self.game.as_deref() {
-            for layer in game.resman.layers().iter().filter(|l| l.label.starts_with("hak:")) {
-                names.extend(
-                    layer.container.keys().filter(|k| k.restype == ResType::NSS).map(|k| k.resref),
-                );
-            }
+            names.extend(
+                (game.resman.keys_where(|l| l.label.starts_with("hak:")))
+                    .filter(|(_, k)| k.restype == ResType::NSS)
+                    .map(|(_, k)| k.resref),
+            );
         }
         names.sort_by_key(|r| r.to_string());
         names.dedup();

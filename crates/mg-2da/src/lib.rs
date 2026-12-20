@@ -40,6 +40,8 @@ pub enum TwoDaError {
          many columns over many short lines)"
     )]
     TooManyCells(usize),
+    #[error("not enough memory to write this 2DA")]
+    TooLarge,
 }
 
 /// A cap on the empty cells short rows are padded with: a header of 200,000
@@ -76,40 +78,50 @@ pub struct TwoDa {
     pub rows: Vec<Vec<Option<String>>>,
 }
 
-fn split_cells(line: &str, max: usize) -> Vec<Option<String>> {
-    let mut cells = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    let mut in_cell = false;
-    let push = |cur: &mut String, cells: &mut Vec<Option<String>>| {
-        let v = std::mem::take(cur);
-        cells.push(if v.is_empty() || v == "****" { None } else { Some(v) });
-    };
-    for c in line.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                in_cell = true;
-            }
-            ' ' | '\t' if !quoted => {
-                if in_cell {
-                    push(&mut cur, &mut cells);
-                    in_cell = false;
-                    if cells.len() >= max {
-                        return cells;
+fn cells(line: &str) -> impl Iterator<Item = Option<String>> {
+    let mut chars = line.chars();
+    std::iter::from_fn(move || {
+        let mut cur = String::new();
+        let mut quoted = false;
+        let mut in_cell = false;
+        for c in chars.by_ref() {
+            match c {
+                '"' => {
+                    quoted = !quoted;
+                    in_cell = true;
+                }
+                ' ' | '\t' if !quoted => {
+                    if in_cell {
+                        break;
                     }
                 }
-            }
-            _ => {
-                cur.push(c);
-                in_cell = true;
+                _ => {
+                    cur.push(c);
+                    in_cell = true;
+                }
             }
         }
+        in_cell.then(|| if cur.is_empty() || cur == "****" { None } else { Some(cur) })
+    })
+}
+
+fn split_cells(line: &str, max: usize) -> Vec<Option<String>> {
+    cells(line).take(max).collect()
+}
+
+/// The optional default and the header. Leave the iterator before the rows.
+fn header<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+) -> Result<(Option<&'a str>, &'a str), TwoDaError> {
+    if lines.next() != Some("2DA V2.0") {
+        return Err(TwoDaError::NotTwoDa);
     }
-    if in_cell && cells.len() < max {
-        push(&mut cur, &mut cells);
+    let mut next = || lines.find(|s| !s.is_empty()).ok_or(TwoDaError::NoColumns);
+    let first = next()?;
+    match first.strip_prefix("DEFAULT:") {
+        Some(rest) => Ok((Some(rest), next()?)),
+        None => Ok((None, first)),
     }
-    cells
 }
 
 /// Rows with more cells than the table has columns (after the row label),
@@ -146,45 +158,61 @@ impl TwoDa {
         Ok(t)
     }
 
+    /// Bytes for the column and its case-insensitive lookup key.
+    pub fn column_size(name: &str) -> usize {
+        size_of::<String>() + size_of::<(String, usize)>() + 2 * name.len()
+    }
+
+    /// Estimate the storage for a parse before building the rows or the
+    /// column index. Count all cells, even the ones added to short rows.
+    /// The text allowance includes row labels and separators, and the last
+    /// blank lines count until the parser drops them.
+    pub fn parse_size(data: &[u8], codepage: Codepage) -> Result<usize, TwoDaError> {
+        let text = codepage.decode(data);
+        let mut lines = text.lines().map(str::trim);
+        let (default, names) = header(&mut lines)?;
+        let mut bytes = default.map_or(0, str::len);
+        let mut row = size_of::<Vec<Option<String>>>();
+        for name in cells(names).flatten() {
+            bytes = bytes.saturating_add(Self::column_size(&name));
+            row = row.saturating_add(size_of::<Option<String>>());
+        }
+        for line in lines.skip_while(|l| l.is_empty()) {
+            bytes = bytes.saturating_add(row).saturating_add(line.len());
+        }
+        Ok(bytes)
+    }
+
     /// Parses a table; text is decoded with `codepage`.
     pub fn parse(data: &[u8], codepage: Codepage) -> Result<TwoDa, TwoDaError> {
         let text = codepage.decode(data);
         let mut lines = text.lines().map(str::trim);
-        if lines.next() != Some("2DA V2.0") {
-            return Err(TwoDaError::NotTwoDa);
-        }
-        let mut lines = lines.skip_while(|l| l.is_empty()).peekable();
-        let mut default = None;
-        if let Some(l) = lines.peek()
-            && let Some(rest) = l.strip_prefix("DEFAULT:")
-        {
-            default = split_cells(rest, 1).into_iter().next().flatten();
-            lines.next();
-        }
-        let mut lines = lines.skip_while(|l| l.is_empty());
-        let header = lines.next().ok_or(TwoDaError::NoColumns)?;
-        let columns: Vec<String> = split_cells(header, usize::MAX).into_iter().flatten().collect();
+        let (default, names) = header(&mut lines)?;
+        let default = default.and_then(|s| cells(s).next().flatten());
+        let columns: Vec<String> = cells(names).flatten().collect();
         if columns.is_empty() {
             return Err(TwoDaError::NoColumns);
         }
         let mut t = TwoDa::new(columns)?;
         t.default = default;
         let width = t.columns.len();
-        let lines: Vec<&str> = lines.skip_while(|l| l.is_empty()).collect();
+        let lines = lines.skip_while(|l| l.is_empty());
         let mut padding = PaddingBudget::for_input(data.len());
         // (How many rows there are up to the last line with a label: a
         // row of empty cells at the end is a row, the blank lines after
         // it are not.)
         let mut labeled = 0;
         for line in lines {
-            let mut cells = split_cells(line, width + 1);
             // The first cell is the row label, which the game ignores.
-            if !cells.is_empty() {
-                cells.remove(0);
-            }
-            padding.take(width - cells.len())?;
-            cells.resize(width, None);
-            t.rows.push(cells);
+            // Each cell takes at least one byte in the line. Make room for
+            // the rest only once the short row has passed the padding check.
+            let mut row = Vec::with_capacity(width.min(line.len()));
+            row.extend(cells(line).skip(1).take(width));
+            let missing = width - row.len();
+            padding.take(missing)?;
+            row.reserve_exact(missing);
+            row.resize(width, None);
+            t.rows.push(row);
             if !line.is_empty() {
                 labeled = t.rows.len();
             }
@@ -299,6 +327,8 @@ impl TwoDa {
         columns.push(name.to_string());
         self.set_columns(columns)?;
         for row in &mut self.rows {
+            // One column in a wide table must not double every row.
+            row.reserve_exact(1);
             row.push(None);
         }
         Ok(())
@@ -407,84 +437,143 @@ impl TwoDa {
         if TwoDa::parse(original, codepage).is_ok_and(|t| t == *self) {
             return Ok(original.to_vec());
         }
+        self.to_bytes_in_layout(codepage, original)
+    }
+
+    /// Write with the widths, row labels and line ends of another file.
+    /// Use [`Self::to_bytes_like`] to keep the original bytes when the
+    /// table may still match that file.
+    pub fn to_bytes_in_layout(
+        &self,
+        codepage: Codepage,
+        original: &[u8],
+    ) -> Result<Vec<u8>, TwoDaError> {
         let layout = Layout::of(original);
         let widths = Widths::of(original, codepage);
         self.write(codepage, layout, &widths)
+    }
+
+    /// Space for the text assembled for [`Self::to_bytes`] or
+    /// [`Self::to_bytes_like`]. This includes spaces added to every row
+    /// because of a single wide cell. It can exceed the encoded size.
+    pub fn write_size(&self, codepage: Codepage, original: Option<&[u8]>) -> usize {
+        let layout = original.map(Layout::of).unwrap_or_default();
+        let had = original.map(|f| Widths::of(f, codepage)).unwrap_or_default();
+        self.measure(layout, &had).bytes.max(original.map_or(0, <[u8]>::len))
+    }
+
+    // Measure the same fields that write will append. Count columns in
+    // characters for alignment, and any further UTF-8 bytes for storage.
+    fn measure(&self, layout: Layout, had: &Widths) -> Measure {
+        let aligned = layout == Layout::Aligned;
+        let mut size = Measure {
+            label: if aligned { had.numbers.max(3) } else { 0 },
+            widths: self
+                .columns
+                .iter()
+                .map(|name| if aligned { had.column(name).unwrap_or(0) } else { 0 })
+                .collect(),
+            bytes: 12 + self.default.as_ref().map_or(0, |s| 11 + s.len()),
+        };
+        let lines = self.len() + 1;
+        size.add(lines.saturating_mul(2));
+        for line in 0..lines {
+            let (label, fields) = self.line(had, line);
+            if aligned {
+                let chars = label.chars().count();
+                size.label = size.label.max(chars + 2);
+                size.add(label.len() - chars);
+            } else {
+                size.add(label.len());
+            }
+            let count = fields.len();
+            for (i, (text, quoted)) in fields.enumerate() {
+                let quotes = if quoted { 2 } else { 0 };
+                if aligned && i + 1 < count && i < size.widths.len() {
+                    let chars = text.chars().count();
+                    size.widths[i] = size.widths[i].max(chars + quotes + 1);
+                    size.add(text.len() - chars);
+                } else {
+                    size.add(text.len() + quotes + usize::from(!aligned));
+                }
+            }
+        }
+        size.add(lines.saturating_mul(size.label));
+        for i in 0..size.widths.len() {
+            size.add(lines.saturating_mul(size.widths[i]));
+        }
+        size
+    }
+
+    /// The names line (no label) or a numbered row, with the marks for
+    /// quoting. The text stays in the table, even for a very wide cell.
+    fn line(
+        &self,
+        had: &Widths,
+        line: usize,
+    ) -> (String, impl ExactSizeIterator<Item = (&str, bool)>) {
+        let row = line.checked_sub(1);
+        let label = row.map_or_else(String::new, |i| had.label(i));
+        let count = row.map_or(self.columns.len(), |i| self.rows[i].len());
+        let fields = (0..count).map(move |i| match row {
+            None => (self.columns[i].as_str(), false),
+            Some(r) => match &self.rows[r][i] {
+                None => ("****", false),
+                Some(s) => (s.as_str(), needs_quotes(s)),
+            },
+        });
+        (label, fields)
     }
 
     fn write(
         &self,
         codepage: Codepage,
         layout: Layout,
-        at_least: &Widths,
+        had: &Widths,
     ) -> Result<Vec<u8>, TwoDaError> {
-        let esc = |c: &Option<String>| -> Result<String, TwoDaError> {
-            match c {
-                None => Ok("****".into()),
-                Some(v) if TwoDa::holds(v).is_err() => TwoDa::holds(v).map(|()| String::new()),
-                Some(v) if v.is_empty() || v.contains([' ', '\t']) => Ok(format!("\"{v}\"")),
-                Some(v) => Ok(v.clone()),
-            }
-        };
-        let rows: Vec<Vec<String>> =
-            self.rows.iter().map(|r| r.iter().map(esc).collect()).collect::<Result<_, _>>()?;
-        // (Each column as wide as its widest cell, and as the file read had
-        // it, by its name.)
-        let widths: Vec<usize> = (0..self.columns.len())
-            .map(|i| {
-                let had = at_least.column(&self.columns[i]).map_or(0, |w| w.saturating_sub(1));
-                rows.iter()
-                    .filter_map(|r| r.get(i).map(|c| c.chars().count()))
-                    .chain([self.columns[i].chars().count(), had])
-                    .max()
-                    .unwrap_or(0)
-            })
-            .collect();
-        // Each row's label: the file's, where it had the row (and one of a
-        // word), else its number.
-        let labels: Vec<String> = (0..rows.len())
-            .map(|i| match at_least.labels.get(i) {
-                Some(l) if !l.is_empty() && !l.contains([' ', '\t', '"']) => l.clone(),
-                _ => i.to_string(),
-            })
-            .collect();
-        let widest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(1).max(1);
-        let id_width = (widest + 2).max(at_least.numbers);
-        let sep = if at_least.tabs { '\t' } else { ' ' };
-        let end = if at_least.lf { "\n" } else { "\r\n" };
-        let mut out = format!("2DA V2.0{end}");
-        if let Some(d) = &self.default {
-            out += &format!("DEFAULT: {}", esc(&Some(d.clone()))?);
+        let measured = self.measure(layout, had);
+        let mut out = String::new();
+        out.try_reserve_exact(measured.bytes).map_err(|_| TwoDaError::TooLarge)?;
+        let sep = if had.tabs { '\t' } else { ' ' };
+        let end = if had.lf { "\n" } else { "\r\n" };
+        out += "2DA V2.0";
+        out += end;
+        if let Some(s) = &self.default {
+            Self::holds(s)?;
+            out += "DEFAULT: ";
+            append(&mut out, s, needs_quotes(s));
         }
         out += end;
-        let line = |label: &str, cells: &[String]| {
-            if layout == Layout::Compact {
-                // (The column names' line begins with a space, as the
-                // rows begin with their numbers.)
-                let mut l = label.to_string();
-                for c in cells {
-                    l.push(sep);
-                    l += c;
-                }
-                return l + end;
+        for line in 0..=self.len() {
+            let (label, fields) = self.line(had, line);
+            let start = out.len();
+            out += &label;
+            if layout == Layout::Aligned {
+                pad(&mut out, &label, measured.label);
             }
-            let mut l = format!("{label:id_width$}");
-            for (i, c) in cells.iter().enumerate() {
-                if i + 1 == cells.len() {
-                    l += c;
-                } else {
-                    l += &format!("{c:w$}", w = widths[i] + 1);
+            let count = fields.len();
+            for (i, (text, quoted)) in fields.enumerate() {
+                if line != 0 {
+                    Self::holds(text)?;
+                }
+                if layout == Layout::Compact {
+                    out.push(sep);
+                }
+                append(&mut out, text, quoted);
+                if layout == Layout::Aligned && i + 1 < count {
+                    let width = measured.widths.get(i).copied().unwrap_or(0);
+                    pad(&mut out, text, width.saturating_sub(if quoted { 2 } else { 0 }));
                 }
             }
-            l.truncate(l.trim_end().len());
-            l + end
-        };
-        out += &line("", &self.columns);
-        for (label, r) in labels.iter().zip(&rows) {
-            out += &line(label, r);
+            if layout == Layout::Aligned {
+                out.truncate(start + out[start..].trim_end().len());
+            }
+            out += end;
         }
+        debug_assert!(out.len() <= measured.bytes);
         match codepage.encode(&out) {
-            Some(bytes) => Ok(bytes.into_owned()),
+            Some(std::borrow::Cow::Borrowed(_)) => Ok(out.into_bytes()),
+            Some(std::borrow::Cow::Owned(bytes)) => Ok(bytes),
             None => Err(self.unencodable(codepage)),
         }
     }
@@ -516,6 +605,37 @@ impl TwoDa {
     }
 }
 
+struct Measure {
+    label: usize,
+    widths: Vec<usize>,
+    bytes: usize,
+}
+
+impl Measure {
+    fn add(&mut self, n: usize) {
+        self.bytes = self.bytes.saturating_add(n);
+    }
+}
+
+fn append(out: &mut String, s: &str, quoted: bool) {
+    if quoted {
+        out.push('"');
+    }
+    out.push_str(s);
+    if quoted {
+        out.push('"');
+    }
+}
+
+// A file width can exceed the field widths accepted by format!.
+fn pad(out: &mut String, s: &str, width: usize) {
+    out.extend(std::iter::repeat_n(' ', width.saturating_sub(s.chars().count())));
+}
+
+fn needs_quotes(s: &str) -> bool {
+    s.is_empty() || s.contains([' ', '\t'])
+}
+
 /// How wide a file's columns are: by the offsets of their names on the
 /// line that names them (the width up to the next name), the rows'
 /// numbers as wide as the space before the first; and whether its lines
@@ -533,6 +653,13 @@ struct Widths {
 }
 
 impl Widths {
+    fn label(&self, index: usize) -> String {
+        match self.labels.get(index) {
+            Some(l) if !l.is_empty() && !l.contains([' ', '\t', '"']) => l.clone(),
+            _ => index.to_string(),
+        }
+    }
+
     fn of(data: &[u8], codepage: Codepage) -> Widths {
         let text = codepage.decode(data);
         let lf = !text.contains("\r\n") && text.contains('\n');
@@ -679,6 +806,61 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "2DA V2.0\r\nDEFAULT: 7\r\n\r\n      LABEL     HOSTILE  Name\r\n0     Player    0        \"Two words\"\r\n1     Hostile   0x10\r\n  \r\n2 **** -5 x extra\r\n\r\n3\r\n";
+
+    #[test]
+    fn size_estimates_count_padding_and_labels() {
+        let cp = Codepage::default();
+        for sample in [
+            SAMPLE,
+            "2DA V2.0\n\n\tA\tB\nLé\t\"hello there\"\t****\n",
+            "2DA V2.0\n\n \"A B\" C D\n0 É\n\n1\n\n\n",
+        ] {
+            let original = cp.encode(sample).unwrap();
+            let mut t = TwoDa::parse(&original, cp).unwrap();
+            let read = TwoDa::parse_size(&original, cp).unwrap();
+            assert!(read >= (t.columns.len() + 1) * t.len() * size_of::<String>());
+            let i = t.add_row();
+            t.set(i, 0, Some("Été là".to_owned())).unwrap();
+            assert!(t.write_size(cp, None) >= t.to_bytes(cp).unwrap().len());
+            assert!(
+                t.write_size(cp, Some(&original)) >= t.to_bytes_like(cp, &original).unwrap().len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_wide_table_needs_only_one_more_cell_per_row_for_a_new_column() {
+        let width = 1025;
+        let mut text = "2DA V2.0\n\n".to_owned();
+        for i in 0..width {
+            text += &format!(" c{i}");
+        }
+        text += "\n0";
+        text += &" x".repeat(width);
+        text += "\n1\n";
+        let mut table = TwoDa::parse(text.as_bytes(), Codepage::default()).unwrap();
+        table.add_row();
+        assert!(table.rows.iter().all(|r| r.capacity() == width));
+        table.add_column("Extra").unwrap();
+        for row in &table.rows {
+            assert_eq!(row.len(), width + 1);
+            assert_eq!(row.capacity(), row.len());
+            assert_eq!(row[width], None);
+        }
+    }
+
+    #[test]
+    fn a_wide_cell_pads_the_other_rows() {
+        let cp = Codepage::default();
+        let mut t = TwoDa::new(vec!["A".into(), "B".into()]).unwrap();
+        t.add_row();
+        t.add_row();
+        t.set(0, 0, Some("x".repeat(70_000))).unwrap();
+        let size = t.write_size(cp, None);
+        let data = t.to_bytes(cp).unwrap();
+        assert!(size >= data.len() && data.len() >= 210_000);
+        assert_eq!(TwoDa::parse(&data, cp).unwrap(), t);
+    }
 
     #[test]
     fn lenient_parse() {

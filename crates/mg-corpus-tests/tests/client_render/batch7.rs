@@ -178,8 +178,7 @@ fn batch7_bucket_order() {
     );
 
     let (w, h) = (client.width as f32, client.height as f32);
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let vp = camera.projection(w / h) * camera.view();
     let screen = |p: Vec3| {
         let c = vp * p.extend(1.0);
@@ -360,8 +359,7 @@ fn batch7_fountain_phase() {
     let shots = common::client_screenshots(&dir, "MgScene", 3, Duration::from_secs(2))
         .unwrap_or_else(|| panic!("the client did not reach the scene (see {})", dir.display()));
     let tileset = mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok();
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = (shots[0].1.width, shots[0].1.height);
     let draw = |git: &Gff, on: bool, time: f32| {
         let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());

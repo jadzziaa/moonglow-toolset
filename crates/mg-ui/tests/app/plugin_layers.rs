@@ -657,18 +657,27 @@ fn a_layer_s_picture_is_drawn_anew_at_once() {
 /// `layer_timing --ignored --nocapture`. Against 144 frames a second (6.94
 /// ms for the CPU, and as long for the GPU), in a 3440 by 1400 window on a
 /// 4 by 4 area, the view turned so that every frame draws it: how much a
-/// layer adds to the median, and to the 99th percentile, over the same
-/// view with an empty one. It says PASS or FAIL of each step up to each
-/// cap; nothing fails it. (The models are a tenth of their size: what they
-/// cover of the screen is not measured.)
+/// layer adds to the median and to the 99th percentile over the same
+/// view with an empty layer. Run with each shader setting. The test
+/// checks what was drawn and reports the timing limits separately.
+/// Models are a tenth of their size to measure the cost of many draws
+/// while keeping the area they cover small.
 #[test]
 #[ignore]
 fn layer_timing() {
+    for on in [false, true] {
+        eprintln!("Shaders {}", if on { "on" } else { "off" });
+        with_game_shaders(on, time_layer_view);
+    }
+    time_layer_script();
+}
+
+fn time_layer_view() {
     const FRAME: f64 = 1000.0 / 144.0;
     const FRAMES: usize = 240;
     // (The CPU's median and 99th percentile, the GPU's, milliseconds.)
     type Times = [f64; 4];
-    let time = |model: &str, each: &[usize]| -> Option<(Times, usize, usize)> {
+    let time = |model: &str, each: &[usize]| {
         let bodies: Vec<String> = each
             .iter()
             .map(|n| {
@@ -680,15 +689,19 @@ fn layer_timing() {
             .collect();
         let of: Vec<(&str, &str)> =
             ["a", "b"].into_iter().zip(bodies.iter().map(String::as_str)).collect();
-        let (mut h, area) = layers("ui-layer-timing", &of)?;
+        let Some((mut h, area)) = layers("ui-layer-timing", &of) else {
+            assert!(!mg_testkit::corpus_required(), "layer timing needs the game and a GPU");
+            return None;
+        };
         h.set_size(egui::vec2(3440.0, 1400.0));
         settle(&mut h);
         let device = h.state().viewport.as_ref().unwrap().gpu.device.clone();
         let wait = || {
             let timeout = Some(Duration::from_secs(10));
-            let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout });
+            device.poll(wgpu::PollType::Wait { submission_index: None, timeout }).unwrap();
         };
-        let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
+        let mut counts = Vec::with_capacity(FRAMES);
+        let (mut cpu, mut gpu) = (Vec::with_capacity(FRAMES), Vec::with_capacity(FRAMES));
         for i in 0..FRAMES + 30 {
             let view = h.state_mut().area_views.get_mut(&area).unwrap();
             view.orbit.as_mut().unwrap().yaw += 0.01;
@@ -700,11 +713,25 @@ fn layer_timing() {
             let drawn = began.elapsed() - encoded;
             assert!(h.state().area_views[&area].pictures > pictures, "a frame not drawn");
             if i >= 30 {
+                let renderer = &h.state().viewport.as_ref().unwrap().renderer;
+                let draws = &renderer.drawn;
+                assert_eq!(renderer.game_shaders, chosen_game_shaders());
+                assert_eq!(draws.game_pending, 0);
+                assert_eq!(draws.game > 0, chosen_game_shaders());
+                counts.push((draws.meshes, draws.game));
                 cpu.push(encoded.as_secs_f64() * 1e3);
                 gpu.push(drawn.as_secs_f64() * 1e3);
             }
         }
+        let renderer = &h.state().viewport.as_ref().unwrap().renderer;
+        let drawn = &renderer.drawn;
+        eprintln!(
+            "model {model} {each:?} batches {} meshes {} game {}",
+            drawn.batches, drawn.meshes, drawn.game
+        );
         let layers = &h.state().area_views[&area].layers;
+        assert_eq!(layers.models(), each.iter().sum::<usize>());
+        assert_eq!(layers.triangles() > 0, layers.models() > 0);
         let of = |mut v: Vec<f64>| {
             v.sort_by(f64::total_cmp);
             let (median, p99, most) = (v[FRAMES / 2], v[FRAMES * 99 / 100], v[FRAMES - 1]);
@@ -712,16 +739,28 @@ fn layer_timing() {
             [median, p99]
         };
         let ([a, b], [c, d]) = (of(cpu), of(gpu));
-        Some(([a, b, c, d], layers.models(), layers.triangles()))
+        Some(([a, b, c, d], counts, layers.triangles()))
     };
+    let (light, heavy) = ("ttr01_a01_01", "c_drgred");
+    let Some((base, empty, _)) = time(light, &[0]) else { return };
     // A cap's steps: the most the median and the 99th percentile may grow
     // by, of the CPU's frame and of the GPU's.
-    let step = |cap: &str, model: &str, each: &[usize], share: [f64; 2], base: &Times| {
-        let Some((t, drawn, triangles)) = time(model, each) else { return };
-        let more: Vec<f64> = t.iter().zip(base).map(|(t, b)| t - b).collect();
+    let step = |cap: &str, model: &str, each: &[usize], share: [f64; 2]| {
+        let Some((t, counts, triangles)) = time(model, each) else { return };
+        // The area itself uses game shaders. Check that the extra
+        // meshes use them too, at each angle of the turn.
+        let entries = each.iter().sum::<usize>();
+        assert_eq!(counts.len(), FRAMES);
+        for (&(meshes, game), &(before, stock)) in counts.iter().zip(&empty) {
+            assert!(meshes > before, "no extra meshes for {entries} copies of {model}");
+            if chosen_game_shaders() {
+                assert_eq!(meshes - game, before - stock, "fallback shader on {model}");
+            }
+        }
+        let more: Times = std::array::from_fn(|i| t[i] - base[i]);
         let ok = (0..4).all(|i| more[i] <= FRAME * share[i % 2]);
         eprintln!(
-            "{} {cap} {model} {each:?}: {drawn} drawn, {triangles} triangles; CPU +{:.2} (99th \
+            "{} {cap} {model} {each:?}: {entries} placed, {triangles} triangles; CPU +{:.2} (99th \
              +{:.2}), GPU +{:.2} (99th +{:.2}) ms",
             if ok { "PASS" } else { "FAIL" },
             more[0],
@@ -730,17 +769,16 @@ fn layer_timing() {
             more[3]
         );
     };
-    let (light, heavy) = ("ttr01_a01_01", "c_drgred");
-    let Some((base, ..)) = time(light, &[0]) else { return };
     for n in [125, 250] {
-        step("a layer's entries", light, &[n], [0.25, 0.5], &base);
+        step("a layer's entries", light, &[n], [0.25, 0.5]);
     }
     for n in [125, 250] {
-        step("an area's entries", light, &[n, n], [0.5, 1.0], &base);
+        step("an area's entries", light, &[n, n], [0.5, 1.0]);
     }
+    // One copy gives the triangle count even when outside the view.
     let Some((_, _, one)) = time(heavy, &[1]) else { return };
     for most in [125_000, 250_000] {
-        step("an area's triangles", heavy, &[most / one], [0.5, 1.0], &base);
+        step("an area's triangles", heavy, &[most / one], [0.5, 1.0]);
     }
     // (The machine alone, and as it was: otherwise none of it counts.)
     let Some((again, ..)) = time(light, &[0]) else { return };
@@ -749,8 +787,11 @@ fn layer_timing() {
         "{} drift of the empty view {moved:.2} ms",
         if moved <= 0.5 { "PASS" } else { "VOID" }
     );
-    // The run itself, of a plugin that returns 2,000 entries and reads
-    // each from a placeable's variables.
+}
+
+/// The cost of running the plugin alone. It reads a variable on each
+/// placeable and returns up to 2,000 entries.
+fn time_layer_script() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let plugin = mg_plugin::Plugin::load(&dir.join("../../docs/plugins/examples/tile-magic"));
     let plugin = plugin.unwrap();
@@ -777,7 +818,8 @@ fn layer_timing() {
         let took = began.elapsed().as_secs_f64() * 1e3;
         let entries = made.map(|l| l.entries.len()).unwrap();
         // (Half the 250 ms it is stopped at.)
-        let ok = took <= 125.0 && entries == n.min(mg_plugin::MAX_LAYER);
+        assert_eq!(entries, n.min(mg_plugin::MAX_LAYER));
+        let ok = took <= 125.0;
         eprintln!("{} run of {n}: {took:.1} ms", if ok { "PASS" } else { "FAIL" });
     }
 }

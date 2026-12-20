@@ -990,7 +990,7 @@ struct Wanted {
 impl Wanted {
     /// The wanted keys of `game`'s layers that the module has none of.
     fn list(m: &Module, game: &GameData, generation: (u64, u64)) -> Wanted {
-        let layers = game.resman.layers();
+        let layers = game.resman.listed_layers();
         let mut taken: std::collections::HashSet<ResKey> = std::collections::HashSet::new();
         let mut keys: Vec<(usize, ResKey)> = Vec::new();
         let mut ranks = HashMap::new();
@@ -999,7 +999,7 @@ impl Wanted {
                 continue;
             }
             ranks.insert(l.label.clone(), i + 1);
-            let mut own: Vec<ResKey> = (l.container.keys())
+            let mut own: Vec<ResKey> = (game.resman.keys_in(i))
                 .filter(|k| ObjectKind::from_restype(k.restype).is_some())
                 .filter(|k| !m.contains(k))
                 .collect();
@@ -1049,7 +1049,12 @@ impl Kept {
     ) -> Vec<Hit> {
         let searches = q.searches();
         let game_gen = game.map(GameData::generation);
-        if !self.searches.iter().eq(searches.iter().copied())
+        // (A recording under way has to see what the answer is made from:
+        // the layers' lists and blueprints, and the tables that name what
+        // is found. What is kept is found again for it.)
+        let recording = game.is_some_and(|g| g.resman.recording());
+        if recording
+            || !self.searches.iter().eq(searches.iter().copied())
             || self.regex != q.regex
             || self.cp != Some(cp)
             || self.game_gen != game_gen
@@ -1107,7 +1112,8 @@ impl Kept {
             // decides them changed: the game's data, its layers as read, or
             // the names the module holds.)
             let stands = (self.wanted.as_ref()).is_some_and(|w| {
-                Some(w.game) == game_gen
+                !recording
+                    && Some(w.game) == game_gen
                     && w.names == m.names_revision()
                     && w.layers.len() == layers.len()
                     && (w.layers.iter().zip(layers))
@@ -1141,7 +1147,7 @@ impl Kept {
                 .into_par_iter()
                 .map(|(i, key)| {
                     let l = &layers[i];
-                    let found = l.container.read(&key).ok().and_then(|data| {
+                    let found = game.resman.get_in(i, &key).ok().and_then(|data| {
                         let gff = Gff::read(&data).ok()?;
                         let refs = match needs_refs(key, &searches) {
                             true => gff_references(key, &gff),
@@ -1994,6 +2000,57 @@ mod tests {
         assert_eq!(layered(&none), 0);
     }
 
+    /// A recording sees what a search is made from though the answer is
+    /// kept: the layers' list, their blueprints and the tables that name
+    /// what is found, as a first search's. What is kept still answers the
+    /// searches that nothing records.
+    #[test]
+    fn a_kept_search_is_made_again_for_a_recording() {
+        use mg_resman::{ListOf, Read as Noted};
+        let mut g = Gff::new(*b"UTI ");
+        g.root = item("BONUS", Vec::new(), vec![property(52, 3, 25, 1)]);
+        let gem = ResKey::parse("nw_gem", ResType::UTI).unwrap();
+        let mut game = game_with_names();
+        let mut lower = MemContainer::new();
+        lower.insert(gem, g.to_bytes().unwrap());
+        game.resman.add(priority::KEY, "base", LayerClass::Key, lower);
+        let mut hak = MemContainer::new();
+        hak.insert(gem, g.to_bytes().unwrap());
+        game.resman.add(priority::HAK, "hak:gems", LayerClass::Erf, hak);
+        let m = module();
+        let p = Search::ItemProperty { property: 52, subtype: None, value: None, param: None };
+        let q = Query { haks_and_game: true, ..Query::new(p) };
+        let find = |kept: &mut Kept| kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        let recorded = |kept: &mut Kept| {
+            let r = game.resman.record();
+            let hits = find(kept);
+            (hits, r.finish())
+        };
+        let mut kept = Kept::default();
+        let (hits, cold) = recorded(&mut kept);
+        assert!(
+            hits.iter().any(
+                |h| h.layer.as_deref() == Some("hak:gems") && h.matched.contains("Skill Bonus")
+            ),
+            "{hits:?}"
+        );
+        assert!(!hits.iter().any(|h| h.layer.as_deref() == Some("base")));
+        for name in ["itempropdef.2da", "dialog.tlk"] {
+            assert!(
+                cold.iter().any(|r| matches!(r, Noted::Hit { key, .. } if key.to_string() == name)),
+                "{name}: {cold:?}"
+            );
+        }
+        assert_eq!(find(&mut kept), hits);
+        assert!(kept.read == 0 && !kept.listed);
+        assert!(cold.iter().any(|r| matches!(r, Noted::Hit { key, .. } if *key == gem)));
+        assert!(cold.iter().any(|r| matches!(r, Noted::Listing { of: ListOf::All, .. })));
+
+        assert_eq!(recorded(&mut kept), (hits.clone(), cold));
+        assert_eq!(find(&mut kept), hits);
+        assert!(kept.read == 0 && !kept.listed, "kept again once the recording is over");
+    }
+
     #[test]
     fn appearances_scripts_and_fields() {
         let m = module();
@@ -2333,8 +2390,7 @@ mod tests {
         assert_eq!(objects(&hb[0]), ["module.ifo /"]);
     }
 
-    #[test]
-    fn found_things_are_named_as_the_game_names_them() {
+    fn game_with_names() -> GameData {
         let mut mem = MemContainer::new();
         // A table of `columns` whose rows before the given ones are blank.
         let table = |name: &str, columns: &str, rows: &[(usize, &str)]| {
@@ -2373,7 +2429,12 @@ mod tests {
         for text in ["Bad Strref", "Fighter", "Discipline", "Skill Bonus:", "+5"] {
             tlk.entries.push(TlkEntry::text(text));
         }
-        let game = GameData::new(rm, tlk);
+        GameData::new(rm, tlk)
+    }
+
+    #[test]
+    fn found_things_are_named_as_the_game_names_them() {
+        let game = game_with_names();
         let m = module();
         let named = |s| search(&m, &Query::new(s), Some(&game), Codepage::WINDOWS_1252);
         assert_eq!(named(Search::Class(4))[0].matched, "Class: Fighter, level 5");

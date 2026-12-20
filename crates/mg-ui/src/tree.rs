@@ -750,6 +750,7 @@ pub(crate) enum Asked {
     Variables,
     /// In the model viewer, as it is placed.
     Preview,
+    OpenInViewer,
     /// The blueprint it was made from shown in the Palette.
     FindInPalette,
     Copy,
@@ -921,6 +922,7 @@ pub(crate) fn contents_ui(
             } else if fold == Some(true) {
                 header = header.open(Some(true));
             }
+            let viewer_found = keys.viewer_found;
             let links = keys.links.as_deref();
             let (menu, cursor) = (keys.menu, keys.cursor);
             let (clicked, hovered) = (&mut keys.clicked, &mut keys.hovered);
@@ -1050,14 +1052,14 @@ pub(crate) fn contents_ui(
                                 if ui.button(labels::GO_TO).clicked() {
                                     asked = Some(Asked::Go);
                                 }
-                                let preview = menu::row_if(
-                                    ui,
-                                    one && previewable(*kind),
-                                    labels::PREVIEW,
-                                );
+                                let model = one && previewable(*kind);
+                                let preview = menu::row_if(ui, model, labels::PREVIEW);
                                 let tip = menu::PREVIEW_TIP;
                                 if preview.is_some_and(|r| r.on_hover_text(tip).clicked()) {
                                     asked = Some(Asked::Preview);
+                                }
+                                if model && crate::open_in_viewer::menu_row(ui, viewer_found, true) {
+                                    asked = Some(Asked::OpenInViewer);
                                 }
                                 let find = menu::row_if(ui, one, labels::FIND_IN_PALETTE);
                                 if find.is_some_and(|r| {
@@ -1299,6 +1301,7 @@ pub(crate) struct ContentKeys {
     /// The list whose keys these are: its cursor row opens its menu by
     /// the context menu's key (`palette_view::menu_asked`).
     pub(crate) menu: Option<crate::palette_view::Keys>,
+    pub(crate) viewer_found: bool,
     pub(crate) fold: Option<(TreeAt, bool)>,
     pub(crate) clicked: Option<TreeAt>,
     pub(crate) hovered: Option<TreeAt>,
@@ -3181,6 +3184,7 @@ fn tree_rows(
                                                 .filter(|(a, set)| *a == k.resref && set.len() > 1)
                                                 .map(|(_, set)| set);
                                             let mut keys = ContentKeys {
+                                                viewer_found,
                                                 cursor,
                                                 moved: cursor_moved,
                                                 menu: Some(crate::palette_view::Keys::Tree),
@@ -3978,6 +3982,11 @@ pub(crate) fn act_on_object(
         Asked::Preview => {
             let path = path((kind, index));
             app.actions.push(Action::OpenTab(Tab::InstanceModel { area, path }));
+        }
+        Asked::OpenInViewer => {
+            let path = path((kind, index));
+            app.actions
+                .push(Action::OpenInViewer(crate::model_view::Source::Instance { area, path }));
         }
         Asked::Export => app.actions.push(Action::ExportObject { area, kind, index }),
         Asked::FindInPalette => crate::palette_view::find_placed_in_palette(app, area, kind, index),

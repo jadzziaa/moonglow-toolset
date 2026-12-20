@@ -1,19 +1,23 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet, including the external program protocol. Includes JSON-RPC calls, values and limits for external programs.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:40:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.15. The API is experimental. A later release may change it. The
+API 0.17. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
 to write one.
+
+A plugin whose code is a program of its own (since API 0.17) does not use
+`require`. It calls the names of this chapter as JSON messages. The
+[Programs](#programs) section tells how.
 
 A plugin's script gets the API with `require("@moonglow")`. This chapter
 calls the API `mg`. The script registers handlers. A handler gets a
@@ -31,7 +35,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.15"`. |
+| `mg.api` | The running version of Moonglow gives its plugin API as text, currently `"0.17"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -425,10 +429,14 @@ limit and the count: `50 of 300
 left out: a layer has at most 250 entries`. From the area's first entry
 that does not fit, Moonglow draws nothing after it. A layer that
 **Show** hides still counts. A list that the handler returns again takes
-the place of the list before. The numbers are for the 144 frames a
-second that a view is held to. They were measured on one machine (a
-Radeon RX 9070 XT). The cost is in the entries, which is the work for
-each model drawn, not in the triangles.
+the place of the list before.
+
+When you choose a model, try the layer with **Shaders** both on and
+off. The cost depends on the meshes and on how many Moonglow can
+draw together. In a December 2026 test on a Radeon RX 6950 XT,
+500 goblins and 500 tiles each added 10,000 meshes. With **Shaders**
+on, the tiles added about a third more CPU time than the goblins.
+A view can fall below 144 frames a second even within the limits.
 
 ## `ctx.selection`, `ctx.open`
 
@@ -536,9 +544,9 @@ nil, and no file or folder is given. Nothing is written outside the
 module. A handler that writes a hak or into a folder fails. If a handler
 fails or runs out of time, the log says so. Moonglow leaves out its
 edits, and the paste or the making goes on as Moonglow made it. Before a
-save, such a failure is a warning ("could not check the save"), never a
-refusal. Thus a broken plugin cannot stop a module from being saved
-(disable the plugin on the Plugins tab). `module-opened`,
+save, a failure gives a warning ("could not check the save"). A refusal
+already given still stops the save, even if the handler fails afterward.
+Moonglow discards all fixes from the failed job. `module-opened`,
 `module-saved`, and `resource-saved` run afterwards, as jobs, as a
 command does.
 
@@ -608,7 +616,7 @@ This is what `gff` returns for each type of field:
 | Field | Value |
 | --- | --- |
 | `byte`, `char`, `word`, `short`, `dword`, `int`, `float`, `double` | a number |
-| `dword64`, `int64` | a number (exact up to 2⁵³; `raw` gives the rest) |
+| `dword64`, `int64` | a number in Luau, which may round above 2⁵³ even in `raw`. For programs see [Values](#values) |
 | `cexostring`, `resref` | a string |
 | `cexolocstring` | a table: its texts by language number (0 English, 2 French, 4 German, 6 Italian, 8 Spanish, 10 Polish; add 1 for the feminine form), and `strref` when it has a talk-table reference |
 | `void` | a string of bytes |
@@ -653,7 +661,7 @@ chose). `mg.twoda.new({ "Label", "Name" })` makes an empty one:
 | | |
 | --- | --- |
 | `twoda:set(row, column, value?)` | Sets a cell to text or a number. Nil empties the cell. The row and the column must be there. |
-| `twoda:add_row(cells?)` | Adds a row at the end and returns its number. `cells` are its values by column (`{ Label = "x", Cost = 5 }`). The other cells are empty. |
+| `twoda:add_row(cells?)` | Adds a row at the end and returns its number. `cells` are its values by column (`{ Label = "x", Cost = 5 }`). Give each column once. For example, `Label` and `label` name the same column. The other cells are empty. |
 | `twoda:add_column(name)` | Adds a column at the end, with empty cells. |
 | `twoda:write()` | The table as the bytes of a file, for `ctx.hak:write`. A table read from a file (`ctx.game:table`, `mg.twoda.parse`) is laid out as that file is: the file itself where the table is unchanged, its columns at least as wide as in the file, and its line ends (since Moonglow 2.13.0). A table made with `mg.twoda.new` is laid out as the game's own tables are. |
 
@@ -709,7 +717,16 @@ It gives:
 | `d.columns` | The kind of each described column, by name: `"text"`, `"int"`, `"float"`, `"list"`, `"flags"`, `"strref"`, `"script"`, or `"row:"` and the name of a table. |
 | `d.notes` | What the description said that was not understood. |
 | `d:name(column, value)` | The name of a value in a list, or the names of the flags that it has. Nil where it has none. |
-| `d:faults(twoda, lengths)` | The cells of `twoda` that are not what the description says, each `{ row, column, value, message }`. `lengths` gives how many rows the tables that it names have (`{ classes = 42 }`). Moonglow does not hold cells to a table that is not given. Moonglow does not look up strings. |
+| `d:faults(twoda, lengths?, strings?)` | The cells that disagree with the description, each `{ row, column, value, message }`. Give the row counts of the tables you want to check in `lengths` (for example, `{ classes = 42 }`). Set `strings` to `true` to check string numbers against the talk tables (since API 0.16). |
+
+For example, `d:faults(t, nil, true)` checks the `strref` columns against
+the game's and the module's talk tables. A number past the last string
+is a fault. So is a custom string number if the module names no custom
+talk table. Moonglow skips the count for a named table it could not
+load and for a game with no strings loaded. It checks the tables the
+job started with. If your plugin is making its own strings, leave
+`strings` out or give `false`. Moonglow still checks that each number
+is valid as a number.
 
 A `tlk` comes from `mg.tlk.parse(bytes)` or from `mg.tlk.new(language?)`
 (since Moonglow
@@ -1106,18 +1123,268 @@ The rest is [Luau's library](https://luau.org/library): `string`,
 There is no `io`, no `package`, and nothing else of `os`. A plugin
 reaches files only through what the user chooses (`ctx.ui:open_file`,
 `ctx.ui:open_folder`) and allows (`ctx.hak`, `folder:write`,
-`ctx.project:set_claim`).
+`ctx.project:set_claim`). This holds for a script. A program has the
+rights of the user ([Programs](#programs)).
+
+## Programs
+
+Since API 0.17, a plugin's code can be a program of its own instead of a
+Luau script. The manifest says `runtime = "external"`, `program`, and
+optionally `interpreter` ([Writing plugins](16-writing-plugins.md#programs)).
+Moonglow starts the program for one job and talks to it over the
+program's standard input and output. The program calls the API by the
+names of this chapter and answers with what a handler returns.
+
+A program is **not sandboxed**. It runs as the user with the user's
+rights, and it may read, change, and delete the user's files, use the
+network, and start other programs. Moonglow starts it only after an
+answer for that program alone, which covers its plugin files, its
+interpreter's path and target, and its location ([Plugins](15-plugins.md#external-programs)).
+No script, setting, project file, or bulk flag gives that answer.
+
+### One job, one process
+
+- Moonglow writes the files that the answer covers into a new folder of
+  its own scratch space, which only the user can enter on Unix, and runs
+  the program from there. A file that was not in the answer is not there.
+  The folder is removed when the job ends.
+- With an `interpreter`, Moonglow runs the interpreter with the program's
+  file as its only argument. Without one, it runs the file itself. On Unix
+  Moonglow makes the file executable in the copy. On Windows the file must
+  be an `.exe`.
+- Moonglow removes `APPIMAGE`, `APPDIR`, `ARGV0`, and `OWD` from the
+  program's environment and leaves the rest as it is.
+- Standard input and output carry messages. Standard error carries text
+  for the log.
+- The job works on the same private copy of the module as a script's job.
+  Edits go in as one step of Undo, all or none.
+
+### Messages
+
+A message is JSON-RPC 2.0, framed as the language server protocol frames
+it. It is a header line `Content-Length: N`, an empty line, and N bytes of
+UTF-8 JSON. The program may send a `Content-Type` line too, and Moonglow
+ignores it. A header name may have any case. Any other line before the
+empty line fails the job, so a program must never print anything else to
+standard output. A header is at most 4 KiB, and a body is at most 32 MiB in
+both directions.
+
+Moonglow sends one `run` request with `id` 1. The `params` object
+contains the following fields.
+
+| Field | |
+| --- | --- |
+| `api` | The API of the Moonglow that is running, as `mg.api`. |
+| `kind` | `"command"`, `"check"`, or `"event"`. |
+| `id` | The id of the command, the check, or the event in the manifest. |
+| `plugin` | `{ id, name, version }`, as `ctx.plugin` has them. |
+| `settings` | Each setting of the manifest by id, as `ctx.settings.<id>` has it. |
+| `values` | As `ctx.values`. |
+| `selection` | As `ctx.selection`, a list of entries. |
+| `open` | As `ctx.open`, or null. |
+| `event` | In an event, what happened, as `ctx.event` has it, without the methods and without `old`, `new`, and `changed` (below). Else null. |
+
+The program calls the API with a request that has an `id` (a number or
+text, its own choice), a `method`, and `params`, an array that may be
+left out. A call without an `id` is an error that fails the job, and so
+are a batch and a notification. The program sends one call and waits for
+the reply before it sends the next. Moonglow answers with the `id` and
+either a `result` or an `error`. An error has a `code` of -32000 and a
+`message`, which is the text that a script's error would carry. The
+program may go on after an error. A method that Moonglow does not know
+gets the message `no such program method: NAME`.
+
+```json
+{ "jsonrpc": "2.0", "id": "call", "method": "ctx.module:gff", "params": ["guard.utc"] }
+```
+
+The program answers `run` with a message that has `id` 1 and a `result`,
+or an `error` with a `message` that fails the job with that text. The
+result is what a handler returns. A command's result is nothing, text, or
+`{ "label": "…" }`, which names the change for Undo. A check's result is
+the list of findings, with a `fix` that is the value that `ctx.fix` gave.
+An event's result is nothing, text, or a label.
+
+The [example plugin `program-tags`](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins/examples/program-tags)
+is a whole program in Python.
+
+### What a program can call
+
+- **Methods of the context.** `ctx.module:gff`, and every other method
+  of `ctx.module`, `ctx.game`, `ctx.project`, `ctx.settings`, `ctx.edit`,
+  `ctx.hak`, `ctx.terrain`, `ctx.event`, `ctx.log`, and `ctx.ui`, by the
+  names of this chapter with a colon. The arguments are those of the
+  Luau call, without the receiver.
+- **Two functions of the context.** `ctx.progress` and `ctx.fix`, with
+  the arguments of the Luau call.
+- **Functions of `mg`.** `mg.image`, `mg.path`, `mg.struct_id`, the typed
+  values (`mg.byte`, `mg.char`, `mg.word`, `mg.short`, `mg.dword`,
+  `mg.int`, `mg.dword64`, `mg.int64`, `mg.float`, `mg.double`,
+  `mg.string`, `mg.resref`, `mg.locstring`), `mg.twoda.describe`,
+  `mg.twoda.kinds`, `mg.twoda.new`, `mg.twoda.parse`, `mg.tlk.new`,
+  `mg.tlk.parse`, `mg.vars.describe`, `mg.vars.described`, and
+  `mg.nwsync.status`.
+- **Methods of a value that came back with a `$ref`.** Name the method
+  with its owner and a colon, and put the value first in `params`.
+  The available methods are `twoda:get`, `twoda:set`, `twoda:add_row`, `twoda:add_column`,
+  `twoda:write`, `d:name`, `d:faults`, `tlk:set_language`, `tlk:get`,
+  `tlk:set`, `tlk:add`, `tlk:write`, `fix:set`, `fix:remove`,
+  `fix:insert`, `fix:remove_item`, `fix:write`, `fix:write_bytes`,
+  `fix:write_gff`, `fix:delete`, `folder:files`, `folder:bytes`,
+  `folder:text`, `folder:write`, `folder:to_hak`, `image:pixel`,
+  `area:batch`, `area:corner`, `area:tile`,
+  `area:paint`, `area:raise`, `area:set_height`, `area:place_group`,
+  `area:cross`, `area:erase`, and `area:set_tile`. The first argument
+  may be the whole value as the program got it.
+- **The event's lazy parts.** `ctx.event.old`, `ctx.event.new`, and
+  `ctx.event.changed` take no arguments and give what the same field has
+  in a script. Moonglow reads them when the program asks.
+
+A `file` that `ctx.ui:open_file` gives has its `name` and its `bytes` as
+fields, and they come in the reply. The `out` of an exporter has no
+methods here.
+
+A JSON message holds no function, so what takes one has another form.
+`area:batch` takes a list of strokes in place of the function. A stroke is
+an array of an area method's name and its arguments, and the method is one
+of `paint`, `raise`, `set_height`, `place_group`, `cross`, `erase`, and
+`set_tile`, with at most 32 arguments. Moonglow makes the strokes as a
+script's batch does, and if one fails, none of them goes in.
+
+The program has no `mg.command`, `mg.check`, `mg.on`, or the other
+registrations. The manifest names its handlers, and Moonglow checks
+the permission before it starts the program for one of them. It has no
+`require`. It has no exporters, importers, wizards,
+panels, or layers, because the manifest of a program refuses those
+sections.
+
+### Values
+
+Check the first result of `ctx.project:set_claim`. Success gives
+`[true, null]` and a refusal gives `[null, "reason"]`. Both arrays
+are nonempty. `area:corner` returns two values and `image:pixel`
+returns four.
+
+| Luau | JSON |
+| --- | --- |
+| nil | `null` |
+| true or false | `true` or `false` |
+| a whole number up to 2⁵³ − 1 | a number |
+| a 64-bit field beyond that | text (`"9007199254740993"`) |
+| a float or double | a finite number, even when its value is whole |
+| several results | an array in return order, with `null` for each nil |
+| text that is UTF-8 and holds no zero byte | a string |
+| other bytes | `{ "$bytes": "AP8=" }` with base64 of the bytes |
+| a list, from 1 | an array |
+| a table with string keys | an object |
+| a table with whole-number keys (a text by language number) | an object with each key as text, and `"$keys": [0, 4]` that lists those keys |
+| a struct that `gff` read | an object with its fields and `"$struct": { "path": "/ClassList[0]", "id": 2 }` |
+| a table with functions (a 2DA, a talk table, a folder, a picture, an area, a fix) | an object with its fields and `"$ref": N`, a handle |
+
+- In both `gff` and `raw`, Moonglow sends a 64-bit integer outside
+  −(2⁵³ − 1) to 2⁵³ − 1 as decimal text. Pass it back as text too.
+  Moonglow rejects a JSON integer outside that range unless you specify
+  a floating-point type. Some encoders write `1e16` as `10000000000000000`.
+  For such values, call `mg.float` or `mg.double` and pass its result
+  to the edit. A typed float or double in a raw document also works.
+- A localized string from `gff` is an object, even if it has no text
+  (`{}`) or a single text for language number 1
+  (`{"1":"Guard","$keys":[1]}`). To add a text, add its number to
+  `$keys` too. A talk-table reference goes in `strref`. In `raw`,
+  language numbers are string keys and the reference is `id`.
+- A call such as `ctx.module:bytes` can give either a string or a
+  `$bytes` object, depending on the bytes.
+- Use `null` for a missing argument. A list such as a check's findings
+  cannot contain a `null` item.
+- `$bytes` takes base64 with no other key in the object. The program
+  sends a struct back whole, with its `$struct`, and then `mg.path`,
+  `mg.struct_id`, and the paths of `ctx.edit` work on it.
+- The names `$ref`, `$bytes`, `$object`, `$struct`, and `$keys` are
+  Moonglow's. A table that has a field of one of those names comes as
+  `{ "$object": { … } }`, and a program sends such a table the same way.
+- A handle is good in the job that made it. At most 65,536 are made in a
+  job. Pass it back to call a method. Fields alongside `$ref` are a
+  snapshot. Changing them does not change the object, and they do not
+  update when you call a method. For example, use `twoda:get` to read
+  a cell you just changed.
+- A function that a table holds is left out of the object.
+- A value is at most 64 levels deep, a call has at most 1,024 arguments,
+  and what Moonglow converts to send is at most 32 MiB. A larger result
+  comes back to the program as an error that says so.
+
+### Events
+
+Moonglow starts one program for an event, and the program answers `run`
+once. `run` gives `event` as an object of the fields that `ctx.event`
+has, as listed in [`ctx.event`](#ctxevent). `old`, `new`, and `changed`
+are not in it. The program calls `ctx.event.old`, `ctx.event.new`, or
+`ctx.event.changed`, and Moonglow reads the resource when it is asked.
+`ctx.event:warn` and `ctx.event:refuse` are called as methods of
+`ctx.event`.
+
+`resource-saving`, `resource-saved`, and `resource-created` happen for
+each resource, and a script's handler runs once for each. A program runs
+once for all. `event` is the first resource that the manifest's `types`
+or `for` takes. `ctx.event.count` gives the number of resources for
+this program. `ctx.event.index` starts at 1. `resources` has every resource of the
+save, and `made` has every resource that was made, in this first object
+only. The program calls `ctx.event:next` with no arguments to get the next
+one. It is an object of the same fields, with the next `index` and no
+`resources` or `made`. After that call, `ctx.event.old`, `ctx.event.new`,
+`ctx.event.changed`, `ctx.event:warn`, and `ctx.event:refuse` are for that
+resource. After the last one it gives `null` and the last resource stays
+current. Returning before you reach the last resource fails the job
+unless you already refused the save. Other events have no `count` or
+`index` and cannot call `ctx.event:next`.
+
+### How a job ends
+
+Answer `run` once with a result. Moonglow closes the program's input
+when it receives the answer. Send nothing more and exit with status 0.
+
+An error reply, a broken message, extra output, a timeout or a failed
+exit discards the job's edits and fixes. Any refusal already given stays
+in force. A failure to start is also a failed job. The error includes
+the last line of standard error if there is one.
+
+Standard error goes to the log as warnings, line by line, at most 256 KiB
+for a job. Moonglow notes how many more bytes it left out.
+
+### Limits of a program
+
+- After its answer, or after it closes its output, a program has 10
+  seconds to end.
+- A job in `mg` (a check, a command, an event, or a test) has 120 seconds
+  from when the program starts. A handler that runs during a save or
+  paste has 5 seconds in `mg` and the time set in Manage Plugins in
+  the window. The limit covers all the resources in that event. The window sets no time for a
+  command or a check, and Cancel stops it. A job stopped for its time says
+  so.
+- Cancel, the end of the time, and a signal that `mg` gets (Ctrl+C or
+  TERM) stop the program. On Unix Moonglow sends TERM to its process
+  group, and kills the group if it is still there after 2 seconds. On
+  Windows it tries to end the tree of processes. A process that the program put
+  outside its group stays out of reach, and Moonglow waits at most a
+  second for the pipes it holds. Moonglow removes the scratch folder, and a
+  stopped job changes nothing.
+- The memory limits of a script ([Limits](#limits)) hold for what Moonglow
+  makes for the program's calls. Nothing limits the program's own use of
+  memory, time, or files.
 
 ## Limits
 
-- A job has 256 MB of memory. Past that, the job fails.
-- Moonglow also holds things for a job: the tables and talk tables that
-  it makes, the pictures that it has decoded, the edits that it makes,
-  the files that it wants written, and the claims-table cells that it
-  sets. These may use 512 MB more. A call
-  that would go past that fails. The job then fails too, unless it
-  catches the error. What the plugin no longer has (a table that it let
-  go of) does not count.
+- A job has 256 MB of memory. Past that, the job fails. This is for a
+  script. A program has the limits of [Programs](#programs).
+- Moonglow can hold up to 512 MB more for a job. This includes tables,
+  table descriptions, talk tables, decoded pictures, edits, files to
+  write and changes to the claims table. The count includes room to read
+  or write a table and to list the problems in it. A call that would go
+  over the limit fails. The job fails too unless it catches the error.
+  A failed row edit leaves the row as it was.
+- A script can use the space again after the table and its methods have
+  been collected. Keeping just `t.get` keeps the table. A program's
+  references last for the job. The count estimates the space for these
+  items. It does not measure the memory used by the whole application.
 - Moonglow does not decode a picture of more than 64 million pixels
   (`mg.image`).
 - The handlers of an event that runs at once, within what the user does
@@ -1139,9 +1406,12 @@ reaches files only through what the user chooses (`ctx.ui:open_file`,
 - Text must fit the module's codepage (Windows-1252, unless a hak of the
   module has an `encoding.2da`).
 
-## What the API doesn't have
+<a name="what-the-api-doesnt-have"></a>
 
-Plugins cannot do these things:
+## What the API does not have
+
+The plugin API has no methods for the actions below. An external
+program can use its own access to the file system outside the API.
 
 - react to a change of the selection (except through a panel's
   `refresh`);
@@ -1155,7 +1425,9 @@ Plugins cannot do these things:
 - change what is selected;
 - write files other than haks, the files of a folder that the user
   chose, and cells of the project's claims table;
-- read a file that the path of a setting names.
+- read a file by the path in a setting, or
+- grant another plugin permission to run an external program. Only
+  the user can give that permission.
 
 What you would use them for is welcome on the
 [issue tracker](https://github.com/jadzziaa/moonglow-toolset/issues).

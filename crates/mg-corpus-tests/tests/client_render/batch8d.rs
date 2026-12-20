@@ -56,7 +56,7 @@ pub(super) fn project(camera: &Camera, p: Vec3, w: u32, h: u32) -> (f32, f32) {
 
 /// The reference scenes' camera (the player at (20, 20)).
 pub(super) fn reference_camera() -> Camera {
-    fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH)
+    entry_camera(Vec3::new(20.0, 20.0, 0.0))
 }
 
 /// A run of the client's marked programs: the vertex and fragment shader
@@ -221,24 +221,13 @@ fn batch8d_phenotype_15_parts() {
     }
     let dir = r.dir.clone();
     let (are, git) = (r.are.clone(), r.git.clone());
-    let (_, client) = r.shoot(&enter(INVISIBLE, (90.0, 5.0, 75.0)), SETTINGS);
+    let view = (FACING, 5.0, 75.0);
+    let (_, client) = r.shoot(&enter(INVISIBLE, view), SETTINGS);
     print_log(&dir);
     save_png(&client, &kept.join("client.png"));
-    super::part_textures::moonglow(
-        &dir,
-        &are,
-        &git,
-        &[],
-        "p15",
-        "moonglow",
-        &kept,
-        &client,
-        "4.6,74,1.0,48",
-    );
-    // The chest's middle: the camera of `moonglow` is the fitted one of
-    // the group's, whose error is a few pixels; each chest's window is 9
-    // pixels across.
-    let camera = fitted_camera(Vec3::new(20.0, 20.0, 0.0), 48.0, 1.0, 4.6, 74.0);
+    super::part_textures::moonglow(&dir, &are, &git, &[], "p15", "moonglow", &kept, &client, view);
+    // Center each nine-pixel window with the same camera used to draw it.
+    let camera = view_or_override(Vec3::new(20.0, 20.0, 0.0), view);
     for (side, file) in [
         ("client", "client.png"),
         ("moonglow (own shader)", "p15_moonglow.png"),
@@ -412,7 +401,7 @@ fn batch8d_item_without_model() {
         "moonglow",
         &kept,
         &client,
-        "3.68,49,1.0,48",
+        (FACING, 4.0, 50.0),
     );
     eprintln!("{}", kept.display());
 }
@@ -778,7 +767,7 @@ fn run_width(
 /// Particles' size (the deferred list: "28 pixels a side against the
 /// client's 30 in `surfaces_in_the_client`: the fitted camera's error, or
 /// the size?"): a particle of size 0.7 beside a card of 0.7 m, at the same
-/// depth, the middle of each projected by the fitted camera and the width
+/// depth, the middle of each projected by the entry camera and the width
 /// of each read at the pixels (a ratio the camera's error cancels from),
 /// at two distances from the eye (the placeable at y 21 and y 25). The
 /// client's picture, and Moonglow's of the same scene (soft particles on).
@@ -788,6 +777,9 @@ fn run_width(
 /// whole picture is about 3 to 5 percent smaller in Moonglow (card 30.8
 /// against 31.9 pixels, 26.6 against 28.1): the fitted camera's error, not
 /// the particles' size.
+///
+/// With the entry camera (2026-12-19) the cards measure 31.72 and
+/// 27.68 pixels here against 32.07 and 27.72 in the client.
 #[test]
 #[ignore]
 fn batch8d_particle_size() {
@@ -1003,7 +995,10 @@ fn depth_rows(img: &Rgba, (x0, x1, y): (u32, u32, u32), range: f32) -> Rows {
 /// The client's particle is 23.10 m from the eye and the floor's depth
 /// grows 0.0319 m a row; Moonglow's fitted camera has it at 22.10 m and
 /// 0.0329 m a row, which puts the fade's half 2.58 rows over the foot
-/// against 2.66: the comparison's camera, not the renderer.
+/// against 2.66. With the entry camera (2026-12-19) both put the
+/// particle at 23.1014 m. At one sample Moonglow puts the crossing
+/// at row 344.996 and the client at 344.982. Their half fades lie
+/// 2.663 and 2.662 rows from the foot.
 #[test]
 #[ignore]
 fn batch8d_soft_foot_depths() {

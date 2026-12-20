@@ -233,6 +233,14 @@ impl ResMan {
         &self.layers
     }
 
+    /// The layers in order, when the list itself matters. Unlike
+    /// [`Self::layers`] (also used just to look up a label after a
+    /// read), this notes the whole stack even if no layer qualifies.
+    pub fn listed_layers(&self) -> &[Layer] {
+        self.note_listing(ListOf::All);
+        &self.layers
+    }
+
     /// Adds a layer at a [`priority`], below existing layers of the same
     /// priority.
     pub fn add(
@@ -335,6 +343,20 @@ impl ResMan {
     /// The index of the layer that provides a resource.
     pub fn find(&self, key: &ResKey) -> Option<usize> {
         let found = self.locate(key);
+        match found {
+            Some(i) => self.note_hit(i, key, Part::Probe),
+            None => self.note_miss(key),
+        }
+        found
+    }
+
+    /// The index of the highest layer that has a resource among those
+    /// `which` takes (by its label, priority or class): the haks' copy,
+    /// or the one under the module's. Not found, it is noted as missed by
+    /// the whole stack; found, with the names of every layer above it,
+    /// those `which` refuses too.
+    pub fn find_where(&self, key: &ResKey, which: impl Fn(&Layer) -> bool) -> Option<usize> {
+        let found = self.layers.iter().position(|l| which(l) && l.container.contains(key));
         match found {
             Some(i) => self.note_hit(i, key, Part::Probe),
             None => self.note_miss(key),
@@ -565,19 +587,80 @@ impl ResMan {
         self.layers.iter().enumerate().filter(has).map(|(i, _)| i).collect()
     }
 
+    /// Look up one particular copy, even when labels repeat.
+    fn copy_in(&self, layer: usize, key: &ResKey, part: Part) -> Result<&Layer, ResError> {
+        if let Some(l) = self.layers.get(layer)
+            && l.container.contains(key)
+        {
+            self.note_hit(layer, key, part);
+            Ok(l)
+        } else {
+            self.note_listing(ListOf::Copies(*key));
+            Err(ResError::NotFound(*key))
+        }
+    }
+
+    /// Whether layer `layer` has a copy of the resource.
+    pub fn contains_in(&self, layer: usize, key: &ResKey) -> bool {
+        self.copy_in(layer, key, Part::Probe).is_ok()
+    }
+
+    /// Notes a cached read of one layer's copy, as [`Self::get_in`] would.
+    pub fn note_read_in(&self, layer: usize, key: &ResKey) {
+        if self.recording() {
+            let _ = self.copy_in(layer, key, Part::Whole);
+        }
+    }
+
     /// The bytes of a resource as one layer has it (whether or not a
     /// higher one overrides it).
     pub fn get_in(&self, layer: usize, key: &ResKey) -> Result<Cow<'_, [u8]>, ResError> {
-        match self.layers.get(layer) {
-            Some(l) if l.container.contains(key) => {
-                self.note_hit(layer, key, Part::Whole);
-                l.container.read(key)
-            }
-            _ => {
-                self.note_listing(ListOf::Copies(*key));
-                Err(ResError::NotFound(*key))
-            }
+        self.copy_in(layer, key, Part::Whole)?.container.read(key)
+    }
+
+    /// The first `n` bytes of a resource as one layer has it.
+    pub fn get_start_in(
+        &self,
+        layer: usize,
+        key: &ResKey,
+        n: usize,
+    ) -> Result<Cow<'_, [u8]>, ResError> {
+        self.copy_in(layer, key, Part::Start(n))?.container.read_start(key, n)
+    }
+
+    /// The names one layer lists, in any order (none where there is no
+    /// such layer). Read from its [`Layer::container`] instead, they are
+    /// in no [recording](ResMan::record).
+    pub fn keys_in(&self, layer: usize) -> impl Iterator<Item = ResKey> + '_ {
+        self.note_listing(ListOf::All);
+        self.layers.get(layer).into_iter().flat_map(|l| l.container.keys())
+    }
+
+    /// The names the layers `which` takes list, each with its layer's
+    /// index: the highest layer's first, each layer's in any order, one
+    /// that several have once for each. It is noted where `which` takes
+    /// no layer too: one added later may be taken.
+    pub fn keys_where(
+        &self,
+        which: impl Fn(&Layer) -> bool,
+    ) -> impl Iterator<Item = (usize, ResKey)> {
+        self.note_listing(ListOf::All);
+        (self.layers.iter().enumerate())
+            .filter(move |(_, l)| which(l))
+            .flat_map(|(i, l)| l.container.keys().map(move |k| (i, k)))
+    }
+
+    /// What one layer lists and the game can't read
+    /// ([`Container::unreadable`]). That goes by where an archive's
+    /// resources start, which its names' number takes in; the first one
+    /// found is noted as looked for too, which names the archive's file.
+    pub fn unreadable_in(&self, layer: usize) -> Vec<ResKey> {
+        self.note_listing(ListOf::All);
+        let keys = self.layers.get(layer).map(|l| l.container.unreadable()).unwrap_or_default();
+        if let Some(first) = keys.first() {
+            self.note_hit(layer, first, Part::Probe);
         }
+        keys
     }
 
     /// Every resource with every layer that has it, highest first (the
@@ -1098,5 +1181,180 @@ mod tests {
         std::fs::write(dir.join("bar.uti"), b"uti2").unwrap();
         assert_ne!(Container::fingerprint(&c), base);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What `read` notes in a recording of its own.
+    fn noted<T>(rm: &ResMan, read: impl Fn(&ResMan) -> T) -> Vec<Read> {
+        let r = rm.record();
+        read(rm);
+        r.finish()
+    }
+
+    /// A layer of memory, `(label, priority, its resources)`.
+    type TestLayer<'a> = (&'a str, u32, &'a [(&'a str, ResType, &'a str)]);
+
+    fn stack(layers: &[TestLayer<'_>]) -> ResMan {
+        let mut rm = ResMan::new();
+        for (label, priority, files) in layers {
+            let mut c = MemContainer::new();
+            for (name, t, text) in *files {
+                c.insert(key(name, *t), text.as_bytes().to_vec());
+            }
+            rm.add(*priority, *label, LayerClass::Erf, c);
+        }
+        rm
+    }
+
+    /// A resource looked for among some layers: noted as the copy found,
+    /// told apart when that copy or a layer above it changes, not when one
+    /// below does; one not found when any layer does.
+    #[test]
+    fn a_find_among_some_layers_is_noted() {
+        let a = key("a", ResType::TWODA);
+        let b = ("b", ResType::TWODA, "b");
+        let made = |top: &[(&str, ResType, &str)], hak: &str, low: &[(&str, ResType, &str)]| {
+            stack(&[
+                ("module", priority::MODULE, &[("a", ResType::TWODA, "module")]),
+                ("top", priority::TEMP, top),
+                ("hak:x", priority::HAK, &[("a", ResType::TWODA, hak)]),
+                ("base", priority::KEY, low),
+            ])
+        };
+        let in_hak = |rm: &ResMan| rm.find_where(&a, |l| priority::is_hak(l.priority));
+        let rm = made(&[], "hak", &[]);
+        assert_eq!(in_hak(&rm), Some(1));
+        assert_eq!(rm.find_where(&a, |l| !priority::is_hak(l.priority)), Some(2));
+        let found = noted(&rm, in_hak);
+        assert!(
+            matches!(&found[..], [Read::Hit { layer, part: Part::Probe, .. }] if layer == "hak:x"),
+            "{found:?}"
+        );
+        assert_eq!(noted(&made(&[], "hak", &[b]), in_hak), found, "a layer below");
+        assert_ne!(noted(&made(&[], "other", &[]), in_hak), found, "the copy found");
+        assert_ne!(noted(&made(&[b], "hak", &[]), in_hak), found, "a layer above");
+
+        // None of those asked for has it, though the module does.
+        let in_base = |rm: &ResMan| rm.find_where(&a, |l| l.priority == priority::KEY);
+        assert_eq!(in_base(&rm), None);
+        let missed = noted(&rm, in_base);
+        assert!(matches!(&missed[..], [Read::Miss { key, .. }] if *key == a), "{missed:?}");
+        let gained = made(&[], "hak", &[("a", ResType::TWODA, "base")]);
+        assert_eq!(in_base(&gained), Some(3));
+        assert_ne!(noted(&gained, in_base), missed);
+        assert_ne!(noted(&made(&[], "hak", &[b]), in_base), missed, "a layer below");
+    }
+
+    /// The start of one layer's copy, and of one it has not.
+    #[test]
+    fn the_start_of_a_layers_copy_is_noted() {
+        let a = key("a", ResType::MDL);
+        let rm = stack(&[
+            ("high", priority::HAK, &[("a", ResType::MDL, "high")]),
+            ("low", priority::KEY, &[("a", ResType::MDL, "lower")]),
+            ("none", priority::PATCH, &[]),
+        ]);
+        assert_eq!(&*rm.get_start_in(2, &a, 3).unwrap(), b"low");
+        assert_eq!(&*rm.get_start_in(2, &a, 99).unwrap(), b"lower");
+        let read = noted(&rm, |rm| rm.get_start_in(2, &a, 3).is_ok());
+        assert!(
+            matches!(&read[..], [Read::Hit { layer, part: Part::Start(3), .. }] if layer == "low"),
+            "{read:?}"
+        );
+        for layer in [1, 99] {
+            assert!(matches!(rm.get_start_in(layer, &a, 3), Err(ResError::NotFound(k)) if k == a));
+            let read = noted(&rm, |rm| rm.get_start_in(layer, &a, 3).is_ok());
+            assert!(
+                matches!(&read[..], [Read::Listing { of: ListOf::Copies(k), .. }] if *k == a),
+                "{read:?}"
+            );
+        }
+    }
+
+    /// The names of one layer, or of some, are noted as a listing, also
+    /// where there is no such layer: one added later changes it.
+    #[test]
+    fn layers_names_are_listed_and_noted() {
+        let files = [("a", ResType::NSS, "a"), ("b", ResType::NSS, "b")];
+        let rm = stack(&[("hak:x", priority::HAK, &files[..1]), ("base", priority::KEY, &files)]);
+        let sorted = |mut v: Vec<(usize, ResKey)>| {
+            v.sort();
+            v
+        };
+        let (a, b) = (key("a", ResType::NSS), key("b", ResType::NSS));
+        assert_eq!(rm.keys_in(0).collect::<Vec<_>>(), [a]);
+        assert_eq!(rm.keys_in(9).count(), 0);
+        assert_eq!(sorted(rm.keys_where(|_| true).collect()), [(0, a), (1, a), (1, b)]);
+        assert_eq!(sorted(rm.keys_where(|l| l.label == "base").collect()), [(1, a), (1, b)]);
+        let one = noted(&rm, |rm| rm.keys_in(0).count());
+        assert!(matches!(&one[..], [Read::Listing { of: ListOf::All, .. }]), "{one:?}");
+
+        let mods = |rm: &ResMan| rm.keys_where(|l| l.label == "module").count();
+        let none = noted(&rm, mods);
+        assert!(matches!(&none[..], [Read::Listing { of: ListOf::All, .. }]), "{none:?}");
+        let with = stack(&[
+            ("hak:x", priority::HAK, &files[..1]),
+            ("module", priority::MODULE, &files[1..]),
+            ("base", priority::KEY, &files),
+        ]);
+        assert_eq!(mods(&with), 1);
+        assert_ne!(noted(&with, mods), none);
+    }
+
+    /// What a layer can't read goes by where its resources start: an
+    /// archive of the same names laid out otherwise is told apart though
+    /// none is unreadable in either, and one that is, is named.
+    #[test]
+    fn what_a_layer_cannot_read_is_noted_by_the_archives_layout() {
+        let dir = mg_testkit::scratch_dir("mg-resman-unreadable-noted");
+        let path = dir.join("x.hak");
+        let archive = |names: [&str; 2]| {
+            let mut w = mg_erf::ErfWriter::new(*b"HAK ");
+            for (n, size) in names.into_iter().zip([4, 8]) {
+                w.add(ResRef::from_str(n).unwrap(), ResType::TGA, vec![0; size]).unwrap();
+            }
+            std::fs::write(&path, w.to_bytes().unwrap()).unwrap();
+            let mut rm = ResMan::new();
+            rm.add(priority::HAK, "hak:x", LayerClass::Erf, ErfContainer::open(&path).unwrap());
+            rm
+        };
+        let read = |rm: &ResMan| rm.unreadable_in(0).len();
+        let first = noted(&archive(["a", "b"]), read);
+        assert!(matches!(&first[..], [Read::Listing { of: ListOf::All, .. }]), "{first:?}");
+        assert_ne!(noted(&archive(["b", "a"]), read), first);
+
+        /// A layer that lists a resource the game can't read.
+        #[derive(Debug)]
+        struct Past(ResKey);
+        impl Container for Past {
+            fn contains(&self, key: &ResKey) -> bool {
+                *key == self.0
+            }
+            fn read(&self, key: &ResKey) -> Result<Cow<'_, [u8]>, ResError> {
+                Err(ResError::NotFound(*key))
+            }
+            fn keys(&self) -> Box<dyn Iterator<Item = ResKey> + '_> {
+                Box::new(std::iter::once(self.0))
+            }
+            fn len(&self) -> usize {
+                1
+            }
+            fn unreadable(&self) -> Vec<ResKey> {
+                vec![self.0]
+            }
+        }
+        let big = key("big", ResType::TGA);
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK, "hak:big", LayerClass::Erf, Past(big));
+        assert_eq!(rm.unreadable_in(0), [big]);
+        assert!(rm.unreadable_in(1).is_empty());
+        let reads = noted(&rm, read);
+        assert!(
+            matches!(
+                &reads[..],
+                [Read::Hit { key, part: Part::Probe, .. }, Read::Listing { of: ListOf::All, .. }]
+                    if *key == big
+            ),
+            "{reads:?}"
+        );
     }
 }

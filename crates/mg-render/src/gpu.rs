@@ -74,6 +74,11 @@ pub struct Gpu {
     pub(crate) builtins: Arc<BuiltinCache>,
 }
 
+pub(crate) fn software_gl(device: &wgpu::Device) -> bool {
+    let info = device.adapter_info();
+    info.backend == wgpu::Backend::Gl && info.device_type == wgpu::DeviceType::Cpu
+}
+
 impl Gpu {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Gpu {
         Gpu::with_builtins(device, queue, Arc::new(BuiltinCache::default()))
@@ -286,6 +291,19 @@ impl Gpu {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
+        // On Mesa's software GL renderer, copying immediately after the late
+        // pass can give us the clear color. A second read of the same texture,
+        // with no draw between the two, has the finished picture. As a workaround
+        // wait for the prior submission. Both waits share the probe's deadline.
+        let wait = if software_gl(&self.device) {
+            let start = std::time::Instant::now();
+            self.device
+                .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(wait) })
+                .map_err(|e| format!("the GPU did not finish drawing: {e}"))?;
+            wait.saturating_sub(start.elapsed())
+        } else {
+            wait
+        };
         let index = self.submit([encoder.finish()]);
         let slice = buffer.slice(..);
         let (tx, rx) = channel();
@@ -340,7 +358,7 @@ fn headless_pick(choice: &AdapterChoice) -> Result<(wgpu::Adapter, crate::backen
     // last set it asked about is the one taken, most often: its adapters
     // are kept rather than found again.)
     let mut last: Option<(wgpu::Backends, Vec<wgpu::Adapter>)> = None;
-    let backends = crate::backend::instance_backends(from_environment, None, platform, |b| {
+    let backends = choice.headless_backends(from_environment, platform, |b| {
         let found = enumerate(b);
         let infos = found.iter().map(|a| a.get_info()).collect();
         last = Some((b, found));

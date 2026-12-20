@@ -3,7 +3,7 @@ type: Proposal
 title: 'A framebuffer for the game''s water and particles: a proposal'
 description: Giving the game's shader programs a copy of the picture and its depth drawn so far (texFBColor, texFBDepth), so that shiny water draws as the client draws it (refraction of what lies under it, screen-space reflections) and particles fade where they meet the ground - what reads it (fswater and fsparticle only; none of The Domains of Dread's 37 programs), where the copy fits in Moonglow's frame, the spike that measured it, the waves-only alternative, portability, and the recommendation (M, five steps); steps 1 to 3 built on 2026-10-27 - the copies made with the targets and filled only in a frame that reads them, bound to the game's programs with gl_FragCoord.y counted from the bottom in IR, and shiny water drawn by fswater by default with the Shaders switch on, closer to the client than Moonglow's own water (a rural area's far water 10.9 of 255 against 12.6, TDoD's fountain 10.6 against 11.7), 0.3 to 1.3 ms more of the GPU where water fills the view; step 4 built the same day - particleSoftness read from the client (10 over the emitter's larger size, none for Billboard_to_Local_Z and Billboard_to_World_Z, the same at Performance and High Quality) and particles faded through the depth copy (a floor particle's foot 3.0 of 255 from the client's without the fade, 0.8 with it).
 tags: [proposal, rendering, shaders, water, particles, renderer, framebuffer]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T15:35:00Z }
 stale_after: 2027-04-01T00:00:00Z
 sources:
   - id: request
@@ -90,7 +90,8 @@ of The Domains of Dread's 37 programs reads the framebuffer.
 **What it does.**[^built]
 
 - **The copies live with the targets** (`Targets::copies`: a colour copy
-  in the target's format and an `R32Float` depth copy, made when the
+  in the target's format and a depth copy (`Depth32Float` on OpenGL,
+  `R32Float` elsewhere), made when the
   targets are made, so that they are placed as the targets are, not left
   in system memory as the spike's were). `Renderer::render_targets` draws
   with them; the area view, the model viewer and `render_image` use it.
@@ -111,8 +112,7 @@ of The Domains of Dread's 37 programs reads the framebuffer.
   bones; group 0, the draws' values, is one group for every pipeline
   since the area-frames work), made per pipeline for the frame's copies:
   a material's bind groups don't change with the target. The depth copy is read
-  unfiltered (`R32Float`, a nearest sampler); white where there are no
-  copies.
+  with a nearest sampler. The programs get white where there are no copies.
 - **`gl_FragCoord.y` counted from the bottom in IR**
   (`mg_shader::Program::frag_coord_from_bottom`): in a fragment program
   that reads the copies, the entry point stores the position for the
@@ -437,7 +437,8 @@ What wgpu needs:
 - **Depth**: WebGPU resolves no depth, and a depth format bound as a
   float texture is not something to lean on across backends. The same
   draw reads the depth's first sample (`texture_depth_multisampled_2d`)
-  and writes it into an `R32Float` texture. (Since 2026-11-28 where the
+  and writes it into an `R32Float` texture. On OpenGL the fragment
+  shader writes the same value as the depth of a `Depth32Float` target. (Since 2026-11-28 where the
   client reads it with as many samples: the pixel's middle with one, a
   sample's place of the client's own with two and four, made from the
   samples' mean and the depth's gradient; the first sample was a
@@ -582,6 +583,20 @@ reflection. A is the smaller road to the client's look.
   non-filtering sampler. No optional feature. The spike ran on Vulkan
   only; a temporary branch through CI settles the other two, as for the
   renderer before.
+- **OpenGL, December 19, 2026.** On Mesa llvmpipe, wgpu 30 reports no
+  render attachment for `R32Float` in a core context. OpenGL uses
+  `Depth32Float` for the copy. It takes one sample and compares the
+  depth with `Always` so that it writes even the far plane. The graphics
+  watch stores the bits of each float in an unsigned integer target.
+  The clear value is the bit pattern of 1.0, so a missing draw still
+  shows up as clear.
+- **Reading the picture on software OpenGL.** In 18 of 64 runs of the
+  late material test the first read showed black. A second read of the
+  same target without a new draw showed the right picture in all 64.
+  With a wait for the previous submission before the read, 96 runs
+  across core, compatibility and ES contexts gave the right picture.
+  This is a workaround. There is no extra wait in the watch or the
+  ordinary display path.
 - **`gl_FragCoord.y`**: `fswater` mixes two kinds of screen coordinates:
   from `gl_FragCoord` (`vScreenCoords`; `fsparticle`'s too) and from the
   projection (`0.5·xy/z + 0.5` in the ray marches; `vScreenCoords·2 − 1`

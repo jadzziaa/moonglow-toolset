@@ -344,7 +344,7 @@ impl RowsFile {
 /// stepped over, which holds what the project's build will make and is
 /// no file the game or a builder has.
 pub fn layer_read(rm: &ResMan, key: &ResKey) -> Option<usize> {
-    rm.layers().iter().position(|l| l.label != PENDING_LABEL && l.container.contains(key))
+    rm.find_where(key, |l| l.label != PENDING_LABEL)
 }
 
 /// The layer whose placeables.2da the game reads (its place in
@@ -357,9 +357,7 @@ pub fn layer_read(rm: &ResMan, key: &ResKey) -> Option<usize> {
 /// custom light both go by.
 pub fn placeables_layer(rm: &ResMan) -> Option<usize> {
     let key = crate::lights::placeables_key();
-    rm.layers().iter().position(|l| {
-        l.priority != priority::MODULE && l.label != PENDING_LABEL && l.container.contains(&key)
-    })
+    rm.find_where(&key, |l| l.priority != priority::MODULE && l.label != PENDING_LABEL)
 }
 
 /// The placeables.2da the game reads with these resources
@@ -368,12 +366,10 @@ pub fn placeables_layer(rm: &ResMan) -> Option<usize> {
 /// from.
 pub fn table_under(rm: &ResMan, codepage: Codepage) -> Result<(TwoDa, String), String> {
     let key = crate::lights::placeables_key();
-    let layer = placeables_layer(rm)
-        .map(|i| &rm.layers()[i])
-        .ok_or("the game data has no placeables.2da")?;
-    let data = layer.container.read(&key).map_err(|e| format!("placeables.2da: {e}"))?;
+    let layer = placeables_layer(rm).ok_or("the game data has no placeables.2da")?;
+    let data = rm.get_in(layer, &key).map_err(|e| format!("placeables.2da: {e}"))?;
     let table = TwoDa::parse(&data, codepage).map_err(|e| format!("placeables.2da: {e}"))?;
-    Ok((table, layer.label.clone()))
+    Ok((table, rm.layers()[layer].label.clone()))
 }
 
 /// Whether `table` holds row `row`: it has a model or a label there (a
@@ -913,12 +909,12 @@ pub fn unused(module: &Module, rows: &RowsFile, names: &str, hak_models: &[Strin
 /// `rm`.
 pub fn hak_models(rm: &ResMan, hak: &str) -> Vec<String> {
     let label = format!("hak:{}", hak.to_ascii_lowercase());
-    let Some(layer) = rm.layers().iter().find(|l| l.label.eq_ignore_ascii_case(&label)) else {
-        return Vec::new();
-    };
-    let mut out: Vec<String> = (layer.container.keys())
-        .filter(|k| k.restype == ResType::MDL)
-        .map(|k| k.resref.to_string())
+    let at = rm.layers().iter().position(|l| l.label.eq_ignore_ascii_case(&label));
+    // (Asked of the stack though there is no such layer: a recording then
+    // sees the hak that is added later.)
+    let mut out: Vec<String> = (rm.keys_where(|l| l.label.eq_ignore_ascii_case(&label)))
+        .filter(|(i, k)| Some(*i) == at && k.restype == ResType::MDL)
+        .map(|(_, k)| k.resref.to_string())
         .collect();
     out.sort();
     out

@@ -624,8 +624,7 @@ fn moonglow_light_shadows() {
         let tileset = mg_area::tileset(&r.game, r.are.root.resref("Tileset").unwrap()).ok();
         let model = mg_area::AreaModel::read(&r.game, &r.are.root, &r.git.root, tileset.as_ref());
         let area_scene = mg_area::AreaScene::new(&gpu, &r.game, &model);
-        let camera =
-            fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
         let shot = |on: bool| {
             let v = mg_area::View {
                 fog: false,

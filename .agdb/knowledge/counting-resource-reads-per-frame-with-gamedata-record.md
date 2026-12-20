@@ -3,7 +3,7 @@ type: How-to
 title: "Counting resource reads per frame with GameData::record"
 description: "How to count what a view reads from the game's resources on each idle frame, and why a recording over many frames undercounts."
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.2.0, at: 2026-12-05T09:33:38Z }
 touches: [crates/mg-resman/src/record.rs, crates/mg-ui/src/blueprint/creature.rs]
 asks:

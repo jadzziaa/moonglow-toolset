@@ -98,7 +98,8 @@ pub struct Part {
     pub textures: BTreeMap<String, String>,
     /// The object's texture replacements (lower case, old → new:
     /// [`replaced`]), drawn as the game draws them
-    /// (`mg_render::Instance::replaced`).
+    /// (`mg_render::Instance::replaced`). A missing target maps the bitmap
+    /// to itself. Even then, the model loses its explicit material names.
     pub replaced: BTreeMap<String, String>,
     /// PLT colours by layer: skin, hair, metal 1 and 2, cloth 1 and 2,
     /// leather 1 and 2, tattoo 1 and 2.
@@ -311,15 +312,17 @@ pub(crate) fn replaced_name<'a>(replace: &'a [(String, String)], asked: &'a str)
 /// creature's reach its body, not what it wears or holds ([`Part::item`]: in the client neither the field nor
 /// the script call replaces its helmet's or cloak's,
 /// `batch6_replaced_textures` in `client_render.rs`, 2026-11-01).
-/// A new name with nothing to draw leaves the old texture, as the client
-/// keeps it: a name of no resource, or of an MTR naming no `texture0`
-/// (even beside a TGA of the name: the MTR decides), where an MTR naming
-/// one is drawn with its `texture0` over a TGA or PLT of the name
-/// (`part_textures_renamed_look` in `client_render`, 2026-11-25, on
-/// creatures and placeables alike).
+/// A missing target leaves the bitmap in place, including a material
+/// named for that bitmap. A new MTR without a `texture0` supplies its
+/// other slots over the old bitmap's own image, even if there is a TGA
+/// beside the new MTR (`replaced_materials` in `client_render`).
 /// `mg-corpus-tests/tests/engine_ee_fields.rs` checks the engine reads
 /// them.
-pub fn replaced(game: &GameData, mut p: Preview, object: &Struct) -> Preview {
+pub fn replaced(game: &GameData, p: Preview, object: &Struct) -> Preview {
+    replacements(game, p, object, true)
+}
+
+fn replacements(game: &GameData, mut p: Preview, object: &Struct, textures: bool) -> Preview {
     let pairs = |outer: &str, list: &str, old: &str, new: &str| -> Vec<(String, String)> {
         let Some(items) = object.child(outer).and_then(|s| s.list(list)) else { return Vec::new() };
         items
@@ -331,17 +334,23 @@ pub fn replaced(game: &GameData, mut p: Preview, object: &Struct) -> Preview {
             })
             .collect()
     };
-    let lookup = Lookup::of(game);
-    let textures: Vec<_> = pairs("TextureReplace", "TextureReplaceLi", "OldTexture", "NewTexture")
-        .into_iter()
-        .filter(|(_, new)| new.is_empty() || lookup.renames_to_a_picture(new))
-        .collect();
-    for part in std::iter::once(&mut p.base).chain(p.parts.iter_mut().filter(|p| !p.item)) {
-        for (old, new) in &textures {
-            // An empty new name restores the original. (A name the part
-            // already draws another way, as its own PLT, kept so.)
-            if !new.is_empty() && !part.textures.contains_key(old) {
-                part.replaced.entry(old.clone()).or_insert_with(|| new.clone());
+    if textures {
+        let lookup = Lookup::of(game);
+        for (old, mut new) in
+            pairs("TextureReplace", "TextureReplaceLi", "OldTexture", "NewTexture")
+        {
+            // An empty new name restores the original. A nonempty one
+            // rebuilds the model's materials even if no such file exists.
+            if new.is_empty() {
+                continue;
+            }
+            if !lookup.has_replacement(&new) {
+                new.clone_from(&old);
+            }
+            for part in std::iter::once(&mut p.base).chain(p.parts.iter_mut().filter(|p| !p.item)) {
+                if !part.textures.contains_key(&old) {
+                    part.replaced.entry(old.clone()).or_insert_with(|| new.clone());
+                }
             }
         }
     }
@@ -507,13 +516,13 @@ fn finished(
     object: &Struct,
 ) -> Preview {
     let placeable = kind == mg_rules::ObjectKind::Placeable;
-    let p = replaced(game, preview, object);
     // (A static placeable is baked into the tiles as made: nothing set
     // on it shows in the client, The Domains of Dread's trial of
     // 2026-11-06.)
     if placeable && !mg_rules::tint::takes_tint(object) {
-        return p;
+        return replacements(game, preview, object, false);
     }
+    let p = replaced(game, preview, object);
     let p = shader_params(p, object);
     if placeable { tinted(p, object) } else { p }
 }
@@ -647,16 +656,11 @@ impl<'a> Lookup<'a> {
             .is_ok_and(|d| mg_image::mtr::Mtr::parse(&d).textures[0].is_some())
     }
 
-    /// Whether a texture replacement's new name has a picture to draw: its
-    /// MTR's `texture0` where it has an MTR, else a DDS, TGA or PLT of it
-    /// ([`replaced`]).
-    fn renames_to_a_picture(&self, name: &str) -> bool {
+    /// Even a material without its own picture replaces the old material.
+    fn has_replacement(&self, name: &str) -> bool {
         let Some(r) = ResRef::cut(name) else { return false };
         let has = |t| self.game.resman.contains(&mg_resman::ResKey::new(r, t));
-        if has(ResType::MTR) {
-            return self.has_material_texture(name);
-        }
-        [ResType::DDS, ResType::TGA, ResType::PLT].into_iter().any(has)
+        [ResType::MTR, ResType::DDS, ResType::TGA, ResType::PLT].into_iter().any(has)
     }
 
     /// Whether a texture name resolves to anything (DDS, TGA, PLT, or an
@@ -850,7 +854,14 @@ mod tests {
         p.idle = Some("pause1".into());
         // A PLT's fallback stays.
         p.base.textures.insert("restored".into(), "fallback".into());
-        let p = replaced(&listed_game(&[("mg_new", ResType::TGA)]), p, &o);
+        let game = listed_game(&[("mg_new", ResType::TGA)]);
+        let placeable = mg_rules::ObjectKind::Placeable;
+        o.set("Static", Value::Byte(1));
+        let baked = finished(&game, placeable, p.clone(), &o);
+        assert!(baked.base.replaced.is_empty());
+        assert_eq!(baked.idle.as_deref(), Some("mg_idle"));
+        o.set("Static", Value::Byte(0));
+        let p = finished(&game, placeable, p, &o);
         assert_eq!(p.base.replaced.get("plc_chest1").map(String::as_str), Some("mg_new"));
         assert_eq!(p.base.textures.get("restored").map(String::as_str), Some("fallback"));
         assert_eq!(p.idle.as_deref(), Some("mg_idle"));
@@ -934,7 +945,8 @@ mod tests {
         let p = replaced(&game, Preview::model("plc_box"), &o);
         let got: Vec<_> =
             news.iter().map(|n| p.base.replaced.get(&format!("old_{n}")).cloned()).collect();
-        let want = [Some("metal"), Some("skin"), Some("blue"), None, None];
+        let want =
+            [Some("metal"), Some("skin"), Some("blue"), Some("no_image"), Some("old_nothing")];
         assert_eq!(got, want.map(|w| w.map(String::from)));
     }
 

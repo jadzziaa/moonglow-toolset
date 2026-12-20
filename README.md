@@ -78,7 +78,9 @@ named.
   </tr>
 </table>
 
-## And what it doesn't
+<a name="and-what-it-doesnt"></a>
+
+## And what it does not
 
 The later work on Moonglow follows what builders have long asked of Aurora
 ([the survey](docs/research/community_pain_points.md)):
@@ -105,10 +107,11 @@ The later work on Moonglow follows what builders have long asked of Aurora
 - **Publishing:** NWSync repositories for persistent worlds, and minimaps
   exported as the game draws them.
 - **Keys you can change**, with Aurora's own keys as the defaults.
-- **Plugins (experimental):** A team can write its own commands and checks
-  in Luau. They run in a sandbox. Their edits are one step of Undo. Their
-  checks run with Verify Module, in the window and in a build pipeline.
-  The plugin API is at 0.9 and may still change.
+- **Plugins (experimental)** add commands and checks to Verify Module and
+  build pipelines. Luau scripts run in a sandbox. [External
+  programs](docs/manual/15-plugins.md#external-programs) run with your
+  rights and need separate approval. Edits through the API are one step
+  of Undo. The [plugin API](docs/plugins/CHANGES.md) may still change.
 
 ![The script editor with a script from the original campaign](docs/images/script.png)
 
@@ -245,7 +248,7 @@ The repository is a Cargo workspace, layered bottom-up:
 | `crates/mg-schema`, `mg-module`, `mg-edit` | typed views of the authored files, the module workspace, and undoable editing |
 | `crates/mg-script` | the NWScript compiler and the language support of the editor |
 | `crates/mg-nui` | NUI windows: the JUI document, its checks, and the generated scripts |
-| `crates/mg-plugin` | plugins: the sandboxed Luau runtime for their commands and checks (the examples and the types of the API are in `docs/plugins/`) |
+| `crates/mg-plugin` | plugin manifests, sandboxed Luau scripts and separately approved programs (the examples and the types of the API are in `docs/plugins/`) |
 | `crates/mg-tiles`, `mg-area`, `mg-render`, `mg-preview` | tile painting, areas, the renderer, and blueprint previews |
 | `crates/mg-ui` | the egui application |
 | `apps/moonglow`, `apps/mg` | the GUI and the command-line tools |

@@ -465,7 +465,7 @@ fn nui_readings_in_the_client() {
     let log = dir.join("user/logs/nwclientLog1.txt");
     let read = || String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
     let _only = common::client_lock();
-    let mut child = Command::new(common::repo().join("tools/nwclient/run-client.sh"))
+    let mut child = common::client_script()
         .arg(&dir)
         .args(["+TestNewModule", "MgNui"])
         .stdout(Stdio::null())
@@ -674,11 +674,20 @@ fn moved_up(before: &Rgba, after: &Rgba, area: [u32; 4]) -> (u32, f64) {
 /// the offset kept in whole pixels: 30, 60 and 150 pixels a second at 30
 /// frames a second, 20 at 10 for the one 300 high), whatever the rows'
 /// height; a text 300 high 2 a frame down and 3 up, as the group of its
-/// height (some of its presses moved nothing: not settled why); a list a
+/// height (a press can miss every frame, see below); a list a
 /// whole row (row and spacing, 34) at a time, about 4 rows a second held
 /// at 30 frames a second. The pictures run seconds behind the client: the
 /// offsets are read against `before.png`, and a run's later presses are
 /// the surer.
+///
+/// Repeated on Linux (2026-12-19), kinds, MG_HOLDS=0.04,0.30,0.30,0.84.
+/// At 10 fps the text missed the two 40 ms presses. At 30 it missed
+/// the last but scrolled four pixels on the first. Sampling the button
+/// and matching rows across presented frames found two frames down for
+/// that press and none for the three that did nothing. At 60 fps,
+/// MG_HOLDS=0.4,0.64, the text moved 52, then 80, then -78 pixels over
+/// 26, 40 and 26 frames held. The list of height-50 rows waited until
+/// a whole row had passed, then moved in steps of 54.
 #[test]
 #[ignore]
 fn reading_scrollbar_end_buttons() {
@@ -736,7 +745,7 @@ fn reading_scrollbar_end_buttons() {
     eprintln!("{fps} frames a second, the down button held {holds:?} s");
 
     let _only = common::client_lock();
-    let mut child = Command::new(common::repo().join("tools/nwclient/run-client.sh"))
+    let mut child = common::client_script()
         .arg(&dir)
         .args(["+TestNewModule", "MgNui"])
         .stdout(Stdio::null())

@@ -18,20 +18,11 @@
 //! - `period` damps it: [`DAMPING`] × `period` per second. From 60 up
 //!   the game locks the mesh, and so does this.
 //!
-//! Strips swung slower by the clock in a run limited to 30 frames a
-//! second than in one at 60; the runs' own frame counts are unread. The
-//! search depends on an assumed ramp and time shift (`a` at 60: w 16 to
-//! 21 over ramps 0 to 67 ms); no ramp can be told best; the ratio
-//! between the two runs is about 2, between 1.6 and 2.4 by what is
-//! assumed; at 30 the fits improve when the read times are moved later,
-//! the opposite of correcting the measured lateness (run); that the
-//! pictures run ahead of the model is inferred, and the cause is
-//! unknown. The reach and the exponent of c come from `limits30`, a run
-//! limited to 30. This steps by the time passed (in steps of at most
-//! 1/120 s), at a speed near what the client's strips give under its
-//! frame limiter at 60 (the constants lie within the searches' spread,
-//! a check after the fact; how 180 and 2.4 were chosen isn't recorded);
-//! the client's own step isn't known (the proposal, "Moonglow's rule").
+//! The same movement can take different times at different frame rates.
+//! In the client's pictures the vertex advances on each presented frame,
+//! even when the world clock shown in two successive pictures is the same.
+//! We use the measured range of steps and coefficients for the strips.
+//! The proposal records the trials and the limits of this approximation.
 
 use std::sync::Arc;
 
@@ -41,12 +32,10 @@ use mg_mdl::MeshExtra;
 use crate::model::{GpuModel, Vertex, uploaded};
 use crate::scene::MeshState;
 
-/// The longest simulation step, seconds.
-const STEP: f32 = 1.0 / 120.0;
-/// The most steps an update takes: no more than two seconds are simulated
-/// at once (past them the steps grew, and near a period of 60 the spring
-/// then ran away).
-const STEPS: f32 = 240.0;
+/// Effective seconds per positive frame, from the client strips with
+/// steady frames and pairs of short and long frames.
+const SHORTEST: f32 = 0.0128;
+const LONGEST: f32 = 0.0347;
 /// Below this speed (m/s) a vertex is at rest.
 const REST: f32 = 1e-4;
 
@@ -61,13 +50,10 @@ const ON: f32 = 1e-4;
 pub const SHOWN: f32 = 2e-4;
 
 /// A spring's stiffness (s⁻²) per unit of tightness at a constraint of
-/// 127.5 (the angular frequency 19 rad/s at tightness 2): near what
-/// per-probe searches on one row of the strips give (how 180 was chosen
-/// isn't recorded; the proposal, "Moonglow's rule").
-pub const STIFFNESS: f32 = 180.0;
-/// A spring's damping (s⁻¹) per unit of period (as [`STIFFNESS`]: how 2.4
-/// was chosen isn't recorded).
-pub const DAMPING: f32 = 2.4;
+/// 127.5, estimated from the client positions one frame apart.
+pub const STIFFNESS: f32 = 64.0;
+/// A spring's damping (s⁻¹) per unit of period, from the same trials.
+pub const DAMPING: f32 = 1.5;
 /// The stiffest spring simulated (its angular frequency, rad/s): the
 /// steps keep stable to it.
 const STIFFEST: f32 = 120.0;
@@ -96,6 +82,8 @@ struct Shape {
     stiffness: Vec<f32>,
     /// The mesh's damping, s⁻¹.
     damping: f32,
+    /// Minimum steps per second for stability even on very stiff meshes.
+    rate: f32,
 }
 
 impl Shape {
@@ -111,18 +99,22 @@ impl Shape {
     ) -> Shape {
         let free: Vec<u32> = (0..held.len() as u32).filter(|&i| held[i as usize].0 > 0.0).collect();
         let limit = free.iter().map(|&i| held[i as usize].0).collect();
-        let stiffness = free.iter().map(|&i| held[i as usize].1).collect();
-        Shape { mesh, node, rest, free, limit, stiffness, damping }
+        let stiffness: Vec<_> = free.iter().map(|&i| held[i as usize].1).collect();
+        // For a step h the damped spring needs k h² + 2 c h < 4.
+        // Keep k h² <= 1.5625 and c h <= 1 even for extreme models.
+        let strongest = stiffness.iter().copied().fold(0.0, f32::max);
+        let rate = damping.max(strongest.sqrt() * 0.8);
+        Shape { mesh, node, rest, free, limit, stiffness, damping, rate }
     }
 }
 
 #[derive(Debug, Clone)]
 struct DanglyMesh {
     shape: Arc<Shape>,
-    /// World-space positions and velocities; empty until the first update.
+    /// Positions and velocities in the space simulated; empty until the first update.
     pos: Vec<Vec3>,
     vel: Vec<Vec3>,
-    /// Reusable world-space anchor positions scratch.
+    /// Anchor positions in that same space.
     anchors: Vec<Vec3>,
     /// Every vertex on its anchor and still.
     still: bool,
@@ -172,10 +164,12 @@ impl Dangly {
         self.meshes.is_empty()
     }
 
-    /// Advances `dt` seconds with the model at `pose` (model space) and
+    /// Advances one frame of `dt` seconds with the model at `pose` (model space) and
     /// `transform` (the space simulated in: the model's own, as the
     /// client's, is the identity), pushed by `wind` (m/s², in that space).
     pub fn update(&mut self, dt: f32, pose: &[Mat4], transform: Mat4, wind: Vec3) {
+        // Paused, invalid or backward time must not start a new step.
+        let dt = if dt.is_finite() && dt > 0.0 { dt.clamp(SHORTEST, LONGEST) } else { 0.0 };
         for d in &mut self.meshes {
             let shape = &*d.shape;
             let world = transform * pose.get(shape.node).copied().unwrap_or(Mat4::IDENTITY);
@@ -190,18 +184,15 @@ impl Dangly {
                 (d.still, d.shown) = (true, false);
                 continue;
             }
-            // (A time that is no number, or runs back, is none passed.)
-            let dt = if dt.is_finite() { dt.clamp(0.0, STEPS * STEP) } else { 0.0 };
-            let steps = (dt / STEP).ceil().clamp(1.0, STEPS) as usize;
+            // One step for the test strips, at most four for any mesh.
+            let steps = (dt * shape.rate).ceil().max(1.0) as usize;
             let h = dt / steps as f32;
-            let c = shape.damping;
+            let keep = 1.0 - shape.damping * h;
             let (mut still, mut far) = (true, 0.0f32);
             let each = d.anchors.iter().zip(&shape.limit).zip(&shape.stiffness);
             for ((p, v), ((&a, &limit), &k)) in d.pos.iter_mut().zip(&mut d.vel).zip(each) {
-                // (The damping implicit: stable however damped.)
                 for _ in 0..steps {
-                    let offset = *p - a;
-                    *v = (*v + (wind - k * offset) * h) / (1.0 + c * h);
+                    *v = *v * keep + (wind - k * (*p - a)) * h;
                     *p += *v * h;
                 }
                 // (A vertex that is nowhere, its wind or its mesh having
@@ -211,12 +202,11 @@ impl Dangly {
                     (*p, *v) = (a, Vec3::ZERO);
                     continue;
                 }
-                // Held at the limit: no speed away from the anchor.
+                // The client's constrained strips stay at the limit for
+                // several frames. Bound the position but keep the speed.
                 let offset = *p - a;
                 if offset.length() > limit {
-                    let dir = offset.normalize();
-                    *p = a + dir * limit;
-                    *v -= dir * v.dot(dir).max(0.0);
+                    *p = a + offset.normalize() * limit;
                 }
                 // (At rest on its anchor: put there, so that it is drawn
                 // as the model has it.)
@@ -381,10 +371,10 @@ mod tests {
     fn a_long_step_or_a_value_that_is_no_number_loses_no_vertex() {
         let pose = [Mat4::IDENTITY];
         let at = |x: f32| Mat4::from_translation(Vec3::new(0.0, x, 0.0));
-        let mut stiff = mesh(vec![0.0, 0.05, 0.1, f32::NAN]);
-        let shape = Arc::get_mut(&mut stiff.shape).unwrap();
-        shape.stiffness.fill(STIFFEST * STIFFEST);
-        shape.damping = 0.1;
+        let limits = [0.0, 0.05, 0.1, f32::NAN];
+        let rest = mesh(limits.to_vec()).shape.rest.clone();
+        let held = limits.map(|l| (l, STIFFEST * STIFFEST));
+        let stiff = DanglyMesh::new(Shape::new(0, 0, rest, &held, DAMPING * 59.99));
         let mut d = Dangly { meshes: vec![stiff] };
         d.update(0.0, &pose, at(0.0), Vec3::ZERO);
         for step in [60.0, 8.0, f32::INFINITY, f32::NAN, -1.0, 60.0] {
@@ -453,51 +443,92 @@ mod tests {
         assert_eq!(held(&tight, 200.0).1, STIFFEST * STIFFEST);
     }
 
-    /// The swing of a strip's middle (constraint 128, displacement 1,
-    /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
-    /// beside the client's middle
-    /// row under its limiter at 60 (`reading_dangly_strips`'s `a`,
-    /// 2026-11-28; its times ±36 ms, and late: the proposal): 0.11 to 0.19 m
-    /// behind at 69 ms, past its anchor between 69 and 212, 0.11 m ahead
-    /// at 212, 0.04 m behind at 356 to 422, at rest from 500.
+    /// Read the marker and the strip's center at each present. Coordinates
+    /// are red bytes, one unit 1/255 m. The marker stays at 89 after the ramp.
+    /// Linux client, reading_dangly_strips and reading_dangly_limits, 60 Hz.
     #[test]
     fn a_step_swings_as_the_client_s_does() {
-        let d = mg_mdl::Dangly {
-            constraints: Vec::new(),
-            displacement: 1.0,
-            tightness: 2.0,
-            period: 4.0,
-        };
-        let (limit, stiffness) = held(&d, 128.0);
-        let mut m = mesh(vec![limit]);
-        let shape = Arc::get_mut(&mut m.shape).unwrap();
-        (shape.stiffness, shape.damping) = (vec![stiffness], DAMPING * d.period);
-        let mut dangly = Dangly { meshes: vec![m] };
-        let pose = [Mat4::IDENTITY];
-        let at = |t: f32| 0.3 * (t / 0.034).clamp(0.0, 1.0);
-        dangly.update(0.0, &pose, Mat4::IDENTITY, Vec3::ZERO);
-        // (Metres behind the step, a frame at a time.)
-        let behind: Vec<(f32, f32)> = (1..60)
-            .map(|f| {
-                let t = f as f32 / 60.0;
-                dangly.update(
-                    1.0 / 60.0,
-                    &pose,
-                    Mat4::from_translation(Vec3::X * at(t)),
-                    Vec3::ZERO,
+        let check = |c, displacement, period, start, ramp: [u8; 3], row: &[u8]| {
+            let d =
+                mg_mdl::Dangly { constraints: Vec::new(), displacement, tightness: 2.0, period };
+            let rest = mesh(vec![1.0]).shape.rest.clone();
+            let shape = Shape::new(0, 0, rest, &[held(&d, c)], DAMPING * period);
+            let mut swing = Dangly { meshes: vec![DanglyMesh::new(shape)] };
+            let at = |x: u8| Mat4::from_translation(Vec3::X * (f32::from(x) / 255.0));
+            swing.update(0.0, &[], at(start), Vec3::ZERO);
+            for (i, &expected) in row.iter().enumerate() {
+                swing.update(1.0 / 60.0, &[], at(ramp[i.min(2)]), Vec3::ZERO);
+                let x = swing.meshes[0].pos[0].x * 255.0;
+                assert!(
+                    (x - f32::from(expected)).abs() <= 3.0,
+                    "c {c} period {period}, frame {i}: {x} against {expected}"
                 );
-                (t, at(t) - dangly.meshes[0].pos[0].x)
-            })
-            .collect();
-        let most = behind.iter().map(|b| b.1).fold(0.0, f32::max);
-        let crossed = behind.iter().find(|b| b.0 > 0.05 && b.1 < 0.0).unwrap().0;
-        let ahead = behind.iter().map(|b| b.1).fold(0.0, f32::min);
-        let back = behind.iter().filter(|b| b.0 > 0.25).map(|b| b.1).fold(0.0, f32::max);
-        let after = behind.iter().filter(|b| b.0 > 0.7).map(|b| b.1.abs()).fold(0.0, f32::max);
-        assert!((0.19..=0.3).contains(&most), "at most {most} behind");
-        assert!((0.07..=0.17).contains(&crossed), "past its anchor at {crossed} s");
-        assert!((-0.16..=-0.09).contains(&ahead), "{ahead} ahead");
-        assert!((0.03..=0.08).contains(&back), "{back} behind again");
-        assert!(after < 0.015, "at rest: {after}");
+            }
+        };
+        check(
+            127.5,
+            1.0,
+            4.0,
+            166,
+            [159, 122, 89],
+            &[
+                165, 164, 159, 153, 145, 136, 126, 115, 105, 95, 86, 78, 72, 66, 62, 59, 58, 58,
+                59, 61, 64, 67, 71, 75, 80, 84, 88, 91, 95, 97, 99, 101, 102,
+            ],
+        );
+        check(
+            127.5,
+            1.0,
+            2.0,
+            166,
+            [159, 122, 89],
+            &[
+                166, 164, 160, 153, 145, 134, 123, 111, 99, 87, 76, 65, 57, 50, 44, 41, 39, 40, 42,
+                45,
+            ],
+        );
+        check(
+            192.0,
+            0.5,
+            4.0,
+            242,
+            [220, 145, 89],
+            &[
+                241, 177, 121, 110, 99, 89, 79, 72, 66, 61, 59, 59, 60, 63, 66, 71, 76, 81, 87, 92,
+                96, 99,
+            ],
+        );
+    }
+
+    #[test]
+    fn only_positive_frames_take_a_step_and_the_step_is_bounded() {
+        let advance = |dt| {
+            let mut d = Dangly { meshes: vec![mesh(vec![1.0])] };
+            d.update(0.0, &[], Mat4::IDENTITY, Vec3::ZERO);
+            d.update(dt, &[], Mat4::from_translation(Vec3::X * 0.3), Vec3::ZERO);
+            (d.meshes[0].pos[0], d.meshes[0].vel[0])
+        };
+        for dt in [f32::INFINITY, f32::NAN, -1.0, 0.0] {
+            assert_eq!(advance(dt), (Vec3::ZERO, Vec3::ZERO));
+        }
+        assert_eq!(advance(0.001), advance(0.0128));
+        assert_eq!(advance(2.0), advance(0.0347));
+        assert_ne!(advance(0.001), advance(1.0 / 60.0));
+    }
+
+    #[test]
+    fn a_vertex_at_its_limit_does_not_reverse_at_once() {
+        let mut d = Dangly { meshes: vec![mesh(vec![0.01])] };
+        d.update(0.0, &[], Mat4::IDENTITY, Vec3::ZERO);
+        d.update(0.03, &[], Mat4::IDENTITY, Vec3::X * 20.0);
+        let v = d.meshes[0].vel[0].x;
+        assert!(v > 0.0);
+        d.update(0.03, &[], Mat4::IDENTITY, Vec3::ZERO);
+        assert!((d.last_offset() - 0.01).abs() < 1e-6);
+        assert!((0.0..v).contains(&d.meshes[0].vel[0].x));
+        for _ in 0..50 {
+            d.update(0.03, &[], Mat4::IDENTITY, Vec3::ZERO);
+        }
+        assert!(d.last_offset() < 0.005);
     }
 }

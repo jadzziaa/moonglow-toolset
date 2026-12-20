@@ -139,61 +139,40 @@ fn batch9_soft_edge_levels() {
     let (_, client) = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
     let pictures = pictures(&dir, &client);
     let camera = reference_camera();
-    // (The middle of an edge card's white, opaque part, where the picture
-    // shows it, against where the fitted camera puts it: the client's
-    // picture is a few pixels off, which at a far card's 15 pixels puts a
-    // window on the ground. The same shift is taken for the field beside
-    // it.)
-    let shift = |img: &Rgba, far: bool| -> (f32, f32) {
-        let (_, _, [x, y], side) = LEVEL_CARDS[if far { 2 } else { 0 }];
-        let p = |u: f32, v: f32| {
-            project(
-                &camera,
-                Vec3::new(x - side / 2.0 + u * side, y, v * side),
-                img.width,
-                img.height,
-            )
-        };
-        let ((x0, y1), (x1, y0)) = (p(0.0, 0.0), p(0.45, 1.0));
-        let (cx, cy) = p(0.2, 0.5);
-        let reach = 12.0 + (x1 - x0) * 0.5;
-        let (mut sum, mut n) = ((0.0, 0.0), 0.0);
-        for py in (y0 - reach) as i32..=(y1 + reach) as i32 {
-            for px in (x0 - reach) as i32..=(x1 + reach) as i32 {
-                let c = super::batch8d::pixel(img, px, py);
-                if c[..3].iter().all(|&v| v > 215) {
-                    sum = (sum.0 + px as f32, sum.1 + py as f32);
-                    n += 1.0;
-                }
-            }
-        }
-        if n == 0.0 { (0.0, 0.0) } else { (sum.0 / n - cx, sum.1 / n - cy) }
-    };
+    // Use the same projection for all three pictures. The street hides
+    // the lower half of the far cards. At 1024 by 768 the far field is
+    // green on rows 161 to 168 and the full card's center is on row 168.
+    // Sample the middle of its visible half and scale the window with it.
     for (name, _, [x, y], side) in LEVEL_CARDS {
+        let (row, radius) = if name.starts_with("far") { (0.75, 0.15) } else { (0.5, 0.3) };
         for (label, img) in &pictures {
-            let (dx, dy) = shift(img, name.starts_with("far"));
             let at = |u: f32, v: f32| {
-                let (px, py) = project(
+                project(
                     &camera,
                     Vec3::new(x - side / 2.0 + u * side, y, v * side),
                     img.width,
                     img.height,
-                );
-                (px + dx, py + dy)
+                )
             };
-            let (cx, cy) = at(0.5, 0.5);
             let (lx, _) = at(0.0, 0.5);
             let (rx, _) = at(1.0, 0.5);
             let px = rx - lx;
             if name.ends_with("field") {
-                let r = ((px * 0.3) as i32).max(1);
+                let (cx, cy) = at(0.5, row);
+                let r = ((px * radius) as i32).max(1);
                 let m = window(img, cx, cy, r);
                 eprintln!("{label:22} {name:10} ({px:5.1} px wide): mean {m:4.0?}");
+                for y in cy as i32 - r..=cy as i32 + r {
+                    for x in cx as i32 - r..=cx as i32 + r {
+                        let [red, green, blue, _] = super::batch8d::pixel(img, x, y);
+                        assert!(green > red && green > blue, "{label} {name} at {x}, {y}");
+                    }
+                }
             } else {
                 let profile: Vec<String> = [0.3f32, 0.45, 0.5, 0.55, 0.6, 0.65, 0.75, 0.9]
                     .iter()
                     .map(|u| {
-                        let (ux, uy) = at(*u, 0.5);
+                        let (ux, uy) = at(*u, row);
                         let c = window(img, ux, uy, 0);
                         format!("u {u:.2} {c:3.0?}")
                     })
@@ -209,10 +188,8 @@ fn batch9_soft_edge_levels() {
 /// `margin` on each side, that have both red and blue in them (a card of
 /// one drawn over one of the other where they overlap: the farther drawn
 /// first, its color under the nearer's). Where the nearer was drawn first
-/// the overlap is its color alone, and there are none. (Counted over the
-/// pair's whole box rather than read at the projected overlap: the fitted
-/// camera is a few pixels off the client's, enough to put a small window
-/// outside a card.)
+/// the overlap is its color alone, and there are none. Keep the original
+/// count over the pair's whole box so the readings stay comparable.
 pub(super) fn mixed_pixels(img: &Rgba, rect: [f32; 4], margin: f32) -> usize {
     let (x0, y0) = ((rect[0] - margin).max(0.0) as u32, (rect[1] - margin).max(0.0) as u32);
     let x1 = ((rect[2] + margin) as u32).min(img.width - 1);
@@ -1470,7 +1447,7 @@ fn batch9_static_tile_alpha_mean() {
             eprintln!(
                 "{side:22} {label:40} nearer {near}: {mixed:4} mixed, alone {each:?}, {read} first, client's record {recorded} ({verdict}: {predicted})"
             );
-            failed.extend(against_record(side, i, read, recorded, &[]));
+            failed.extend(against_record(side, i, read, recorded));
         }
     }
     eprintln!("{}", dir.display());

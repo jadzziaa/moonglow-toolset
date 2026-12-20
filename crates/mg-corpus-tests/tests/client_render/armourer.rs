@@ -55,8 +55,8 @@ const TILES: [Tile; 16] = [
 /// east).
 const INNKEEPER: ([f32; 2], f32) = ([26.605, 14.958], 165.2);
 
-/// The cameras: the player's place and the facing the scripted camera
-/// looks along, at the distance and pitch [`fitted_camera`] fits.
+/// The player's place and the direction of the view. North keeps the
+/// entry view. The other views turn a second after entry.
 /// `MG_ARMOURER_CAMERAS=name@x,y@facing;...` gives others.
 const CAMERAS: [(&str, [f32; 2], f32); 4] = [
     ("north", [20.0, 17.0], 90.0),
@@ -276,7 +276,11 @@ fn heed_armourer_look() {
         let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
         let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
         let pc = player_stood(&dir, &game, &model, pc);
-        let camera = scripted_camera(pc, facing);
+        let camera = if facing == FACING {
+            entry_camera(pc)
+        } else {
+            client_view(pc, facing, Camera::GAME_SCRIPTED_12_45)
+        };
         let size = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
         // (Without the editor's markers: the client shows none.)
         let mut view = mg_area::View {

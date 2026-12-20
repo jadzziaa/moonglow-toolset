@@ -8631,52 +8631,55 @@ mod row_choice_tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
-    /// The list of a dropdown of `count` rows (one of them long) open:
-    /// where its box is, and where its list is on each of the first 60
-    /// frames it is drawn.
-    fn open_list(count: usize, long_row: bool) -> (egui::Rect, Vec<egui::Rect>) {
-        struct State {
-            choices: Vec<mg_rules::Choice>,
-        }
+    fn list_box(
+        count: usize,
+        long_row: bool,
+        builder: egui_kittest::HarnessBuilder,
+    ) -> (egui::Rect, Harness<'static>) {
         let mut choices: Vec<_> = (0..count)
             .map(|row| mg_rules::Choice { row, text: format!("Choice {row:03}") })
             .collect();
         if long_row {
             choices[count / 2].text = "A choice with a name far longer than its box".into();
         }
-        let state = State { choices };
-        let mut h = Harness::builder()
-            .with_context_setup(mg_uikit::FieldLabels::install)
-            .with_size(egui::vec2(800.0, 600.0))
-            .build_ui_state(
-                |ui, s: &mut State| {
-                    // (The application's scroll bars: room of their own.)
-                    let bars = egui::style::ScrollStyle::solid();
-                    if ui.ctx().global_style().spacing.scroll != bars {
-                        ui.ctx().all_styles_mut(|s| s.spacing.scroll = bars);
-                    }
-                    let id = egui::Id::unique("list");
-                    ui.horizontal(|ui| {
-                        ui.add_space(100.0);
-                        super::row_choice(id, &s.choices, 3).name("List").width(160.0).show(ui);
-                    });
-                },
-                state,
-            );
+        let mut h = builder.with_size(egui::vec2(800.0, 600.0)).build_ui(move |ui| {
+            // (The application's scroll bars: room of their own.)
+            let bars = egui::style::ScrollStyle::solid();
+            if ui.ctx().global_style().spacing.scroll != bars {
+                ui.ctx().all_styles_mut(|s| s.spacing.scroll = bars);
+            }
+            let id = egui::Id::unique("list");
+            ui.horizontal(|ui| {
+                ui.add_space(100.0);
+                super::row_choice(id, &choices, 3).name("List").width(160.0).show(ui);
+            });
+        });
         h.run();
         let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
         let at = h.get(combo).rect();
         h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox)).click();
         // (Its first pass measures it, unseen.)
         h.step();
+        (at, h)
+    }
+
+    fn list_rect(h: &Harness<'_>) -> egui::Rect {
+        h.ctx
+            .memory(|m| {
+                let top = m.areas().top_layer_id(egui::Order::Foreground)?;
+                m.area_rect(top.id)
+            })
+            .expect("the list, open")
+    }
+
+    /// The box and its open list on each of the first 60 frames it is drawn.
+    fn open_list(count: usize, long_row: bool) -> (egui::Rect, Vec<egui::Rect>) {
+        let builder = Harness::builder().with_context_setup(mg_uikit::FieldLabels::install);
+        let (at, mut h) = list_box(count, long_row, builder);
         let mut lists = Vec::new();
         for _ in 0..60 {
             h.step();
-            let list = h.ctx.memory(|m| {
-                let top = m.areas().top_layer_id(egui::Order::Foreground)?;
-                m.area_rect(top.id)
-            });
-            lists.push(list.expect("the list, open"));
+            lists.push(list_rect(&h));
         }
         (at, lists)
     }
@@ -8701,6 +8704,49 @@ mod row_choice_tests {
         let (at, lists) = open_list(200, true);
         assert!(lists.iter().all(|l| *l == lists[0]), "{lists:?}");
         assert!(lists[0].width() > at.width() + 50.0, "{lists:?} beside {at:?}");
+    }
+
+    /// The reported growth took five to ten seconds. Exercise all ten at
+    /// a fractional display scale, including on Windows CI without a game.
+    #[test]
+    fn a_long_list_keeps_its_width_while_scrolled_and_filtered() {
+        // The Filter field reserves room for Clear using the application's
+        // button size and spacing.
+        let builder = Harness::builder()
+            .with_pixels_per_point(1.25)
+            .with_step_dt(1.0 / 144.0)
+            .with_context_setup(|ctx| {
+                mg_uikit::FieldLabels::install(ctx);
+                mg_uikit::apply(ctx, mg_uikit::Theme::Dark);
+            });
+        let (_, mut h) = list_box(200, true, builder);
+        h.step();
+        let list = list_rect(&h);
+        h.get_by_label("Choice 000");
+        for frame in 1..=1440 {
+            h.hover_at(list.center() + egui::vec2((frame % 7) as f32, 0.0));
+            if frame % 36 == 0 {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            h.step();
+            assert_eq!(list_rect(&h).width(), list.width(), "frame {frame}");
+        }
+        assert!(h.query_by_label("Choice 000").is_none(), "scrolled past the first row");
+        h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::TextInput)).click();
+        h.run_steps(2);
+        h.event(egui::Event::Text("199".into()));
+        for frame in 1..=60 {
+            h.step();
+            assert_eq!(list_rect(&h).width(), list.width(), "filtered frame {frame}");
+        }
+        h.get_by_label("Choice 199");
+        assert!(h.query_by_label("Choice 198").is_none(), "filtered to one row");
     }
 
     /// A question's "Always do this" box keeps its tick while the question

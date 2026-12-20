@@ -572,3 +572,238 @@ fn conflicts_whose_edits_overlap_are_taken_together() {
         assert_eq!(read(&file), read(Path::new(&out)), "--prefer {prefer}");
     }
 }
+
+fn talk(choices: &[&str]) -> Gff {
+    use mg_module::dialog::{Kind, Parent, add_node, new_dialog};
+    let mut g = new_dialog();
+    add_node(&mut g, Parent::Root, "Hello");
+    for text in std::iter::once("Original").chain(choices.iter().copied()) {
+        add_node(&mut g, Parent::Node(Kind::Entry, 0), text);
+    }
+    g
+}
+
+#[test]
+fn repeated_conversation_merges_and_rebase_in_git() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let root = mg_testkit::scratch_dir("mg-repeated-dialog");
+    for trial in ["main-first", "other-first", "rebase"] {
+        let repo = root.join(trial);
+        std::fs::create_dir_all(&repo).unwrap();
+        ok(&repo, &["init", "-q", "-b", "main"]);
+        let driver = format!("'{}' merge-gff %O %A %B --path %P", env!("CARGO_BIN_EXE_mg"));
+        ok(&repo, &["config", "merge.mg-gff.driver", &driver]);
+        std::fs::write(repo.join(".gitattributes"), "*.dlg.json merge=mg-gff\n").unwrap();
+        let path = repo.join("talk.dlg.json");
+        let write = |choices: &[&str]| {
+            std::fs::write(&path, json_text(ResType::DLG, &talk(choices))).unwrap();
+            ok(&repo, &["add", "."]);
+            ok(&repo, &["commit", "-qm", "line"]);
+        };
+        let check = |choices: &[&str]| {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                json_text(ResType::DLG, &talk(choices)),
+                "{trial}"
+            )
+        };
+        write(&[]);
+        ok(&repo, &["branch", "other"]);
+        write(&["A1"]);
+        ok(&repo, &["checkout", "-q", "other"]);
+        write(&["B1"]);
+        if trial == "rebase" {
+            write(&["B1", "B2"]);
+            ok(&repo, &["rebase", "main"]);
+            check(&["A1", "B1", "B2"]);
+            continue;
+        }
+        let (a, b) = if trial == "main-first" {
+            ok(&repo, &["checkout", "-q", "main"]);
+            ("main", "other")
+        } else {
+            ("other", "main")
+        };
+        ok(&repo, &["merge", "--no-edit", b]);
+        if trial == "other-first" {
+            ok(&repo, &["checkout", "-q", "-B", "main", "HEAD"]);
+            ok(&repo, &["branch", "-f", "other", "HEAD^1"]);
+        }
+        let mut merged = if a == "main" { vec!["A1", "B1"] } else { vec!["B1", "A1"] };
+        check(&merged);
+        let mut other = vec!["B1"];
+        for (ours, theirs) in [("A2", "B2"), ("A3", "B3")] {
+            merged.push(ours);
+            write(&merged);
+            ok(&repo, &["checkout", "-q", "other"]);
+            other.push(theirs);
+            write(&other);
+            ok(&repo, &["checkout", "-q", "main"]);
+            ok(&repo, &["merge", "--no-edit", "other"]);
+            merged.push(theirs);
+            check(&merged);
+        }
+        merged.push("A4");
+        write(&merged);
+        ok(&repo, &["checkout", "-q", "other"]);
+        other.push("B4");
+        write(&other);
+        ok(&repo, &["merge", "--no-edit", "main"]);
+        // Swapping the branches keeps B's storage numbers, while the
+        // replies still follow the lines they followed on each branch.
+        let mut expected = talk(&["B1", "B2", "B3", "B4", "A1", "A2", "A3", "A4"]);
+        let links =
+            expected.root.list_mut("EntryList").unwrap()[0].list_mut("RepliesList").unwrap();
+        let mut order = [0, 5, 1, 6, 2, 7, 3, 4, 8];
+        if trial == "other-first" {
+            order.swap(1, 2);
+        }
+        for (link, to) in links.iter_mut().zip(order) {
+            link.set("Index", Value::Dword(to));
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), json_text(ResType::DLG, &expected));
+    }
+}
+
+#[test]
+fn the_second_merge_keeps_each_source_format_and_both_additions() {
+    let dir = mg_testkit::scratch_dir("mg-second-format");
+    for format in ["binary", "json", "nwnt"] {
+        let encode = |g: &Gff| match format {
+            "binary" => g.to_bytes().unwrap(),
+            "json" => json_text(ResType::DLG, g).into_bytes(),
+            _ => Conversion::default().to_nwnt_source(ResType::DLG, g).unwrap().into_bytes(),
+        };
+        let b = put(&dir, "base", encode(&talk(&["B1"])));
+        let t = put(&dir, "theirs", encode(&talk(&["B1", "B2"])));
+        for order in [["A1", "B1"], ["B1", "A1"]] {
+            let [a, b1] = order;
+            for prefer in ["ours", "theirs"] {
+                let o = put(&dir, "ours", encode(&talk(&[a, b1, "A2"])));
+                let (ok, m) = mg(&["merge-gff", &b, &o, &t, "--prefer", prefer]);
+                assert!(ok, "{format}: {m}");
+                assert_eq!(
+                    std::fs::read(o).unwrap(),
+                    encode(&talk(&[a, b1, "A2", "B2"])),
+                    "{format}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn scripts_on_moved_lines_are_independent_but_word_count_edits_travel_together() {
+    use mg_module::dialog::{Kind::Reply, node_mut};
+    let dir = mg_testkit::scratch_dir("mg-second-choices");
+    let module = dir.join("module");
+    std::fs::create_dir_all(&module).unwrap();
+    let file = module.join("talk.dlg");
+    let o = file.to_str().unwrap();
+    let base = talk(&["B1", "B2"]);
+    let b = put(&dir, "base", base.to_bytes().unwrap());
+    for text in [false, true] {
+        let mut ours =
+            if text { talk(&["our first", "our second"]) } else { talk(&["A1", "B1", "B2"]) };
+        let mut theirs = if text {
+            talk(&["their first line", "their second line"])
+        } else {
+            talk(&["B1", "B2", "B3"])
+        };
+        let script = |g: &mut Gff, i, name: &str| {
+            node_mut(g, Reply, i).unwrap().set("Script", Value::ResRef(name.as_bytes().to_vec()))
+        };
+        if !text {
+            for i in 1..=2 {
+                script(&mut ours, i + 1, "ours");
+                script(&mut theirs, i, "theirs");
+            }
+        }
+        let t = put(&dir, "theirs", theirs.to_bytes().unwrap());
+        let original = ours.to_bytes().unwrap();
+        std::fs::write(&file, &original).unwrap();
+        let (ok, m) = mg(&["merge-gff", &b, o, &t]);
+        assert!(!ok && m["conflicts"].as_array().unwrap().len() == 2, "{m}");
+        assert_eq!(std::fs::read(&file).unwrap(), original);
+        let c = &m["conflicts"];
+        assert_eq!(c[0]["edits"] == c[1]["edits"], text, "{m}");
+        if !text {
+            assert_eq!(c[0]["path"], "/ReplyList[2]/Script");
+            assert_eq!(c[1]["path"], "/ReplyList[3]/Script");
+        }
+        for keep in [&[][..], &[0], &[1], &[0, 1]] {
+            if text && keep.len() == 1 {
+                continue;
+            }
+            std::fs::write(&file, &original).unwrap();
+            let want = if text {
+                if keep.is_empty() { &ours } else { &theirs }.clone()
+            } else {
+                let mut g = talk(&["A1", "B1", "B2", "B3"]);
+                for i in 0..2 {
+                    script(&mut g, i as u32 + 2, if keep.contains(&i) { "theirs" } else { "ours" });
+                }
+                g
+            };
+            if keep.len() != 1 {
+                let prefer = if keep.is_empty() { "ours" } else { "theirs" };
+                let out = dir.join("out");
+                assert!(
+                    mg(&["merge-gff", &b, o, &t, "--prefer", prefer, "-o", out.to_str().unwrap()])
+                        .0
+                );
+                assert_eq!(read(&out), want);
+            }
+            let edits = put(
+                &dir,
+                "subset.json",
+                conflict_edits(&format!("{o}.conflicts"), &m, keep).to_string(),
+            );
+            let (ok, result) = mg(&["apply", module.to_str().unwrap(), &edits]);
+            assert!(ok, "{result}");
+            assert_eq!(read(&file), want);
+        }
+    }
+    let original = talk(&["A1", "B1", "B2"]).to_bytes().unwrap();
+    std::fs::write(&file, &original).unwrap();
+    let t = put(&dir, "theirs", talk(&["Replaced", "B2", "B3"]).to_bytes().unwrap());
+    let result =
+        Command::new(env!("CARGO_BIN_EXE_mg")).args(["merge-gff", &b, o, &t]).output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(std::fs::read(file).unwrap(), original);
+}
+
+#[test]
+fn a_changed_greeting_cannot_move_a_script_to_the_wrong_reply() {
+    use mg_module::dialog::{
+        Kind::{Entry, Reply},
+        new_node, node_mut,
+    };
+    let dir = mg_testkit::scratch_dir("mg-ambiguous-reply");
+    let base = talk(&["B1"]);
+    let mut ours = talk(&["A1", "B1", "A2"]);
+    node_mut(&mut ours, Entry, 0)
+        .unwrap()
+        .set("Text", new_node(Entry, "Hi").get("Text").unwrap().clone());
+    let mut theirs = talk(&["B1", "B2"]);
+    node_mut(&mut theirs, Reply, 1).unwrap().set("Script", Value::ResRef(b"x".to_vec()));
+    let b = put(&dir, "base", base.to_bytes().unwrap());
+    let t = put(&dir, "theirs", theirs.to_bytes().unwrap());
+    let module = dir.join("module");
+    std::fs::create_dir_all(&module).unwrap();
+    let o = put(&module, "talk.dlg", ours.to_bytes().unwrap());
+    let (ok, m) = mg(&["merge-gff", &b, &o, &t]);
+    assert!(!ok && m["conflicts"][0]["path"] == "/(lines)", "{m}");
+    assert!(m["notes"].to_string().contains("cannot be matched safely"), "{m}");
+    assert_eq!(read(Path::new(&o)), ours);
+    for (prefer, want) in [("ours", &ours), ("theirs", &theirs)] {
+        let out = dir.join("out");
+        assert!(mg(&["merge-gff", &b, &o, &t, "--prefer", prefer, "-o", out.to_str().unwrap()]).0);
+        assert_eq!(&read(&out), want);
+    }
+    let (ok, result) = mg(&["apply", module.to_str().unwrap(), &format!("{o}.conflicts")]);
+    assert!(ok, "{result}");
+    assert_eq!(read(Path::new(&o)), theirs);
+}

@@ -28,7 +28,9 @@
 //! `target/test-output/part_textures/` (`<group>_client.png`,
 //! `<group>_<side>.png` with `MG_SIDE` naming Moonglow's, `moonglow` by
 //! default); `MG_MOONGLOW_ONLY=1` draws Moonglow's side alone beside a
-//! client picture kept there.
+//! client picture kept there. For the builder's part sets, keep its
+//! matching `.positions` file too. Earlier pictures without these
+//! records can be inspected but their camera is unverified.
 //!
 //! Seen (2026-11-10, EE 89.8193.37): a PLT of the part's own name, or of
 //! the first of its fallbacks that has one (phenotype 0, human of its
@@ -1089,7 +1091,7 @@ fn flat_palette([r, g, b]: [u8; 3]) -> Vec<u8> {
 }
 
 /// An 8×8 PLT all of `layer`.
-fn flat_plt(layer: u8) -> Vec<u8> {
+pub(super) fn flat_plt(layer: u8) -> Vec<u8> {
     let mut f = b"PLT V1  ".to_vec();
     for v in [10u32, 0, 8, 8] {
         f.extend(v.to_le_bytes());
@@ -1399,6 +1401,18 @@ fn armor(game: &GameData, torso: u16, robe: u16, name: &str) -> Gff {
     a
 }
 
+/// A redraw must never overwrite the client picture, even on a
+/// case-insensitive file system.
+fn drawing_name() -> String {
+    let name = std::env::var("MG_SIDE").unwrap_or_else(|_| "moonglow".into());
+    assert!(valid_name(&name), "invalid or reserved MG_SIDE {name:?}");
+    name
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.eq_ignore_ascii_case("client") && !name.contains(['/', '\\'])
+}
+
 /// A helmet whose model is `n` (`helm_<n>`), as the module's `mg_helm<n>`.
 fn helmet(game: &GameData, n: u16) -> Gff {
     let mut keys: Vec<ResKey> = game
@@ -1433,7 +1447,7 @@ fn part_textures_look() {
     let _ = oracle_tool!("nwn_script_comp");
     let kept = mg_testkit::test_output().join("part_textures");
     std::fs::create_dir_all(&kept).unwrap();
-    let side = std::env::var("MG_SIDE").unwrap_or_else(|_| "moonglow".into());
+    let side = drawing_name();
     let moonglow_only = std::env::var_os("MG_MOONGLOW_ONLY").is_some();
     let only = std::env::var("MG_GROUPS").ok();
     for g in GROUPS {
@@ -1519,7 +1533,7 @@ fn part_textures_look() {
             shot
         };
         let haks: Vec<String> = hak.iter().map(|_| "mg_parts".to_string()).collect();
-        let camera = if close { "3.68,39,1.0,48" } else { "4.6,74,1.0,48" };
+        let camera = (FACING, distance, pitch);
         moonglow(&dir, &r_are, &r_git, &haks, group, &side, &kept, &client, camera);
     }
     eprintln!("pictures: {}", kept.display());
@@ -1625,7 +1639,7 @@ fn part_textures_renamed_look() {
     let _ = oracle_tool!("nwn_script_comp");
     let kept = mg_testkit::test_output().join("part_textures");
     std::fs::create_dir_all(&kept).unwrap();
-    let side = std::env::var("MG_SIDE").unwrap_or_else(|_| "moonglow".into());
+    let side = drawing_name();
     let rows: Vec<&Row> = RENAMES.iter().collect();
     let mut files = overrides(&rows);
     // (The placeables' model: the chest box.)
@@ -1687,10 +1701,10 @@ fn part_textures_renamed_look() {
         }
         git.root.set(list, Value::List(objects));
     }
-    moonglow(&dir, &are, &git, &[], "renamed", &side, &kept, &client, "4.6,74,1.0,48");
+    moonglow(&dir, &are, &git, &[], "renamed", &side, &kept, &client, (FACING, 5.0, 75.0));
 }
 
-/// Moonglow's area view of the group's scene (in `dir`), from about where
+/// Moonglow's area view of the group's scene (in `dir`), from where
 /// the client looks, kept as `<group>_<side>.png` and `_on.png`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn moonglow(
@@ -1702,7 +1716,7 @@ pub(super) fn moonglow(
     side: &str,
     kept: &Path,
     client: &Rgba,
-    camera: &str,
+    camera: (f32, f32, f32),
 ) {
     crate::common::gpu_after_display();
     let Some(gpu) = Gpu::headless() else {
@@ -1726,12 +1740,8 @@ pub(super) fn moonglow(
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let c: Vec<f32> = std::env::var("MG_CAMERA")
-        .unwrap_or_else(|_| camera.into())
-        .split(',')
-        .map(|v| v.parse().unwrap())
-        .collect();
-    let camera = fitted_camera(Vec3::new(20.0, 20.0, 0.0), c[3], c[2], c[0], c[1]);
+    let pc = player_stood(dir, &game, &model, glam::Vec2::new(20.0, 20.0));
+    let camera = view_or_override(pc, camera);
     off_and_on(
         &gpu,
         &game,
@@ -1799,7 +1809,7 @@ fn part_textures_tdod_look() {
     let _ = oracle_tool!("nwn_script_comp");
     let kept = mg_testkit::test_output().join("part_textures");
     std::fs::create_dir_all(&kept).unwrap();
-    let side = std::env::var("MG_SIDE").unwrap_or_else(|_| "moonglow".into());
+    let side = drawing_name();
     let light = Lighting { ambient: 0x909090, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
     let mut r = Reading::new("part_textures_tdod", "tic01", light, &[]);
     std::fs::create_dir_all(r.dir.join("user/hak")).unwrap();
@@ -1886,6 +1896,7 @@ fn part_textures_tdod_look() {
         use mg_module::instances::{Placement, Placing, instance};
         let bp = Gff::read(&r.game.resman.get_named("nw_commale", ResType::UTC).unwrap()).unwrap();
         let mut c = bp.root;
+        c.set("Tag", Value::String(format!("mg_fit_{i}").into_bytes()));
         let look = mg_preview::CreatureLook { gender, ..mg_preview::CreatureLook::new(appearance) };
         for f in look.to_utc().fields {
             c.set(&f.label.to_string_lossy(), f.value);
@@ -1919,16 +1930,167 @@ fn part_textures_tdod_look() {
     let (are, git) = (r.are.clone(), r.git.clone());
     let group = format!("tdod{set}");
     let client_png = kept.join(format!("{group}_client.png"));
-    let entry = enter(INVISIBLE, (90.0, 4.0, 78.0))
-        .replace("DelayCommand(4.0, Log(\"MG_READY\"))", "DelayCommand(25.0, Log(\"MG_READY\"))");
-    let client = if std::env::var_os("MG_MOONGLOW_ONLY").is_some() {
+    // With the full hak list, the one-second command can run before
+    // the client takes the view. Send it near the end of the load wait.
+    let camera = (FACING, 4.0, 78.0);
+    let (turn, sample, ready) = (20.0, 24.5, 25.0);
+    let view = format!("MG_VIEW 1 {} {} {} {turn} {sample} {ready}", camera.0, camera.1, camera.2);
+    let body = format!(
+        r#"{INVISIBLE}
+    Log("{view}");"#
+    );
+    // The engine separates nearby creatures. Log all positions together
+    // half a second before readiness, after it has placed them.
+    let mut log = super::readings::logged_at(&body, sample);
+    for i in 0..k {
+        log.push_str(&format!(
+            r#"
+    object g{i} = GetObjectByTag("mg_fit_{i}");
+    DelayCommand({sample:.1}, Log("MG_ACT {i} " + FloatToString(GetPosition(g{i}).x, 0, 4) + " "
+        + FloatToString(GetPosition(g{i}).y, 0, 4) + " " + FloatToString(GetPosition(g{i}).z, 0, 4)
+        + " " + FloatToString(GetFacing(g{i}), 0, 2)));
+"#
+        ));
+    }
+    let entry = super::readings::enter_after(&log, camera, turn, ready);
+    let only = std::env::var_os("MG_MOONGLOW_ONLY").is_some();
+    let client = if only {
         r.save(&entry, SETTINGS);
         common::read_png(&client_png)
     } else {
         let (_, shot) = r.shoot(&entry, SETTINGS);
         print_log(&rdir);
-        save_png(&shot, &client_png);
         shot
     };
-    moonglow(&rdir, &are, &git, &haks, &group, &side, &kept, &client, "4.6,74,1.0,48");
+    let mut git = git;
+    let actors = git.root.list_mut("Creature List").unwrap();
+    assert_eq!(actors.len(), k);
+    let positions = client_png.with_extension("positions");
+    let id = mg_core::sha1::hex(&mg_core::sha256::sha256(&client.data));
+    let source = rdir.join("user/logs/nwclientLog1.txt");
+    let records = if only {
+        match std::fs::read_to_string(&positions) {
+            Ok(saved) => {
+                let (key, log) = saved.split_once('\n').expect("incomplete positions");
+                assert_eq!(key, id, "positions belong to a different client picture");
+                Some(log.to_owned())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => panic!("cannot read {}: {e}", positions.display()),
+        }
+    } else {
+        let log = std::fs::read_to_string(&source).unwrap();
+        if std::env::var_os("MG_CLIENT_PICTURES").is_some()
+            && !log.contains("MG_VIEW ")
+            && !log.contains("MG_ACT ")
+        {
+            None
+        } else {
+            Some(
+                log.lines()
+                    .filter(|l| ["MG_VIEW ", "MG_ACT ", "MG_PC "].iter().any(|tag| l.contains(tag)))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        }
+    };
+    if let Some(log) = records {
+        let moved = place_as_logged(&log, &view, actors);
+        eprintln!("The game moved {moved} of {k} creatures.");
+        if only {
+            // player_stood reads this scratch file.
+            std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+            std::fs::write(source, log).unwrap();
+        } else {
+            // Check the entire log before replacing either kept file. A
+            // broken pair will fail the picture digest check on the next run.
+            std::fs::write(positions, format!("{id}\n{log}\n")).unwrap();
+            save_png(&client, &client_png);
+        }
+    } else {
+        eprintln!("Older picture, camera unverified. Using the module's creature positions.");
+        if !only {
+            // This replay may replace a newer picture of the same group.
+            // Do not give it the newer picture's camera and positions.
+            common::remove_if_present(&positions);
+            save_png(&client, &client_png);
+        }
+    }
+    moonglow(&rdir, &are, &git, &haks, &group, &side, &kept, &client, camera);
+}
+
+/// Compare textures on the same row of creatures the client drew.
+/// Change only the copy of the instances used for this comparison.
+/// A present but incomplete record must never pass as a legacy picture.
+fn place_as_logged(log: &str, view: &str, actors: &mut [mg_gff::Struct]) -> usize {
+    let mut views = log.lines().filter_map(|l| l.split_once("MG_VIEW "));
+    assert_eq!(
+        views.next().map(|(_, v)| v.trim()),
+        view.strip_prefix("MG_VIEW "),
+        "wrong or missing camera"
+    );
+    assert!(views.next().is_none(), "two camera records");
+    let mut player = log.lines().filter_map(|l| l.split_once("MG_PC "));
+    let (_, point) = player.next().expect("missing player position");
+    let coords: Vec<_> = point.split_whitespace().map(|v| v.parse::<f32>().unwrap()).collect();
+    assert!(coords.len() == 3 && coords.iter().all(|v| v.is_finite()), "invalid player position");
+    assert!(player.next().is_none(), "two player positions");
+    let mut seen = vec![false; actors.len()];
+    let mut moved = 0;
+    for line in log.lines().filter_map(|l| l.split_once("MG_ACT ").map(|(_, line)| line)) {
+        let mut fields = line.split_ascii_whitespace();
+        let i = fields.next().unwrap().parse::<usize>().unwrap();
+        assert!(i < actors.len(), "unknown creature {i}");
+        assert!(!seen[i], "two positions for creature {i}");
+        seen[i] = true;
+        let actor = &mut actors[i];
+        let mut changed = false;
+        for field in ["XPosition", "YPosition", "ZPosition"] {
+            let value = fields.next().unwrap().parse::<f32>().unwrap();
+            assert!(value.is_finite());
+            if (actor.float(field).unwrap() - value).abs() > 0.0001 {
+                actor.set(field, Value::Float(value));
+                changed = true;
+            }
+        }
+        let facing = fields.next().unwrap().parse::<f32>().unwrap();
+        assert!((facing - 270.0).abs() < 0.01, "creature {i} turned to {facing}");
+        assert!(fields.next().is_none(), "extra fields for creature {i}");
+        moved += usize::from(changed);
+    }
+    assert!(seen.into_iter().all(|v| v), "incomplete creature positions");
+    moved
+}
+
+#[test]
+fn a_kept_view_has_the_player_and_each_creature_once() {
+    let view = "MG_VIEW 1 90 4 78 20 24.5 25";
+    let player = "MG_PC 20 20 0";
+    let actor = "MG_ACT 0 17 22 1 270";
+    let complete = format!("{view}\n{player}\n{actor}");
+    let mut c = mg_gff::Struct::new(0);
+    for key in ["XPosition", "YPosition", "ZPosition"] {
+        c.set(key, Value::Float(0.0));
+    }
+    let check = |s: &str| place_as_logged(s, view, &mut [c.clone()]);
+    assert_eq!(check(&complete), 1);
+    for bad in [
+        String::new(),
+        player.to_owned(),
+        format!("{view}\n{player}"),
+        format!("{view}\n{actor}"),
+        format!("{complete}\n{actor}"),
+        format!("{complete}\n{player}"),
+        complete.replace("MG_VIEW 1", "MG_VIEW 2"),
+        complete.replace("24.5", "3.5"),
+        complete.replace("MG_PC 20", "MG_PC NaN"),
+        complete.replace("MG_ACT 0", "MG_ACT 4"),
+        complete.replace("17 22", "inf 22"),
+    ] {
+        assert!(std::panic::catch_unwind(|| check(&bad)).is_err(), "accepted {bad:?}");
+    }
+    for name in ["", "client", "CLIENT", "../client", r"path\client"] {
+        assert!(!valid_name(name));
+    }
+    assert!(valid_name("before_2"));
 }

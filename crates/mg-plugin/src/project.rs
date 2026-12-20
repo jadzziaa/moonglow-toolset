@@ -139,6 +139,9 @@ impl Answers {
     /// holds wherever it was given (the project moved or copied, another
     /// checkout of it): what runs is what was allowed.
     pub fn trust_in(&self, project: &Path, plugin: &Plugin) -> Trust {
+        if plugin.manifest.is_external() {
+            return plugin.program_trust().cloned().unwrap_or(Trust::Unasked);
+        }
         let id = &plugin.manifest.id;
         let found = self.answers.iter().find(|a| a.project == project && a.plugin == *id);
         if found.is_some_and(|a| !a.allow) {
@@ -158,6 +161,9 @@ impl Answers {
     /// Where a yes to the plugin as it is now was given, if it was given
     /// for another project (moved, or copied): that project's root.
     pub fn allowed_elsewhere(&self, project: &Path, plugin: &Plugin) -> Option<&Path> {
+        if plugin.manifest.is_external() {
+            return None;
+        }
         let id = &plugin.manifest.id;
         let digest = plugin.digest()?;
         if self.answers.iter().any(|a| a.project == project && a.plugin == *id) {

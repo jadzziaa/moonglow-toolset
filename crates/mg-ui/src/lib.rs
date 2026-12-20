@@ -98,6 +98,7 @@ pub mod param_sets;
 pub mod plugin_events;
 pub mod plugin_kinds;
 mod plugin_pages;
+pub mod plugin_programs;
 pub mod plugins;
 pub mod prefabs;
 pub mod problems;
@@ -1849,7 +1850,8 @@ pub struct Moonglow {
     /// whether its window is maximized (the dock is out of reach while
     /// its tabs are drawn: their double click and their menu's Maximize
     /// or Restore read this).
-    pub(crate) window_tabs_maximized: HashMap<Tab, bool>,
+    pub(crate) window_tabs: HashMap<Tab, tabs::WindowTab>,
+    pub(crate) tab_menu: tabs::TabMenu,
     /// Each tab's look this frame (its icon, name, modified dot and title
     /// laid out: `tabs::prepare`, before the dock is drawn).
     pub(crate) doc_tabs: HashMap<Tab, tabs::Look>,
@@ -1951,6 +1953,10 @@ pub struct Moonglow {
     /// run): a file of Moonglow's own folder, never a project's
     /// (`mg_plugin::project::answers_path`). None: kept for this run only.
     pub plugin_answers: Option<PathBuf>,
+    /// Where the answers about external programs are kept, a file of their
+    /// own beside it (`mg_plugin::external::answers_path`). None: no
+    /// program can be allowed.
+    pub program_answers: Option<PathBuf>,
     /// Where the values of plugins' settings of scope `user` are kept,
     /// shared with `mg` (`plugin-settings.json` in Moonglow's data
     /// folder); `None` (the tests): in Moonglow's settings alone.
@@ -2369,7 +2375,8 @@ impl Moonglow {
             first_run_cards: false,
             tab_places: HashMap::new(),
             panes_tabs: Vec::new(),
-            window_tabs_maximized: HashMap::new(),
+            window_tabs: HashMap::new(),
+            tab_menu: Default::default(),
             doc_tabs: HashMap::new(),
             look_cache: tabs::LookCache::default(),
             fronts: Default::default(),
@@ -2407,6 +2414,7 @@ impl Moonglow {
             plugins: Default::default(),
             plugin_dir: None,
             plugin_answers: None,
+            program_answers: None,
             plugin_values: None,
             no_plugins: false,
             keymap_stale: false,
@@ -2954,11 +2962,14 @@ impl Moonglow {
                 .cloned()
                 .collect();
             self.panes_tabs = self.dock.iter_leaves().map(|(_, l)| l.tabs.clone()).collect();
-            self.window_tabs_maximized = (self.dock.iter_leaves())
+            self.window_tabs = (self.dock.iter_leaves())
                 .filter(|(p, _)| !p.surface.is_main())
                 .flat_map(|(p, l)| {
-                    let maximized = self.surface_maximized(p.surface);
-                    l.tabs.iter().map(move |t| (t.clone(), maximized))
+                    let window = tabs::WindowTab {
+                        maximized: self.surface_maximized(p.surface),
+                        alone: self.dock[p.surface].num_tabs() == 1,
+                    };
+                    l.tabs.iter().map(move |t| (t.clone(), window))
                 })
                 .collect();
             self.docked_instance_tabs = (self.dock.iter_all_tabs())
@@ -2998,6 +3009,7 @@ impl Moonglow {
                 // have no arrow and no close all, and room at their right
                 // end for Split Editor; the windows' keep both.)
                 DockArea::new(&mut dock)
+                    .tab_context_menus(false)
                     .style(mg_uikit::dock::doc_tabs_style(ui))
                     // (A floating window's bars in `title-bar`, a step
                     // above its body; the docked ones keep `bar`.)
@@ -3015,6 +3027,7 @@ impl Moonglow {
                     .show_inside(ui, &mut viewer);
             }
             self.dock = dock;
+            self.detach_from_menu();
             // (A 2DA grid given the keys this frame: its tab's pane takes the
             // focus, its editor the active one, M4's U16.)
             if let Some(tab) = self.focus_asked_tab.take()
@@ -3132,6 +3145,7 @@ impl Moonglow {
         creature_wizard::window(self, ui.ctx());
         plugins::replace_window(self, ui.ctx());
         plugins::project_window(self, ui.ctx());
+        plugin_programs::window(self, ui.ctx());
         plugins::settings_window(self, ui.ctx());
         plugins::remove_window(self, ui.ctx());
         jobs::window(self, ui.ctx());
@@ -4955,7 +4969,7 @@ impl Moonglow {
 
     /// Whether floating `surface` is maximized (known by its first leaf tab).
     /// Not while the dock's tabs are drawn, the dock being empty then:
-    /// [`Moonglow::window_tabs_maximized`].
+    /// [`Moonglow::window_tabs`].
     pub(crate) fn surface_maximized(&self, surface: egui_dock::SurfaceIndex) -> bool {
         !surface.is_main()
             && (self.dock.iter_leaves())
@@ -5166,7 +5180,11 @@ impl Moonglow {
         if self.options.as_ref().is_some_and(|o| o.recording.is_some()) {
             return;
         }
-        commands::keys_pressed(self, ui);
+        let title = self.menu_title(ui.ctx());
+        commands::keys_pressed(self, ui, title.is_some());
+        if let Some(tab) = title {
+            self.focused_tab_menu(ui.ctx(), tab);
+        }
     }
 
     /// The log's lines (in the Bottom Dock, under its tab bar:
@@ -6549,7 +6567,8 @@ impl Moonglow {
                     .flat_map(|p| {
                         (p.manifest.checks.iter())
                             .map(|c| {
-                                (p.check_id(&c.id), format!("{}: {}", p.manifest.name, c.title))
+                                let name = plugin_programs::shown_name(&p.manifest);
+                                (p.check_id(&c.id), format!("{name}: {}", c.title))
                             })
                             .collect::<Vec<_>>()
                     })
@@ -7100,11 +7119,11 @@ impl Moonglow {
                 ));
             }
             let in_layers = |hak: bool| {
-                game.resman.layers().iter().any(|l| {
-                    let is_hak = mg_resman::priority::is_hak(l.priority);
-                    let below = l.priority < mg_resman::priority::MODULE;
-                    (if hak { is_hak } else { below }) && l.container.contains(key)
-                })
+                let found = game.resman.find_where(key, |l| match hak {
+                    true => mg_resman::priority::is_hak(l.priority),
+                    false => l.priority < mg_resman::priority::MODULE,
+                });
+                found.is_some()
             };
             if !self.settings.no_hak_warning && in_layers(true) {
                 warnings.push(format!("{key}: a hak has it too, and the game uses the hak's"));
@@ -8933,16 +8952,31 @@ impl Moonglow {
     /// Verify Module, as a job: what is missing, and what is wrong with the
     /// custom content, into the log.
     fn verify(&mut self) {
-        if self.ws.is_none() || self.game.is_none() {
+        if self.ws.is_none() {
+            return;
+        }
+        if self.game.is_none() {
+            self.log.error(
+                "Verify Module needs the game data. Check the game folder in Options › Folders.",
+            );
+            self.show_panel(commands::Id::ViewLog, true);
             return;
         }
         // The enabled plugins' checks run with the doctor's, each with its
         // settings.
-        let plugins: Vec<(mg_plugin::Plugin, mg_plugin::Settings)> = self
+        let checking: Vec<mg_plugin::Plugin> = self
             .enabled_plugins()
             .into_iter()
             .filter(|p| !p.manifest.checks.is_empty())
-            .map(|p| (p.clone(), self.plugin_settings(p)))
+            .cloned()
+            .collect();
+        let plugins: Vec<(mg_plugin::Plugin, mg_plugin::Settings)> = checking
+            .into_iter()
+            .filter_map(|p| {
+                let p = self.cleared_to_run(p)?;
+                let settings = self.plugin_settings(&p);
+                Some((p, settings))
+            })
             .collect();
         // What is left out: Options › Verify's and the project's
         // (`[verify] skip`).

@@ -1,15 +1,13 @@
-//! Runs a module in the game's headless server (`nwserver`): a user
-//! directory of the caller's choosing, a free port, the log followed, and
-//! the server's console on a pipe when asked.
+//! Runs a module in the game's dedicated server (`nwserver`) with its own
+//! user directory, a free port, logs and, on Linux, an optional console.
 //!
 //! A server started here is private unless the caller says otherwise:
 //! `-publicserver 0` (without it the server registers on Beamdog's public
 //! list under the user's address) and passwords nobody was told.
 //!
 //! What a module's scripts say with `WriteTimestampedLogEntry("...")` lands
-//! in `<userdir>/logs.0/nwserverLog1.txt`. That log is how a runner knows
-//! the module is loaded: the server's port answers queries about a second
-//! after it starts, before any module is.
+//! in `nwserverLog1.txt`, in `logs.0` on Linux and `logs` on Windows.
+//! A listening port alone doesn't mean that the module has loaded.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -22,8 +20,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub mod cdkey;
+mod window;
 
-/// The headless server binary for this platform in a game install.
+/// The dedicated server binary for this platform in a game install.
 pub fn server_binary(root: &Path) -> Option<PathBuf> {
     let rel = if cfg!(target_os = "linux") {
         if cfg!(target_arch = "aarch64") {
@@ -54,7 +53,7 @@ pub struct Options {
     /// The server's program ([`server_binary`]).
     pub server: PathBuf,
     /// The user directory it runs on (`-userdirectory`): its `modules`
-    /// holds the module, its `logs.0` gets the logs.
+    /// holds the module. See [`logs_dir`] for the logs.
     pub user_dir: PathBuf,
     /// The module's name, without `.mod`. (The server loads an archive:
     /// it refuses a module kept as a folder.)
@@ -72,7 +71,9 @@ pub struct Options {
     pub admin_password: Option<String>,
     /// The server's console on pipes (`-interactive`): what it prints is
     /// read with [`Server::lines`], and [`Server::say`] types into it.
-    /// Otherwise it runs with `-quiet`.
+    /// Otherwise it runs with `-quiet`. The Windows server has a window
+    /// of its own and takes neither option. [`Server::wait_ready`] works
+    /// with either value there.
     pub console: bool,
     /// More of the environment (NWNX's settings, say).
     pub env: Vec<(OsString, OsString)>,
@@ -264,6 +265,12 @@ fn read_lines(pipe: impl Read + Send + 'static, stderr: bool, lag: Duration, sen
     });
 }
 
+/// Where the dedicated server puts its logs. The Windows executable
+/// uses a window even when its caller has no console.
+pub fn logs_dir(server: &Path, user_dir: &Path) -> PathBuf {
+    user_dir.join(if window::uses_window(server) { "logs" } else { "logs.0" })
+}
+
 /// What the server is started with.
 fn arguments(o: &Options, port: u16, passwords: [&str; 3]) -> Vec<OsString> {
     let mut out: Vec<OsString> = vec!["-userdirectory".into(), o.user_dir.clone().into()];
@@ -273,7 +280,6 @@ fn arguments(o: &Options, port: u16, passwords: [&str; 3]) -> Vec<OsString> {
         &o.module,
         "-port",
         &port.to_string(),
-        if o.console { "-interactive" } else { "-quiet" },
         "-publicserver",
         if o.public { "1" } else { "0" },
         "-servername",
@@ -286,13 +292,19 @@ fn arguments(o: &Options, port: u16, passwords: [&str; 3]) -> Vec<OsString> {
         admin,
     ];
     out.extend(rest.iter().map(Into::into));
+    // On Windows either standalone switch stops option processing. With
+    // one before -publicserver, the server could both list the game and
+    // ignore the passwords. Keep the pairs together on every platform.
+    if !window::uses_window(&o.server) {
+        out.push(if o.console { "-interactive" } else { "-quiet" }.into());
+    }
     out.extend(o.args.iter().cloned());
     out
 }
 
 /// Whether a game server answers at `address` within `within`: asked for
-/// its session name (the game's `BNES` query, which a server answers
-/// with `BNER` as soon as it has a module running), as the game's own
+/// its session name (the game's `BNES` query, answered with `BNER` even
+/// by a Windows server whose module failed to load), as the game's own
 /// server list asks: a server started outside Moonglow (Options › Test
 /// Module's command) as well as [`Server`].
 pub fn answers(address: &str, within: Duration) -> bool {
@@ -314,19 +326,18 @@ pub fn answers(address: &str, within: Duration) -> bool {
             return false;
         }
         let wait = left.min(Duration::from_millis(500));
-        let _ = socket.set_read_timeout(Some(wait));
-        if socket.send_to(&ask, to).is_err() {
-            // (Nothing listening may refuse at once: asked again after
-            // the wait.)
-            std::thread::sleep(wait);
-            continue;
-        }
-        if let Ok((n, from)) = socket.recv_from(&mut buf)
+        let sent = Instant::now();
+        if socket.set_read_timeout(Some(wait)).is_ok()
+            && socket.send_to(&ask, to).is_ok()
+            && let Ok((n, from)) = socket.recv_from(&mut buf)
             && from == to
             && buf[..n].starts_with(b"BNER")
         {
             return true;
         }
+        // An unused port can cause an immediate error on the receive
+        // as well as the send. Keep the same interval in either case.
+        std::thread::sleep(wait.saturating_sub(sent.elapsed()));
     }
 }
 
@@ -334,6 +345,11 @@ pub fn answers(address: &str, within: Duration) -> bool {
 #[derive(Debug)]
 pub struct Server {
     child: Child,
+    window: Option<window::Startup>,
+    forced: bool,
+    log: Tail,
+    engine_log: Tail,
+    error_log: Tail,
     stdin: Option<ChildStdin>,
     /// What it prints (its console and its errors), where it has a
     /// console.
@@ -365,18 +381,68 @@ fn secret(port: u16, salt: u32) -> String {
 }
 
 impl Server {
-    /// Starts the server. Its logs of an earlier run in the same user
-    /// directory are removed first, so that what is read is this run's.
+    /// Starts the server. On Linux, clears the previous run's logs.
+    /// On Windows the engine log can belong to the game. Leave the files
+    /// alone and wait for the server to start writing its own logs.
     pub fn start(o: &Options) -> io::Result<Server> {
-        let port = match o.port {
-            Some(port) => port,
-            // A free port, so servers can run side by side.
-            None => UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port(),
-        };
-        let logs = o.user_dir.join("logs.0");
-        for log in ["nwserverLog1.txt", "nwserverError1.txt", "nwengineLog.txt"] {
-            let _ = std::fs::remove_file(logs.join(log));
+        let gui = window::uses_window(&o.server);
+        for arg in &o.args {
+            let a = arg.to_string_lossy();
+            if !a.starts_with(['-', '/']) {
+                continue;
+            }
+            let key =
+                a.trim_start_matches(['-', '/']).split(['=', ' ', '\t']).next().unwrap_or_default();
+            if key.eq_ignore_ascii_case("publicserver") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "only the public option can list a server (mg serve --public)",
+                ));
+            }
+            if gui
+                && ["userdirectory", "module", "port"].iter().any(|k| key.eq_ignore_ascii_case(k))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("cannot override the Windows server's -{key} after --"),
+                ));
+            }
         }
+        let port = if gui {
+            // Don't mistake a reply from an existing server for ours.
+            let requested = o.port.unwrap_or(0);
+            let probe = |ip| {
+                UdpSocket::bind((ip, requested)).map_err(|e| {
+                    io::Error::new(e.kind(), format!("cannot use server port {requested}: {e}"))
+                })
+            };
+            // A wildcard bind can coexist with a specific one on Windows.
+            use std::net::Ipv4Addr;
+            if requested != 0 {
+                drop(probe(Ipv4Addr::LOCALHOST)?);
+            }
+            probe(Ipv4Addr::UNSPECIFIED)?.local_addr()?.port()
+        } else {
+            match o.port {
+                Some(port) => port,
+                None => UdpSocket::bind("127.0.0.1:0")?.local_addr()?.port(),
+            }
+        };
+        let logs = logs_dir(&o.server, &o.user_dir);
+        if !gui {
+            for log in ["nwserverLog1.txt", "nwserverError1.txt", "nwengineLog.txt"] {
+                let _ = std::fs::remove_file(logs.join(log));
+            }
+        }
+        let log = Tail::before_start(logs.join("nwserverLog1.txt"))?;
+        let engine_log = Tail::before_start(logs.join("nwengineLog.txt"))?;
+        let error_log = Tail::before_start(logs.join("nwserverError1.txt"))?;
+        let window = gui
+            .then(|| {
+                window::Startup::new(port, &o.module, !o.public, log.clone(), engine_log.clone())
+            })
+            .transpose()?;
+        let console = o.console && !gui;
         let or_secret =
             |given: &Option<String>, salt| given.clone().unwrap_or_else(|| secret(port, salt));
         let (player, dm, admin) = (
@@ -399,7 +465,7 @@ impl Server {
         // writing ends it keeps a copy of for its marks.)
         let mut readers = Vec::new();
         let mut marks = Vec::new();
-        if o.console {
+        if console {
             let mut pipe = || -> io::Result<Stdio> {
                 let (read, write) = io::pipe()?;
                 marks.push(write.try_clone()?);
@@ -429,7 +495,7 @@ impl Server {
         // (The child's copies of the writing ends go with the command, so
         // a pipe closes once the server and Moonglow's copy have.)
         drop(command);
-        let lines = o.console.then(|| {
+        let lines = console.then(|| {
             let (send, receive) = channel();
             for (read, stderr) in readers.into_iter().zip([false, true]) {
                 // (Only a test's errors are held back.)
@@ -442,6 +508,11 @@ impl Server {
             receive
         });
         Ok(Server {
+            window,
+            forced: false,
+            log,
+            engine_log,
+            error_log,
             stdin: child.stdin.take(),
             lines,
             marks,
@@ -458,20 +529,53 @@ impl Server {
 
     /// The server's log, where scripts' `WriteTimestampedLogEntry` goes.
     pub fn log_path(&self) -> PathBuf {
-        self.user_dir.join("logs.0").join("nwserverLog1.txt")
+        self.log.path.clone()
     }
 
     /// The engine's own log (levels, source lines: why a module did not
     /// load).
     pub fn engine_log_path(&self) -> PathBuf {
-        self.user_dir.join("logs.0").join("nwengineLog.txt")
+        self.engine_log.path.clone()
+    }
+
+    /// Independent readers of the server and engine logs, starting with
+    /// this run even where a previous run left its logs in place.
+    pub fn tails(&self) -> (Tail, Tail) {
+        (self.log.clone(), self.engine_log.clone())
+    }
+
+    /// The current run's error log, if any.
+    pub fn error_tail(&self) -> Tail {
+        self.error_log.clone()
     }
 
     /// The server's log so far. (It is in the game's codepage, not UTF-8.)
     pub fn log(&self) -> String {
-        std::fs::read(self.log_path())
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default()
+        let Some(mut file) = self.log.open() else { return String::new() };
+        let mut bytes = Vec::new();
+        let _ = file.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// Whether this is the Windows server with its own window.
+    pub fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Check the window server's startup. `None` while waiting or on a
+    /// console server. The Windows server has no module-loaded console
+    /// line. It must report the right module after starting its log.
+    pub fn window_startup(&mut self) -> Option<Result<(), &'static str>> {
+        self.window.as_ref()?;
+        let ended = self.exited().is_some();
+        let result = self.window.as_mut()?.poll(ended)?;
+        if result.is_ok() && self.exited().is_some() {
+            return None;
+        }
+        if result.is_err() && !ended {
+            self.stop(Duration::ZERO);
+        }
+        Some(result)
     }
 
     /// What the server printed since the last look (its console and its
@@ -515,7 +619,7 @@ impl Server {
     /// Waits until the server says its module is loaded ([`loaded`]),
     /// for at most `within`, or until `cancel` is set: how long after its
     /// start it loaded. The lines read meanwhile stay to be read with
-    /// [`Server::lines`]. Needs the console ([`Options::console`]).
+    /// [`Server::lines`]. On Linux this needs the console ([`Options::console`]).
     pub fn wait_ready(
         &mut self,
         within: Duration,
@@ -546,7 +650,11 @@ impl Server {
                     last.pop_front();
                 }
             }
-            if ready {
+            let window = self.window_startup();
+            if let Some(Err(message)) = window {
+                return Err(NotReady::Exited { last_lines: vec![message.into()] });
+            }
+            if ready || window == Some(Ok(())) {
                 let took = self.started.elapsed();
                 // (What it printed before, on its other pipe too: the
                 // loader's errors come before the module loads, but may
@@ -556,6 +664,14 @@ impl Server {
             }
             seen = self.kept.len();
             if ended {
+                if self.has_window() {
+                    last.extend(
+                        self.engine_log.clone().more().into_iter().rev().take(LAST_LINES).rev(),
+                    );
+                    if last.is_empty() {
+                        last.push_back("the Windows server left no startup log".into());
+                    }
+                }
                 return Err(NotReady::Exited { last_lines: last.into() });
             }
             if cancel.load(Ordering::SeqCst) {
@@ -589,9 +705,13 @@ impl Server {
         self.child.id()
     }
 
-    /// Stops the server: asked to on its console where it has one (so it
-    /// closes its database and logs), and killed if it has not ended in
-    /// `patience`.
+    /// Whether stopping the server needed a forced termination.
+    pub fn forced_stop(&self) -> bool {
+        self.forced
+    }
+
+    /// Asks the server to exit on its console, or to close its window
+    /// on Windows. If it hasn't ended in `patience`, stops the process.
     /// (All it printed stays to be read with [`Server::lines`].)
     pub fn stop(&mut self, patience: Duration) -> Option<ExitStatus> {
         let status = self.ended_within(patience);
@@ -600,8 +720,16 @@ impl Server {
     }
 
     fn ended_within(&mut self, patience: Duration) -> Option<ExitStatus> {
-        if self.say("exit").is_ok() {
-            let asked = Instant::now();
+        if let Some(status) = self.exited() {
+            return Some(status);
+        }
+        if let Some(window) = &mut self.window {
+            window.asked_to_stop = true;
+        }
+        let asked = Instant::now();
+        if self.say("exit").is_ok()
+            || (self.has_window() && window::ask_to_close(self.id(), patience))
+        {
             while asked.elapsed() < patience {
                 if let Some(status) = self.exited() {
                     return Some(status);
@@ -609,6 +737,10 @@ impl Server {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        if let Some(status) = self.exited() {
+            return Some(status);
+        }
+        self.forced = true;
         let _ = self.child.kill();
         self.child.wait().ok()
     }
@@ -649,23 +781,72 @@ pub fn place_in_vault(user_dir: &Path, public_key: &str, bic: &Path) -> io::Resu
 
 /// Follows a log file as it grows: the whole lines added since the last
 /// look.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Tail {
     path: PathBuf,
+    previous: Option<Previous>,
     read: u64,
     partial: Vec<u8>,
 }
 
+// A game's log can still be growing when a server starts. Keep just
+// enough of its end to distinguish an append from a new log.
+#[derive(Debug, Clone)]
+struct Previous {
+    len: u64,
+    modified: std::time::SystemTime,
+    end: Vec<u8>,
+}
+
 impl Tail {
     pub fn new(path: impl Into<PathBuf>) -> Tail {
-        Tail { path: path.into(), read: 0, partial: Vec::new() }
+        Tail { path: path.into(), previous: None, read: 0, partial: Vec::new() }
+    }
+
+    fn before_start(path: PathBuf) -> io::Result<Tail> {
+        let mut tail = Self::new(path);
+        let mut file = match std::fs::File::open(&tail.path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(tail),
+            Err(e) => return Err(e),
+        };
+        let meta = file.metadata()?;
+        let len = meta.len();
+        let mut end = vec![0; len.min(512) as usize];
+        file.seek(SeekFrom::Start(len - end.len() as u64))?;
+        file.read_exact(&mut end)?;
+        tail.previous = Some(Previous { len, modified: meta.modified()?, end });
+        Ok(tail)
+    }
+
+    fn open(&self) -> Option<std::fs::File> {
+        let mut file = std::fs::File::open(&self.path).ok()?;
+        if let Some(old) = &self.previous {
+            let meta = file.metadata().ok()?;
+            if meta.len() == old.len && meta.modified().ok()? == old.modified {
+                return None;
+            }
+            if meta.len() > old.len && old.len != 0 {
+                file.seek(SeekFrom::Start(old.len - old.end.len() as u64)).ok()?;
+                let mut last = [0; 512];
+                let bytes = &mut last[..old.end.len()];
+                file.read_exact(bytes).ok()?;
+                if bytes != old.end {
+                    file.rewind().ok()?;
+                }
+            }
+        }
+        Some(file)
     }
 
     /// The lines added since the last look (none while the file isn't
     /// there). A file that became shorter is another file: read from its
     /// start.
     pub fn more(&mut self) -> Vec<String> {
-        let Ok(mut file) = std::fs::File::open(&self.path) else { return Vec::new() };
+        let Some(mut file) = self.open() else { return Vec::new() };
+        if self.previous.take().is_some() {
+            self.read = file.stream_position().unwrap_or(0);
+        }
         let len = file.metadata().map_or(0, |m| m.len());
         if len < self.read {
             (self.read, self.partial) = (0, Vec::new());
@@ -722,6 +903,24 @@ mod tests {
         assert!(began.elapsed() >= Duration::from_millis(700));
         assert!(began.elapsed() < Duration::from_secs(5));
         assert!(!answers("not a host and port", Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn an_immediate_wrong_answer_does_not_start_a_query_loop() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap().to_string();
+        let answering = std::thread::spawn(move || {
+            server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = [0; 16];
+            let (_, from) = server.recv_from(&mut buf).unwrap();
+            server.send_to(b"wrong", from).unwrap();
+            let (_, again) = server.recv_from(&mut buf).unwrap();
+            server.send_to(b"BNER", again).unwrap();
+        });
+        let began = Instant::now();
+        assert!(answers(&address, Duration::from_secs(10)));
+        assert!(began.elapsed() >= Duration::from_millis(500));
+        answering.join().unwrap();
     }
 
     /// A mark written while a line is half printed is taken out, the line
@@ -809,6 +1008,134 @@ mod tests {
         o.args = vec!["-maxclients".into(), "2".into()];
         assert!(text(&o).contains("-publicserver 1") && text(&o).contains("-interactive"));
         assert!(text(&o).ends_with("-maxclients 2"));
+    }
+
+    #[test]
+    fn the_windows_server_gets_only_option_value_pairs() {
+        let mut o = Options {
+            server: "Game/bin/win32/NWServer.exe".into(),
+            user_dir: "My folder".into(),
+            module: "chess".into(),
+            name: "A test server".into(),
+            args: vec!["-maxclients".into(), "14".into()],
+            ..Default::default()
+        };
+        for public in [false, true] {
+            for console in [false, true] {
+                o.public = public;
+                o.console = console;
+                let actual = arguments(&o, 4567, ["one", "two", "three"]);
+                assert_eq!(
+                    actual,
+                    [
+                        "-userdirectory",
+                        "My folder",
+                        "-module",
+                        "chess",
+                        "-port",
+                        "4567",
+                        "-publicserver",
+                        if public { "1" } else { "0" },
+                        "-servername",
+                        "A test server",
+                        "-playerpassword",
+                        "one",
+                        "-dmpassword",
+                        "two",
+                        "-adminpassword",
+                        "three",
+                        "-maxclients",
+                        "14"
+                    ]
+                );
+            }
+        }
+        assert_eq!(logs_dir(&o.server, &o.user_dir), o.user_dir.join("logs"));
+        assert_eq!(logs_dir(Path::new("nwserver-linux"), &o.user_dir), o.user_dir.join("logs.0"));
+    }
+
+    #[test]
+    fn a_trailing_option_cannot_list_a_private_server() {
+        for option in ["-publicserver", "-PublicServer", "/PUBLICSERVER", "--publicserver=1"] {
+            let o = Options { args: vec![option.into(), "1".into()], ..Default::default() };
+            let err = Server::start(&o).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert!(err.to_string().contains("--public"));
+        }
+    }
+
+    #[test]
+    fn an_append_to_a_previous_log_gives_only_the_new_lines() {
+        let dir = mg_testkit::scratch_dir("window-log-append");
+        let path = dir.join("log");
+        let old = "E LoadModule() Failed: old record\n".repeat(60);
+        std::fs::write(&path, &old).unwrap();
+        let mut tail = Tail::before_start(path.clone()).unwrap();
+        assert!(tail.more().is_empty());
+        std::fs::write(&path, format!("{old}new line\r\n")).unwrap();
+        assert_eq!(tail.more(), ["new line"]);
+        let mut tail = Tail::before_start(path.clone()).unwrap();
+        std::fs::write(&path, "new file\r\n".repeat(500)).unwrap();
+        assert_eq!(tail.more(), vec!["new file"; 500]);
+    }
+
+    #[test]
+    fn the_windows_server_cannot_use_another_servers_port() {
+        let existing = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let o = Options {
+            server: "nwserver.exe".into(),
+            port: Some(existing.local_addr().unwrap().port()),
+            ..Default::default()
+        };
+        let err = Server::start(&o).unwrap_err();
+        assert!(
+            matches!(err.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied),
+            "{err}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_window_has_no_pipe_and_both_logs_start_with_this_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = mg_testkit::scratch_dir("windows-server-without-console");
+        let logs = dir.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let exe = dir.join("nwserver.exe");
+        std::fs::write(&exe, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for name in ["nwserverLog1.txt", "nwengineLog.txt"] {
+            std::fs::write(logs.join(name), "from the previous run\n").unwrap();
+        }
+        let mut s = Server::start(&Options {
+            user_dir: dir.clone(),
+            server: exe,
+            module: "chess".into(),
+            console: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let (mut log, mut engine) = s.tails();
+        assert!(s.has_window());
+        assert!(s.window_startup().is_none());
+        assert!(s.say("status").is_err());
+        assert!(s.log().is_empty());
+        for tail in [&mut log, &mut engine] {
+            assert_eq!(std::fs::read_to_string(&tail.path).unwrap(), "from the previous run\n");
+            assert!(tail.more().is_empty());
+            std::fs::write(&tail.path, "new run\r\n").unwrap();
+            assert_eq!(tail.more(), ["new run"]);
+            assert!(tail.more().is_empty());
+        }
+        assert_eq!(s.log(), "new run\r\n");
+        // A stop before the first reply cannot confirm a failure
+        // reported by somebody else in the shared engine log.
+        std::fs::write(s.log_path(), "[now] Loading Module: chess\n").unwrap();
+        std::fs::write(s.engine_log_path(), "E LoadModule() Failed: another game\n").unwrap();
+        assert!(s.window_startup().is_none());
+        s.stop(Duration::ZERO);
+        assert!(s.exited().is_some());
+        assert!(s.window_startup().is_none());
     }
 
     /// A character in the vault: the one file of the player's folder.

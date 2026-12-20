@@ -57,10 +57,14 @@ fn input(module: &Module) -> Input {
 
 #[test]
 fn every_example_registers_what_it_declares() {
+    let guide = std::fs::read_to_string(docs().join("plugins/README.md")).unwrap();
+    assert!(guide.contains(&format!("API {}", mg_plugin::API)));
     let found = discover(&docs().join("plugins/examples"));
     let mut ids = Vec::new();
     for plugin in found {
         let plugin = plugin.unwrap();
+        let name = plugin.dir.file_name().unwrap().to_str().unwrap();
+        assert!(guide.contains(&format!("](examples/{name})")), "missing example link for {name}");
         let host = Rc::new(TestHost::default());
         assert_eq!(inspect(&plugin, host).unwrap(), Vec::<String>::new(), "{}", plugin.manifest.id);
         assert!(!plugin.manifest.description.is_empty(), "{}", plugin.manifest.id);
@@ -77,6 +81,7 @@ fn every_example_registers_what_it_declares() {
             "example.lock-notes",
             "example.module-overview",
             "example.pick-tint",
+            "example.program-tags",
             "example.set-local",
             "example.store-markup",
             "example.store-wizard",
@@ -800,7 +805,8 @@ fn the_nwsync_example_runs() {
 /// The reference lists every name of the API, as the code builds it.
 #[test]
 fn the_reference_names_the_whole_api() {
-    let names = api_names();
+    let mut names = api_names();
+    names.extend(mg_plugin::external::EVENT_NAMES.map(String::from));
     assert!(names.len() > 40, "{names:?}");
     let reference = std::fs::read_to_string(docs().join("manual/17-plugin-api.md")).unwrap();
     let missing: Vec<&String> =
@@ -1024,6 +1030,48 @@ fn type_block<'a>(types: &'a str, name: &str) -> &'a str {
         .unwrap_or_else(|| panic!("the type file has no type {name}"));
     let end = types[start..].find("\n}").map_or(types.len(), |e| start + e);
     &types[start..end]
+}
+
+/// Try the alias from the manual with Luau's type checker. The bad call
+/// matters too: if the module were just `any`, both calls would pass.
+#[test]
+#[ignore = "needs luau-analyze on PATH"]
+fn the_editor_checks_calls_through_the_moonglow_alias() {
+    let dir = mg_testkit::scratch_dir("plugin-type-check");
+    std::fs::create_dir(dir.join("types")).unwrap();
+    std::fs::copy(docs().join("plugins/types/moonglow.luau"), dir.join("types/moonglow.luau"))
+        .unwrap();
+    let manual = std::fs::read_to_string(docs().join("manual/16-writing-plugins.md")).unwrap();
+    let alias = manual.lines().find(|line| line.starts_with(r#"{ "aliases":"#)).unwrap();
+    std::fs::write(dir.join(".luaurc"), alias).unwrap();
+    let script = r#"--!strict
+local mg = require("@moonglow")
+mg.command("count", function(ctx: mg.Context)
+    local n: mg.Value = mg.int(7)
+    ctx.log:info(tostring(n.value))
+    local d = mg.twoda.describe("")
+    local t = mg.twoda.new({"Name"})
+    d:faults(t)
+    d:faults(t, nil, true)
+end)
+"#;
+    let check = |source: &str| {
+        std::fs::write(dir.join("main.luau"), source).unwrap();
+        let out = std::process::Command::new("luau-analyze")
+            .current_dir(&dir)
+            .args(["types/moonglow.luau", "main.luau"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), text)
+    };
+    let (ok, message) = check(script);
+    assert!(ok, "{message}");
+    let (ok, message) = check(&script.replace(":info", ":ifno"));
+    assert!(!ok && message.contains("ifno"), "{message}");
+    let (ok, message) = check(&script.replace("nil, true", "nil, 1"));
+    assert!(!ok && message.contains("boolean"), "{message}");
 }
 
 /// The editor's type file is Luau that loads, and has every name too.

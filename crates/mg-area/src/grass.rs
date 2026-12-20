@@ -208,6 +208,11 @@ pub fn tufts(
         // (Put in no order by a sequence of their own: the tufts are those
         // they were before they were put so.)
         fastrand::Rng::with_seed(seed ^ u64::from(*material)).shuffle(&mut grown);
+        let vertices = grown.len() * TUFT_VERTICES;
+        mesh.vertices.reserve_exact(vertices);
+        mesh.normals.reserve_exact(vertices);
+        mesh.uvs[0].reserve_exact(vertices);
+        mesh.faces.reserve_exact(grown.len() * TUFT_FACES);
         for t in &grown {
             add_tuft(&mut mesh, t);
         }
@@ -730,6 +735,31 @@ mod tests {
 
     fn tuft_count(m: &Model) -> usize {
         m.nodes.iter().filter_map(Node::mesh).map(|mesh| mesh.faces.len() / 4).sum()
+    }
+
+    /// The backs of the cards used to get a separate set of vertices.
+    /// Compare every corner, including the ones on each diagonal, to
+    /// the general uploader on the same cards.
+    #[test]
+    fn both_sides_of_each_tuft_take_the_same_tangents() {
+        for variant in 0..VARIANTS {
+            for height in [1.0, 0.17, 0.0, 0.0000005] {
+                let mut grass = look("tufts", 1.0);
+                grass.height = height;
+                let model = tufts("field", variant, &field(3), &[(3, grass)]).unwrap();
+                let mesh = model.nodes.iter().find_map(Node::mesh).unwrap();
+                let was = mg_render::model::made_tangents(mesh);
+                let now = crate::grass_view::tuft_tangents(mesh);
+                let n = mesh.vertices.len();
+                assert_eq!(now.len(), n);
+                let split = mg_mdl::compile::handedness_split(mesh).unwrap();
+                assert_eq!(split.copies.len(), n);
+                assert_eq!(now, was[..n]);
+                for (&copy, &tangent) in split.copies.iter().zip(&was[n..]) {
+                    assert_eq!(tangent, now[copy as usize]);
+                }
+            }
+        }
     }
 
     #[test]

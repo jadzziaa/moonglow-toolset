@@ -1,5 +1,5 @@
 --!strict
--- The types of Moonglow's plugin API, version 0.15, for editors that check
+-- The types of Moonglow's plugin API, version 0.17, for editors that check
 -- Luau (luau-lsp): point the alias "moonglow" at this file in a `.luaurc`
 -- in or above your plugin's folder, and `require("@moonglow")` is typed
 -- and completed:
@@ -7,7 +7,8 @@
 --     { "aliases": { "moonglow": "./types/moonglow" } }
 --
 -- Moonglow itself never reads this file (it serves "@moonglow" itself):
--- the functions here do nothing.
+-- the functions here do nothing. A plugin that is a program of its own
+-- (`runtime = "external"`, API 0.17) has no Luau and no use for it.
 
 -- A value with its type, as `mg gff` writes fields: { type = "int", value = 3 }.
 export type Value = { type: string, value: any }
@@ -433,7 +434,7 @@ export type LayerEntry = {
 
 local mg = {}
 
-mg.api = "0.15"
+mg.api = "0.17"
 
 -- A command's handler may return what Undo calls the change:
 -- { label = "..." }, or the text alone.
@@ -503,7 +504,7 @@ export type Described = {
     columns: { [string]: string },
     notes: { string },
     name: (self: Described, column: string, value: string | number) -> string?,
-    faults: (self: Described, table: TwoDa, lengths: { [string]: number }?) -> { { row: number, column: string, value: string?, message: string } },
+    faults: (self: Described, table: TwoDa, lengths: { [string]: number }?, strings: boolean?) -> { { row: number, column: string, value: string?, message: string } },
 }
 
 -- 2DAs made, read (from a file's bytes) and written; `kinds` says which

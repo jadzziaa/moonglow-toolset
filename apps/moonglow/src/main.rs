@@ -234,14 +234,38 @@ fn watch_settings(
     });
 }
 
+// eframe decides whether to close even in a logic-only tick of a hidden
+// window. Waiting for ui to cancel the close could discard unsaved work.
+fn close_request(ctx: &egui::Context, app: &mut Moonglow) {
+    use egui::ViewportCommand as Cmd;
+    if app.quit_requested || !ctx.input(|i| i.viewport().close_requested()) {
+        return;
+    }
+    ctx.send_viewport_cmd(Cmd::CancelClose);
+    // Several ticks may pass before the window gets to ask the question.
+    if !app.actions.iter().any(|a| matches!(a, Action::CloseWindow)) {
+        app.actions.push(Action::CloseWindow);
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            ctx.send_viewport_cmd(Cmd::Minimized(false));
+        }
+        if !ctx.input(|i| i.focused) {
+            ctx.send_viewport_cmd(Cmd::Focus);
+            // On Wayland the compositor decides when to restore a window.
+            ctx.send_viewport_cmd(Cmd::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
+        ctx.request_repaint();
+    }
+}
+
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        close_request(ctx, &mut self.moonglow);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.share_settings(ui.ctx(), frame);
-        // Closing the window asks about unsaved work like File > Exit.
-        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.moonglow.quit_requested {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.moonglow.actions.push(Action::CloseWindow);
-        }
         // (The first frame is drawn hidden; the window shows after it.)
         if ui.ctx().cumulative_frame_nr() >= 1
             && MAXIMIZE.swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -879,6 +903,7 @@ fn main() -> eframe::Result<()> {
             // starts without them).
             moonglow.plugin_dir = mg_ui::recovery::data_dir().map(|d| d.join("plugins"));
             moonglow.plugin_answers = mg_ui::plugins::answers_path();
+            moonglow.program_answers = mg_ui::plugin_programs::answers_path();
             moonglow.plugin_values = mg_ui::plugins::values_path();
             moonglow.no_plugins = line.no_plugins;
             moonglow.load_plugins();
@@ -961,6 +986,33 @@ fn device_descriptor(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hidden_window_defers_close_until_the_app_can_ask_once() {
+        use egui::{ViewportCommand as Cmd, ViewportId};
+        let ctx = egui::Context::default();
+        let mut app = mg_ui::Moonglow::new(None, Box::new(mg_ui::NoDialogs::default()));
+        let mut input = egui::RawInput { focused: false, ..Default::default() };
+        let tick = |app: &mut mg_ui::Moonglow, input: &egui::RawInput| {
+            let out = ctx.run_logic(input, |ctx| super::close_request(ctx, app));
+            out.viewport_commands.get(&ViewportId::ROOT).cloned().unwrap_or_default()
+        };
+        assert!(tick(&mut app, &input).is_empty());
+        let window = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+        window.minimized = Some(true);
+        window.events.push(egui::ViewportEvent::Close);
+        let commands = tick(&mut app, &input);
+        assert!(commands.contains(&Cmd::CancelClose));
+        assert!(commands.contains(&Cmd::Minimized(false)));
+        assert!(commands.contains(&Cmd::Focus));
+        assert_eq!(tick(&mut app, &input), [Cmd::CancelClose]);
+        let mut output = ctx.run_ui(input.clone(), |ui| super::close_request(ui.ctx(), &mut app));
+        output.textures_delta.clear();
+        assert!(output.viewport_output[&ViewportId::ROOT].commands.contains(&Cmd::CancelClose));
+        assert!(matches!(app.actions.as_slice(), [mg_ui::Action::CloseWindow]));
+        app.quit_requested = true;
+        assert!(tick(&mut app, &input).is_empty());
+    }
+
     /// The window's device asks for BC textures where the adapter has
     /// them (without, the frame test's took four times the memory), and
     /// for the GPU's memory in small blocks.

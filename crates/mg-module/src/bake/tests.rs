@@ -479,3 +479,51 @@ fn reusing_earlier_row_with_missing_mdl_emits_model_file_once() {
     let out = plan(&ready("2-5"), &rows, &rm, Codepage::default(), &[req.clone(), req]).unwrap();
     assert_eq!(out.files.iter().filter(|(k, _)| *k == key("mgbk_0001", ResType::MDL)).count(), 1);
 }
+
+/// The table a bake goes by is the one under the module's own and the
+/// pending rows', and a recording sees that copy read; a hak's models are
+/// noted where the hak is not there yet.
+#[test]
+fn a_recording_sees_the_table_and_the_hak_a_bake_goes_by() {
+    use mg_resman::{ListOf, Read};
+    let placeables = crate::lights::placeables_key();
+    let table = |model: &str| format!("2DA V2.0\n\n Label ModelName\n0 Box {model}\n").into_bytes();
+    let made = |under: &str, baked: bool| {
+        let mut rm = ResMan::new();
+        let mut add = |priority, label: &str, key: ResKey, data: Vec<u8>| {
+            let mut c = MemContainer::new();
+            c.insert(key, data);
+            rm.add(priority, label, LayerClass::Erf, c);
+        };
+        add(priority::TEMP, PENDING_LABEL, placeables, table("pending"));
+        add(priority::MODULE, mg_resman::MODULE_LABEL, placeables, table("module"));
+        add(priority::KEY, "game", placeables, table(under));
+        if baked {
+            add(priority::HAK_USER, "hak:baked", key("mgbk_1", ResType::MDL), Vec::new());
+        }
+        rm
+    };
+    let noted = |rm: &ResMan, read: &dyn Fn(&ResMan)| {
+        let r = rm.record();
+        read(rm);
+        r.finish()
+    };
+    let rm = made("plc_box", false);
+    let under = |rm: &ResMan| table_under(rm, Codepage::default()).unwrap();
+    let (t, from) = under(&rm);
+    assert_eq!((t.get(0, "ModelName"), from.as_str()), (Some("plc_box"), "game"));
+    let read = |rm: &ResMan| drop(under(rm));
+    let reads = noted(&rm, &read);
+    assert!(!reads.is_empty());
+    for r in &reads {
+        assert!(matches!(r, Read::Hit { layer, .. } if layer == "game"), "{r:?}");
+    }
+    assert_ne!(noted(&made("plc_other", false), &read), reads);
+
+    let models = |rm: &ResMan| drop(hak_models(rm, "baked"));
+    let none = noted(&rm, &models);
+    assert!(matches!(&none[..], [Read::Listing { of: ListOf::All, .. }]), "{none:?}");
+    let baked = made("plc_box", true);
+    assert_eq!(hak_models(&baked, "baked"), ["mgbk_1"]);
+    assert_ne!(noted(&baked, &models), none);
+}

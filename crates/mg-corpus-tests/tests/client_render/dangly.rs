@@ -24,15 +24,9 @@
 //! higher its constraint and the tightness, damped by the period; the
 //! node's moving in its model swings it (by the object's walking none
 //! could be told: [`reading_dangly_on_a_walker`]);
-//! the ratio between the runs limited to 60 and to 30 is about 2,
-//! between 1.6 and 2.4 by what is assumed (their own frame counts are
-//! unread). `mg_render::dangly` steps by the time passed (in steps of
-//! at most 1/120 s), at a speed near what the client's strips give
-//! under its frame limiter at 60 (the constants lie within the
-//! searches' spread, a check after the fact; how 180 and 2.4 were
-//! chosen isn't recorded); the client's own step isn't known. The
-//! figures, and whose: the proposal, "Moonglow's rule"
-//! (docs/animated-objects-proposal.md).
+//! the December trials read the center of the strip at every present.
+//! The spring advances even on two presents with the same world clock.
+//! See the frame counts and fits in docs/animated-objects-proposal.md.
 //!
 //! Needs the game and the off-screen display; run by hand:
 //! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render reading_dangly -- --ignored --nocapture`.
@@ -49,7 +43,7 @@ const CLOCK: [u8; 3] = [0, 255, 255];
 
 /// The client's frames at a steady rate (`fps`), not waiting on the
 /// off-screen display (as `client_nui.rs`'s `FRAMES`).
-fn frames(fps: u32) -> String {
+pub(super) fn frames(fps: u32) -> String {
     format!(
         "\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
          \t\tenabled = true\n\t\t[graphics.framelimiter.background]\n\t\t\ttarget-fps = {fps}\n\
@@ -66,6 +60,9 @@ fn frames(fps: u32) -> String {
 /// (`worldtimerTimeOfDay`'s two low bytes as red and green, blue 1).
 fn paint_programs(game: &GameData) -> Vec<(&'static str, Vec<u8>)> {
     let src = program(game, "inc_standard");
+    // The left and right ends of a row move together. Subtract the
+    // texture's distance from the center so a half-hidden row still
+    // gives its center to one byte. The marker is 0.08 m wide.
     let paint = r#"
 #if SHADER_TYPE == 2 && NO_TEXTURE != 1 && POSITION_WORLD == 1
 void MgPaint(inout vec4 c)
@@ -73,9 +70,11 @@ void MgPaint(inout vec4 c)
     vec4 t = texture2D(texUnit0, vVertexTexCoords);
     int ms = worldtimerTimeOfDay;
     if (t.r > 0.9 && t.g < 0.1 && t.b > 0.9)
-        c = vec4(fract(vPosWorld.x), fract(vPosWorld.z), 0.5 * clamp(vVertexTexCoords.y, 0.0, 1.0), 1.0);
+        c = vec4(fract(vPosWorld.x - (vVertexTexCoords.x - 0.5) * 0.15),
+                 fract(vPosWorld.z), 0.5 * clamp(vVertexTexCoords.y, 0.0, 1.0), 1.0);
     else if (t.r > 0.9 && t.g > 0.9 && t.b < 0.1)
-        c = vec4(fract(vPosWorld.x), fract(vPosWorld.z), 0.75, 1.0);
+        c = vec4(fract(vPosWorld.x - (vVertexTexCoords.x - 0.5) * 0.08),
+                 fract(vPosWorld.z), 0.75, 1.0);
     else if (t.r < 0.1 && t.g > 0.9 && t.b > 0.9)
         c = vec4(float(ms - (ms / 256) * 256) / 255.0, float((ms / 256) - (ms / 65536) * 256) / 255.0, 1.0, 1.0);
 }

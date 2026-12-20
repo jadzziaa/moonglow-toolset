@@ -58,6 +58,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
         None,
     ),
     ("plugin_events.rs:window#1", &["Save Anyway", "Cancel"], None),
+    ("plugin_programs.rs:window#1", &["Allow This Program", "Don't Allow", "Decide Later"], None),
     ("plugins.rs:project_window#1", &["Allow All", "Decide Later"], None),
     ("plugins.rs:remove_window#1", &["Remove", "Cancel"], None),
     ("plugins.rs:replace_window#1", &["Replace", "Cancel"], None),
@@ -128,6 +129,8 @@ pub(crate) const ENTER_WITHHELD: &[&str] = &[
     "widgets.rs:files_already#1",
     // This Project Comes with Plugins (Allow All: grants trust).
     "plugins.rs:project_window#1",
+    // Allow This Program? (Allow This Program: grants trust).
+    "plugin_programs.rs:window#1",
     // Remove a plugin (Remove), Replace a plugin (Replace: overwrites).
     "plugins.rs:remove_window#1",
     "plugins.rs:replace_window#1",

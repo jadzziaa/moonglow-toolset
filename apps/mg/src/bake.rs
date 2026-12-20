@@ -23,6 +23,7 @@ pub(crate) struct Asked<'a> {
     pub unbake: bool,
     pub dry_run: bool,
     pub plugins: &'a [std::path::PathBuf],
+    pub pins: &'a [String],
     pub strict: bool,
 }
 
@@ -30,7 +31,8 @@ pub(crate) fn run(cli: &Cli, a: &Asked) -> Result<Output> {
     let m = crate::open_module(a.module)?;
     let codepage = crate::module_codepage(cli, &m);
     let mut notes = Output::default();
-    let guard = crate::save_guard(cli, &m, a.plugins, &mut notes)?.map(|g| g.strict(a.strict));
+    let guard =
+        crate::save_guard(cli, &m, a.plugins, a.pins, &mut notes)?.map(|g| g.strict(a.strict));
     let gi = crate::install(cli)?;
     let pf = &m.project_file;
     let rules = pf.bake.ready().map_err(|e| anyhow!("{e}"))?;

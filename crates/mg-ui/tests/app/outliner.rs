@@ -102,7 +102,10 @@ fn outliner_app(
 const HEIGHT: f32 = 1000.0;
 
 /// [`outliner_app`] as an existing user's (As Floating Windows).
-fn outliner_harness(name: &str, chests: usize) -> Option<(Harness<'static, Moonglow>, ResRef)> {
+pub(crate) fn outliner_harness(
+    name: &str,
+    chests: usize,
+) -> Option<(Harness<'static, Moonglow>, ResRef)> {
     outliner_app(name, chests, Mode::Floating)
 }
 

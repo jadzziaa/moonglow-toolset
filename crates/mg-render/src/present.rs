@@ -315,6 +315,7 @@ pub fn open(
 
 /// [`open`] on the adapter `choice` asks for, of those that can present to
 /// `surface`: [`ScreenError::NoAdapter`] lists them where none is that one.
+/// Only the backends already started by `instance` are available here.
 pub fn open_on(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'_>,

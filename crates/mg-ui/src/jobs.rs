@@ -186,24 +186,42 @@ pub(crate) fn repaint_in(ctx: &egui::Context, secs: f64) {
     }
 }
 
-/// Lets go of `what` on a thread kept for it, not the window's: a model's
-/// buffers and textures, dropped in the frame, took it milliseconds (a
-/// gallery's creature 5 to 9 ms). One thread for all: a thread started
-/// for each frame's took the readers' time, the gallery's pictures in
-/// sight made in 0.55 s instead of 0.3.
-pub(crate) fn let_go(what: impl Send + 'static) {
-    type Gone = Box<dyn Send>;
-    static TO: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<Gone>>>> =
-        std::sync::OnceLock::new();
-    let to = TO.get_or_init(|| {
-        let (to, from) = std::sync::mpsc::channel::<Gone>();
-        let thread = std::thread::Builder::new().name("moonglow let go".into());
-        thread.spawn(move || from.into_iter().for_each(drop)).ok()?;
-        Some(std::sync::Mutex::new(to))
-    });
-    // (No thread for it: let go of here.)
-    if let Some(Ok(to)) = to.as_ref().map(|to| to.lock()) {
-        let _ = to.send(Box::new(what));
+/// A window's old models, dropped off the UI thread. Dropping the
+/// buffers and textures of one gallery creature in the frame took 5 to
+/// 9 ms. A thread per frame took time from the readers too. Keep one
+/// for the life of the gallery cache, across module and game changes.
+#[derive(Default)]
+pub(crate) struct Retired(std::sync::OnceLock<Option<Dropper>>);
+
+struct Dropper {
+    send: std::sync::mpsc::Sender<Box<dyn Send>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Retired {
+    pub(crate) fn let_go(&self, what: impl Send + 'static) {
+        let worker = self.0.get_or_init(|| {
+            let (send, from) = std::sync::mpsc::channel();
+            let thread = std::thread::Builder::new()
+                .name("moonglow let go".into())
+                .spawn(move || from.into_iter().for_each(drop))
+                .ok()?;
+            Some(Dropper { send, thread })
+        });
+        // Without a worker, or if it stopped, drop it here.
+        if let Some(worker) = worker {
+            let _ = worker.send.send(Box::new(what));
+        }
+    }
+}
+
+impl Drop for Retired {
+    fn drop(&mut self) {
+        // Let the queue drain before the process tears down the driver.
+        if let Some(Some(Dropper { send, thread })) = self.0.take() {
+            drop(send);
+            let _ = thread.join();
+        }
     }
 }
 
@@ -651,6 +669,30 @@ mod tests {
 
     use super::*;
     use crate::Level;
+
+    #[test]
+    fn one_worker_drops_the_old_models_and_finishes_with_the_window() {
+        struct Model(u32, mpsc::Sender<(u32, std::thread::ThreadId)>);
+        impl Drop for Model {
+            fn drop(&mut self) {
+                self.1.send((self.0, std::thread::current().id())).unwrap();
+            }
+        }
+        let (report, read) = mpsc::channel();
+        let retired = Retired::default();
+        assert!(retired.0.get().is_none());
+        for n in 0..64 {
+            retired.let_go(Model(n, report.clone()));
+        }
+        let id = retired.0.get().unwrap().as_ref().unwrap().thread.thread().id();
+        assert_ne!(id, std::thread::current().id());
+        drop(report);
+        drop(retired);
+        for n in 0..64 {
+            assert_eq!(read.try_recv(), Ok((n, id)));
+        }
+        assert_eq!(read.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    }
 
     /// A wait worked out from the time is one only while some is left: an
     /// overdue, odd or endless one asks for no frame, and nothing panics.

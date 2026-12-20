@@ -35,9 +35,10 @@
 //! - **The conversation's own settings** (the scripts run when it ends
 //!   and is aborted, its delays, the camera's zoom: [`Settings`]) are tags
 //!   before the first knot in Ink (`# end:gate_done`) and a `moonglow`
-//!   object in a Twine story's `StoryData`. A story that says none
-//!   (written in Twine or Inky; Twine may drop the object) leaves them as
-//!   the conversation it replaces has them ([`Format::read_over`]).
+//!   object in a Twine story's `StoryData`. Twine drops that object on
+//!   export, so a comment in the story stylesheet keeps a second copy.
+//!   A story that gives neither leaves the settings of the conversation
+//!   it replaces in place ([`Format::read_over`]).
 //!
 //! A CSV carries every language's text, a column each; Twine and Ink,
 //! which hold one text a line, carry English's. A conversation read back
@@ -1202,12 +1203,11 @@ pub fn to_twee(g: &Gff, title: &str) -> String {
         Next::One(i) => passage(Kind::Entry, i),
         _ => "Start".to_string(),
     };
-    // (The conversation's own settings, which no passage holds: an object
-    // of Moonglow's in the story's data.)
+    let settings = Settings::of(g).json().to_string();
     let mut out = format!(
         ":: StoryTitle\n{title}\n\n:: StoryData\n{{\n  \"ifid\": \"{}\",\n  \"format\": \"Harlowe\",\n  \"format-version\": \"3.3.9\",\n  \"start\": \"{start}\",\n  \"moonglow\": {}\n}}\n\n",
         ifid(title),
-        Settings::of(g).json()
+        settings
     );
     let choice = |out: &mut String, name: &str, parent: Parent| {
         let _ = writeln!(out, ":: {name} [npc-choice]");
@@ -1261,8 +1261,16 @@ pub fn to_twee(g: &Gff, title: &str) -> String {
             choice(&mut out, &passage(Kind::Reply, r as u32), parent);
         }
     }
+    // Twine 2.12 keeps only the StoryData members it knows. A CSS
+    // comment survives import and export without a new story passage.
+    // Escape slashes in the JSON so even an odd script name cannot end
+    // the comment or the HTML style element.
+    let saved = settings.replace('/', r"\u002f");
+    let _ = writeln!(out, ":: StoryStylesheet [stylesheet]\n{SETTINGS_COMMENT}{saved} */");
     out
 }
+
+const SETTINGS_COMMENT: &str = "/* Moonglow settings ";
 
 /// A reply's tags in Twine's braces: `do a_x`, `journal q:10`, `sound s`.
 fn tags_of_reply(n: &Struct) -> Vec<String> {
@@ -1287,25 +1295,53 @@ struct Passage {
     links: Vec<(String, String)>,
 }
 
-fn parse_twee(source: &str) -> Story {
+fn parse_twee(source: &str) -> Result<Story, String> {
     let mut passages: HashMap<String, Passage> = HashMap::new();
     let mut order = Vec::new();
     let mut current: Option<(String, Vec<String>, String)> = None;
     let mut start = None;
-    let mut settings = Settings::default();
+    let mut settings = None;
+    let mut fallback = Ok(None);
     let mut finish = |c: Option<(String, Vec<String>, String)>,
                       passages: &mut HashMap<String, Passage>,
                       start: &mut Option<String>| {
         let Some((name, tags, body)) = c else { return };
+        // As in Twine, a passage with exactly one of these tags is
+        // story-wide data, even if the author gave it a different name.
+        let styles = tags.iter().any(|t| t == "stylesheet");
+        let script = tags.iter().any(|t| t == "script");
+        if styles != script {
+            if styles {
+                for line in body.lines().map(str::trim) {
+                    let Some(text) = line.strip_prefix(SETTINGS_COMMENT) else { continue };
+                    if !matches!(fallback, Ok(None)) {
+                        fallback =
+                            Err("more than one Moonglow settings comment in the story stylesheet"
+                                .to_string());
+                        break;
+                    }
+                    fallback = text
+                        .strip_suffix("*/")
+                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                        .filter(|v| v.is_object())
+                        .map(|v| Some(Settings::of_json(&v)))
+                        .ok_or_else(|| {
+                            "invalid Moonglow settings comment in the story stylesheet".to_string()
+                        });
+                }
+            }
+            return;
+        }
         match name.as_str() {
             "StoryTitle" => {}
             "StoryData" => {
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
                     *start = v.get("start").and_then(|s| s.as_str()).map(str::to_string);
-                    settings = v.get("moonglow").map(Settings::of_json).unwrap_or_default();
+                    settings = v.get("moonglow").map(Settings::of_json);
                 }
             }
             _ => {
+                order.push(name.clone());
                 let mut links = Vec::new();
                 let mut text = String::new();
                 let mut rest = body.as_str();
@@ -1353,9 +1389,6 @@ fn parse_twee(source: &str) -> Story {
                 None => (head, Vec::new()),
             };
             let name = ink_unescape(name);
-            if !matches!(name.as_str(), "StoryTitle" | "StoryData") {
-                order.push(name.clone());
-            }
             current = Some((name, tags, String::new()));
         } else if let Some((_, _, body)) = current.as_mut() {
             body.push_str(line);
@@ -1363,7 +1396,12 @@ fn parse_twee(source: &str) -> Story {
         }
     }
     finish(current.take(), &mut passages, &mut start);
-    (passages, start, order, settings)
+    // Edits to StoryData made with a text editor take precedence.
+    let settings = match settings {
+        Some(settings) => settings,
+        None => fallback?.unwrap_or_default(),
+    };
+    Ok((passages, start, order, settings))
 }
 
 /// A reply's label as read: its text and the braces after it (`{if c}`,
@@ -1488,7 +1526,7 @@ pub fn from_twee(source: &str) -> Result<Gff, String> {
 /// [`from_twee`] for a story that takes the place of `replaced`
 /// ([`Format::read_over`]).
 pub fn from_twee_over(source: &str, replaced: Option<&Gff>) -> Result<Gff, String> {
-    let (passages, start, order, settings) = parse_twee(source);
+    let (passages, start, order, settings) = parse_twee(source)?;
     let start = start.or_else(|| order.first().cloned()).ok_or("no passages")?;
     let mut lines = HashMap::new();
     for (name, p) in &passages {
@@ -2124,6 +2162,72 @@ mod tests {
         assert!(from_ink("# delay-entry:soon\n-> END\n").unwrap_err().starts_with("line 1:"));
     }
 
+    /// Twine 2.12 imports the story, then writes its known StoryData
+    /// fields only. Its stylesheet stays, along with any CSS the author
+    /// added. This must work even on import as a *new* conversation.
+    #[test]
+    fn twine_can_rewrite_story_data_without_losing_the_conversation_settings() {
+        let mut g = sample();
+        g.root.set("EndConversation", Value::resref(ResRef::from_str("gate_done").unwrap()));
+        g.root.set("EndConverAbort", Value::resref(ResRef::default()));
+        g.root.set("DelayEntry", Value::Dword(500));
+        g.root.set("DelayReply", Value::Dword(45));
+        g.root.set("PreventZoomIn", Value::Byte(1));
+        let story = to_twee(&g, "gate");
+        let (lines, sheet) = story.split_once(":: StoryStylesheet [stylesheet]\n").unwrap();
+        let comment = sheet.trim();
+        assert!(comment.starts_with(SETTINGS_COMMENT));
+        let twine =
+            lines.replace(&format!(r#""moonglow": {}"#, Settings::of(&g).json()), r#""zoom": 1"#);
+        assert!(!twine.contains("moonglow"));
+        let saved =
+            format!("{twine}:: StoryStylesheet [stylesheet]\nbody {{ color: black }}\n{comment}\n");
+        for old in [None, Some(&sample())] {
+            let back = from_twee_over(&saved, old).unwrap();
+            assert_eq!(Settings::of(&back), Settings::of(&g));
+            assert_eq!(play_outline(&back, 10_000), play_outline(&g, 10_000));
+        }
+        // A text editor can still change StoryData. A missing stylesheet
+        // in an older export makes no difference.
+        for src in [&story[..], lines] {
+            let edited = src.replacen("gate_done", "my_end", 1);
+            assert_eq!(Settings::of(&from_twee(&edited).unwrap()).end.as_deref(), Some("my_end"));
+        }
+        let twice = format!("{saved}{comment}\n");
+        assert!(from_twee(&twice).unwrap_err().contains("more than one"));
+        let broken = saved.replace(" */", "");
+        assert!(from_twee(&broken).unwrap_err().contains("stylesheet"));
+    }
+
+    #[test]
+    fn a_script_name_cannot_end_the_stylesheet_comment() {
+        let mut g = sample();
+        let name = "*/</style>";
+        g.root.set("EndConversation", Value::resref(ResRef::from_str(name).unwrap()));
+        let story = to_twee(&g, "gate");
+        let (_, sheet) = story.split_once(":: StoryStylesheet [stylesheet]\n").unwrap();
+        assert_eq!(sheet.matches("*/").count(), 1);
+        assert!(!sheet.contains("</style>"));
+        let src = format!(":: Start\nHello\n\n:: Backup [stylesheet]\n{sheet}");
+        assert_eq!(Settings::of(&from_twee(&src).unwrap()).end.as_deref(), Some(name));
+    }
+
+    #[test]
+    fn only_a_story_stylesheet_can_supply_the_spare_settings() {
+        let comment = r#"/* Moonglow settings {"end":"gate_done"} */"#;
+        let script = format!(":: JS [script]\n{comment}\n");
+        let line = format!(":: StoryStylesheet\n{comment}\n");
+        let src = format!("{script}\n{line}");
+        let (p, _, order, settings) = parse_twee(&src).unwrap();
+        assert_eq!(order, ["StoryStylesheet"]);
+        assert_eq!(p["StoryStylesheet"].text, comment);
+        assert_eq!(settings, Settings::default());
+        let src = format!(":: My styles [stylesheet]\n{comment}\n\n{src}");
+        let (_, _, order, settings) = parse_twee(&src).unwrap();
+        assert_eq!(order, ["StoryStylesheet"]);
+        assert_eq!(settings.end.as_deref(), Some("gate_done"));
+    }
+
     /// A story that says nothing of the conversation as a whole (written in
     /// Twine or Inky) and takes a conversation's place leaves that
     /// conversation's settings as they are, a field Moonglow doesn't know
@@ -2364,7 +2468,8 @@ mod tests {
 
         // parse_twee keeps escaped brackets in passage names before real [tags].
         let (passages, start, _, _) =
-            parse_twee(":: Escaped\\[Name\\] [speaker:NPC] {\"position\":\"1,2\"}\nHello\n");
+            parse_twee(":: Escaped\\[Name\\] [speaker:NPC] {\"position\":\"1,2\"}\nHello\n")
+                .unwrap();
         assert!(start.is_none());
         assert_eq!(passages["Escaped[Name]"].tags, ["speaker:NPC"]);
     }

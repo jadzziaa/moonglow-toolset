@@ -1,18 +1,19 @@
 ---
 type: Fact
 title: "The see-through order's fresh client test"
-description: "What the fresh test of the see-through draw order settled, what it did not, and why row 11 reads neither"
+description: What supplies a static mesh’s alpha mean and why the dynamic card under water failed the color rule under fog.
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-01T16:31:18Z }
-touches: ["crates/mg-render/src/renderer.rs:see_through_order"]
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:43:38Z }
+touches: ["crates/mg-render/src/renderer.rs:see_through_order", "crates/mg-render/src/renderer.rs:bitmap_mean"]
 asks:
-  - Has the see-through draw order had a fresh client test?
-  - Which alpha mean does a static mesh with an MTR take?
-  - Why did row 11 of see_through_fresh read neither?
-  - Is the order of see-through textures of one mean known?
-fingerprint: v2-fafa2b95c7646488
+  - Which image controls the order of a static material?
+  - Why did row 11 of see_through_fresh fail under fog?
+  - Does a bitmap have priority over materialname for sorting?
+  - What shader does iwd01_water01 use?
+fingerprint: v3-9706564dc2bedb8b.133cf0a615f30fe5.517c7b47db128bf0
 created: 2026-12-01
 author: augustaugur
 ---
-One client run, 2026-12-01 (client_render see_through_fresh), predictions committed before it: 7 of 10 tests as the rule, on pairs it was not made from. A static mesh whose bitmap names an MTR, with an image of the bitmap's own name beside it, goes by that image's alpha mean, not by 1 and not by texture0's. A second run (see_through_mtr, the same day) showed it for an MTR that names its own image, names none, or has no transparency; Moonglow follows it (renderer.rs, own_image_mean). Not covered: TXI alphamean, TGA, PLT, DXT1, shiny water, a dynamic holder. Dynamic alpha against static water read neither: two of four overlaps fail the mixed rule. Our own picture there is drawn with fog: false, so the rule's limits were never tried under fog (that fog is the cause is inferred). Ties of one mean stay untested. Stock: of 7 MTRs 6 have an image of their name; only tileset tti01's ice is see-through (161 meshes).
+December 1 tests of same-name MTRs and December 19 independent variations of the original bitmap, explicit materialname and texture0 agree. Order static meshes by the original bitmap image, including a TXI alphamean or BioWare DDS header. Use plain_mean to bypass an MTR named like the bitmap. A separate material may cover the whole image. Read its mean on a worker when other images are read there. The frame waits for both, even if a dynamic holder drew the same surface first. Uncolored PLT, absent bitmap and 24-bit TGAs went ahead of 0.6. Equal means remain undetermined.
+The overlap test in see_through_fresh gave 0/0/0/0 mixed pixels for pairs 36–39 with fog. With only the fog result set to zero the same judge gave 0/580/0/609 three times in the client. The dynamic object is already drawn into the copy used by shiny water. See material_means and docs/findings.md for water at mesh alpha 1 and 0.7. Icewind Dale's iwd01_water01 in doiwd.hak uses fslit_nm. Its order tracks its DDS mean of about 0.924. All 48 readings of the stock material beside 0.90 and 0.95 agreed.

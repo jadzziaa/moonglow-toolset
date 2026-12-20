@@ -12,10 +12,10 @@
 //!
 //! The client runs sandboxed (`tools/nwclient/run-client.sh`: no Steam, no
 //! network, no sound, a scratch user directory) on the off-screen display
-//! (`tools/aurora/headless.sh start`). Its camera for the script's
-//! `SetCameraFacing(90, 12, 45)` was fitted to its images (`MG_FIT=1`
-//! searches again); the scripted distance and pitch do not map one to one
-//! onto the view.
+//! (`tools/aurora/headless.sh start`). In the two reference scenes,
+//! `SetCameraFacing(90, 12, 45)` runs before the entry camera takes
+//! effect. The client shows its entry view. `MG_FIT=1` also searches for
+//! a fit to the picture, independently of the measured view.
 //!
 //! Compared: mean colours of floor, wall and armoire regions away from the
 //! game's GUI, Moonglow drawing with the Shaders switch off (its own
@@ -151,20 +151,11 @@ mod uv_sets;
 const FACING: f32 = 90.0;
 /// The armoire, metres north of the player.
 const AHEAD: f32 = 3.0;
-/// The camera the client tests fitted before the client's was read (item
-/// 5, 2026-12-12; [`Camera::GAME_FOV`] and its siblings hold what was
-/// read: 45 degrees, 20 m at 50, 12 m at 45). Kept, test-only, for the
-/// tests not yet judged again with the read camera (`docs/deferred.md`):
-/// the field of view, the entry view's distance and pitch, and those of
-/// `SetCameraFacing(f, 12, 45)` given a second after entry.
+/// Retain the original fit as a control for the field-of-view comparisons
+/// and the optional camera search. The reference pictures use the measured
+/// constants in [`Camera`].
 const FITTED_48_FOV: f32 = 48.0;
 const FITTED_48_ENTRY: (f32, f32) = (19.0, 50.0);
-const FITTED_48_SCRIPTED_12_45: (f32, f32) = (11.0, 44.0);
-
-/// The view the client shows for `SetCameraFacing(90, 12, 45)`: field of
-/// view (degrees), focus height, distance, pitch (degrees from straight
-/// down): the client's own camera there, which does not take the command
-/// given at once, as fitted ([`FITTED_48_ENTRY`]).
 const FIT_FOV: f32 = FITTED_48_FOV;
 const FIT_FOCUS: f32 = Camera::GAME_FOCUS;
 const FIT_DISTANCE: f32 = FITTED_48_ENTRY.0;
@@ -190,10 +181,9 @@ void main()
 "#;
 
 /// [`ENTER`] with the camera `SetCameraFacing(90, distance, pitch)` given a
-/// second after the player enters, which the client takes (given at once
-/// it keeps its own camera, but for the reference scenes' 12 and 45:
-/// [findings](../../../docs/findings.md), "An upright particle turns to the
-/// eye").
+/// second after the player enters. The client takes a delayed command.
+/// An immediate command leaves the entry view in place (see
+/// [findings](../../../docs/findings.md), "The client's camera, read").
 fn enter_with_camera(distance: &str, pitch: &str) -> String {
     let at_once =
         "AssignCommand(pc, SetCameraFacing(90.0, 12.0, 45.0, CAMERA_TRANSITION_TYPE_SNAP));";
@@ -208,9 +198,9 @@ fn enter_with_camera(distance: &str, pitch: &str) -> String {
 }
 
 /// Regions compared (fractions of the image, top-left origin), clear of the
-/// game's GUI, with the largest mean difference allowed per channel. Most
-/// match within 1; the far floor, which borders a dark wall, within 5 (the
-/// fitted camera is a fraction of a pixel off).
+/// game's GUI, with the largest mean difference allowed per channel.
+/// The far floor borders a dark wall, so even a small change in which
+/// edge pixels it includes can shift its mean.
 const REGIONS: [(&str, [f32; 4], f32); 6] = [
     ("centre floor", [0.40, 0.47, 0.60, 0.56], 3.0),
     ("left floor", [0.18, 0.45, 0.35, 0.60], 3.0),
@@ -307,6 +297,21 @@ fn build_module_on(
     (m, are)
 }
 
+/// The armoire the entry script creates has no instance in the GIT.
+fn entry_armoire(gpu: &Gpu, game: &GameData, pc: Vec3) -> Instance {
+    let mdl = game.resman.get_named("plc_a01", ResType::MDL).unwrap();
+    let armoire = Arc::new(GpuModel::new(gpu, Arc::new(Model::read(&mdl).unwrap())));
+    Instance::new(
+        armoire,
+        Mat4::from_rotation_translation(
+            // The game turns a model by its facing − 90°: the model's +Y
+            // points along the facing (matched against the client).
+            Quat::from_rotation_z((270f32 - 90.0).to_radians()),
+            pc + Vec3::new(0.0, AHEAD, 0.0),
+        ),
+    )
+}
+
 /// The same scene for Moonglow: the tiles (with their lights), the
 /// armoire, the camera.
 fn moonglow_scene(gpu: &Gpu, game: &GameData, are: &Gff, light: Lighting) -> (Scene, Camera) {
@@ -357,16 +362,7 @@ fn moonglow_scene(gpu: &Gpu, game: &GameData, are: &Gff, light: Lighting) -> (Sc
         instances.push(Instance::new(model, transform));
     }
     let pc = Vec3::new(20.0, 20.0, 0.0);
-    let armoire = Arc::new(GpuModel::new(gpu, load("plc_a01").unwrap()));
-    instances.push(Instance::new(
-        armoire,
-        Mat4::from_rotation_translation(
-            // The game turns a model by its facing − 90°: the model's +Y
-            // points along the facing (matched against the client).
-            Quat::from_rotation_z((270f32 - 90.0).to_radians()),
-            pc + Vec3::new(0.0, AHEAD, 0.0),
-        ),
-    ));
+    instances.push(entry_armoire(gpu, game, pc));
     let scene = Scene {
         instances,
         lights,
@@ -377,17 +373,57 @@ fn moonglow_scene(gpu: &Gpu, game: &GameData, are: &Gff, light: Lighting) -> (Sc
         ),
         ..Default::default()
     };
-    (scene, fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH))
+    (scene, entry_camera(pc))
 }
 
 fn fitted_camera(pc: Vec3, fov: f32, focus: f32, distance: f32, pitch: f32) -> Camera {
     camera_facing(pc, FACING, fov, focus, distance, pitch)
 }
 
-/// [`fitted_camera`] looking along another facing (degrees anticlockwise
-/// from east): the game's camera as mg-render has it ([`Camera::game`]).
+fn camera_numbers<const N: usize>(fields: &str) -> Option<[f32; N]> {
+    let value = std::env::var("MG_CAMERA").ok()?;
+    let bad = || panic!("MG_CAMERA is {fields}, got {value:?}");
+    let numbers: [f32; N] = value
+        .split(',')
+        .map(|s| s.trim().parse().unwrap_or_else(|_| bad()))
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap_or_else(|_| panic!("MG_CAMERA is {fields}, got {value:?}"));
+    assert!(numbers.iter().all(|v| v.is_finite()), "non-finite MG_CAMERA");
+    eprintln!("MG_CAMERA ({fields}) = {value}");
+    Some(numbers)
+}
+
+fn camera_override() -> Option<[f32; 3]> {
+    camera_numbers("facing,distance,pitch")
+}
+
+/// An explicit camera for examining a picture at a different position.
+/// `MG_CAMERA` is distance, pitch, focus height and field of view.
+fn entry_or_override(pc: Vec3) -> Camera {
+    view_or_override(pc, ENTRY_COMMAND)
+}
+
+fn view_or_override(pc: Vec3, view: (f32, f32, f32)) -> Camera {
+    let Some([distance, pitch, focus, fov]) = camera_numbers("distance,pitch,focus,fov") else {
+        return scripted_camera(pc, view);
+    };
+    camera_facing(pc, view.0, fov, focus, distance, pitch)
+}
+
+/// The game's camera at a given facing (degrees counterclockwise from east).
 fn camera_facing(pc: Vec3, facing: f32, fov: f32, focus: f32, distance: f32, pitch: f32) -> Camera {
     Camera::game(pc, facing, distance, pitch, focus, fov)
+}
+
+/// The test character's camera at the requested distance. The sky test
+/// also draws from 150 m, well beyond the reach of a script command.
+fn client_view(pc: Vec3, facing: f32, (distance, pitch): (f32, f32)) -> Camera {
+    Camera::game(pc, facing, distance, pitch, Camera::GAME_FOCUS, Camera::GAME_FOV)
+}
+
+fn entry_camera(pc: Vec3) -> Camera {
+    client_view(pc, FACING, Camera::GAME_ENTRY)
 }
 
 /// How far a picture of Moonglow's is from the client's: the mean
@@ -495,21 +531,169 @@ fn off_and_on(
     (off, on)
 }
 
-/// The view the client shows for `SetCameraFacing(f, 12, 45)` given a
-/// second after the player enters (as [`save_area_module_facing`] turns
-/// it): field of view and focus as [`fitted_camera`]'s, this distance and
-/// pitch (fitted to its pictures: [`fit_turned_camera`]).
-const TURNED_DISTANCE: f32 = FITTED_48_SCRIPTED_12_45.0;
-const TURNED_PITCH: f32 = FITTED_48_SCRIPTED_12_45.1;
+/// The immediate command shared by the entry script and the comparison.
+const ENTRY_COMMAND: (f32, f32, f32) = (FACING, 12.0, 45.0);
 
-/// [`camera_facing`] for the camera [`save_area_module_facing`] gives the
-/// client: [`fitted_camera`]'s looking north, else turned.
-fn scripted_camera(pc: Vec3, facing: f32) -> Camera {
-    if facing == FACING {
-        fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH)
+/// [`readings::enter`] gives the reference command immediately, when the
+/// client keeps its entry camera. It delays all other views until the
+/// client can take the position from the script, up to 25 m away. In
+/// the torch scene, the client's 19 markers landed on the same pixels
+/// at 25 and 30 m. At 24 m they moved by an average of six pixels.
+fn scripted_camera(pc: Vec3, view: (f32, f32, f32)) -> Camera {
+    scripted_camera_with_limit(pc, view, 25.0)
+}
+
+fn scripted_camera_with_limit(pc: Vec3, view: (f32, f32, f32), limit: f32) -> Camera {
+    let (facing, distance, pitch) = view;
+    if view == ENTRY_COMMAND {
+        entry_camera(pc)
     } else {
-        camera_facing(pc, facing, FIT_FOV, FIT_FOCUS, TURNED_DISTANCE, TURNED_PITCH)
+        client_view(pc, facing, (distance.min(limit), pitch))
     }
+}
+
+#[test]
+fn the_reference_view_follows_the_script_s_timing_and_distance_limit() {
+    let pc = Vec3::new(13.0, 15.0, 2.0);
+    assert_eq!(
+        scripted_camera_with_limit(pc, (FACING, 40.0, 70.0), 200.0).eye,
+        Camera::game(pc, FACING, 40.0, 70.0, 1.25, 45.0).eye
+    );
+    assert_eq!(
+        client_view(pc, FACING, (150.0, 60.0)).eye,
+        Camera::game(pc, FACING, 150.0, 60.0, 1.25, 45.0).eye
+    );
+    for (view, distance, pitch, delayed) in [
+        ((90.0, 12.0, 45.0), 20.0, 50.0, false),
+        ((75.0, 12.0, 45.0), 12.0, 45.0, true),
+        ((90.0, 24.0, 45.0), 24.0, 45.0, true),
+        ((90.0, 30.0, 45.0), 25.0, 45.0, true),
+    ] {
+        let entry = readings::enter("", view);
+        assert_eq!(entry.matches("AssignCommand(pc, SetCameraFacing(").count(), 1);
+        assert_eq!(entry.contains("DelayCommand(1.0, AssignCommand(pc, SetCameraFacing("), delayed);
+        let camera = scripted_camera(pc, view);
+        let expected = Camera::game(pc, view.0, distance, pitch, 1.25, 45.0);
+        assert_eq!(camera.eye, expected.eye);
+        assert_eq!(camera.target, expected.target);
+        assert_eq!(camera.fov_y, expected.fov_y);
+        assert_eq!(batch4::close_camera(pc, view).eye, expected.eye);
+    }
+    let slow = readings::enter_after("", (90.0, 4.0, 78.0), 20.0, 25.0);
+    assert!(slow.contains("DelayCommand(20.0, AssignCommand(pc, SetCameraFacing(90.0, 4.0, 78.0,"));
+    assert!(slow.contains(r#"DelayCommand(25.0, Log("MG_READY"))"#));
+}
+
+/// When cargo starts the test directly, only the parent knows it holds
+/// the display. The launcher would otherwise wait on its own parent.
+#[test]
+fn the_client_launcher_inherits_the_display_and_quiet_locks() {
+    let command = common::client_script();
+    let held = command
+        .get_envs()
+        .find(|(name, _)| *name == "MOONGLOW_LOCKS_HELD")
+        .and_then(|(_, value)| value)
+        .expect("locks passed to run-client.sh")
+        .to_string_lossy();
+    for name in ["quiet", "display"] {
+        assert!(held.split(',').any(|lock| lock == name), "missing {name} in {held}");
+    }
+}
+
+#[test]
+fn two_camera_views_keep_their_own_pictures_and_logs_on_replay() {
+    let dir = scratch_dir("client_render_two_views");
+    let saved = dir.join("saved");
+    let out = dir.join("replayed");
+    let log = "user/logs/nwclientLog1.txt";
+    std::fs::create_dir_all(saved.join("user/logs")).unwrap();
+    let replay = |name| common::replay_still(&saved, &out, name);
+    std::fs::write(saved.join(log), "stopped before entry").unwrap();
+    assert!(replay("client").is_none());
+    std::fs::write(saved.join(log), "entry MG_READY").unwrap();
+    assert!(std::panic::catch_unwind(|| replay("client")).is_err());
+    for (name, red) in [("client_near", 11), ("client", 20)] {
+        let rgba = Rgba { width: 1, height: 1, data: vec![red, 0, 0, 255] };
+        save_png(&rgba, &saved.join(format!("{name}.png")));
+    }
+    assert!(std::panic::catch_unwind(|| replay("client_near")).is_err());
+    std::fs::write(saved.join("client_near.log"), "close MG_READY").unwrap();
+    assert_eq!(replay("client_near").unwrap().data[0], 11);
+    assert_eq!(std::fs::read_to_string(out.join(log)).unwrap(), "close MG_READY");
+    assert_eq!(replay("client").unwrap().data[0], 20);
+    assert_eq!(std::fs::read_to_string(out.join(log)).unwrap(), "entry MG_READY");
+    for file in ["client.png", "client_near.png", "client_near.log", log] {
+        assert_eq!(
+            std::fs::read(saved.join(file)).unwrap(),
+            std::fs::read(out.join(file)).unwrap()
+        );
+    }
+    // A second launch for a timed sequence leaves the game's own log
+    // beside the frames. Replaying the still must use its original log.
+    std::fs::write(out.join("client.frames"), "0\n").unwrap();
+    std::fs::write(out.join(log), "frames MG_READY").unwrap();
+    let again = dir.join("again");
+    assert_eq!(common::replay_still(&out, &again, "client").unwrap().data[0], 20);
+    assert_eq!(std::fs::read_to_string(again.join(log)).unwrap(), "entry MG_READY");
+    std::fs::remove_file(out.join("client.log")).unwrap();
+    assert!(std::panic::catch_unwind(|| common::replay_still(&out, &again, "client")).is_err());
+    // Older sequences kept the numbered pictures without the times.
+    std::fs::remove_file(out.join("client.frames")).unwrap();
+    std::fs::copy(out.join("client.png"), out.join("client_0.png")).unwrap();
+    assert!(std::panic::catch_unwind(|| common::replay_still(&out, &again, "client")).is_err());
+}
+
+#[test]
+fn a_failed_retry_cannot_replay_the_previous_attempt() {
+    let dir = scratch_dir("client_render_retry");
+    let log = dir.join("user/logs/nwclientLog1.txt");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    for name in ["client", "client_near"] {
+        let rgba = Rgba { width: 1, height: 1, data: vec![10, 0, 0, 255] };
+        save_png(&rgba, &dir.join(format!("{name}.png")));
+        std::fs::write(dir.join(format!("{name}.log")), "was MG_READY").unwrap();
+    }
+    std::fs::write(&log, "was MG_READY").unwrap();
+    std::fs::write(dir.join("client.frames"), "0\n").unwrap();
+    common::begin_capture(&dir, None);
+    assert!(!log.exists() && !dir.join("client.frames").exists());
+    assert!(dir.join("client.png").exists() && dir.join("client.log").exists());
+    std::fs::write(&log, "sequence MG_READY").unwrap();
+    common::begin_capture(&dir, Some("client"));
+    assert!(!log.exists());
+    assert!(!dir.join("client.png").exists() && !dir.join("client.log").exists());
+    std::fs::write(&log, "ended before the entry script").unwrap();
+    let out = dir.join("out");
+    assert!(common::replay_still(&dir, &out, "client").is_none());
+    assert_eq!(common::replay_still(&dir, &out, "client_near").unwrap().data[0], 10);
+}
+
+#[test]
+fn a_recording_keeps_the_actual_frame_times_and_the_log() {
+    let dir = scratch_dir("client_render_frame_times");
+    let saved = dir.join("earlier");
+    let out = dir.join("replayed");
+    let log = "user/logs/nwclientLog1.txt";
+    std::fs::create_dir_all(saved.join("user/logs")).unwrap();
+    std::fs::write(saved.join(log), "MG_READY").unwrap();
+    for i in 0..2 {
+        let rgba = Rgba { width: 1, height: 1, data: vec![31, i, 0, 255] };
+        save_png(&rgba, &saved.join(format!("client_{i}.png")));
+    }
+    let times = saved.join("client.frames");
+    for bad in ["", "0", "1\n2", "0\n0", "0\nNaN", "0\ninf", "0\n1\n2"] {
+        std::fs::write(&times, bad).unwrap();
+        assert!(std::panic::catch_unwind(|| common::replay_frames(&saved, &out, 2)).is_err());
+    }
+    let t = 0.703_428_977_f64;
+    std::fs::write(&times, format!("0\n{t}\n")).unwrap();
+    let shots = common::replay_frames(&saved, &out, 2);
+    assert_eq!(shots[0].0, 0.0);
+    assert_eq!(shots[1].0.to_bits(), t.to_bits());
+    assert_eq!(shots[0].1.data[1], 0);
+    assert_eq!(shots[1].1.data[1], 1);
+    assert_eq!(std::fs::read_to_string(out.join(log)).unwrap(), "MG_READY");
+    assert_eq!(std::fs::read(out.join("client.frames")).unwrap(), std::fs::read(times).unwrap());
 }
 
 /// How far the client's camera of [`save_area_module_facing`] stands from
@@ -658,23 +842,29 @@ fn reference_scenes_match_the_client() {
                     failures.push(format!("{name} ({switch}): {region} differs by {diff:?}"));
                 }
             }
-            // The whole picture below the game's GUI: the mean difference.
-            let (mut sum, mut n) = (0f64, 0f64);
-            let (w, h) = (client.width as usize, client.height as usize);
-            for y in h / 10..h * 7 / 10 {
-                for x in w / 10..w * 9 / 10 {
-                    let i = (y * w + x) * 4;
-                    sum += (0..3)
-                        .map(|c| f64::from(client.data[i + c].abs_diff(ours.data[i + c])))
-                        .sum::<f64>()
-                        / 3.0;
-                    n += 1.0;
-                }
-            }
-            eprintln!(
-                "{name} ({switch}): regions within {worst:.1} of 255; the picture {:.2} of 255 on average",
-                sum / n
+            // The flat patches above can match even when a wall is several
+            // pixels out of place. The whole view must distinguish the
+            // measured camera from the earlier fit.
+            let error = picture_difference(&client, &ours);
+            let old = fitted_camera(
+                Vec3::new(20.0, 20.0, 0.0),
+                FITTED_48_FOV,
+                Camera::GAME_FOCUS,
+                FITTED_48_ENTRY.0,
+                FITTED_48_ENTRY.1,
             );
+            let control =
+                r.render_image(&gpu, &game.resman, &scene, &old, client.width, client.height);
+            let wrong = picture_difference(&client, &control);
+            eprintln!(
+                "{name} ({switch}): regions within {worst:.1} of 255; the picture {error:.2} \
+                 of 255 on average (earlier fit {wrong:.2})"
+            );
+            if error >= wrong {
+                failures.push(format!(
+                    "{name} ({switch}): camera error {error:.2}, earlier fit {wrong:.2}"
+                ));
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
@@ -1266,7 +1456,8 @@ fn grass_and_sky_look() {
     std::fs::write(dir.join("user/settings.tml"), settings).unwrap();
     // MG_CLOSE=1: the camera low and close, to see the client's grass
     // (given a second after entry: the fifth client batch).
-    if std::env::var_os("MG_CLOSE").is_some() {
+    let close = std::env::var_os("MG_CLOSE").is_some();
+    if close {
         let enter = enter_with_camera("3.0", "80.0");
         let ncs = compile(&dir, "mg_enter", &enter);
         m.set(ResKey::parse("mg_enter", ResType::NCS).unwrap(), ncs);
@@ -1278,11 +1469,14 @@ fn grass_and_sky_look() {
     let tileset = mg_area::tileset(&game, ResRef::from_str("ttr01").unwrap()).ok();
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
-    let scene =
-        area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let pc = Vec3::new(20.0, 20.0, 0.0);
+    let camera = client_view(pc, FACING, if close { (3.0, 80.0) } else { Camera::GAME_ENTRY });
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
+    let sight = mg_area::Sight::of(&camera, w as f32 / h as f32);
+    let view = mg_area::View { fog: false, grass: Some(sight), ..mg_area::View::of(&model) };
+    let mut scene = area_scene.scene(&model, &view);
+    assert!(scene.instances.iter().any(|i| i.grass), "the rural field has no grass");
+    scene.instances.push(entry_armoire(&gpu, &game, pc));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
 }
@@ -1294,15 +1488,14 @@ fn grass_and_sky_look() {
 /// the field's west edge, the client's camera looking north straight down
 /// (`top`: pitch 1, the field's west edge at the picture's left) and 30°
 /// down from the horizon (`low`: pitch 60, the land past the field's west
-/// and north edges and the fade over it). Moonglow's camera is fitted to
-/// the field in each client picture (its distance and pitch, by the
-/// ground alone: the scripted ones do not map one to one onto the view),
-/// and the sky beside the field compared ([`sky_difference`]); then drawn
-/// from 150 m at the same pitch (`far`, and `far_wide` 2559 by 800), where
+/// and north edges and the fade over it). Use the distance and pitch
+/// from the script and compare the sky beside the field ([`sky_difference`]).
+/// Then draw it from 150 m at the same pitch (`far`, and `far_wide`
+/// 2559 by 800), where
 /// no game camera goes. Pictures in `target/test-output/client_render_sky/`,
 /// Moonglow's named by `MG_SKY_LABEL` (default `now`); `MG_SKY_TOP` or
-/// `MG_SKY_LOW` ("distance,pitch") give Moonglow's camera instead of the
-/// fit, `MG_NO_CLIENT=1` draws Moonglow's alone.
+/// `MG_SKY_LOW` ("distance,pitch") override Moonglow's camera.
+/// `MG_NO_CLIENT=1` draws Moonglow's alone.
 #[test]
 #[ignore]
 fn sky_under_the_game_s_farthest_camera_look() {
@@ -1319,11 +1512,8 @@ fn sky_under_the_game_s_farthest_camera_look() {
     let skip_client = std::env::var_os("MG_NO_CLIENT").is_some();
     let entry = glam::Vec2::new(3.0, 20.0);
     let out = scratch_dir("client_render_sky");
-    // (The case, the client's pitch, and the fit's search for Moonglow's
-    // pitch, degrees from straight down; the camera where no client ran.)
-    let cases =
-        [("top", "1.0", (0.0, 12.0), (23.0, 2.0)), ("low", "60.0", (52.0, 66.0), (23.0, 59.0))];
-    for (case, pitch, search, fallback) in cases {
+    // Pitches in degrees from straight down, as sent to SetCameraFacing.
+    for (case, pitch) in [("top", 1.0), ("low", 60.0)] {
         let dir = scratch_dir(&format!("client_render_sky_{case}"));
         let (mut m, mut are) = build_module_on(&game, &dir, light, "ttr01", 1);
         let are_key = *m.keys_of(ResType::ARE).next().unwrap();
@@ -1334,7 +1524,7 @@ fn sky_under_the_game_s_farthest_camera_look() {
         let stood = "DelayCommand(3.5, Log(\"MG_PC \" + FloatToString(GetPosition(pc).x, 0, 3) \
                      + \" \" + FloatToString(GetPosition(pc).y, 0, 3) + \" \" \
                      + FloatToString(GetPosition(pc).z, 0, 3)));";
-        let enter = enter_with_camera("25.0", pitch)
+        let enter = enter_with_camera("25.0", &format!("{pitch:.1}"))
             .replace("CreateObject(", "if (FALSE) CreateObject(")
             .replace(ready, &format!("{stood}\n    {ready}"));
         assert!(enter.contains("MG_PC"));
@@ -1357,9 +1547,7 @@ fn sky_under_the_game_s_farthest_camera_look() {
         let scene =
             area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
         let (w, h) = client.as_ref().map_or((1024, 768), |c| (c.width, c.height));
-        let camera = |distance: f32, pitch: f32| {
-            camera_facing(pc, FACING, FIT_FOV, FIT_FOCUS, distance, pitch)
-        };
+        let camera = |distance: f32, pitch: f32| client_view(pc, FACING, (distance, pitch));
         if let Some(c) = &client {
             save_png(c, &out.join(format!("{case}_client.png")));
         }
@@ -1367,13 +1555,9 @@ fn sky_under_the_game_s_farthest_camera_look() {
             let (d, p) = v.split_once(',')?;
             Some((d.trim().parse().ok()?, p.trim().parse().ok()?))
         });
-        let (distance, fitted) = match (&client, given) {
-            (_, Some(given)) => given,
-            (Some(c), None) => fit_to_the_ground(&gpu, &game, &scene, c, search, &camera),
-            (None, None) => fallback,
-        };
-        eprintln!("{case}: Moonglow's camera at distance {distance}, pitch {fitted}");
-        let near = camera(distance, fitted);
+        let (distance, pitch) = given.unwrap_or((25.0, pitch));
+        eprintln!("{case}: Moonglow's camera at distance {distance}, pitch {pitch}");
+        let near = camera(distance, pitch);
         let (off, on) = off_and_on(&gpu, &game, &scene, &near, (w, h), client.as_ref(), &dir, "mg");
         save_png(&off, &out.join(format!("{case}_moonglow_{label}.png")));
         save_png(&on, &out.join(format!("{case}_moonglow_shaders_{label}.png")));
@@ -1386,7 +1570,7 @@ fn sky_under_the_game_s_farthest_camera_look() {
             );
         }
         let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
-        let far = camera(150.0, fitted);
+        let far = camera(150.0, pitch);
         let far_img = r.render_image(&gpu, &game.resman, &scene, &far, w, h);
         save_png(&far_img, &out.join(format!("{case}_far_{label}.png")));
         let wide = r.render_image(&gpu, &game.resman, &scene, &far, 2559, 800);
@@ -1427,51 +1611,6 @@ fn sky_difference(client: &Rgba, ours: &Rgba) -> (f64, usize) {
     (sum / n.max(1) as f64, n)
 }
 
-/// The distance (15 to 35 m, half a meter apart) and pitch (degrees from
-/// straight down, half a degree apart over `pitches`) of `camera`'s that
-/// match the client's picture best on the ground alone ([`ground_pixel`],
-/// gray levels, clear of its GUI): the sky is what is compared, not
-/// what is fitted.
-fn fit_to_the_ground(
-    gpu: &Gpu,
-    game: &GameData,
-    scene: &Scene,
-    client: &Rgba,
-    (low, high): (f32, f32),
-    camera: &dyn Fn(f32, f32) -> Camera,
-) -> (f32, f32) {
-    let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
-    let (w, h) = (client.width as usize, client.height as usize);
-    let gray = |img: &Rgba, i: usize| {
-        (f32::from(img.data[i]) + f32::from(img.data[i + 1]) + f32::from(img.data[i + 2])) / 3.0
-    };
-    let ground: Vec<usize> = clear_of_the_gui(w, h)
-        .filter(|&(x, y)| x % 2 == 0 && y % 2 == 0)
-        .map(|(x, y)| (y * w + x) * 4)
-        .filter(|&i| ground_pixel(&client.data[i..i + 3]))
-        .collect();
-    let mut best = (f32::MAX, (0.0, 0.0));
-    let pitches = (0..).map(|k| low + k as f32 * 0.5).take_while(|&p| p <= high);
-    for pitch in pitches {
-        for distance in (30..=70).map(|d| d as f32 / 2.0) {
-            let cam = camera(distance, pitch);
-            let img = r.render_image(gpu, &game.resman, scene, &cam, client.width, client.height);
-            let err = ground.iter().map(|&i| (gray(&img, i) - gray(client, i)).abs()).sum::<f32>()
-                / ground.len().max(1) as f32;
-            if err < best.0 {
-                best = (err, (distance, pitch));
-            }
-        }
-    }
-    eprintln!(
-        "best fit on {} ground pixels: error {:.2}: distance, pitch {:?}",
-        ground.len(),
-        best.0,
-        best.1
-    );
-    best.1
-}
-
 /// One grass override for [`grass_overrides_look`], as Moonglow writes it.
 fn grass_override(
     material: u32,
@@ -1491,14 +1630,13 @@ fn grass_override(
 }
 
 /// Grass overrides as the client and Moonglow draw them, on a rural field
-/// (ttr01) under the fitted camera, side by side for a look; no comparison.
+/// (ttr01), side by side under the same camera.
 /// `MG_GRASS` names the variants (comma-separated): `default`, `off` (the
 /// tileset's grass disabled), `dense` and `sparse` (density 20 and 1 on
 /// grass, material 3), `tall` (height 3), `red` (colors 1, 0, 0), `dirt`
 /// (grass on dirt too, material 1). Each one's pictures:
 /// `target/test-output/client_grass_<variant>/` `client.png` and
-/// `moonglow.png`. `MG_DISTANCE` and `MG_PITCH` move the client's camera
-/// (then Moonglow's is not fitted to it).
+/// `moonglow.png`. `MG_DISTANCE` and `MG_PITCH` move both cameras.
 #[test]
 #[ignore]
 fn grass_overrides_look() {
@@ -1545,11 +1683,8 @@ fn grass_overrides_look() {
         std::fs::write(dir.join("user/settings.tml"), settings).unwrap();
         // (Another camera than the reference's is given a second after
         // entry, which the client takes: the fifth client batch.)
-        let enter = if (distance.as_str(), pitch.as_str()) == ("12.0", "45.0") {
-            ENTER.to_string()
-        } else {
-            enter_with_camera(&distance, &pitch)
-        };
+        let entry = (distance.as_str(), pitch.as_str()) == ("12.0", "45.0");
+        let enter = if entry { ENTER.to_string() } else { enter_with_camera(&distance, &pitch) };
         let enter = enter.replace("CreateObject(", "if (FALSE) CreateObject(");
         let ncs = compile(&dir, "mg_enter", &enter);
         m.set(ResKey::parse("mg_enter", ResType::NCS).unwrap(), ncs);
@@ -1558,8 +1693,12 @@ fn grass_overrides_look() {
         let tileset = mg_area::tileset(&game, ResRef::from_str("ttr01").unwrap()).ok();
         let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
         let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
-        let camera =
-            fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let position = if entry {
+            Camera::GAME_ENTRY
+        } else {
+            (distance.parse().unwrap(), pitch.parse().unwrap())
+        };
+        let camera = client_view(Vec3::new(20.0, 20.0, 0.0), FACING, position);
         let (w, h) = client.as_ref().map_or((1024, 768), |c| (c.width, c.height));
         let sight = mg_area::Sight::of(&camera, w as f32 / h as f32);
         let view = mg_area::View { fog: false, grass: Some(sight), ..mg_area::View::of(&model) };
@@ -2081,8 +2220,7 @@ fn placeables_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
@@ -2135,8 +2273,7 @@ fn shrine_pool_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let view = mg_area::View { fog: false, ..mg_area::View::of(&model) };
     let mut scene = area_scene.scene(&model, &view);
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     // Its spray: its emitters run for three seconds, as the client's had
     // run by its picture.
     let mut sims = std::collections::HashMap::new();
@@ -2256,8 +2393,7 @@ fn visual_transforms_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
@@ -2329,12 +2465,7 @@ fn items_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let c: Vec<f32> = std::env::var("MG_CAMERA")
-        .unwrap_or_else(|_| "5,60,0.3,40".into())
-        .split(',')
-        .map(|v| v.parse().unwrap())
-        .collect();
-    let camera = fitted_camera(Vec3::new(20.0, 20.0, 0.0), c[3], c[2], c[0], c[1]);
+    let camera = entry_or_override(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
@@ -2345,7 +2476,7 @@ fn items_look() {
 /// its own (the rest of the armor another) and a cloak, standing north of
 /// the player and facing it. Both views go to
 /// `target/test-output/client_creatures/`. `MG_CAMERA` gives Moonglow's
-/// camera as `distance,pitch,focus,fov` (it is not fitted for this view).
+/// camera as `distance,pitch,focus,fov`. It defaults to the entry view.
 #[test]
 #[ignore]
 fn creatures_look() {
@@ -2574,12 +2705,7 @@ fn creatures_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let c: Vec<f32> = std::env::var("MG_CAMERA")
-        .unwrap_or_else(|_| "19,50,1.25,48".into())
-        .split(',')
-        .map(|v| v.parse().unwrap())
-        .collect();
-    let camera = fitted_camera(Vec3::new(20.0, 20.0, 0.0), c[3], c[2], c[0], c[1]);
+    let camera = entry_or_override(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
@@ -2829,8 +2955,7 @@ fn cutouts_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(
         &gpu,
@@ -2979,8 +3104,7 @@ fn tdod_custom_shaders_look() {
         eprintln!("skipped: no GPU");
         return;
     };
-    let camera =
-        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     let draw_fogged = |git: &Gff, on: bool, water: bool, fog: bool| {
         let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
@@ -3254,7 +3378,7 @@ fn area_lighting_look() {
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let pc = player_stood(&dir, &game, &model, pc);
-    let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let camera = entry_camera(pc);
     let size = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     for (name, lit, fog) in
         [("lit", true, true), ("lit_nofog", true, false), ("unlit", false, false)]
@@ -3349,8 +3473,7 @@ fn save_area_module_camera(
     // on the walkmesh nearest the entry point.) Looking another way than
     // north, the camera is turned a second after the player enters (at
     // once, the client keeps its own, which looks north whichever way the
-    // player faces), and is then at [`TURNED_DISTANCE`] and
-    // [`TURNED_PITCH`].
+    // player faces). The delayed command sets distance and pitch.
     let turn = |l: &str| {
         let at_once =
             "AssignCommand(pc, SetCameraFacing(90.0, 12.0, 45.0, CAMERA_TRANSITION_TYPE_SNAP));";
@@ -3877,8 +4000,7 @@ fn area_env_map_look() {
         let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
         let mut scene =
             area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-        let camera =
-            fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
         let size = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
         eprintln!("{tileset}: the area's environment map {:?}", scene.env_map);
         off_and_on(&gpu, &game, &scene, &camera, size, client.as_ref(), &dir, "area_view");
@@ -4382,12 +4504,8 @@ fn panels_look() {
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
     let scene =
         area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
-    let c: Vec<f32> = std::env::var("MG_CAMERA")
-        .unwrap_or_else(|_| "30,3,80".into())
-        .split(',')
-        .map(|v| v.parse().unwrap())
-        .collect();
-    let camera = camera_facing(Vec3::new(20.0, 20.0, 0.0), c[0], FIT_FOV, FIT_FOCUS, c[1], c[2]);
+    let [facing, distance, pitch] = camera_override().unwrap_or([30.0, 3.0, 80.0]);
+    let camera = client_view(Vec3::new(20.0, 20.0, 0.0), facing, (distance, pitch));
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());

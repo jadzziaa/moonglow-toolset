@@ -368,6 +368,7 @@ pub(crate) fn on_open_frame(app: &mut Moonglow) {
         || app.held_for_protected()
         || app.plugin_events_waiting()
         || !app.plugins.project_asking.is_empty()
+        || !app.plugins.programs.asking.is_empty()
         || app.project_commands.ask.is_some()
     {
         return;

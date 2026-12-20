@@ -23,6 +23,7 @@ fn lock(dir: &Path, args: &[&str], command: &[&str], wait: &str, held: Option<&s
         .env("XDG_STATE_HOME", dir.join("state"))
         .env("MOONGLOW_ORACLE", dir.join("oracle"))
         .env("MOONGLOW_LOCK_WAIT", wait)
+        .env("MG_TEST_GPUS", "1")
         .env_remove("MOONGLOW_LOCKS_HELD");
     if let Some(h) = held {
         c.env("MOONGLOW_LOCKS_HELD", h);
@@ -189,4 +190,92 @@ fn a_lock_file_is_shared_and_held_as_its_owner_does() {
     let written = std::fs::read_to_string(&missing).unwrap();
     assert!(written.starts_with("PID ") && written.lines().count() == 1, "{written:?}");
     assert_eq!(std::fs::read_to_string(&library).unwrap(), "");
+}
+
+/// Re-enter this test under two nested holds. A separate contender with
+/// no inherited markers must see both the slot and the quiet share busy.
+#[test]
+fn gpu_follows_the_command_through_nested_holds() {
+    const CHILD: &str = "MG_LOCK_GPU_PROBE";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        let dir = Path::new(&dir);
+        assert_eq!(std::env::var("MOONGLOW_LOCKS_HELD").unwrap(), "gpu,quiet");
+        assert!(mg_lock::slots::take(1).is_none());
+        for name in ["gpu", "quiet"] {
+            let out = lock(dir, &["hold", name], &["must-not-run"], "0", None);
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            assert!(stderr(&out).contains("nothing was run"), "{out:?}");
+        }
+        std::process::exit(17);
+    }
+    let dir = scratch("gpu-child");
+    let out = crate::mg()
+        .args(["lock", "hold", "gpu", "--", env!("CARGO_BIN_EXE_mg")])
+        .args(["lock", "hold", "gpu", "--"])
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", "lock::gpu_follows_the_command_through_nested_holds"])
+        .env(CHILD, &dir)
+        .env("XDG_STATE_HOME", dir.join("state"))
+        .env("MG_TEST_GPUS", "1")
+        .env("MOONGLOW_LOCK_WAIT", "0")
+        .env_remove("MOONGLOW_LOCKS_HELD")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(17), "{out:?}");
+    let slots = dir.join("state/moonglow/locks/gpu");
+    assert!(mg_lock::slots::try_take_in(&slots, 1).unwrap().is_some());
+    assert!(!slots.join("1").exists());
+    let missing = lock(&dir, &["hold", "gpu"], &["no-such-command-here"], "0", None);
+    assert_eq!(missing.status.code(), Some(127), "{missing:?}");
+    assert!(mg_lock::slots::try_take_in(&slots, 1).unwrap().is_some());
+}
+
+#[test]
+fn gpu_respects_the_order_and_refuses_an_unusable_slot() {
+    let dir = scratch("gpu-order");
+    let slots = dir.join("state/moonglow/locks/gpu");
+    let gpu = ["hold", "gpu"];
+    for (args, held) in [
+        (&["share", "gpu"][..], None),
+        (&["hold", "display"], Some("quiet,gpu")),
+        (&gpu, Some("quiet,late@65")),
+        (&gpu, Some("library")),
+    ] {
+        let out = lock(&dir, args, &["must-not-run"], "0", held);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+    }
+    assert!(!slots.exists());
+    std::fs::create_dir_all(slots.join("0")).unwrap();
+    let out = lock(&dir, &gpu, &["must-not-run"], "0", None);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(stderr(&out).contains("GPU slot"), "{out:?}");
+    // An explicit inherited hold needs no usable local slot.
+    let out = lock(&dir, &gpu, TOLD, "0", Some("quiet,library,gpu"));
+    assert_eq!(stdout(&out), "quiet,library,gpu");
+}
+
+#[test]
+fn gpu_uses_the_next_slot_within_the_selected_limit() {
+    let dir = scratch("gpu-count");
+    let slots = dir.join("state/moonglow/locks/gpu");
+    let _first = mg_lock::slots::try_take_in(&slots, 1).unwrap().unwrap();
+    let run = || {
+        crate::mg()
+            .args(["lock", "hold", "gpu", "--wait", "0", "--"])
+            .args(TOLD)
+            .env("XDG_STATE_HOME", dir.join("state"))
+            .env("MOONGLOW_LOCKS_HELD", "quiet,library")
+            .env("MG_TEST_GPUS", "2")
+            .env("MOONGLOW_LOCK_WAIT", "30")
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert_eq!(stdout(&out), "gpu,quiet,library");
+    assert!(slots.join("1").is_file());
+    let _second = mg_lock::slots::try_take_in(&slots, 2).unwrap().unwrap();
+    let out = run();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(stderr(&out).contains("all GPU slots are still held"), "{out:?}");
+    assert!(!slots.join("2").exists());
 }

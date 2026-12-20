@@ -1438,3 +1438,245 @@ fn the_dot_s_comparison_waits_for_the_document_to_rest() {
     assert!(!said_modified(&h, "start"), "the dot gone once compared");
     assert_eq!(compared(&h), before + 2);
 }
+
+fn tab_menu_key(h: &mut Harness<'_, Moonglow>) {
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F10);
+    settle(h);
+}
+
+#[test]
+fn tab_menu_on_a_background_title_keeps_the_front_editor_and_restores_focus() {
+    let mut h = one_group("ui-tab-menu-title", 0, &[hello()], egui::vec2(1400., 900.));
+    for menu in [false, true] {
+        doc_tab(&h, "start").focus();
+        settle(&mut h);
+        crate::menu_groups::press_menu_key(&mut h, menu);
+        assert_eq!(h.state().front_tab(), Some(hello()));
+        assert!(popup_item(&h, "Show in Module Tree").is_focused());
+        assert!(!popup_item(&h, "Close Tabs to the Right").accesskit_node().is_disabled());
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(doc_tab(&h, "start").is_focused());
+        assert_eq!(h.state().front_tab(), Some(hello()));
+    }
+    crate::menu_groups::press_menu_key(&mut h, true);
+    popup_item(&h, "Move to New Window").focus();
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(!h.state().dock.find_tab(&start()).unwrap().surface.is_main());
+    assert_eq!(h.state().front_tab(), Some(start()));
+    tab_menu_key(&mut h);
+    popup_item(&h, "Maximize");
+    assert!(!has_menu_row(&h, "Move to New Window"));
+}
+
+#[test]
+fn tab_menu_from_a_script_returns_the_keys_and_can_be_rebound() {
+    let mut h = one_group("ui-tab-menu-script", 0, &[hello()], egui::vec2(1400., 900.));
+    let Tab::Script(key) = hello() else { unreachable!() };
+    let editor = egui::Id::unique(("script", key));
+    h.ctx.memory_mut(|m| m.request_focus(editor));
+    settle(&mut h);
+    h.event(egui::Event::Text("// draft\n".into()));
+    settle(&mut h);
+    tab_menu_key(&mut h);
+    assert!(popup_item(&h, "Show in Module Tree").is_focused());
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.ctx.memory(|m| m.has_focus(editor)));
+    assert!(h.state().script_text(key).unwrap().contains("// draft"));
+    crate::menu_groups::press_menu_key(&mut h, false);
+    popup_item(&h, "Convert Indentation to Tabs");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    // The script still has the keyboard. On macOS, Option with a letter
+    // types into the script, so use a function key on all three systems.
+    h.state_mut().settings.key_bindings.insert("tab-menu".into(), vec!["Alt+F9".into()]);
+    tab_menu_key(&mut h);
+    assert!(!has_menu_row(&h, "Close All"));
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F9);
+    settle(&mut h);
+    popup_item(&h, "Rename…").click();
+    settle(&mut h);
+    assert!(h.state().rename.is_some());
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F9);
+    settle(&mut h);
+    assert!(!has_menu_row(&h, "Close All"));
+}
+
+#[test]
+fn tab_menu_preserves_a_pending_tag_through_escape_and_close() {
+    let Some((mut h, key)) = plugin_harness("ui-tab-menu-tag", false) else { return };
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(key)));
+    settle(&mut h);
+    let field = egui_kittest::kittest::by().role(Role::TextInput).value("gate_guard");
+    let at = h.get(field).rect().center();
+    h.hover_at(at);
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    settle(&mut h);
+    let tag = h.ctx.memory(|m| m.focused()).expect("the tag field");
+    for text in ["HELD", "CLOSED"] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text(text.into()));
+        settle(&mut h);
+        assert!(h.ctx.memory(|m| m.has_focus(tag)));
+        assert_ne!(tag_of(&mut h, &key), text);
+        tab_menu_key(&mut h);
+        assert!(popup_item(&h, "Show in Module Tree").is_focused());
+        if text == "HELD" {
+            h.key_press(egui::Key::Escape);
+            settle(&mut h);
+            assert!(h.ctx.memory(|m| m.has_focus(tag)));
+        } else {
+            popup_item(&h, "Close").focus();
+            settle(&mut h);
+            h.key_press(egui::Key::Enter);
+            settle(&mut h);
+            assert!(h.state().dock.find_tab(&Tab::Blueprint(key)).is_none());
+            assert_eq!(tag_of(&mut h, &key), text);
+        }
+    }
+}
+
+#[test]
+fn tab_menu_from_view_and_from_the_command_palette_follows_the_split() {
+    let mut h = one_group("ui-tab-menu-command", 0, &[hello()], egui::vec2(1400., 900.));
+    h.state_mut().run(mg_ui::Action::SplitEditor);
+    settle(&mut h);
+    assert_eq!(groups(&h).len(), 2);
+    menu_command(&mut h, "View", "Tab Menu");
+    settle(&mut h);
+    assert!(popup_item(&h, "Close Others").accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    click_tab(&mut h, &start());
+    settle(&mut h);
+    command_palette(&mut h, "tab menu");
+    assert_eq!(quick_open_rows(&h).first().map(String::as_str), Some("Tab Menu"));
+    tab_menu_key(&mut h);
+    assert!(h.state().quick_open.is_open(), "wait while editing the search");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(popup_item(&h, "Show in Module Tree").is_focused());
+    assert!(!popup_item(&h, "Close Others").accesskit_node().is_disabled());
+    popup_item(&h, "Show in Module Tree").click();
+    settle(&mut h);
+    assert_eq!(h.state().front_tab(), Some(start()));
+    assert!(!has_menu_row(&h, "Close All"));
+}
+
+#[test]
+fn tab_menu_closing_a_changed_table_still_asks() {
+    let mut h = one_group_in(Mode::Tabs, "ui-tab-menu-unsaved", 0, &[], egui::vec2(1400., 900.));
+    let key = ResKey::parse("mytable", ResType::TWODA).unwrap();
+    let id = mg_ui::table_view::open_in_module(h.state_mut(), key).unwrap();
+    settle(&mut h);
+    h.state_mut().tables.iter_mut().find(|t| t.id == id).unwrap().edit.add_rows(1);
+    tab_menu_key(&mut h);
+    popup_item(&h, "Close").click();
+    settle(&mut h);
+    h.get_by_label("Don't Save");
+    tab_menu_key(&mut h);
+    assert!(!has_menu_row(&h, "Close All"));
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.state().dock.find_tab(&Tab::Table(id)).is_some());
+}
+
+#[test]
+fn a_focused_title_beats_a_conversation_tree_in_the_earlier_split() {
+    use mg_module::dialog::{Parent, add_node, new_dialog};
+    let path = sample_module(&mg_testkit::scratch_dir("ui-title-before-conversation"));
+    let key = ResKey::parse("talk", ResType::DLG).unwrap();
+    let mut g = new_dialog();
+    add_node(&mut g, Parent::Root, "Hello there.");
+    let mut m = Module::open(&path).unwrap();
+    m.set_gff(key, &g).unwrap();
+    m.save().unwrap();
+    let mut app = app_in(Mode::Tabs, Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    app.run(mg_ui::Action::OpenTab(Tab::Dialog(key)));
+    app.run(mg_ui::Action::OpenTab(hello()));
+    let mut h = harness(app, 1500., 900.);
+    settle(&mut h);
+    h.state_mut().run(mg_ui::Action::SplitEditor);
+    settle(&mut h);
+    assert_eq!(groups(&h), [vec![Tab::ModuleProperties, Tab::Dialog(key)], vec![hello()]]);
+    h.get_by_label("[OWNER] - Hello there.").click();
+    settle(&mut h);
+    doc_tab(&h, "hello.nss").focus();
+    settle(&mut h);
+    crate::menu_groups::press_menu_key(&mut h, false);
+    assert!(popup_item(&h, "Show in Module Tree").is_focused());
+    assert!(popup_item(&h, "Close Others").accesskit_node().is_disabled());
+}
+
+#[test]
+fn closing_by_keyboard_with_a_neighbor_then_reusing_the_last_slot() {
+    let mut h =
+        one_group_in(Mode::Tabs, "ui-tab-menu-close", 0, &[hello()], egui::vec2(1400., 900.));
+    click_tab_close(&mut h, &Tab::ModuleProperties);
+    settle(&mut h);
+    for name in ["start", "hello.nss"] {
+        doc_tab(&h, name).focus();
+        settle(&mut h);
+        crate::menu_groups::press_menu_key(&mut h, true);
+        popup_item(&h, "Close").focus();
+        settle(&mut h);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        assert_eq!(h.state().front_tab(), (name == "start").then(hello));
+    }
+    tab_menu_key(&mut h);
+    assert!(!has_menu_row(&h, "Close All"));
+    h.state_mut().run(mg_ui::Action::OpenTab(start()));
+    settle(&mut h);
+    assert!(!doc_tab(&h, "start").is_focused(), "the old menu cannot give focus back");
+}
+
+#[test]
+fn a_moved_title_keeps_focus_and_the_next_menu_targets_the_same_document() {
+    for (command, name) in
+        [("Close Others", "ui-title-keep"), ("Move to New Window", "ui-title-move")]
+    {
+        let mut h = one_group(name, 0, &[hello()], egui::vec2(1400., 900.));
+        doc_tab(&h, "start").focus();
+        settle(&mut h);
+        let old = h.ctx.memory(|m| m.focused()).unwrap();
+        crate::menu_groups::press_menu_key(&mut h, true);
+        popup_item(&h, command).focus();
+        settle(&mut h);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        assert!(doc_tab(&h, "start").is_focused(), "{command}: the title moved");
+        let current = h.ctx.memory(|m| m.focused()).expect("the title has focus");
+        assert_ne!(current, old);
+        crate::menu_groups::press_menu_key(&mut h, false);
+        popup_item(&h, "Close").focus();
+        settle(&mut h);
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        assert!(
+            h.state().dock.find_tab(&start()).is_none(),
+            "{command}: start should close, hello still open = {}",
+            h.state().dock.find_tab(&hello()).is_some()
+        );
+        assert_eq!(h.state().dock.find_tab(&hello()).is_some(), command == "Move to New Window");
+    }
+}
+
+#[test]
+fn assigned_menu_keys_run_the_command_before_the_focused_title() {
+    for (key, menu) in [("Menu", true), ("Shift+F10", false)] {
+        let mut h = one_group("ui-title-override", 0, &[hello()], egui::vec2(1400., 900.));
+        h.state_mut().settings.key_bindings.insert("quick-open".into(), vec![key.into()]);
+        doc_tab(&h, "start").focus();
+        settle(&mut h);
+        crate::menu_groups::press_menu_key(&mut h, menu);
+        assert!(h.state().quick_open.is_open(), "{key}");
+        assert!(!has_menu_row(&h, "Close All"));
+    }
+}

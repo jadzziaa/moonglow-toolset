@@ -345,8 +345,7 @@ fn shadows_look() {
             mg_area::tileset(&game, ResRef::from_str(&tileset).unwrap()).ok().as_ref(),
         );
         let mut area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
-        let camera =
-            fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+        let camera = entry_camera(Vec3::new(20.0, 20.0, 0.0));
         let (w, h) = client.as_ref().map_or((1024, 768), |c| (c.width, c.height));
         let sight = grass.then(|| mg_area::Sight::of(&camera, w as f32 / h as f32));
         if let Some(sight) = &sight {
@@ -866,9 +865,7 @@ fn high_shadows_beside_the_client() {
             let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
             let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
             let pc = player_stood(&dir, &game, &model, glam::Vec2::new(20.0, 20.0));
-            let (facing, distance, pitch) = case.look;
-            let camera =
-                camera_facing(pc, facing, FIT_FOV, FIT_FOCUS, distance * 0.92, pitch - 1.0);
+            let camera = scripted_camera(pc, case.look);
             let v = mg_area::View { fog: false, animate: false, ..mg_area::View::of(&model) };
             let scene = area_scene.scene(&model, &v);
             let (w, h) = (pictures[0].width, pictures[0].height);
@@ -1139,8 +1136,7 @@ fn shadows_on_see_through() {
     // pictures, without the log, where it stood then: (20, 20) is the
     // water tile's corner, its floor 3.4 m down.)
     let pc = player_stood(&dir, &game, &model, glam::Vec2::new(20.0, 19.7));
-    let (facing, distance, pitch) = look;
-    let camera = camera_facing(pc, facing, FIT_FOV, FIT_FOCUS, distance * 0.92, pitch - 1.0);
+    let camera = scripted_camera(pc, look);
     let v = mg_area::View { fog: false, animate: false, ..mg_area::View::of(&model) };
     let scene = area_scene.scene(&model, &v);
     let (w, h) = (pictures[0].width, pictures[0].height);

@@ -1,6 +1,6 @@
 //! `mg lock`: a command run holding one of the machine's locks
 //! (`docs/locks.md`), as `tools/locks.sh` runs one: the quiet lock, the
-//! off-screen display, or any lock file by its name in the order
+//! off-screen display, one GPU slot, or any lock file by its name in the order
 //! (`mg_lock::order`). The locks are kept across the exec into the command
 //! (on Unix), so they last as long as it and what inherits them; what it
 //! starts is told what is held (`MOONGLOW_LOCKS_HELD`).
@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use mg_lock::common::{SAY_EVERY, say, wait_limit};
 use mg_lock::order::{self, Taking};
+use mg_lock::slots;
 
 /// Held alone, or shared.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,8 +29,9 @@ pub(crate) struct LockArgs {
     #[arg(value_enum)]
     how: How,
     /// The machine's lock: `quiet` (held alone by a timing run, shared by
-    /// the ordinary heavy runs) or `display` (the off-screen display, held
-    /// alone; shares the quiet lock first). None with --file.
+    /// the ordinary heavy runs), `display` (the off-screen display), or
+    /// `gpu` (one GPU slot). The last two require hold and share the
+    /// quiet lock first. None with --file.
     lock: Option<String>,
     /// A lock file to take instead, by its --name. Another program's file
     /// is opened to read: nothing is written into it, and it is not made.
@@ -60,6 +62,7 @@ pub(crate) struct LockArgs {
 enum Kept {
     Quiet(#[allow(dead_code)] mg_lock::quiet::Quiet),
     Lock(#[allow(dead_code)] mg_lock::file::FileLock),
+    Gpu(#[allow(dead_code)] slots::Slot),
 }
 
 impl Kept {
@@ -68,6 +71,7 @@ impl Kept {
         match self {
             Kept::Quiet(q) => q.files().to_vec(),
             Kept::Lock(l) => vec![l.file()],
+            Kept::Gpu(slot) => vec![slot.file()],
         }
     }
 }
@@ -108,7 +112,7 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
     let took = match (a.lock.as_deref(), &a.file) {
         (Some(_), Some(_)) => return refuse("mg lock: a lock or --file, not both"),
         (None, None) => {
-            return refuse("mg lock: which lock: quiet, display, or --file PATH --name NAME");
+            return refuse("mg lock: which lock: quiet, display, gpu, or --file PATH --name NAME");
         }
         (Some("quiet"), None) => match order::check("quiet", 10, alone, &held) {
             Err(why) => Err(why),
@@ -160,9 +164,39 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
                 })(),
             }
         }
+        (Some("gpu"), None) => {
+            if !alone {
+                return refuse("mg lock: take one GPU slot with `mg lock hold gpu`");
+            }
+            (|| {
+                if order::check("gpu", order::rank("gpu", None)?, true, &held)? == Taking::Held {
+                    return Ok(());
+                }
+                share_quiet(wait, &held, &mut kept, &mut taken)?;
+                let dir = slots::folder().ok_or("no state folder for GPU slots")?;
+                // A command promised a slot must never run without one.
+                let slot = slots::take_in(
+                    &dir,
+                    slots::count(),
+                    wait,
+                    slots::SAY_AFTER,
+                    slots::SAY_EVERY,
+                    &mut |line| say(line),
+                )
+                .map_err(|e| match e {
+                    slots::TakeError::Io(e) => {
+                        format!("cannot take a GPU slot in {}: {e}", dir.display())
+                    }
+                    slots::TakeError::Refused(why) => why,
+                })?;
+                kept.push(Kept::Gpu(slot));
+                taken.insert(0, "gpu");
+                Ok(())
+            })()
+        }
         (Some(other), None) => {
             return refuse(&format!(
-                "mg lock: no lock {other:?}: quiet or display, or --file PATH --name NAME"
+                "mg lock: no lock {other:?}: quiet, display, gpu, or --file PATH --name NAME"
             ));
         }
         (None, Some(path)) => {
@@ -171,7 +205,7 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
             };
             if matches!(name, "quiet" | "display" | "gpu") {
                 return refuse(&format!(
-                    "mg lock: {name} is the machine's own lock: `mg lock hold|share {name}` without --file (no gpu)"
+                    "mg lock: {name} is the machine's own lock: `mg lock hold {name}` without --file"
                 ));
             }
             if a.holder_line && !alone {

@@ -339,7 +339,7 @@ fn run(
     };
     let _ = send.send(Progress::Starting { port: server.port });
     let mut builds = mg_module::nwnx::Builds::default();
-    let mut log = mg_serve::Tail::new(server.log_path());
+    let (mut log, _) = server.tails();
     let started = Instant::now();
     let patience = STOP_PATIENCE;
     // Waits for the module, a moment at a time, saying what is heard.

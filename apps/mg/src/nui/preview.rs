@@ -6,11 +6,44 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use mg_core::ResType;
 use mg_module::Module;
+use mg_render::backend::{AdapterChoice, Backend, backend_name, backends_from_env};
 use mg_resman::ResKey;
 use serde_json::json;
 
 use super::window_text;
 use crate::{Cli, Output, install, module_resman, path_text};
+
+/// The same choices as the window. OpenGL stays available through
+/// WGPU_BACKEND, including for a machine where no other driver works.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub(crate) enum RenderBackend {
+    Vulkan,
+    Dx12,
+    Metal,
+}
+
+impl RenderBackend {
+    fn open(self, out: &mut Output) -> Result<mg_render::Gpu> {
+        let backend = match self {
+            Self::Vulkan => Backend::Vulkan,
+            Self::Dx12 => Backend::Dx12,
+            Self::Metal => Backend::Metal,
+        };
+        let environment = backends_from_env().0.is_some();
+        let choice = AdapterChoice::default().with_backend(backend);
+        let result = mg_render::Gpu::headless_on(&choice).map_err(anyhow::Error::msg);
+        if environment {
+            let gpu = result.context("WGPU_BACKEND overrides --backend")?;
+            out.note(format!(
+                "WGPU_BACKEND overrides --backend. Drawing through {}.",
+                backend_name(gpu.device.adapter_info().backend)
+            ));
+            Ok(gpu)
+        } else {
+            result
+        }
+    }
+}
 
 /// How `render` draws a window and `layout` lays it out: the same options,
 /// so that the rectangles are the picture's.
@@ -239,13 +272,17 @@ pub(super) fn render(
     module: &Path,
     name: Option<&str>,
     png: Option<&Path>,
+    backend: Option<RenderBackend>,
     options: &mg_ui::nui_render::Options,
 ) -> Result<Output> {
     let mut out = Output::default();
     let shown = Shown::open(cli, module, name, &mut out)?;
-    let gpu = mg_render::Gpu::headless().ok_or_else(|| {
-        anyhow!("no GPU adapter to draw with (a Vulkan, Metal, DirectX 12 or OpenGL driver)")
-    })?;
+    let gpu = match backend {
+        Some(request) => request.open(&mut out)?,
+        None => mg_render::Gpu::headless().ok_or_else(|| {
+            anyhow!("no GPU adapter to draw with (a Vulkan, Metal, DirectX 12 or OpenGL driver)")
+        })?,
+    };
     let picture = mg_ui::nui_render::render(&gpu, &shown.window(), options)
         .with_context(|| window_text(module, &shown.name))?;
     let file = png.map_or_else(|| PathBuf::from(format!("{}.png", shown.name)), Path::to_path_buf);
@@ -255,6 +292,7 @@ pub(super) fn render(
         "module": path_text(module),
         "window": shown.name,
         "png": path_text(&file),
+        "backend": backend_name(gpu.device.adapter_info().backend),
         "width": picture.width,
         "height": picture.height,
         "scale": layout.scale,

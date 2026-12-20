@@ -1,6 +1,131 @@
 # Update log
 
+## 2026-12-19
+
+* Compared [walkmesh projection and game shader costs](research/notes_frames.md#the-walkmesh-and-the-cost-of-game-shaders-december-2026) in two areas. Kept the faster paths for whole tiles and moving meshes. Recorded the remaining [cost in the woods](deferred.md).
+
+* Measured [plugin layers](deferred.md#settled-as-it-is-by-decision-or-by-design) on nine models. Kept the limits, added a check on a decal over a skin and corrected the frame rate advice in [Plugins](manual/15-plugins.md) and the [API](manual/17-plugin-api.md).
+
+* Clarified the [window frame timings](research/notes_frames.md#how-a-frame-is-timed). The GPU column gives the remaining wait after tessellation. Saved pictures now use the test output folder set for the run.
+
+* Fixed [private server starts on Windows](manual/11-command-line.md#running-a-module-in-the-server).
+  The server ignored the settings after a console switch. We checked
+  its listing box and password requirement on an isolated network.
+  The Windows command reads fresh log lines and checks the running
+  module before reporting it ready. Updated [Test Module](manual/09-build-and-test.md),
+  the [plan](PLAN.md) and the [remaining Windows checks](deferred.md).
+
+* **Checked** the [camera on still and timed pictures](findings.md#the-camera-limits-and-timing), including the script's distance limit, the positions the game chose for creatures and the pointer over transitions. [Replays](locks.md#replaying-a-client-comparison) keep each view's log and each frame's time. Moved the camera comparison and the see-through order to the [settled list](deferred.md#settled-as-it-is-by-decision-or-by-design).
+
+* Checked a [long dropdown](deferred.md) through ten seconds of scrolling and a filter down to one choice. Kept the test independent of game data.
+
+* Timed a copy of depth alone on scenes that read it. The close views were faster. The overview result at 4× did not repeat. Kept the existing copy and recorded the clock checks in [deferred](deferred.md#frames-a-steady-144-a-second).
+
+* Fixed a second run of [`mg serve --real-user-dir`](manual/11-command-line.md#running-a-module-in-the-server) with identical copies of haks and talk tables. Windows now tries a symbolic link where it can. Updated [Build, verify and test](manual/09-build-and-test.md) and narrowed the [remaining Windows checks](deferred.md) using the Windows CI results for archive names and stopping a command.
+
+* **Fixed** the order of overlapping [rippling water](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture) when Moonglow draws the water itself. Checked the picture with and without instancing on Vulkan and OpenGL.
+
+* **Fixed** the color of materials that leave a uniform unset when two shader pairs use identical source under different names. In [both game comparisons](findings.md#a-materials-specularity-and-roughness-on-the-games-programs) the unset cards drew blue on one pair and black on the other.
+
+* Measured [plugin layer placement](deferred.md#settled-as-it-is-by-decision-or-by-design) with both shader settings. The models already share their pose at rest.
+
+* Recorded the 25 m script limit in the [night window control](deferred.md). The view chosen from clean pictures within that range still failed the 5% check. The night question stays open.
+
+* Recorded the [OpenGL depth targets and picture readback](framebuffer-proposal.md), the [reflection check](shaders-proposal.md) and the [drivers left to check](deferred.md).
+
+* Clarified the [plugin memory limits](manual/17-plugin-api.md#limits) and [row edits](plugins/CHANGES.md#017). Explained [mixed lists and script constants](manual/03-modules.md#a-tables-description). Recorded the remaining choice of limit in [Deferred](deferred.md).
+
+* Checked [creature statistics](deferred.md) against the engine and Aurora. The editor now has a test that opening a level 30 wizard’s Statistics keeps all 20 base hit points and leaves the blueprint unchanged.
+
+* Checked [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) inside a private Toolset Flatpak with a compatible Viewer executable and an authored model. Explained where [Options](manual/10-options.md#moonglow-viewer) can find it. Host launch still needs an owner decision.
+
+* Checked [plugins in the window](manual/15-plugins.md) on a private Linux display, including the file filters, event handlers, menus, settings and fixes. Confirmed that the Python example runs only after approval and its fix can be undone. [Deferred](deferred.md) now lists the two platforms left to check.
+
+* Added [external programs](manual/15-plugins.md#external-programs) in [plugin API 0.17](plugins/CHANGES.md#017). Updated the [architecture](PLAN.md), [proposal](plugin-proposal.md), [command line](manual/11-command-line.md), [author guide](manual/16-writing-plugins.md), [protocol](manual/17-plugin-api.md#programs) and [examples](plugins/README.md). A save refusal now stands if a handler fails after making it.
+
+* Shared the [ground walkmesh](deferred.md) corners and skipped repeated work in the game shader path. Both full area084 runs passed. The synthetic woods still exceed the frame budget.
+
+* Settled the four [Client CPU questions](deferred.md#settled-as-it-is-by-decision-or-by-design). Counted the solid draws and timed the particle scans separately in the inn and marsh. Kept the existing scheduling and draw paths.
+
+* [Verify Module](manual/09-build-and-test.md#verify-module) now opens the Log and points to Options › Folders if it cannot load the game. This covers plugin checks too. Reproduced the silent return in the native window, then checked the message there and with the Log hidden in the app test.
+
+* **[Walker trials](deferred.md).** Two concurrent series of 60 private server runs gave the expected endpoints for all seven walkers. The two earlier deviations still lack a repeatable trigger. Kept their original bounds and the automatic capture on failure.
+
+* **Graphics backend for [NUI pictures](manual/11-command-line.md).** `mg nui render --backend` accepts Vulkan, Direct3D 12 and Metal. A requested backend has to be available. The JSON result names the one that drew the picture. A recognized `WGPU_BACKEND` takes precedence. The command keeps its own automatic choice when neither is set. The December 12 log overstated which windows used `present::instance`. The Viewer at the time selected its own window adapter. Its command line already used the shared headless choice.
+
+* **[Stock scenes at entry and after a turn](findings.md#stock-scenes-at-entry-and-after-a-turn).** Used the same client captures to check the measured camera against the old fit. The camera edits reproduced all 88 pictures from the trial. A further check of the rural field restored the missing grass and armoire in that test and covered the close view too. The reference scenes reject the earlier camera. The sky viewed at a low angle has a larger color error even though the ground lines up better.
+
+* Redrew seven client comparisons with the measured entry and scripted cameras. All 63 full comparisons improved. Recorded the Lighten edge exception and kept the existing limits in [Findings](findings.md#the-measured-view-on-the-earlier-pictures).
+
+* Integrated repeated [conversation merges](manual/03-modules.md#merging-in-git). [Deferred](deferred.md) records the cases where the driver still needs a human choice.
+
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a translation on the wrong reply after a move between branches left the link numbers unchanged. Repeated replies already under different parents can still be translated separately.
+
+* **Fixed** [conversation merges](manual/03-modules.md#merging-in-git) that could put a script, condition or link on the wrong reply after a greeting changed or two replies looked alike. The driver checks line identity even when both copies have the same number of lines. Simple text-only edits still merge by language.
+
+* Integrated keyboard [tab menus](manual/02-main-window.md#tabs-and-windows) and the Viewer commands on placed objects. Retired the unused dock menu patch. Both rows leave [deferred](deferred.md).
+
+* Integrated GPU slot inheritance and automatic [walker evidence](deferred.md) with a local change indicator. [Locks](locks.md) now covers a forced exit of the parent on Windows.
+
+* Fixed the hidden main window's close request and the redraw of a detached editor after minimizing on Wayland and XWayland. Checked text, clipboard, restore and recovery in private Linux sessions. [Deferred](deferred.md) keeps the other systems and the condition for dropping the eframe patch.
+
+* Counted the client's frames with the swinging strips, checked both directions at the reach and replaced the earlier estimates in [animated objects](animated-objects-proposal.md#moonglows-rule-mg_renderdangly). Both questions leave [deferred](deferred.md).
+
+* Recorded [grass over translucent static meshes](findings.md#see-through-meshes-of-every-kind-go-in-one-list) from the three rural client cases and added the replay check.
+
+* Corrected repeat hak exports and plugin Undo so they clean up a temporary hard link even when rename leaves it in place. Recorded both offline [NWSync checks](deferred.md#nwsync-content-read) and the remaining test with a game download.
+
+* Added the second failed control for a [stock tile's keyed windows at night](deferred.md). The five percent limit and the renderer's default stand.
+
+* Recorded the Linux screen reader checks in [Deferred work](deferred.md). Orca read controls in the native test window and in a locally built Flatpak on both Wayland and XWayland.
+
+* Checked the draw order in the Prelude and Chapter 1 with both
+  shader settings. Moved the [renderer comparison](deferred.md) to
+  the settled list.
+
+* Rechecked NUI scroll bars against the Linux client at 10, 30 and 60 frames a second. Short text presses can miss every frame. The two choices about speed and row snapping remain in [Deferred](deferred.md#nui-creator).
+
+* Added Linux Steam and GOG locations to [Getting started](manual/01-getting-started.md)
+  and recorded the 60 discovery trials in [Deferred](deferred.md).
+
+* Area Properties now regrows the grass in the usual frame budget.
+  Removed the separate allowance and recorded the timings and picture
+  check in [Deferred](deferred.md).
+
+* Shiny water with Shaders off keeps the gray of the rippling procedure and reads the DDS opacity. [Findings](findings.md) records the new client controls and the last of the 24 static pairs. Removed that comparison from [Deferred](deferred.md).
+
+* Listed Lock Notes with the other plugin examples. The example tests check every link and the API version in the author guide. Recorded the prerequisite for the in-app index.
+
+* Checked texture replacements, static material order and fog over water in the Linux client. Updated [the findings](findings.md#a-texture-replacement-on-a-mesh-with-a-material), [the blueprint manual](manual/05-blueprints.md) and [the deferred list](deferred.md).
+
+* **Checked** recovery in twelve native runs on isolated Wayland and XWayland displays. A panic in the editor frame and a worker panic followed by another frame each left one recovery copy before shutdown. A panic outside the editor frame and one at the end of the egui pass each wrote one copy as the app unwound. Every copy contained the unsaved script edit. The original modules stayed byte-identical. A panic without changes wrote only a report. Clean exits wrote neither.
+
+* **Added** one-step corrections for list and flag names entered in place of values in the [2DA editor](manual/03-modules.md). In [plugin API 0.16](manual/17-plugin-api.md), a plugin can ask `d:faults(t, nil, true)` to check string references against the talk tables the job started with. Earlier calls keep their behavior.
+
+* **Fixed** duplicate reads and uploads when several materials use the same picture. In the GPU test, ten materials and the picture itself used one read and one texture. Separate copies used eleven times the texture memory for the same pixels. A material keeps its own sort order.
+
+* **Fixed** resource recordings for talk tables, language choices and reads of particular layers. Search and Verify report the same dependencies with cold and warm caches. Tests include a changed lower hak, a missing table, a cached shader and a loaded talk table edited in place.
+
+* Updated the notes on GPU shutdown. The gallery now drains its queue of old models and joins its worker at shutdown. Both reader pools already join when dropped. Each of the two former crash cases passed 12 runs in its own process.
+
+* **Checked** [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3) in Moonglow Viewer 0.10.1. For five bitmap names, both text and compiled models and both shader choices, all 20 pictures agreed with the game's 16-character lookup. This completes the [custom creature checks](deferred.md#settled-as-it-is-by-decision-or-by-design).
+
+* **Fixed** [conversation settings in Twine](manual/06-conversations.md#writing-conversations-elsewhere) (review V7). The import and export code in [Twine 2.12.1](https://github.com/klembot/twinejs/releases/tag/2.12.1) discarded the extra object in `StoryData`. After two trips through that code, a new conversation kept both scripts, both delays and the zoom setting from a comment in the story stylesheet.
+
+* **Checked** [the plugin types](manual/16-writing-plugins.md#types-in-your-editor) with Luau 0.750 and [luau-lsp 1.71.0](https://github.com/JohnnyMorganz/luau-lsp/releases/tag/1.71.0). The server offered 16 members of `ctx`, flagged a misspelled method and cleared the error after the correction. Run the test with `cargo test -p mg-plugin --test plugins the_editor_checks_calls -- --ignored` with `luau-analyze` on the path.
+
+* **Added** [Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer) to a placed creature, door, item, or placeable in the module tree and Outliner.
+* **Added** [Tab Menu](manual/02-main-window.md#tabs-and-windows) to View and the Command Palette. Ctrl+Shift+F10 opens the current editor's tab menu. Shift+F10 or Menu on a tab title opens that tab's menu.
+
 ## 2026-12-18
+
+* **Fixed** [repeated conversation merges and rebases](manual/03-modules.md#merging-in-git). When every original line still matches under its parent, [mg merge-gff](manual/11-command-line.md) can keep both builders' additions despite different line numbers. Ambiguous matches still require a choice of one side's lines.
+
+* **Updated** the README and [plugin API headings](manual/17-plugin-api.md#what-the-api-does-not-have) and the chapter descriptions. Existing bookmarks still work. The [shortcut for Wrap Lines](manual/07-scripts.md) remains a user setting, as decided on December 12.
+
+* **Added** automatic failure capture for the engine's step and weld corridor tests. A private folder beside the scratch directory keeps read-only copies of the test files, server log, paths, input hashes, and available revision and load information. Keep these local because the server creates private files. The walk checks and time limits are unchanged.
+
+* **Added** [`mg lock hold gpu`](locks.md#any-lock-file-and-mg-lock) to reserve one GPU slot for a [command](manual/11-command-line.md#the-machines-locks-mg-lock). Nested holds reuse the slot.
 
 * **Fixed** the default [arguments for nwnsc](manual/10-options.md) and [errors in includes](manual/07-scripts.md). Checked nwnsc 1.1.5 on Linux and its Windows executable under Wine. The compiler now gets relative file names, and Moonglow reports a name that could compile another script or overwrite its result.
 
@@ -167,7 +292,7 @@
 
 * **Fix**: **Moonglow no longer starts OpenGL unless nothing else draws** (GitHub issue 69, reported by a builder: Moonglow 5.23.0 closed as it started on a Windows laptop with an AMD Radeon 780M and an NVIDIA RTX 5060, an access violation in AMD's OpenGL driver `atio6axx.dll`, on Automatic and with Direct3D 12 chosen in Options alike, where `WGPU_BACKEND=dx12` started it; mg-render, mg-ui, moonglow; [Troubleshooting](manual/13-troubleshooting.md#moonglow-closes-as-it-starts-before-its-window-opens), [Options](manual/10-options.md)).
   * **Cause** (read in the code, not reproduced: no such laptop here): every wgpu instance Moonglow made had `PRIMARY | GL`, whatever Options said. wgpu-core's `Instance::new` starts each backend asked for as the instance is made (`try_add_hal`), and wgpu-hal's Windows OpenGL (`gles/wgl.rs`, `init`) loads `opengl32.dll` and makes a context, which loads the OpenGL driver of the GPU that draws the desktop. The backend chosen in Options was applied only in the adapter selector, after that; `WGPU_BACKEND` narrowed the instance itself.
-  * **Fix**: `mg_render::backend::instance_backends`: `WGPU_BACKEND`'s backends; else the backend chosen in Options alone, where it has an adapter; else the platform's (Vulkan and Direct3D 12, Vulkan, Metal); and OpenGL only where those have no adapter Automatic draws with, as `pick_adapter` takes it only then. The window (`mg_ui::graphics_setup_for`), a headless device (`Gpu::headless`, `mg`'s and the previews') and a window's surface (`present::instance`, the Viewer's) all go by it. A backend chosen with no adapter still falls back to Automatic. The adapters are found once a process for each set (`adapters_of`; 0.1 to 0.3 s here).
+  * **Fix**: `mg_render::backend::instance_backends`: `WGPU_BACKEND`'s backends; else the backend chosen in Options alone, where it has an adapter; else the platform's (Vulkan and Direct3D 12, Vulkan, Metal); and OpenGL only where those have no adapter Automatic draws with, as `pick_adapter` takes it only then. The window (`mg_ui::graphics_setup_for`), a headless device (`Gpu::headless`, `mg`'s and the previews') and a window's surface (`present::instance`, for callers that use it) all go by it. A backend chosen with no adapter still falls back to Automatic. The adapters are found once a process for each set (`adapters_of`; 0.1 to 0.3 s here).
   * Tests: mg-render `backend::tests::opengl_is_started_only_where_nothing_else_draws` (the issue's laptop), `opengl_is_the_fallback_where_the_platforms_backends_have_no_gpu`.
 
 * **Fix**: **An area read again is drawn with the game's shaders as when it was first opened** (mg-ui, mg-render; closes the entry of [deferred](deferred.md), "With the game's shaders, an area read again is drawn brighter than when it was first opened").
@@ -319,7 +444,7 @@
   * Flat pieces (paintings, signs, ivy) still stand 5 cm apart across the rows where the rectangle takes fewer than 2,500: that is their box. Whether Fill should space them otherwise waits on the owner.
   * Tests: `paint_mode` unit tests (small pieces and an overlapping Gap cover the rectangle in rows and columns within the cap, either way dragged; the least step), and `paint_fill.rs` UI tests (dominoes and barrels on grass, barrels on Rural's drawn water, dominoes on a street).
 
-* **Fix**: **The lava of the Abyss tileset and of tde01 drawn with its picture** (builder report BR87, against 5.21.0; mg-resman, mg-image, mg-rules, mg-module, mg-render, mg-preview, mg; [findings](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture), [the deferred list](deferred.md#models-and-textures)).
+* **Fix**: **The lava of the Abyss tileset and of tde01 drawn with its picture** (builder report BR87, against 5.21.0; mg-resman, mg-image, mg-rules, mg-module, mg-render, mg-preview, mg; [findings](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture), [the deferred list](deferred.md#rendering-creatures-particles-water-and-shaders)).
   * The Abyss tileset's lava is the game's `tde01_lava01`, which the game ships as a DXT1 DDS and a TGA, both in its key, with a TXI `proceduretype arturo`. Moonglow took the DDS (a DDS wins over a TGA in the same class of layers) and drew it flat gray, as the client draws a rippling DDS that has no TGA. Under an area's light that was the builder's flat brown.
   * The client reads a rippling texture from its TGA wherever the TGA is in the load order: beside the DDS, and under a DDS in a higher layer (`procedure_dds_beside_tga` in `client_render/batch6.rs`, the stock lava, the pair in `override/`, the TGA alone, and the key's TGA under a DDS in `override/`). mg-resman's new `texture_tga_first` and `texture_layer_tga_first` read so. The renderer uses them for a texture whose TXI has the procedure and is not shiny water, and Tile Properties' list of a tile's textures names that TGA. The game's `c_air_skin`, `c_water_skin`, `tic01_water01`, and `tin01_water02` are such pairs too, and now ripple their picture.
   * The same rule in `mg model-files` (the TGA is the file it gathers), `mg texture info` and `mg texture convert` by name, and Verify's `dds-luminance` check (a DDS the game does not draw is not reported): one function, mg-rules `drawn_texture_layer`, with mg-image `Txi::reads_tga_first`. [Areas](manual/04-areas.md#a-tiles-textures) and [Command-line tools](manual/11-command-line.md) say so.
@@ -1874,7 +1999,7 @@
 * **Feature**: Text typed into the talk table, the deferred list's 3rd and 4th large entries after 3.0.0, designed first in a new proposal, [Text typed into the talk table](typed-text-proposal.md). With Options › Language › **Put text typed into the talk table** (off by default, as Aurora writes the text into the file), a name, a description or a conversation line typed (every Properties window's localized fields, a creature's random name, a conversation line in the editor or in Input Text) becomes a line of the module's custom talk table at the next free line of the project's range, and the field names it by its StrRef (16777216 and up); the field shows the line at once. The range is `moonglow.toml`'s `[talk]`: `lines`, each builder's own part (`[talk.builders]`, by builder code) and `mg tlk-alloc`'s map, whose lines are never taken; **Module Properties › Custom Content › Typed text** sets `lines` and says the next free line and how many are left; without it, the table's end (where String Edit's Move to Talk Table now also takes its line from the range). A text the table has already is asked about (**Text in the Talk Table**: Use Line N, Add a Line, Keep in the File; Options can say which). Undo and Redo take the line with the field (kept with the module's step by its depth in the undo list, `Workspace::undo_depth`); the table is saved with the module, and a table with typed lines that can't be saved stops the module's save. Verify's new `talk-range` check (and `mg verify`) warns of a range nearly used (an error when full), the map's lines inside it, builders' parts that share lines and a builder without a part; `mg tlk-alloc` passes over the project's typed lines (`--project`). Settled in the engine first: a localized string's own text, in any language, goes before its StrRef (an English game named an item by its French text beside the StrRef), so a string with another language's text stays in the file ([findings](findings.md)). Tests: `talk_range`'s and `talk`'s unit tests (`a_typed_line_is_taken_back_and_put_back_outside_the_history`), `talk_lines_are_read_and_written`, `the_lines_typed_text_takes_are_held_to_the_table`, `--test app`'s `typed_text` (six: a name typed, Undo, Redo and saved; a text the table has, asked; off by default; a conversation line; a full range and a table that can't be saved; several fields and another language), `new_keys_pass_over_the_project_s_typed_lines`, `a_typed_name_is_read_from_the_custom_talk_table` (engine); pictures from `screens.rs`'s `typed_text_talk_table`. [Modules](manual/03-modules.md#text-typed-into-the-talk-table), [Blueprints](manual/05-blueprints.md), [Conversations](manual/06-conversations.md), [Options](manual/10-options.md) and [the command line](manual/11-command-line.md) say so. Closes the "Custom content data" entry and the talk-table item of "Inventories, what is left" in the [deferred list](deferred.md).
 
 ## 2026-11-01
-* **Update**: [The plugin proposal](plugin-proposal.md#external-programs-the-design-2026-11-01) has the design of external programs as plugins (JSON-RPC over standard input and output, the reference's names as its methods, marked as running with the user's rights and never allowed by a yes elsewhere), the last item of this round of the deferred list's "Plugins, beyond API 0.4", left to build in its own round (M). The entry is rewritten down to what is left: the terrain tool and more kinds of things to add (the owner's order), a list to install from, the 2DA editor's faults with fixes (that editor's own work), the type file with the Luau language server (a download), external programs, and what waits on a desktop, Windows or macOS (one item each).
+* **Update**: [The plugin proposal](plugin-proposal.md#external-programs) has the design of external programs as plugins (JSON-RPC over standard input and output, the reference's names as its methods, marked as running with the user's rights and never allowed by a yes elsewhere), the last item of this round of the deferred list's "Plugins, beyond API 0.4", left to build in its own round (M). The entry is rewritten down to what is left: the terrain tool and more kinds of things to add (the owner's order), a list to install from, the 2DA editor's faults with fixes (that editor's own work), the type file with the Luau language server (a download), external programs, and what waits on a desktop, Windows or macOS (one item each).
 * **Feature**: A plugin's own tests, the gaps of the deferred list's "Plugins, beyond API 0.4": a test holds what a job writes outside the module, `haks` (each hak's resources) and `written` (the files written into a chosen folder), writing none of it; `mg plugin test` takes a folder of plugins (each one's tests, its lines under its id); `mg plugin check` reads the test files without running them (`test_faults`: a file that doesn't read, a test of what the manifest lacks, a fixture not there); Manage Plugins' **Run Tests** runs them as a job, the log saying what each came to. How a test holds a command's edits, a finding's message and the game's data is settled, with the reasons. `a_plugin_s_test_holds_what_it_writes_outside_the_module`, `a_plugin_s_own_tests_run_as_in_a_pipeline` (a folder, check), `a_plugin_s_own_tests_run_in_the_window`; [Writing plugins](manual/16-writing-plugins.md#a-plugins-own-tests) and [Command-line tools](manual/11-command-line.md).
 * **Feature**: A resource's own events, the gaps of the deferred list's "Plugins, beyond API 0.4": Save As (to another place) asks the plugins' `resource-saving` handlers as Save does (`Action::SaveAt`); `resource-created` fires for the Script Wizard, New Script (`by = "new-script"`), a new NUI window (`"new-nui"`) and an import (Import, a NUI window imported: `"import"`), and an event's `for` takes a resource's type (`nss`); `ctx.event.changed` gives a script's (a text's) lines that differ, each taken out and put in by its number; the time at-once handlers have is set in Manage Plugins (**Time within a save or a paste**, 5 s by default); `mg set` and `mg apply` take `--strict` (a warning stops the save too); and `mg rename`, `replace`, `areas`, `update-instances`, `import`, `verify --fix` and `mg plugin run`'s save ask the project's own plugins as `mg set` does. What the events are not for (other files' saves, a script's Save, Build Module, `mg watch`, a plugin's own making, spawn points) and the rest are settled, with the reasons. `a_saved_script_s_changed_lines_are_given`, `a_new_script_is_made_for_the_plugins_to_see`, `a_plugin_refuses_a_save_and_says_why` (Save As, the time), `a_plugin_refuses_or_warns_of_what_mg_saves` (`--strict`, `mg replace`); [Plugins](manual/15-plugins.md#what-plugins-do-by-themselves), the [reference](manual/17-plugin-api.md#ctxevent) and [Command-line tools](manual/11-command-line.md).
 * **Feature**: Fixes for findings, the gaps of the deferred list's "Plugins, beyond API 0.4": a fix may ask (plugin API 0.5), `ctx.fix(label, { command = "retag", on = s? })`, its button running one of the plugin's commands on what the finding is about, which asks with its form (`mg_edit::fix::Asks`; `mg verify --fix` says it and leaves it); Undo of a fix offers its button again (its guard as before it, `Guard::unmade`; Redo makes it "Fixed" again), following its step of Undo (`Workspace::step_done`); **Fix All (N)** beside a check's first fix makes every one of them as one step of Undo (`Workspace::join_last`). `mg verify --fix` with a check there is none of (mistyped, or a plugin's not given) fails, where it only warned: a pipeline must not read a typo as "nothing to fix"; the doctor's checks and those the plugins given and the project's declare are known before any runs. Which findings have fixes, and Build Module's results and the tileset editor's faults, are settled with the reasons; the 2DA editor's faults wait on that editor's own work. `a_fix_that_asks_runs_a_command`, `a_step_keeps_its_number_through_undo_and_redo` (its joining), `a_finding_s_fix_is_made_when_its_button_is_clicked` (Undo and Redo), `a_check_s_fixes_are_made_together_and_a_fix_may_ask`, `verify_warns_of_a_unique_tag_on_two_objects` (a check mistyped); [Writing plugins](manual/16-writing-plugins.md#checks), the [reference](manual/17-plugin-api.md#ctxfix), [Build and test](manual/09-build-and-test.md) and [Command-line tools](manual/11-command-line.md).

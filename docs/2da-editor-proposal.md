@@ -3,7 +3,7 @@ type: Proposal
 title: 'A 2DA editor and merger: a proposal'
 description: Editing a 2DA's cells and rows inside Moonglow and taking rows from another hak's copy - what exists to build on, the decisions that are the owner's (where a table is edited, what a merger is, rows in the middle, cells by what they hold), four phases with their sizes and tests, what is not known yet, and what was built of it, with pictures.
 tags: [proposal, 2da, custom-content, haks, editor]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-02T07:34:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:12:46Z }
 stale_after: 2027-01-12T00:00:00Z
 sources:
   - id: request
@@ -306,9 +306,13 @@ Then, in the deferred sprint (2026-11-02): one description for a family
 of tables (`tables = ["loot_*"]`), the game's `spells.2da` and
 `baseitems.2da` described by files Moonglow brings, the haks' tables in
 Verify Module, constants of the scripts a list's script includes, the
-folder walked on a thread of its own, and `mg 2da-check --tlk`. Left
-(in the [deferred list](deferred.md)'s plugins entry): a plugin's
-`faults` looks no strings up.
+folder walked on a thread of its own, and `mg 2da-check --tlk`.
+
+On December 19, 2026 the Cell panel gained a correction for a name
+where the column requires its value. The [plugin API](manual/17-plugin-api.md)
+also lets a plugin check the string numbers in a described table
+against the talk tables its job started with. Use
+`description:faults(table, nil, true)` in API 0.16 to ask for this check.
 
 ## What it would not be
 
