@@ -179,7 +179,15 @@ pub(crate) enum End {
 pub(crate) struct Scratch {
     pub dir: PathBuf,
     /// Locked while held: another run of the module takes another folder.
-    _held: std::fs::File,
+    held: std::fs::File,
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        // A child starting on another thread can have a copy of this file
+        // until exec. Closing our copy alone would leave the folder locked.
+        let _ = self.held.unlock();
+    }
 }
 
 /// The scratch folder of a run of `kind` (`serve`, `test`) on a module:
@@ -255,7 +263,7 @@ fn run_dir_in(data: &Path, kind: &str, module: &Path) -> Result<Scratch> {
             .open(&lock)
             .with_context(|| format!("cannot open server lock {}", lock.display()))?;
         match file.try_lock() {
-            Ok(()) => return Ok(Scratch { dir, _held: file }),
+            Ok(()) => return Ok(Scratch { dir, held: file }),
             Err(std::fs::TryLockError::WouldBlock) => continue,
             Err(std::fs::TryLockError::Error(e)) => {
                 return Err(e).with_context(|| format!("cannot lock {}", lock.display()));
@@ -1908,11 +1916,19 @@ mod tests {
             second.dir,
             dir.with_file_name(format!("{}-2", dir.file_name().unwrap().to_string_lossy()))
         );
+        // A program starting on another thread can still have the open
+        // file between fork and exec. Keep that copy alive through reuse.
+        #[cfg(unix)]
+        let inherited = first.held.try_clone().unwrap();
         drop(first);
         let reused = take();
         assert_eq!(reused.dir, dir);
+        #[cfg(unix)]
+        drop(inherited);
         assert_eq!(std::fs::read_to_string(reused.dir.join("kept.log")).unwrap(), "first");
-        assert_ne!(take().dir, second.dir);
+        let third = take();
+        assert_ne!(third.dir, reused.dir);
+        assert_ne!(third.dir, second.dir);
     }
 
     #[test]
