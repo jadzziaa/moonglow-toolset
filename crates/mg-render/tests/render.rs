@@ -13271,3 +13271,50 @@ fn a_change_of_shader_quality_redraws_the_game_s_programs_with_it() {
         assert!(next.data == made.data, "{q:?}: the next frame as a renderer made at it");
     }
 }
+
+/// The red decal lies on the skin. At this zoom even a strip
+/// 1.6 mm wide covers more than a pixel. Try both orders of drawing.
+#[test]
+fn a_solid_skin_stays_in_order_with_a_narrow_decal() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = false;
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.001, 0.4),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.01,
+        far: 100.0,
+    };
+    let skin = Arc::new(GpuModel::new(&gpu, Arc::new(skinned_quad(10.0))));
+    let mut model = quad();
+    if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+        m.diffuse = [1.0, 0.0, 0.0];
+        m.ambient = m.diffuse;
+    }
+    let red = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
+    let at = |x: f32| Instance {
+        pose: Some(Arc::new(vec![
+            Mat4::IDENTITY,
+            Mat4::from_translation(Vec3::X * (x - 10.0)),
+            Mat4::IDENTITY,
+        ])),
+        unlit: true,
+        ..Instance::new(skin.clone(), Mat4::from_scale(Vec3::splat(0.05)))
+    };
+    for width in [0.0008, 0.0011] {
+        let decal = || Instance {
+            unlit: true,
+            ..Instance::new(red.clone(), Mat4::from_scale(Vec3::new(width, 0.07, 1.0)))
+        };
+        for instances in [vec![at(-2.2), decal(), at(0.0)], vec![decal(), at(0.0), decal()]] {
+            let scene = Scene { instances, ..Default::default() };
+            r.instancing = false;
+            let separate = r.render_image(&gpu, &NoAssets, &scene, &camera, 512, 512);
+            r.instancing = true;
+            let batched = r.render_image(&gpu, &NoAssets, &scene, &camera, 512, 512);
+            assert!(separate.pixel(256, 160)[1] < 20);
+            assert!(separate.data == batched.data, "decal {} m wide", width * 2.0);
+        }
+    }
+}

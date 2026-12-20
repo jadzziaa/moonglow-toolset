@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet, including the external program protocol. Includes JSON-RPC calls, values and limits for external programs.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
 ---
 
 # Plugin API reference
@@ -429,10 +429,14 @@ limit and the count: `50 of 300
 left out: a layer has at most 250 entries`. From the area's first entry
 that does not fit, Moonglow draws nothing after it. A layer that
 **Show** hides still counts. A list that the handler returns again takes
-the place of the list before. The numbers are for the 144 frames a
-second that a view is held to. They were measured on one machine (a
-Radeon RX 9070 XT). The cost is in the entries, which is the work for
-each model drawn, not in the triangles.
+the place of the list before.
+
+When you choose a model, try the layer with **Shaders** both on and
+off. The cost depends on the meshes and on how many Moonglow can
+draw together. In a December 2026 test on a Radeon RX 6950 XT,
+500 goblins and 500 tiles each added 10,000 meshes. With **Shaders**
+on, the tiles added about a third more CPU time than the goblins.
+A view can fall below 144 frames a second even within the limits.
 
 ## `ctx.selection`, `ctx.open`
 

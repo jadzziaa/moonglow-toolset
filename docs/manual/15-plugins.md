@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong, and how to allow one external program. Covers the permissions for scripts and external programs.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
 ---
 
 # Plugins
@@ -628,10 +628,9 @@ Moonglow leaves out the entries past a limit, but it always tells you.
 The bar tells you how many are drawn (**250 of 300 models**). The bar and
 the log tell you how many are left out, and by which limit (**50 of 300
 left out: a layer has at most 250 entries**). A hidden layer still counts.
-While you turn a view, the limits keep each picture within the time of
-one frame at 144 frames per second. This was measured on one machine (a Radeon RX 9070
-XT). There, the cost came from the entries, the work of the processor for
-each model drawn, not from the triangles.
+A dense layer can still slow the view. If turning the view is slow,
+hide a layer to see how much time it costs. Try showing fewer
+copies of the model or using a simpler one.
 
 ## Checks
 

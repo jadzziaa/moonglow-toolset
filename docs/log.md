@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Measured [plugin layers](deferred.md#settled-as-it-is-by-decision-or-by-design) on nine models. Kept the limits, added a check on a decal over a skin and corrected the frame rate advice in [Plugins](manual/15-plugins.md) and the [API](manual/17-plugin-api.md).
+
 * Clarified the [window frame timings](research/notes_frames.md#how-a-frame-is-timed). The GPU column gives the remaining wait after tessellation. Saved pictures now use the test output folder set for the run.
 
 * Fixed [private server starts on Windows](manual/11-command-line.md#running-a-module-in-the-server).

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:50:27Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:51:23Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -741,20 +741,6 @@ contribution itself states as not done or not checked.
   CSV export begin with one, so that Excel reads its accents (other
   readers then see the mark)? Asked. (S) (the review of November 2026,
   V5)
-- **A cap of a layer's meshes** (plugin API 0.12): what the caps count
-  (entries, models, triangles) is not what costs. RUN, 2026-11-30 (one
-  machine, 3440 by 1400, a view turned each frame): 250 tiles add 1.32
-  ms of the CPU's frame with 82,250 triangles, 116 dragons 2.77 ms with
-  249,748: 5 to 6 microseconds a tile, 24 to 27 a dragon; the GPU passed
-  every step (+1.45 ms at 1,997,984 triangles). INFERRED from the code:
-  the cost is of each mesh, and more of a skinned one, which is not
-  instanced. At the caps area026 and area092 keep the 144 frames a second
-  (INFERRED sums: at most 4.5 and 5.6 ms of 6.94); the densest area with
-  the Shaders on is at or over it, turning over at 7.5 ms and up (6.2 to
-  6.7 without a layer). A cap in meshes needs a run of its own for its
-  number, and cheaper meshes the renderer's draw list: beyond what was
-  asked. (M)
-
 ## Tileset authoring
 
 - **A tileset with holes** (a builder's report: a big old tileset,
@@ -1047,6 +1033,48 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **A layer's mesh count** (plugin API 0.12, December 19, 2026).
+  Keep the limits on entries, models and triangles. A limit on the
+  number of meshes placed would exclude some layers that fit the time.
+  In a 3440 by 1400 window, turning a 4 by 4 area every frame,
+  we tried nine stock models, one kind at a time. The 28 placements at
+  or below the limits ran twice on each shader path, including the
+  largest sets each allowed. Eight more would have exceeded the limits.
+  The empty view's time drifted at most 0.03 ms. The models were at a
+  tenth of their size to test drawing overhead. Larger pictures can
+  cost more on the GPU.
+
+  With the game's shaders, 500 goblins and 500 tiles each added
+  10,000 meshes. The goblins added 2.98 ms to the median CPU time
+  per frame and the tiles added 4.01 ms. A limit of 8,000
+  would also exclude 116 dragons at 8,004 meshes and 2.07 ms. With
+  Moonglow's shaders 108 dragons added 3.60 ms at 7,452 meshes.
+  The check allots all layers together half of 6.94 ms at the median,
+  a full frame at the 99th percentile.
+
+  We also tried drawing more copies together. With Moonglow's shaders
+  we gave each solid skinned mesh the bounds of its current pose.
+  In a crowded square we checked whole models for overlap before
+  giving up the search for a batch. We kept a test for a 1.6 mm decal.
+  Even a strip this narrow can cover several pixels on the skin.
+
+  The first version also cost CPU time in the woods without layers.
+  We limited the search to Moonglow's shaders, then tried a simpler
+  cutoff and a quicker way to reject boxes with a gap. All versions
+  fell short on the default path. In the last trial, six pairs of
+  240 frames after 30 warmup frames, elapsed time with **Shaders** off
+  fell from 5.99 to 3.45 ms for 116 dragons in one pose and from 5.66
+  to 5.00 ms for 500 tiles. With **Shaders** on, the device took longer
+  for 500 tiles in all six pairs. The median increase was 0.027 ms,
+  above 3%. The 99th percentile of elapsed time rose in five pairs,
+  by a median 0.47 ms. We kept the existing batcher.
+
+  With **Shaders** on, a layer of 250 tiles added 2.10 ms of CPU time
+  in the control, above the 1.74 ms share for one layer. Two such
+  layers added 3.79 ms, above the 3.47 ms share for all layers.
+  The [layer limits](manual/17-plugin-api.md) restrict the amount
+  drawn. They cannot guarantee a frame rate.
 
 - **Cameras in the client comparisons.** After comparing each
   scene again, the tests use the [measured camera](findings.md#the-clients-camera-read).
