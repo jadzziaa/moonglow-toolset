@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+* Made each [server run](manual/11-command-line.md#running-a-module-in-the-server) release its folder lock when it ends. On Linux and macOS, a program starting at the same time could briefly keep the folder busy.
+
 * Kept the floor visible through [shiny water in placement previews](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture). Checked both mesh orders and the bridge above the water. Recorded the [mixed line ending checks](findings.md#a-tileset-with-holes-is-read-tile-by-tile) and stopped the Linux tileset tests from leaving server core dumps in the game folder.
 
 ## 2026-12-19
