@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:51:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:51:39Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -246,6 +246,12 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   20.23 with the pointer (22.10 and 22.66). The pictures matched byte for
   byte on both maps. The cost of drawing the woods remains open.
 
+  Projecting whole walkmesh tiles when all their corners are in
+  view saved another 0.14 to 0.21 ms of CPU time on area084 and
+  0.51 to 0.77 ms in the woods with the game's shaders.
+  [The frame tests](research/notes_frames.md#the-walkmesh-and-the-cost-of-game-shaders-december-2026)
+  also measured how long the device took to draw each picture.
+
   Earlier measurements of Tyrants of the Moonsea's area084
   (676 tiles, 16,000 meshes) with the wheel zooming over all of it: 7.5
   to 9.6 ms a frame since 2 November (9.1 to 10.8 before;
@@ -398,6 +404,12 @@ Nothing open.
   first frame), the area opened as the module opens or a second later. The first session's, and a module never opened before, as
   before.)
   - **A dense area seen whole is still slower with the switch on.**
+    In December 2026, projecting a swaying mesh's box only once saved
+    about 0.22 ms of CPU time encoding the overview and 0.23 ms in the
+    turned view. Two further trials with shader values fell short on
+    area084. See [the comparisons](research/notes_frames.md#the-walkmesh-and-the-cost-of-game-shaders-december-2026).
+    The earlier measurements follow.
+
     TDoD's synthetic woods (24 by 24 `mst04` tiles, 400 placeables,
     33,000 meshes on screen) zoomed out: 15.8 ms a frame on against 13.1
     off (was 34 and 26), turning 28 against 21 (was 51 and 36); the GPU

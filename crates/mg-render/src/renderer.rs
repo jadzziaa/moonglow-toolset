@@ -4513,10 +4513,9 @@ impl Renderer {
                     // middle, was drawn over its bridge).
                     // (A see-through mesh meets another where they do on the
                     // screen: its box there, worked out once for its two parts.)
-                    let world_bounds = bounds;
-                    if matches!(pass, Pass::Blend | Pass::Additive) {
-                        bounds = bounds.map(|b| screen_box(on_screen, &b));
-                    }
+                    // Wait until the shader is known. If it moves the vertices,
+                    // only the enlarged box needs projecting.
+                    let project = matches!(pass, Pass::Blend | Pass::Additive);
                     let mut ghost_solid = pass == Pass::Blend
                         && inst.opacity < 1.0
                         && alpha / inst.opacity >= 1.0
@@ -4618,13 +4617,16 @@ impl Renderer {
                             // (A program that moves the mesh's vertices, a
                             // sway or an offset, takes them out of its box: on
                             // the screen, its box grown by as far as they go.)
-                            if p.moves && matches!(pass, Pass::Blend | Pass::Additive) {
+                            if project && p.moves {
                                 let by = p.moved_by(MOVED, slots.offset);
                                 let grown = |b: Bounds| Bounds {
                                     min: b.min - Vec3::splat(by),
                                     max: b.max + Vec3::splat(by),
                                 };
-                                bounds = world_bounds.map(|b| screen_box(on_screen, &grown(b)));
+                                bounds = bounds.map(grown);
+                            }
+                            if project {
+                                bounds = bounds.map(|b| screen_box(on_screen, &b));
                             }
                             light_set.clear();
                             light_set.extend(chosen.iter().map(|(_, _, i)| *i));
@@ -4761,6 +4763,10 @@ impl Renderer {
                             }
                             game_drawn = true;
                         }
+                    }
+                    // The depth pass for a ghost keeps the game's box.
+                    if project && !game_drawn {
+                        bounds = bounds.map(|b| screen_box(on_screen, &b));
                     }
                     // The fallback also runs if a game program failed. Its
                     // rippling DDS uses the coarsest mip for opacity, even

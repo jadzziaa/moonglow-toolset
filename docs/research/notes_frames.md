@@ -3,7 +3,7 @@ type: Research Note
 title: 'Frames at 144 a second: where a frame''s time went'
 description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), an area's meshes put together, the indices apart, render bundles and threaded value writing tried (28 November), what the profile found, and what is left.
 tags: [performance, frames, renderer, area-view, galleries]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T22:30:33Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T04:06:57Z }
 sources:
   - id: frame-perf
     resource: crates/mg-ui/tests/frame_perf.rs
@@ -1251,6 +1251,101 @@ chunk of its own, binding 144.
 | `frame_perf`'s woods with `FRAME_SHADOWS=sun` (none casting in its views), at the last build | 9 | 9 |
 | The same 12 `render_area` pictures and 9 woods views, chunks sized to the lot | 21 | 21 |
 | `frame_perf`'s lake (`FRAME_AREA=water`: water, grass, fires; 155 to 245 casting the sun's shadows), at the last build | 9 | 9 |
+
+## The walkmesh and the cost of game shaders (December 2026)
+
+We used the frame test [frame-perf] on area084 and the synthetic
+woods. Each comparison used six pairs of runs per area. Each build
+went first in three pairs. Each view had four warmup frames and 144 measured
+frames at 4x MSAA. We kept the runs over budget. Pictures for
+comparison came from separate runs at a fixed time.
+
+### Projecting the walkmesh
+
+A tile can have several faces that use the same corner and color.
+Projecting each such corner once saved work. A further change takes
+the whole list of triangles when all the tile's corners are inside
+the view. At the edges Moonglow still clips individual faces.
+We compared the two ways to draw the overlay over 1,728 frames.
+Every vertex position, color, texture coordinate and index matched.
+
+With every object selected and the camera turning, taking whole
+tiles saved CPU time in all six pairs in each view below. The table
+gives the median saving in ms per frame with **Shaders** on.
+
+| Area | Pointer still | Pointer moving | Wheel turning |
+| --- | ---: | ---: | ---: |
+| area084 | 0.135 | 0.140 | 0.210 |
+| Synthetic woods | 0.525 | 0.770 | 0.505 |
+
+For a saving we required five pairs out of six in the same direction
+and a median difference above both 0.10 ms and twice the median
+absolute deviation of the differences divided by the square root
+of six. On area084, four runs of the earlier build exceeded the
+frame limit. None of the six with this change did.
+
+### Waiting for the picture
+
+We repeated the comparisons with timestamps from the GPU. Of the
+six pairs for each view, five or six had median GPU clocks within
+5% of one another. We used those pairs for device and elapsed time.
+We checked the median and the fastest tenth for changes above
+0.10 ms, 5% and twice the scaled median absolute deviation divided
+by the square root of the pair count, in the same direction in at
+least three quarters of the pairs.
+
+In the woods with the game's shaders and the pointer still, sharing
+corners cut CPU time by 2.036 ms. The wait for the GPU rose by
+1.880 ms. The device took 0.016 ms longer to draw. Elapsed time fell
+by 0.185 ms. Each value is a median of paired differences. We took
+elapsed time from each frame before finding the median.
+
+Neither sharing corners nor taking whole tiles showed a repeatable
+loss in device or elapsed time. Taking whole tiles changed elapsed
+time on area084 by at most 0.02 ms with the game's shaders.
+In the woods with the wheel turning it rose by 0.23 ms, below the
+5% limit. We count the CPU saving alone.
+
+The checks with timestamps used separate builds. On area084 both
+early builds in the corner comparison exceeded the CPU limit in all
+six runs. In the later comparison, three runs exceeded it before
+the whole-tile change and none after it. The other changes between
+the two experiments prevent a direct comparison across experiments.
+
+### Projecting a moving mesh
+
+Some materials make a mesh sway or shift. For a see-through mesh,
+Moonglow needs the box that covers this movement when it decides
+which draws can change places. It used to project the original
+box and then project the larger box. Now it waits until it knows
+which box to project. The depth pass for a ghost uses the same box.
+
+With the game's shaders in the woods, the CPU spent 0.22 ms less
+encoding the overview and 0.23 ms less encoding the turned view.
+The first improved in all six pairs, the second in five. We found
+no clear change on area084. A version that projected four corners
+together took 0.10 ms longer per 10,000 boxes in an isolated test.
+We stopped there.
+
+### Other changes we tried
+
+We also tested ways to reduce the work of preparing shader values,
+first by skipping unused material lookups and copies, then by sharing
+identical blocks of values within a frame. In the woods, both changes
+together saved a median 0.19 ms encoding the overview and 0.25 ms
+encoding the turned view. Neither version gave the required saving on
+area084 as well. We kept neither. The game's shaders still cost more
+in the woods than Moonglow's own shaders.
+
+### Checking the combined changes
+
+We ran all three areas again with both changes in the same build.
+With **Shaders** on, all objects selected, the walkmesh visible and
+the pointer still, the median CPU time per frame was 8.11 ms on
+area084, 3.99 ms on the lake and 19.53 ms in the woods. These are
+single runs of 144 frames per view. Both area084 and the woods
+still exceed the 6.94 ms target. All 52 pictures in the separate
+comparison matched the earlier build byte for byte.
 
 ## Not covered
 

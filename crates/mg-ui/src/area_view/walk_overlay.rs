@@ -101,6 +101,25 @@ impl Overlay {
                 continue;
             }
 
+            // A tile wholly inside the view needs no cuts or missing
+            // faces. Its points are in first-use order, so we can take
+            // its triangles as they are, offset into this mesh.
+            let base = mesh.vertices.len();
+            for &(p, color) in &model.points {
+                let Some(at) = front(to.transform_point3(p) + LIFT) else { break };
+                if !view.rect.contains(at) {
+                    break;
+                }
+                mesh.colored_vertex(at, color);
+            }
+            if mesh.vertices.len() - base == model.points.len() {
+                mesh.indices.extend(model.faces.as_flattened().iter().map(|&i| base as u32 + i));
+                continue;
+            }
+            // Only some of the tile may be visible. Keep just the
+            // corners of the faces we draw, cutting at the near plane.
+            mesh.vertices.truncate(base);
+
             projected.clear();
             projected.extend(
                 model.points.iter().map(|&(p, _)| (front(to.transform_point3(p) + LIFT), None)),
@@ -216,5 +235,48 @@ mod tests {
         assert!(cut && shared);
         let (first, vertices) = held.unwrap();
         assert_eq!(first.vertices, vertices);
+    }
+
+    #[test]
+    fn a_tile_crossing_the_view_keeps_only_the_visible_faces() {
+        let mut view = AreaView::new(ResRef::EMPTY);
+        view.rect = egui::Rect::from_min_size(egui::pos2(11., 7.), egui::vec2(900., 600.));
+        let orbit = Orbit { target: Vec3::ZERO, yaw: -FRAC_PI_2, pitch: 1.2, distance: 25.0 };
+        view.orbit = Some(orbit);
+        let key = OverlayKey::of(&view).unwrap();
+        let depth = NearDepth::of(&view.camera().unwrap());
+        let screen = view.projector().unwrap();
+        let face = |x: f32, material| WalkFace {
+            corners: [Vec3::new(x, 0., 0.), Vec3::new(x + 0.5, 0., 0.), Vec3::new(x, 1., 0.)],
+            material,
+        };
+        let w = Walkmesh {
+            faces: vec![face(-2., 0), face(2., 1), face(-2., 1), face(-2., 0)],
+            min: Vec3::new(-2., 0., 0.),
+            max: Vec3::new(2.5, 1., 0.),
+        };
+        // Put a complete tile on either side of a partial one. The
+        // first face of that tile is in view and the second is outside.
+        let mut edge = w.clone();
+        edge.faces[1] = face(1000., 1);
+        edge.max.x = 1000.5;
+        let tiles = [
+            (&w, Mat4::IDENTITY),
+            (&edge, Mat4::IDENTITY),
+            (&w, Mat4::from_translation(Vec3::Y * 2.)),
+        ];
+        let mut overlay = Overlay::new(key, tiles.into_iter(), &[true, false]);
+        overlay.project(&view, &depth, &screen);
+        let mesh = &overlay.mesh;
+        // At each copy the same face in the other color needs separate
+        // vertices. The repeat in the original color shares all three.
+        assert_eq!(mesh.vertices.len(), 9 + 6 + 9);
+        assert_eq!(mesh.indices.len(), 3 * (4 + 3 + 4));
+        for (offset, first, n) in [(0, 0, 9), (12, 9, 6), (21, 15, 9)] {
+            let batch = &mesh.indices[offset..offset + n + 3];
+            assert!(batch[..n].iter().copied().eq(first as u32..(first + n) as u32));
+            assert_eq!(&batch[..3], &batch[n..]);
+            assert_ne!(mesh.vertices[first].color, mesh.vertices[first + n - 1].color);
+        }
     }
 }

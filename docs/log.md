@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* Compared [walkmesh projection and game shader costs](research/notes_frames.md#the-walkmesh-and-the-cost-of-game-shaders-december-2026) in two areas. Kept the faster paths for whole tiles and moving meshes. Recorded the remaining [cost in the woods](deferred.md).
+
 * Measured [plugin layers](deferred.md#settled-as-it-is-by-decision-or-by-design) on nine models. Kept the limits, added a check on a decal over a skin and corrected the frame rate advice in [Plugins](manual/15-plugins.md) and the [API](manual/17-plugin-api.md).
 
 * Clarified the [window frame timings](research/notes_frames.md#how-a-frame-is-timed). The GPU column gives the remaining wait after tessellation. Saved pictures now use the test output folder set for the run.
