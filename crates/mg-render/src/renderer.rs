@@ -747,7 +747,8 @@ struct Draw<'a> {
     /// as the client draws its water, so that a soft part in front of it
     /// hides it and it takes no shadow (`soft::reading_soft_depth`,
     /// `shadows_on_see_through`, `batch10_static_against_soft`'s pair 16 in
-    /// `client_render`). Both its parts, of an instance drawn whole.
+    /// `client_render`). Both parts of an instance drawn whole, and the
+    /// rippling DDS of a placement preview, whose floor must show through.
     after_soft: bool,
     /// The depth alone of a mesh solid of its own in an instance drawn
     /// see-through, laid before the rest is drawn, by its own pipeline
@@ -4771,7 +4772,10 @@ impl Renderer {
                     // The fallback also runs if a game program failed. Its
                     // rippling DDS uses the coarsest mip for opacity, even
                     // with a reflection or an opaque mean in the header.
-                    let pass = if pass == Pass::Opaque && surface.gray_water && !cut_out {
+                    // Laying its depth first hid a ghost's basin floor.
+                    let ripple = surface.gray_water && !cut_out && !game_drawn;
+                    ghost_solid &= !ripple;
+                    let pass = if pass == Pass::Opaque && ripple {
                         // This mesh was solid when we projected the other
                         // blended meshes. Compare them all in screen space.
                         bounds = bounds.map(|b| screen_box(on_screen, &b));
@@ -4880,11 +4884,12 @@ impl Renderer {
                         ],
                         light_index,
                     };
-                    // (Moonglow's own shiny water: after the soft parts, that
-                    // of mesh `alpha` under 1 too. Not a ghost's, which is
-                    // see-through among the others and lays its depth first.)
+                    // A ghost's ripple, like a placed one's, needs the
+                    // floor under it even if the model lists the water
+                    // first. Keep the usual order for other ghosts.
                     let own_water = surface.water
-                        && (pass == Pass::Opaque || (pass == Pass::Blend && inst.opacity >= 1.0));
+                        && (pass == Pass::Opaque
+                            || (pass == Pass::Blend && (inst.opacity >= 1.0 || ripple)));
                     let draw = Draw {
                         pass,
                         twosided: slots.twosided,

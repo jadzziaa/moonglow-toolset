@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T21:07:02Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T05:27:16Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -560,7 +560,12 @@ A tileset whose lines end in a bare LF, not CRLF, is another matter:
 with one in a hak the server never gets past "Loading Module" (the same
 file with CRLF loads in a second). Every shipped tileset's lines end in
 CRLF. Moonglow keeps a file's line ends and writes new ones with CRLF.
-What lines ending each way in one file do was not measured.
+The server read a mix of LF and CRLF, including 600 bytes of LF lines
+before a final CRLF line. It read 256 bytes after the last CRLF but
+aborted with 257. In a separate check it read a line of 255 ASCII
+characters and aborted at 256, with either line ending. On Linux the
+test disables core dumps before starting these servers so the aborts
+leave the installation untouched.
 
 - **Checked:** engine (`engine_tileset_holes`: ttr01.set with holes cut
   in it, in a hak, and with its CRLF turned to LF); `small_formats.rs`
@@ -3124,6 +3129,14 @@ draws a picture of the image's own (a pale swirl of it, not the gray).
   Comparing the three boxes in different coordinate systems let the
   renderer draw both copies together and hide the red. Drawing the
   meshes separately and in batches now gives the same picture.
+  The translucent placement preview also needs the floor under a
+  ripple. Writing the water's depth first hid the floor. Skipping
+  that step alone helped only when the floor came first in the model.
+  Moonglow now draws the ripple after the floor, as it does for the
+  placed object. In `a_ghost_s_reflective_ripple_keeps_its_floor_and_bridge`
+  the same red shows through in either mesh order, and a blue bridge
+  in front still hides both. The fountain and shrine checks in
+  `game_shaders.rs` passed on Vulkan, desktop OpenGL and OpenGL ES.
 - **Wiki:** missing.
 
 ### A material's Specularity and Roughness on the game's programs

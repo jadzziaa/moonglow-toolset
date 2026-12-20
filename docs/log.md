@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-20
+
+* Kept the floor visible through [shiny water in placement previews](findings.md#a-dds-with-a-rippling-procedure-loses-its-picture). Checked both mesh orders and the bridge above the water. Recorded the [mixed line ending checks](findings.md#a-tileset-with-holes-is-read-tile-by-tile) and stopped the Linux tileset tests from leaving server core dumps in the game folder.
+
 ## 2026-12-19
 
 * Compared [walkmesh projection and game shader costs](research/notes_frames.md#the-walkmesh-and-the-cost-of-game-shaders-december-2026) in two areas. Kept the faster paths for whole tiles and moving meshes. Recorded the remaining [cost in the woods](deferred.md).
