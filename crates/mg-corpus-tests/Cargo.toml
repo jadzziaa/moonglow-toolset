@@ -94,5 +94,8 @@ wgpu.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true

@@ -2804,6 +2804,7 @@ dependencies = [
  "naga",
  "png",
  "rayon",
+ "rustix 1.1.5",
  "serde_json",
  "wgpu",
 ]
