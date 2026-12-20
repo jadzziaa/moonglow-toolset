@@ -8196,8 +8196,8 @@ fn same_color(a: [u8; 4], b: [u8; 4]) -> bool {
 /// without the hint: a card before it hides it, and one behind it is not
 /// drawn over it. (It was drawn with the see-through meshes' solid parts,
 /// before every card, which was laid over it: `batch10_static_against_soft`,
-/// pair 16.) A blueprint about to be placed, drawn see-through, keeps its
-/// water among the others.
+/// pair 16.) A blueprint about to be placed keeps its plain water among
+/// the others. A rippling DDS needs the floor first, tested below.
 #[test]
 fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
     let Some(gpu) = gpu() else { return };
@@ -8476,6 +8476,66 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     let game = draw(true, true, "pool");
     let p = game.pixel(32, 32);
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
+}
+
+/// A reflective DDS can say its water is opaque while the smallest mip
+/// lets the floor show through. The preview needs both meshes in either
+/// model order. A bridge nearer the eye still hides both.
+#[test]
+fn a_ghost_s_reflective_ripple_keeps_its_floor_and_bridge() {
+    let Some(gpu) = gpu() else { return };
+    let dir = mg_testkit::scratch_dir("render-ghost-ripple");
+    for samples in sample_counts(&gpu) {
+        let OwnWaterRig { assets, camera, mut renderer, .. } = OwnWaterRig::new(&gpu, samples);
+        renderer.game_water = false;
+        for shaders in [false, true] {
+            renderer.game_shaders = shaders;
+            let mut middle = |name: &str, parts: &[Card]| {
+                let model = Arc::new(GpuModel::new(&gpu, Arc::new(cards(parts))));
+                let scene = Scene {
+                    instances: vec![Instance {
+                        opacity: 0.8,
+                        ..Instance::new(model, Mat4::IDENTITY)
+                    }],
+                    background: [0.0; 3],
+                    area: AreaLight { ambient: Vec3::ONE, ..Default::default() },
+                    ..Default::default()
+                };
+                let img = renderer.render_image(&gpu, &assets, &scene, &camera, 96, 96);
+                assert_eq!(renderer.game_shader_failures(), &[]);
+                save(&img, &dir.join(format!("{name}_{shaders}_{samples}.png")));
+                img.pixel(48, 48)
+            };
+            let card = |bitmap, y| Card { bitmap, alpha: 1.0, at: Vec3::Y * y, turn: 0.0 };
+            let red = || card("red", 0.0);
+            let ripple = || card("reflective", -0.5);
+            let blue = || card("blue", -1.0);
+            let floor = middle("floor", &[red()]);
+            let water = middle("water", &[ripple()]);
+            let front = middle("front", &[blue()]);
+            let bridge = middle("bridge", &[ripple(), blue(), red()]);
+            let over = middle("over", &[red(), ripple()]);
+            let before = middle("before", &[ripple(), red()]);
+            let case = format!("{samples}x, shaders {shaders}");
+            assert!(
+                floor[0] > 150 && front[2] > 150 && water[1] > 8,
+                "{case}: {floor:?} {front:?} {water:?}"
+            );
+            assert!(same_color(bridge, front), "{case}: bridge {bridge:?}, alone {front:?}");
+            // Both colors are over black. Add the share of the floor
+            // left by the water's smallest mip and the preview opacity.
+            let left = 1.0 - 0.8 * 200.0 / 255.0;
+            let expected = std::array::from_fn(|i| {
+                (f32::from(water[i]) + left * f32::from(floor[i])).round() as u8
+            });
+            for pixel in [over, before] {
+                assert!(
+                    same_color(pixel, expected),
+                    "{case}: {pixel:?}, want {expected:?} from {floor:?} and {water:?}"
+                );
+            }
+        }
+    }
 }
 
 /// A red pool lies between two instances of one reflective ripple.

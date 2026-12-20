@@ -103,6 +103,16 @@ fn run(
     info.root.set("Mod_HakList", Value::List(vec![entry]));
     m.set_info(&info).unwrap();
     m.save_as(&ModuleLocation::Archive(user.join("modules/mg_holes.mod"))).unwrap();
+    // The server aborts on some of the malformed tilesets below. It
+    // starts in the game's bin folder, where Linux can leave a core file
+    // on each abort. The server inherits this test binary's soft limit.
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        let mut limit = getrlimit(Resource::Core);
+        limit.current = Some(0);
+        setrlimit(Resource::Core, limit).expect("disable core dumps for the tileset tests");
+    }
     (run_server(&root, &user, "mg_holes", "MG_DONE", timeout).unwrap(), areas)
 }
 
