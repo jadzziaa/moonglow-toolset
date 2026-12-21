@@ -1,6 +1,5 @@
-//! The instances' material values, numbered: what a model's surfaces are
-//! kept by is a number for each set of values ([`super::SurfaceKey`]), the
-//! same for the same values however they are held.
+//! The instances' material values, numbered for the game shaders' uniform
+//! templates. Equal values share a number however they are held.
 //!
 //! A set was found by comparing it with every set numbered so far, for
 //! every instance with values of every frame: an area of two thousand
@@ -19,10 +18,17 @@ use mg_image::mtr::{MaterialValue, Param};
 /// (those of sets let go of since: found again by their contents).
 const PLACES_KEPT: usize = 4096;
 
+/// Keep values across neighboring views without keeping every edit until
+/// the next resource reload. Only sets drawn in the last interval survive.
+const SWEEP_EVERY: u8 = 8;
+
 /// The sets of material values numbered, from 1 (0: none).
 #[derive(Debug, Default)]
 pub(super) struct ValueSets {
-    sets: Vec<Arc<[MaterialValue]>>,
+    sets: Vec<Option<Arc<[MaterialValue]>>>,
+    used: Vec<bool>,
+    free: Vec<u32>,
+    frames: u8,
     /// A set's number by where its `Arc` points.
     by_place: crate::game::Fast<usize, u32>,
     /// The numbers of the sets of a hash.
@@ -56,6 +62,7 @@ impl ValueSets {
         if let Some(&id) = self.by_place.get(&place)
             && self.same(id, values)
         {
+            self.used[id as usize - 1] = true;
             return id;
         }
         let hash = hash_of(values);
@@ -66,8 +73,14 @@ impl ValueSets {
         {
             Some(id) => id,
             None => {
-                self.sets.push(values.clone());
-                let id = self.sets.len() as u32;
+                let id = if let Some(id) = self.free.pop() {
+                    self.sets[id as usize - 1] = Some(values.clone());
+                    id
+                } else {
+                    self.sets.push(Some(values.clone()));
+                    self.used.push(false);
+                    self.sets.len() as u32
+                };
                 self.by_hash.entry(hash).or_default().push(id);
                 id
             }
@@ -76,13 +89,14 @@ impl ValueSets {
             self.by_place.clear();
         }
         self.by_place.insert(place, id);
+        self.used[id as usize - 1] = true;
         id
     }
 
     /// Whether the set numbered `id` is `values`: the same `Arc`, or the
     /// same values.
     fn same(&self, id: u32, values: &Arc<[MaterialValue]>) -> bool {
-        let Some(set) = self.sets.get(id as usize - 1) else { return false };
+        let Some(set) = self.get(id) else { return false };
         if Arc::ptr_eq(set, values) {
             return true;
         }
@@ -95,19 +109,46 @@ impl ValueSets {
 
     /// The set numbered `id`.
     pub(super) fn get(&self, id: u32) -> Option<&Arc<[MaterialValue]>> {
-        self.sets.get(id.checked_sub(1)? as usize)
+        self.sets.get(id.checked_sub(1)? as usize)?.as_ref()
+    }
+
+    /// Before another scene is drawn, release superseded values. If any
+    /// numbers were freed, drop their templates before reusing the numbers.
+    pub(super) fn begin_frame(&mut self) -> bool {
+        if self.by_hash.is_empty() {
+            return false;
+        }
+        self.frames += 1;
+        if self.frames < SWEEP_EVERY {
+            return false;
+        }
+        self.frames = 0;
+        let before = self.free.len();
+        for (i, (set, used)) in self.sets.iter_mut().zip(&mut self.used).enumerate() {
+            if !std::mem::take(used) && set.take().is_some() {
+                self.free.push(i as u32 + 1);
+            }
+        }
+        if self.free.len() == before {
+            return false;
+        }
+        let alive = |id: u32| self.sets[id as usize - 1].is_some();
+        self.by_place.retain(|_, id| alive(*id));
+        self.by_hash.retain(|_, ids| {
+            ids.retain(|&id| alive(id));
+            !ids.is_empty()
+        });
+        true
     }
 
     /// Forgets every set: numbered anew (with what is kept by the numbers).
     pub(super) fn clear(&mut self) {
-        self.sets.clear();
-        self.by_place.clear();
-        self.by_hash.clear();
+        *self = Self::default();
     }
 
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
-        self.sets.len()
+        self.sets.len() - self.free.len()
     }
 }
 
@@ -122,6 +163,36 @@ mod tests {
             value: Param::Float(vec![x, 0.5, 0.25, 1.0]),
         };
         Arc::from(vec![tint("mgTint1", n as f32), tint("mgTint2", 1.0)])
+    }
+
+    /// A busy preview changes every frame beside an unchanged area.
+    /// Even with the earlier edits held elsewhere the renderer reuses
+    /// their numbers, keeping the area's numbers stable between visits.
+    #[test]
+    fn old_edits_release_their_places_while_active_values_keep_theirs() {
+        let mut sets = ValueSets::default();
+        let stable = set(0);
+        let id = sets.id(&stable);
+        let limit = 1 + 2 * usize::from(SWEEP_EVERY);
+        let edits: Vec<_> = (1..=4096).map(set).collect();
+        for (i, edit) in edits.iter().enumerate() {
+            sets.begin_frame();
+            if i % 3 == 0 {
+                assert_eq!(sets.id(&stable), id);
+            }
+            let changed = sets.id(edit);
+            assert_ne!(changed, id);
+            assert_eq!(sets.get(changed), Some(edit));
+            assert!(sets.sets.len() <= limit);
+            assert!(sets.by_place.len() <= limit);
+            assert!(sets.by_hash.len() <= limit);
+        }
+        for _ in 0..2 * SWEEP_EVERY {
+            sets.begin_frame();
+        }
+        assert_eq!(sets.len(), 0);
+        assert!(sets.by_hash.is_empty() && sets.by_place.is_empty());
+        assert!(edits.iter().all(|edit| Arc::strong_count(edit) == 1));
     }
 
     /// A set has one number however it is held, found without comparing

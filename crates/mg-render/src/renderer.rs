@@ -478,7 +478,7 @@ pub(crate) fn material_content(key: &MaterialKey) -> u64 {
 }
 
 /// What a mesh's textures and MTR resolve to.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct Slots {
     /// Per slot, the texture name to load.
     names: [Option<String>; SLOTS],
@@ -681,8 +681,6 @@ struct SurfaceKey {
     env_default: bool,
     scene_env: u32,
     plt: Option<[u8; 10]>,
-    /// Its material values ([`Renderer::values_id`]).
-    values: u32,
 }
 
 /// How many instances a scene has before its sun's shadows are planned on
@@ -1210,11 +1208,6 @@ struct Cache {
     /// cache: misses promote out of `surfaces_prev` before clearing).
     surfaces: HashMap<SurfaceKey, Arc<[Surface]>>,
     surfaces_prev: HashMap<SurfaceKey, Arc<[Surface]>>,
-    /// Slots with an instance's material values in their MTR's parameters,
-    /// by the slots' place and the values' number: kept, as the game's
-    /// programs keep a material's values by where its parameters are
-    /// ([`crate::game::GameShaders`]'s templates).
-    valued: HashMap<(usize, u32), Arc<Slots>>,
     /// The particles' materials, by their texture's name: a batch's is
     /// found by that alone (kept while the materials are).
     particle_materials: HashMap<Option<String>, u32>,
@@ -2837,9 +2830,7 @@ impl Renderer {
         // (The source drawn from stays the one drawn from.)
         self.cache = Cache { watch: self.cache.watch.take(), ..Cache::default() };
         self.caches.clear();
-        // (What the surfaces are kept by, numbered anew with them: the
-        // instances' value sets, texture renames and environment maps'
-        // names were numbered for good, across modules.)
+        // Number the surfaces' and uniform templates' keys anew with them.
         self.value_sets.clear();
         self.renames.clear();
         self.renames_made = 0;
@@ -2983,10 +2974,8 @@ impl Renderer {
     fn forget_cache(&mut self, cache: Cache) {
         let mats: std::collections::HashSet<u32> = cache.materials.values().copied().collect();
         self.free_groups(&mats);
-        let places: std::collections::HashSet<usize> = (cache.slots.values())
-            .chain(cache.valued.values())
-            .map(|s| Arc::as_ptr(s) as usize)
-            .collect();
+        let places: std::collections::HashSet<usize> =
+            cache.slots.values().map(|s| Arc::as_ptr(s) as usize).collect();
         self.game_pipelines.retain(|at, _| !places.contains(&at.0));
         self.game_keys_pending.retain(|at, _| !places.contains(&at.0));
     }
@@ -3405,41 +3394,6 @@ impl Renderer {
         self.value_sets.id(values)
     }
 
-    /// `slots` with the material values numbered `id` in its MTR's
-    /// parameters, where one is set on it (by its name, or on every MTR
-    /// declaring the parameter), in order: a later one wins.
-    fn valued_slots(&mut self, slots: Arc<Slots>, id: u32) -> Arc<Slots> {
-        let Some(values) = self.value_sets.get(id).cloned() else { return slots };
-        let Some(mtr) = slots.mtr.as_deref() else { return slots };
-        let key = (Arc::as_ptr(&slots) as usize, id);
-        if let Some(s) = self.cache.valued.get(&key) {
-            return s.clone();
-        }
-        let declares = |n: &str| slots.params.iter().any(|(p, _)| p.eq_ignore_ascii_case(n));
-        let set: Vec<_> = values
-            .iter()
-            .filter(|v| match v.material.as_deref() {
-                Some(m) => m.eq_ignore_ascii_case(mtr),
-                None => declares(&v.name),
-            })
-            .collect();
-        let out = if set.is_empty() {
-            slots.clone()
-        } else {
-            let mut s = Slots::clone(&slots);
-            for v in set {
-                let value = v.value.clone();
-                match s.params.iter_mut().find(|(p, _)| p.eq_ignore_ascii_case(&v.name)) {
-                    Some((_, p)) => *p = value,
-                    None => s.params.push((v.name.clone(), value)),
-                }
-            }
-            Arc::new(s)
-        };
-        self.cache.valued.insert(key, out.clone());
-        out
-    }
-
     /// The surfaces of the meshes of `inst`'s model, as the instance
     /// dresses it (in a scene whose environment map is `scene_env`,
     /// numbered `scene_env_id`).
@@ -3459,7 +3413,6 @@ impl Renderer {
             env_default: inst.env_map_default,
             scene_env: scene_env_id,
             plt: inst.plt_colors,
-            values: inst.material_values.as_ref().map_or(0, |v| self.values_id(v)),
         };
         if let Some(surfaces) = self.cache.surfaces.get(&key) {
             return Some(surfaces.clone());
@@ -3480,7 +3433,7 @@ impl Renderer {
             .model
             .meshes
             .iter()
-            .map(|mesh| self.surface(gpu, assets, &mesh.material, inst, scene_env, key.values))
+            .map(|mesh| self.surface(gpu, assets, &mesh.material, inst, scene_env))
             .collect();
         let surfaces: Arc<[Surface]> = made.into_iter().collect::<Option<_>>()?;
         if self.cache.surfaces.len() >= SURFACES_KEPT {
@@ -3499,7 +3452,6 @@ impl Renderer {
         mat: &crate::model::Material,
         inst: &Instance,
         scene_env: Option<&str>,
-        values: u32,
     ) -> Option<Surface> {
         let replaced_mat;
         let mat = match inst.replaced.as_deref() {
@@ -3510,7 +3462,6 @@ impl Renderer {
             _ => mat,
         };
         let slots = self.slots(assets, mat);
-        let slots = self.valued_slots(slots, values);
         // The instance's texture renames, and its PLT colours on the
         // diffuse texture.
         // (A mesh that names none takes the instance's texture
@@ -4117,6 +4068,9 @@ impl Renderer {
         }
         // (What isn't drawn lately let go of, where it is too much.)
         self.begin_kept();
+        if self.value_sets.begin_frame() {
+            self.game.retain_values(|id| self.value_sets.get(id).is_some());
+        }
         self.use_source(assets.source());
         self.let_go_of_stale_textures();
         self.apply_anisotropy(gpu, assets);
@@ -4303,6 +4257,7 @@ impl Renderer {
                     waiting += 1;
                     continue;
                 };
+                let mut values_id = None;
                 for (j, (mesh, surface)) in
                     inst.model.meshes.iter().zip(surfaces.iter()).enumerate()
                 {
@@ -4633,6 +4588,19 @@ impl Renderer {
                             light_set.extend(chosen.iter().map(|(_, _, i)| *i));
                             // (The game's draws' sets numbered from 0 each frame.)
                             let lights_id = reach_cache.in_frame(set);
+                            // Only the game shaders use these values. They
+                            // change the uniform template, never the mesh's
+                            // surfaces, slots or pipelines.
+                            let overrides = inst
+                                .material_values
+                                .as_ref()
+                                .filter(|rows| !rows.is_empty())
+                                .zip(slots.mtr.as_deref())
+                                .map(|(rows, mtr)| crate::game::MaterialValues {
+                                    id: *values_id.get_or_insert_with(|| self.values_id(rows)),
+                                    mtr,
+                                    rows,
+                                });
                             let d = crate::game::DrawValues {
                                 world,
                                 bones: &bones[bone_base as usize..],
@@ -4649,6 +4617,7 @@ impl Renderer {
                                 lights: lights_id,
                                 bbox: (mesh.min, mesh.max),
                                 params: &slots.params,
+                                overrides,
                                 material,
                                 texture_matrix: texture_turn(inst, mat),
                                 blend_mode: 0,
@@ -7066,12 +7035,9 @@ mod tests {
         }
     }
 
-    /// What the surfaces are kept by is numbered anew when they are
-    /// forgotten (the resources changed): the instances' value sets,
-    /// their texture renames and the environment maps' names were kept
-    /// for good, and the search for a set grew with them.
+    /// Number the keys of the surfaces and templates anew after a reload.
     #[test]
-    fn what_the_surfaces_are_kept_by_goes_with_them() {
+    fn what_the_surfaces_and_templates_are_kept_by_goes_with_them() {
         let Some(gpu) = crate::test_gpu() else { return };
         let mut r = super::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
         let tint = mg_image::mtr::MaterialValue {
