@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.34.0" date="2026-12-21">
+      <description>
+        <p>Plugins can now show how a creature's shape or color changes
+        with its variables and a 2DA table. You can switch these previews
+        off. Moonglow never saves the plugin's values in your module.</p>
+        <p>If a shader expects one number, Moonglow now uses the first
+        number in a saved vector. See the release notes for behavior
+        changes.</p>
+      </description>
+    </release>
     <release version="5.33.0" date="2026-12-20">
       <description>
         <p>Windows test servers now honor the settings for public listing
