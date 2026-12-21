@@ -594,7 +594,13 @@ fn pitch_yaw(eye: Vec3, target: Vec3) -> (f32, f32) {
 
 /// A member's value; `mv` the draw's model-view matrix once worked out
 /// (`m_mv`, `m_mvp` and `m_normal` all start from it).
-fn value<'a>(key: &Key, f: &FrameValues, d: &DrawValues<'a>, mv: &mut Option<Mat4>) -> Val<'a> {
+fn value<'a>(
+    key: &Key,
+    ty: ValueType,
+    f: &FrameValues,
+    d: &DrawValues<'a>,
+    mv: &mut Option<Mat4>,
+) -> Val<'a> {
     use Key::*;
     let mut mv = || *mv.get_or_insert_with(|| f.view * d.world);
     match key {
@@ -666,17 +672,21 @@ fn value<'a>(key: &Key, f: &FrameValues, d: &DrawValues<'a>, mv: &mut Option<Mat
         AreaWeatherDensity => Val::F(f.environment.weather_density),
         BlendMode => Val::I(d.blend_mode),
         ParticleSoftness => Val::F(d.particle_softness),
-        Param(name) => d.param(name).map_or(Val::Zero, param_value),
-        ParamOr(name, declared) => param_value(d.param(name).unwrap_or(declared)),
+        Param(name) => d.param(name).map_or(Val::Zero, |p| param_value(p, ty)),
+        ParamOr(name, declared) => param_value(d.param(name).unwrap_or(declared), ty),
     }
 }
 
 /// An MTR parameter's value (or a uniform's declared one).
-fn param_value(p: &MtrParam) -> Val<'static> {
+/// An object's Type 2 `ShaderParams` supplies four floats even for a
+/// scalar uniform, which takes just `Float1`.
+fn param_value(p: &MtrParam, ty: ValueType) -> Val<'static> {
     match p {
         MtrParam::Int(i) => Val::I(*i),
-        MtrParam::Float(v) if v.len() == 1 => Val::F(v[0]),
-        MtrParam::Float(v) => Val::V(std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0))),
+        MtrParam::Float(v) if v.len() > 1 && matches!(ty, ValueType::Vector(..)) => {
+            Val::V(std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0)))
+        }
+        MtrParam::Float(v) => v.first().copied().map_or(Val::Zero, Val::F),
     }
 }
 
@@ -818,7 +828,7 @@ fn fill_member(
     mv: &mut Option<Mat4>,
     out: &mut [u8],
 ) {
-    let v = value(key, f, d, mv);
+    let v = value(key, m.ty, f, d, mv);
     if matches!(v, Val::Zero) {
         return;
     }
@@ -4557,6 +4567,45 @@ void main ()
         let wind = m("areaGlobalWind").offset;
         assert!((f32_at(&out, wind) - std::f32::consts::SQRT_2).abs() < 1e-5);
         assert_eq!(f32_at(&out, wind + 8), 0.0);
+    }
+
+    /// A saved Type 2 ShaderParams entry supplies four floats even for a
+    /// scalar. Only the shader knows how many components to use.
+    #[test]
+    fn saved_shader_floats_follow_the_uniform_type() {
+        let fs = r#"
+#define SHADER_TYPE 2
+uniform float weight = 0.125;
+uniform int stepCount;
+uniform uint layer;
+uniform bool enabled;
+uniform vec4 tint;
+void main() {
+    gl_FragColor = enabled ? tint * weight : vec4(float(stepCount) + float(layer));
+}
+"#;
+        let src: BTreeMap<String, String> = [("fs_saved".into(), fs.into())].into();
+        let p =
+            mg_shader::compile("fs_saved", Stage::Fragment, &Preamble::default(), &src).unwrap();
+        let block = &p.reflection.uniforms[0];
+        let plan = Plan::declared(block, &p.defaults);
+        let at = |name: &str| block.member(name).unwrap().offset;
+        let tint = [0.25, 0.5, 0.75, 1.0];
+        let params = [
+            ("weight".into(), MtrParam::Float(vec![0.625, 0.0, 0.0, 0.0])),
+            ("stepCount".into(), MtrParam::Float(vec![-2.75, 1.0, 2.0, 3.0])),
+            ("layer".into(), MtrParam::Float(vec![3.75, 0.0, 0.0, 0.0])),
+            ("enabled".into(), MtrParam::Float(vec![1.0, 0.0, 0.0, 0.0])),
+            ("tint".into(), MtrParam::Float(tint.to_vec())),
+        ];
+        let d = DrawValues { params: &params, ..Default::default() };
+        let mut out = vec![0u8; plan.size as usize];
+        fill(&plan, &FrameValues::default().derive(), &d, &mut out);
+        assert_eq!(f32_at(&out, at("weight")), 0.625);
+        assert_eq!(i32_at(&out, at("stepCount")), -3);
+        assert_eq!(i32_at(&out, at("layer")), 4);
+        assert_eq!(i32_at(&out, at("enabled")), 1);
+        assert_eq!([0, 4, 8, 12].map(|i| f32_at(&out, at("tint") + i)), tint);
     }
 
     /// A uniform its program declares with a value holds it where the MTR
