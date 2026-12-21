@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins, and writing an external program. Covers both Luau and a separate program written in Python.
 tags: [manual, plugins, luau]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:31:07Z }
 ---
 
 # Writing plugins
@@ -24,7 +24,7 @@ Luau. A program is not sandboxed, and the person who installs it is asked
 before it runs. Most plugins stay scripts. [Programs](#programs), below,
 tells when to choose a program and how to write one.
 
-The plugin API is **experimental** (version 0.17). It may change in a
+The plugin API is **experimental** (version 0.18). It may change in a
 later release. The Versions section, below, says what that means for a
 plugin.
 
@@ -142,7 +142,8 @@ The user gives the plugin what it reaches outside the module. To read,
 the user chooses a file or a folder for it. To write, the user allows it
 to write to a hak or to that folder
 ([Outside the module](#outside-the-module)). `print` writes to the log.
-A job may use 256 MB of memory. Moonglow holds up to 512 MB more for the
+A [material preview](#material-previews) has no `print` and a smaller budget.
+An ordinary job may use 256 MB of memory. Moonglow holds up to 512 MB more for the
 job: for its tables, pictures, edits, and files to write
 ([Limits](17-plugin-api.md#limits)).
 **Cancel** stops the job between any two steps, even in a loop that
@@ -264,7 +265,7 @@ plugin adds.
 | `id` | Needed. The plugin's name for programs. It is the same wherever the plugin is installed: `author.plugin-name`, in lower-case letters, digits, `.`, `-`, and `_`. Moonglow keeps the settings and the keys under it, so do not change it between versions. |
 | `name` | Needed. The plugin's name for people. |
 | `version` | Needed. The plugin's own version, as you number it. |
-| `api` | Required. Use `"0.17"` for the current plugin API. A plugin that uses nothing added since an earlier API can give that earlier one (`"0.16"`, `"0.15"`, `"0.14"`, `"0.13"`, `"0.12"`, `"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`). The plugin then runs in older versions of Moonglow too. |
+| `api` | Required. Use `"0.18"` for the current plugin API. A plugin that uses nothing added since an earlier API can give that earlier one (`"0.17"`, `"0.16"`, `"0.15"`, `"0.14"`, `"0.13"`, `"0.12"`, `"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`). The plugin then runs in older versions of Moonglow too. |
 | `license` | Needed. The plugin's license, as an [SPDX](https://spdx.org/licenses/) name. Moonglow is GPL-3.0, and a plugin runs inside it. Thus choose a license that is compatible with the GPL (`GPL-3.0-or-later`, `MIT`, `Apache-2.0`…). |
 | `description` | One or two sentences on what the plugin does. The Plugins tab shows it. |
 | `author` | Who wrote the plugin. Repeat the line for each author. |
@@ -367,9 +368,16 @@ importers](#exporters-and-importers)):
 | `hint` | What the layer's tooltip says. |
 | `refresh` | When the layer runs again, besides when the area opens and after a job of the plugin's. With `"edits"`, it runs again on each change of the module. If you leave it out, it runs at no other time. |
 
+`[preview]`, at most once (since API 0.18, [Material previews](#material-previews))
+
+| Key | |
+| --- | --- |
+| `id` | Required. The name the script gives to `mg.preview`. |
+| `kinds` | Required. One or more of `creature`, `door`, `item` and `placeable`, each once. Use a quoted list such as `"creature, door"`. |
+
 A program plugin has `[command]`, `[check]`, `[event]`, and `[setting]`
 as a script has them. It has no `[exporter]`, `[importer]`, `[wizard]`,
-`[panel]`, or `[layer]`, and the manifest is an error with one of them.
+`[panel]`, `[layer]`, or `[preview]`. Any of these makes its manifest invalid.
 `runtime`, `program`, and `interpreter` are errors under an `api` before
 `"0.17"`.
 
@@ -1225,6 +1233,58 @@ writes nothing. The command overwrites no `tm_spawn` of yours.
 first entry. These are not tested: how a client draws a tile as an
 effect, and whether the tile is there after a save or for a player who
 joins later.
+
+## Material previews
+
+A script in your module might change a creature's shape when it spawns.
+Moonglow does not run that script. A Luau plugin can repeat the calculation
+for the view without saving the result in the creature's `ShaderParams`.
+
+Try the [shape-preview example](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins/examples/shape-preview). In
+`plugin.cfg`, the plugin names API `"0.18"` and declares one provider.
+
+```ini
+[preview]
+id = "shape"
+kinds = "creature"
+```
+
+The example reads an integer variable named `shape_row` from the creature.
+For a small test, give it the value `1` and put this `shapeprofiles.2da` in
+the module's resource order.
+
+```text
+2DA V2.0
+
+  Width Height
+0 1     1
+1 1.1   0.9
+```
+
+The script registers `mg.preview("shape", function(ctx, target) ... end)`.
+It reads `target.fields.VarTable`, looks up the row with
+`ctx.game:table("shapeprofiles")` and returns two values. For row 1 the
+result with the default material is equivalent to the following.
+
+```lua
+return {
+    { material = "body_mtr", name = "shapeA", float = {1.1, 1, 0.9, 0} },
+    { all = true, name = "shapeIndex", int = 1 },
+}
+```
+
+Set **Material** to the name of your creature's MTR without its extension.
+Use a shader that reads those parameters, or change the names in the script
+to ones your shader uses. Turn **Shaders** on. Compare a blueprint with
+two placed copies that have different `shape_row` values. The plugin reads
+each copy's own fields. Removing the variable makes the handler return
+`{}`, which withdraws its values.
+
+A plugin can have commands too. Keep calls that need command access inside
+the command handler. Even the entry script and its imports have only the
+registration functions and `mg.api` during a preview. The
+[reference](17-plugin-api.md#material-previews) covers the read-only
+context, how providers combine and the limits on a preview.
 
 ## Checks
 

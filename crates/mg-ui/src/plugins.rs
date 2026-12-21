@@ -2884,7 +2884,75 @@ fn path_label(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {
         .on_hover_text(whole)
 }
 
+enum PreviewAction {
+    Set(bool),
+    Retry,
+}
+
+/// A builder can switch off a plugin's display values without touching
+/// its settings or the permissions that enabling it again would reset.
+fn preview_controls(
+    ui: &mut egui::Ui,
+    status: &PreviewStatus,
+    mut on: bool,
+) -> Option<PreviewAction> {
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if ui
+            .check_box(&mut on, "Preview shader values")
+            .on_hover_text("Use this plugin's shader values in previews across all projects")
+            .changed()
+        {
+            action = Some(PreviewAction::Set(on));
+        }
+        if !on {
+            ui.weak("Previews off");
+        }
+        if !status.shaders {
+            ui.weak("Shaders off").on_hover_text("Turn on Shaders in the area view");
+        }
+        if !on || !status.shaders {
+            return;
+        }
+        // Wrap between counts, keeping each number with its label.
+        let applied = match status.contributing {
+            0 => "No previews affected".to_owned(),
+            1 => "Applied to 1 preview".to_owned(),
+            n => format!("Applied to {n} previews"),
+        };
+        ui.add(egui::Label::new(egui::RichText::new(applied).weak()).extend());
+        if status.pending > 0 {
+            ui.add(egui::Label::new(format!("{} pending", status.pending)).extend());
+        }
+        if status.deferred > 0 {
+            ui.add(egui::Label::new(format!("{} deferred", status.deferred)).extend())
+                .on_hover_text("Waiting for room to process more previews");
+        }
+        if status.failed > 0 {
+            let failed = egui::RichText::new(format!("{} failed", status.failed))
+                .color(ui.visuals().error_fg_color);
+            ui.add(egui::Label::new(failed).extend());
+            if ui
+                .small_button("Retry")
+                .on_hover_text("Try this plugin's failed previews again")
+                .clicked()
+            {
+                action = Some(PreviewAction::Retry);
+            }
+        }
+    });
+    if on
+        && status.shaders
+        && let Some(error) = &status.error
+    {
+        ui.colored_label(ui.visuals().error_fg_color, error);
+    }
+    action
+}
+
 pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
+    let mut preview_action = None;
     let (mut reload, mut toggle, mut run_console, mut install) = (false, None, false, false);
     let mut remove = None;
     let mut forgotten = None;
@@ -3033,6 +3101,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                             Some(t) => t.runs(),
                             None => app.plugin_enabled(&m.id),
                         };
+                        let preview = app.plugins.preview_status.get(&m.id).filter(|_| on);
                         // (Wrapped: in a narrow tab its buttons ran past the
                         // edge, Settings… and Run Tests cut: M4's U29 review.)
                         ui.horizontal_wrapped(|ui| {
@@ -3099,6 +3168,12 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                                     "The project has a plugin of this id, which runs in \
                                          its stead while the project is open.",
                                 );
+                            } else if let Some(status) = preview {
+                                let enabled =
+                                    !app.settings.disabled_plugin_previews.contains(&m.id);
+                                if let Some(action) = preview_controls(ui, status, enabled) {
+                                    preview_action = Some((m.id.clone(), action));
+                                }
                             }
                             if !m.description.is_empty() {
                                 ui.label(&m.description);
@@ -3160,6 +3235,22 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
     });
     if let Some((id, on)) = toggle {
         app.enable_plugin(&id, on);
+    }
+    if let Some((id, action)) = preview_action {
+        let disabled = &mut app.settings.disabled_plugin_previews;
+        let retry = &mut app.plugins.preview_retry;
+        match action {
+            PreviewAction::Set(true) => disabled.retain(|p| p != &id),
+            PreviewAction::Set(false) => {
+                retry.retain(|p| p != &id);
+                disabled.push(id);
+            }
+            PreviewAction::Retry => {
+                if !retry.contains(&id) {
+                    retry.push(id);
+                }
+            }
+        }
     }
     if let Some((dir, project, on)) = toggle_program {
         app.turn_program(&dir, project, on);
@@ -3750,6 +3841,142 @@ pub(crate) fn remove_window(app: &mut Moonglow, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draw the tab itself so the editor's preview jobs cannot replace the
+    /// test's status or consume the retries.
+    fn preview_tab(app: Moonglow, width: f32) -> egui_kittest::Harness<'static, Moonglow> {
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(width, 900.0))
+            .with_context_setup(|ctx| mg_uikit::apply(ctx, mg_uikit::Theme::Dark))
+            .build_ui_state(|ui, app| tab(app, ui), app);
+        h.run();
+        h
+    }
+
+    fn preview_plugin(dir: &Path, id: &str, name: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        let manifest = format!(
+            "[plugin]\nid = {id}\nname = {name}\nversion = 1.0.0\napi = 0.4\nlicense = MIT\n\
+             [setting]\nid = season\nlabel = Season\nscope = user\n"
+        );
+        std::fs::write(dir.join("plugin.cfg"), manifest).unwrap();
+        std::fs::write(dir.join("main.luau"), "").unwrap();
+    }
+
+    #[test]
+    fn preview_controls_fit_a_narrow_tab_and_leave_the_plugin_alone() {
+        use egui_kittest::kittest::Queryable;
+        let dir = mg_testkit::scratch_dir("plugin-preview-controls");
+        let id = "test.colors";
+        let switch = "Preview shader values";
+        let error = "The material on the guard has no value for the current season.";
+        preview_plugin(&dir.join("colors"), id, "Seasonal colors");
+        preview_plugin(&dir.join("tags"), "test.tags", "Tags");
+        let mut app = applying_app();
+        app.plugin_dir = Some(dir.clone());
+        app.load_plugins();
+        app.enable_plugin(id, true);
+        app.enable_plugin("test.tags", true);
+        app.settings.plugin_grants.push((format!("{id} 1.0.0"), "question".into(), "yes".into()));
+        app.settings
+            .plugin_settings
+            .entry(id.into())
+            .or_default()
+            .insert("season".into(), "Fall".into());
+        app.plugins.preview_status.insert(
+            id.into(),
+            PreviewStatus {
+                contributing: 2,
+                pending: 3,
+                deferred: 4,
+                failed: 1,
+                shaders: true,
+                error: Some(error.into()),
+            },
+        );
+        let before = app.settings.clone();
+        let mut h = preview_tab(app, 336.0);
+        if std::env::var_os("MG_SHOT").is_some() {
+            mg_testkit::gpu::hold();
+            h.render().unwrap().save(dir.join("narrow.png")).unwrap();
+        }
+        for label in
+            [switch, "Applied to 2 previews", "3 pending", "4 deferred", "1 failed", error, "Retry"]
+        {
+            let rect = h.get_by_label(label).rect();
+            assert!(h.ctx.content_rect().contains_rect(rect), "{label} at {rect:?}");
+        }
+        for _ in 0..2 {
+            h.get_by_label("Retry").click();
+            h.run();
+        }
+        assert_eq!(h.state().plugins.preview_retry, [id]);
+        h.state_mut().plugins.preview_retry.clear();
+        h.get_by_label(switch).click();
+        h.run();
+        h.get_by_label("Previews off");
+        assert!(h.query_by_label("Retry").is_none() && h.query_by_label(error).is_none());
+        assert_eq!(
+            h.state().settings,
+            crate::Settings { disabled_plugin_previews: vec![id.into()], ..before.clone() }
+        );
+        h.state_mut().plugins.preview_status.get_mut(id).unwrap().shaders = false;
+        h.get_by_label(switch).click();
+        h.run();
+        h.get_by_label("Shaders off");
+        assert!(h.query_by_label("Retry").is_none());
+        assert_eq!(h.state().settings, before);
+        let ws = h.state().ws.as_ref().unwrap();
+        assert!(!ws.module.is_dirty() && ws.can_undo().is_none());
+        *h.state_mut().plugins.preview_status.get_mut(id).unwrap() =
+            PreviewStatus { contributing: 1, shaders: true, ..Default::default() };
+        h.run();
+        h.get_by_label("Applied to 1 preview");
+        assert!(h.query_by_label("Retry").is_none());
+        h.state_mut().enable_plugin(id, false);
+        h.run();
+        assert!(h.query_by_label(switch).is_none());
+    }
+
+    #[test]
+    fn preview_controls_follow_the_allowed_project_copy() {
+        use egui_kittest::kittest::Queryable;
+        let dir = mg_testkit::scratch_dir("plugin-preview-project");
+        let id = "test.colors";
+        let switch = "Preview shader values";
+        preview_plugin(&dir.join("installed/colors"), id, "Installed colors");
+        preview_plugin(&dir.join("plugins/colors"), id, "Project colors");
+        let mut app = applying_app();
+        app.ws.as_mut().unwrap().module.location =
+            Some(mg_module::ModuleLocation::Folder(dir.clone()));
+        app.plugin_dir = Some(dir.join("installed"));
+        app.load_plugins();
+        app.enable_plugin(id, true);
+        app.allow_project_plugin(id, false);
+        app.plugins
+            .preview_status
+            .insert(id.into(), PreviewStatus { shaders: true, ..Default::default() });
+        let mut h = preview_tab(app, 680.0);
+        let heading = "This Project's Plugins";
+        assert!(h.get_by_label(switch).rect().bottom() < h.get_by_label(heading).rect().top());
+        h.state_mut().allow_project_plugin(id, true);
+        h.run();
+        assert!(h.get_by_label(switch).rect().top() > h.get_by_label(heading).rect().bottom());
+        if std::env::var_os("MG_SHOT").is_some() {
+            mg_testkit::gpu::hold();
+            h.render().unwrap().save(dir.join("project.png")).unwrap();
+        }
+        let trust = h.state().plugins.trust_answers.clone();
+        h.get_by_label(switch).click();
+        h.run();
+        assert_eq!(h.state().plugins.trust_answers, trust);
+        assert_eq!(h.state().settings.disabled_plugin_previews, [id]);
+        h.state_mut().allow_project_plugin(id, false);
+        h.run();
+        assert!(
+            h.get_by_label("Previews off").rect().bottom() < h.get_by_label(heading).rect().top()
+        );
+    }
 
     /// A plugin's Status Bar line goes with its module, and a job of that
     /// module still running (one called off, whose thread has not seen it

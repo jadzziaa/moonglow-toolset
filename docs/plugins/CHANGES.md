@@ -3,7 +3,7 @@ type: Changelog
 title: Plugin API changes
 description: What changed in each version of the plugin API, and what a plugin written for the version before has to change.
 tags: [plugins, api, changelog]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T14:58:13Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:30:39Z }
 ---
 
 # Plugin API changes
@@ -13,6 +13,21 @@ Moonglow runs a plugin only if it has that API; while the API is at 0.x,
 each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
+
+## 0.18
+
+Plugins written for 0.17 or earlier still run. `mg.api` is `"0.18"`.
+
+A Luau plugin can declare one `[preview]` and register it with
+`mg.preview(id, handler)`. Its handler reads one object's fields, the
+plugin's settings and 2DA tables. It returns material values for the
+view. The values never go into the module. The preview runs in a fresh
+sandbox with fewer calls and a smaller budget than a command. An
+external program cannot declare a preview.
+
+See [Material previews](../manual/17-plugin-api.md#material-previews) for
+the exact result, order and limits, and [shape-preview](examples/shape-preview)
+for a working plugin.
 
 ## 0.17
 
