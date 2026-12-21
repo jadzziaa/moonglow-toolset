@@ -1,5 +1,11 @@
 # Update log
 
+## 2026-12-21
+
+* Fixed [Shader Parameters](manual/05-blueprints.md#the-editors) in the area
+  view and blueprint previews. When you save a **Vector** for a shader
+  that expects one number, it now gets the first value instead of zero.
+
 ## 2026-12-20
 
 * Made each [server run](manual/11-command-line.md#running-a-module-in-the-server) release its folder lock when it ends. On Linux and macOS, a program starting at the same time could briefly keep the folder busy.

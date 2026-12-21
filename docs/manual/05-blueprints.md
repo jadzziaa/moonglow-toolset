@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T06:42:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T10:24:09Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -14,6 +14,8 @@ sources:
   - { id: choices, resource: crates/mg-ui/src/widgets.rs }
   - { id: transitions, resource: crates/mg-ui/src/blueprint/situated.rs }
   - { id: form, resource: crates/mg-ui/src/blueprint/mod.rs }
+  - { id: visuals, resource: crates/mg-ui/src/blueprint/visuals.rs }
+  - { id: shader-values, resource: crates/mg-render/src/game.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
   - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
 ---
@@ -1452,6 +1454,9 @@ Shared parts:
       only to a mesh drawn with that MTR, and only when the MTR names
       its own shaders (`customshadervs`, `customshaderfs`). Declare each
       parameter in the MTR too (`parameter int Name 0`).
+    - For a shader parameter of type `float`, choose **Vector** and enter
+      the number in the first box. Moonglow uses all four boxes for a
+      `vec4`.
     - With [Shaders](04-areas.md#the-header) on, the area view and the
       blueprint's view draw them.
   - **Tint**: at the top of a placeable's page, where its model has a
