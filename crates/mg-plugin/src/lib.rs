@@ -54,7 +54,9 @@ pub use package::{
     Existing, MARKER, MAX_ALL, MAX_ARCHIVE, MAX_BYTES, MAX_FILES, MAX_PLUGINS, Package,
     from_archive, pack, remove,
 };
-pub use preview::{PREVIEW_BUDGET, PREVIEW_LIMIT, PreviewInput, PreviewTable, preview_field_bytes};
+pub use preview::{
+    PREVIEW_BUDGET, PREVIEW_LIMIT, PreviewInput, PreviewTable, preview_field_bytes, run_preview,
+};
 pub use runtime::EVENT_NAMES;
 pub use settings::{SettingWrite, Settings};
 pub use testing::{GAME_FOLDER, GameFor, TestResult, run_tests, test_faults, test_files};
