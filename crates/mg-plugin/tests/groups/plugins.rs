@@ -16,6 +16,8 @@ mod outside;
 mod package;
 #[path = "../plugins.rs"]
 mod plugins;
+#[path = "../preview.rs"]
+mod preview;
 #[path = "../project.rs"]
 mod project;
 #[path = "../project_api.rs"]

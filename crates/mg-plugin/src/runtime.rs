@@ -463,6 +463,12 @@ impl Shared {
 /// texts by language number, with `strref`. Each struct's table knows
 /// where it is (`path`).
 fn plain(lua: &Lua, s: &Struct, path: &GffPath) -> mlua::Result<Table> {
+    fields(lua, s, Some(path))
+}
+
+/// Preview fields have no editing path. Freeze every table as it is built,
+/// including lists and the language maps of localized strings.
+pub(crate) fn fields(lua: &Lua, s: &Struct, path: Option<&GffPath>) -> mlua::Result<Table> {
     use crate::external::values;
     let t = lua.create_table()?;
     for f in &s.fields {
@@ -492,19 +498,32 @@ fn plain(lua: &Lua, s: &Struct, path: &GffPath) -> mlua::Result<Table> {
                 for (key, bytes) in &ls.strings {
                     l.raw_set(f64::from(key.0), text(bytes)?)?;
                 }
+                if path.is_none() {
+                    l.set_readonly(true);
+                }
                 LuaValue::Table(l)
             }
-            Value::Struct(child) => LuaValue::Table(plain(lua, child, &path.field(&label))?),
+            Value::Struct(child) => {
+                LuaValue::Table(fields(lua, child, path.map(|p| p.field(&label)).as_ref())?)
+            }
             Value::List(items) => {
                 let list = lua.create_table()?;
                 for (i, item) in items.iter().enumerate() {
-                    list.raw_seti(i + 1, plain(lua, item, &path.item(&label, i))?)?;
+                    let child = path.map(|p| p.item(&label, i));
+                    list.raw_seti(i + 1, fields(lua, item, child.as_ref())?)?;
+                }
+                if path.is_none() {
+                    list.set_readonly(true);
                 }
                 LuaValue::Table(list)
             }
         };
         t.raw_set(label, v)?;
     }
+    let Some(path) = path else {
+        t.set_readonly(true);
+        return Ok(t);
+    };
     let meta = lua.create_table()?;
     // (The root's is empty, so that a field's path is this and "/Label".)
     meta.raw_set("path", if path.0.is_empty() { String::new() } else { path.to_string() })?;
@@ -1279,7 +1298,7 @@ pub(crate) fn text_changes(old: &str, new: &str, most: usize) -> Vec<String> {
 }
 
 /// A setting's value as the plugin reads it.
-fn setting_value(lua: &Lua, v: &crate::SettingValue) -> mlua::Result<LuaValue> {
+pub(crate) fn setting_value(lua: &Lua, v: &crate::SettingValue) -> mlua::Result<LuaValue> {
     Ok(match v {
         crate::SettingValue::Text(t) => LuaValue::String(lua.create_string(t)?),
         crate::SettingValue::Int(n) => LuaValue::Integer(*n),
@@ -1558,19 +1577,25 @@ pub(crate) fn context(lua: &Lua, sh: &Rc<Shared>, about: [&str; 3]) -> mlua::Res
     Ok(ctx)
 }
 
-/// What `require("@moonglow")` gives: where handlers are registered, and
-/// helpers.
-fn api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
+/// A preview gets just these registrations, even in the entry and its imports.
+fn registrations(lua: &Lua) -> mlua::Result<Table> {
     let mg = lua.create_table()?;
     mg.set("api", crate::API)?;
     for (kind, name, registry) in crate::manifest::KINDS {
         lua.set_named_registry_value(registry, lua.create_table()?)?;
         mg.set(
             name,
-            lua.create_function(move |lua, (id, handler): (String, LuaValue)| {
+            lua.create_function(move |lua, (id, handler): (LuaValue, LuaValue)| {
+                if kind == "preview" && !id.is_string() {
+                    return fail("mg.preview needs a text id");
+                }
+                let id = <String as mlua::FromLua>::from_lua(id, lua)?;
                 let handlers: Table = lua.named_registry_value(registry)?;
                 if handlers.contains_key(id.as_str())? {
                     return fail(format!("the {kind} {id:?} is registered twice"));
+                }
+                if kind == "preview" && !handlers.is_empty() {
+                    return fail("a plugin can register only one preview");
                 }
                 // (A wizard is its pages and its finish; the rest, a
                 // function.)
@@ -1601,6 +1626,11 @@ fn api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    Ok(mg)
+}
+
+fn api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
+    let mg = registrations(lua)?;
     // A value with its type, for a field that has none yet: mg.int(3).
     for ty in (0..16).filter_map(FieldType::from_id) {
         if matches!(ty, FieldType::Struct | FieldType::List | FieldType::Void) {
@@ -2009,29 +2039,56 @@ fn nwsync_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
 /// A machine for one job, the plugin's code loaded (`entry`; the console
 /// has none).
 pub(crate) fn start(entry: Option<&str>, sh: &Rc<Shared>) -> mlua::Result<Lua> {
+    start_with(entry, sh, None)
+}
+
+pub(crate) fn preview_job(plugin: &Plugin, cp: Codepage, host: &Rc<dyn Host>) -> Rc<Shared> {
+    let mut input = Input::new(mg_module::Module::new(), None);
+    input.budget = Some(crate::PREVIEW_BUDGET);
+    let sh = shared_in(source_of(plugin), &plugin.manifest.name, input, host);
+    GAME_CODEPAGE.with(|c| c.set(cp));
+    sh
+}
+
+pub(crate) fn start_with(
+    entry: Option<&str>,
+    sh: &Rc<Shared>,
+    preview: Option<&Rc<crate::preview::Limit>>,
+) -> mlua::Result<Lua> {
     let lua = Lua::new();
-    lua.set_memory_limit(MEMORY_LIMIT)?;
+    lua.set_memory_limit(if preview.is_some() { crate::PREVIEW_LIMIT } else { MEMORY_LIMIT })?;
     sh.budget_held.collect_with(&lua);
-    lua.set_named_registry_value("mg.api", api(&lua, sh)?)?;
+    let mg = if preview.is_some() {
+        let mg = registrations(&lua)?;
+        mg.set_readonly(true);
+        mg
+    } else {
+        api(&lua, sh)?
+    };
+    lua.set_named_registry_value("mg.api", mg)?;
     lua.set_named_registry_value("mg.modules", lua.create_table()?)?;
     let globals = lua.globals();
 
-    // print goes to the log.
-    let s = sh.clone();
-    globals.set(
-        "print",
-        lua.create_function(move |lua, values: Variadic<LuaValue>| {
-            let tostring: Function = lua.globals().get("tostring")?;
-            let parts = values
-                .into_iter()
-                .map(|v| tostring.call::<String>(v))
-                .collect::<mlua::Result<Vec<_>>>()?;
-            s.host.log(Level::Info, &parts.join("\t"));
-            Ok(())
-        })?,
-    )?;
-
+    if preview.is_some() {
+        globals.set("print", LuaValue::Nil)?;
+    } else {
+        // print goes to the log.
+        let s = sh.clone();
+        globals.set(
+            "print",
+            lua.create_function(move |lua, values: Variadic<LuaValue>| {
+                let tostring: Function = lua.globals().get("tostring")?;
+                let parts = values
+                    .into_iter()
+                    .map(|v| tostring.call::<String>(v))
+                    .collect::<mlua::Result<Vec<_>>>()?;
+                s.host.log(Level::Info, &parts.join("\t"));
+                Ok(())
+            })?,
+        )?;
+    }
     // require: the API, or a file of the plugin's own folder.
+    let limit = preview.cloned();
     let files = sh.clone();
     globals.set(
         "require",
@@ -2057,10 +2114,13 @@ pub(crate) fn start(entry: Option<&str>, sh: &Rc<Shared>) -> mlua::Result<Lua> {
             if !cached.is_nil() {
                 return Ok(cached);
             }
-            let source = files
-                .files
-                .read(&format!("{file}.luau"))
-                .or_else(|e| fail(format!("require({name:?}): {e}")))?;
+            let path = format!("{file}.luau");
+            let source = match &limit {
+                Some(limit) => limit.script(lua, &files.files, &path)?,
+                None => {
+                    files.files.read(&path).or_else(|e| fail(format!("require({name:?}): {e}")))?
+                }
+            };
             let value: LuaValue =
                 lua.load(source).set_mode(TEXT).set_name(format!("@{file}.luau")).eval()?;
             // (Loaded once, whatever it returns.)
@@ -2102,7 +2162,10 @@ pub(crate) fn start(entry: Option<&str>, sh: &Rc<Shared>) -> mlua::Result<Lua> {
     // From here the globals are fixed, and each script has its own.
     lua.sandbox(true)?;
     let source = match entry {
-        Some(entry) => Some(sh.files.read(entry).or_else(|e| fail(format!("{entry}: {e}")))?),
+        Some(entry) => Some(match preview {
+            Some(limit) => limit.script(&lua, &sh.files, entry)?,
+            None => sh.files.read(entry).or_else(|e| fail(format!("{entry}: {e}")))?,
+        }),
         None => None,
     };
     // The budget is the plugin's code's, from its loading on: making the
@@ -2142,8 +2205,11 @@ fn failure(name: &str, host: &Rc<dyn Host>, e: mlua::Error) -> PluginError {
 /// The same limits apply to an API call from a program. Report the
 /// budget that was exceeded even if the caller handles the error.
 pub(crate) fn failure_message(e: mlua::Error) -> String {
-    // (The machine's own memory, or what the host holds for the job:
-    // raised in a function of the API, it comes wrapped.)
+    failure_with_limit(e, MEMORY_LIMIT)
+}
+
+pub(crate) fn failure_with_limit(e: mlua::Error, limit: usize) -> String {
+    // A memory error from an API callback comes wrapped.
     fn memory(e: &mlua::Error) -> Option<&str> {
         match e {
             mlua::Error::MemoryError(what) => Some(what),
@@ -2159,7 +2225,7 @@ pub(crate) fn failure_message(e: mlua::Error) -> String {
              has, the edits and files it wants written)",
             crate::HELD_LIMIT >> 20
         ),
-        Some(_) => format!("it ran out of the {} MB a plugin may use", MEMORY_LIMIT >> 20),
+        Some(_) => format!("it ran out of the {} MB a plugin may use", limit >> 20),
         None => e.to_string(),
     }
 }
