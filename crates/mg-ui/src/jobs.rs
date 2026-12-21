@@ -248,6 +248,9 @@ impl Moonglow {
         if self.plugins.panels_under_way() {
             return Some("a plugin's panel being drawn");
         }
+        if self.previews.under_way() {
+            return Some("material previews being prepared");
+        }
         if self.plugins.layers.under_way() || self.area_views.values().any(|v| v.layers.loading()) {
             return Some("a plugin's layer being run or loaded");
         }

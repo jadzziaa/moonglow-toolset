@@ -776,12 +776,14 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut overlay_keys = [minimap, align_guides, traps];
     let mut ranges_key = sound_ranges;
     let mut audio_keys = [placed, ambient, music];
+    let note = app.previews.selection_note(view);
+    let tip = (format!("{}{note}", SHADERS_TIP.0), format!("{}{note}", SHADERS_TIP.1));
     let scene = [
         (Toggle::Animations, crate::icons::ANIMATIONS, &mut animated, ANIMATIONS_TIP),
         (Toggle::Grass, crate::icons::GRASS, &mut grass, GRASS_TIP),
         (Toggle::TileBorder, crate::icons::TILE_BORDER, &mut tile_border, TILE_BORDER_TIP),
         (Toggle::Sky, crate::icons::SKY, &mut sky, sky_tip),
-        (Toggle::Shaders, crate::icons::SHADERS, &mut shaders, SHADERS_TIP),
+        (Toggle::Shaders, crate::icons::SHADERS, &mut shaders, (tip.0.as_str(), tip.1.as_str())),
     ];
     let mut shortcuts = Vec::new();
     for ((toggle, icon, value, tip), direct) in scene.into_iter().zip(&mut scene_keys) {

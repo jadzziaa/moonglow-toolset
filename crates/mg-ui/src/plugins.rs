@@ -845,6 +845,7 @@ impl Moonglow {
     /// Reads the plugins folder again: who is installed (none of their
     /// code runs).
     pub fn load_plugins(&mut self) {
+        self.previews.reload();
         self.read_plugin_values();
         self.plugins.installed.clear();
         self.drop_program_questions(true);
@@ -3233,6 +3234,10 @@ pub(crate) fn adds(ui: &mut egui::Ui, m: &mg_plugin::Manifest) {
     }
     for e in &m.layers {
         ui.label(format!("Layer: {}", e.title)).on_hover_text(&e.hint);
+    }
+    if let Some(preview) = &m.preview {
+        let kinds = preview.kinds.iter().map(|k| k.name()).collect::<Vec<_>>().join(", ");
+        ui.label(format!("Material previews for {kinds}"));
     }
     // Its settings, by where they are kept (the team's are written into
     // the project's moonglow.toml).

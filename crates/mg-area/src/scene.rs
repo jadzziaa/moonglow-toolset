@@ -975,8 +975,11 @@ impl AreaScene {
         self.load_border(gpu, area, models);
         // Objects that look the same share their models.
         let object_cache = &mut self.object_cache;
-        (self.objects, self.object_missing) =
-            area.objects.iter().map(|o| shown(gpu, object_cache, o, &load)).unzip();
+        (self.objects, self.object_missing) = area
+            .objects
+            .iter()
+            .map(|o| shown(gpu, object_cache, o.preview.as_ref(), &load))
+            .unzip();
         let needs_flame = area.tiles.iter().any(|t| t.source_lights.iter().any(|&s| s > 0));
         if needs_flame && self.flame.is_none() {
             self.flame = Some(build_tile(gpu, models, "fx_flame01").flatten());
@@ -1206,6 +1209,20 @@ impl AreaScene {
     /// particles from one scene to the next: a client gives each object of
     /// a kind its own, under 2^24.
     pub fn update_objects(&mut self, gpu: &Gpu, game: &GameData, area: &AreaModel, at: &[usize]) {
+        self.update_previews(gpu, game, area, at, |_| None);
+    }
+
+    /// As [`Self::update_objects`], with a private look for each changed
+    /// object that needs one. Returning `None` restores its ordinary look.
+    /// The area and the previews shared by other views stay untouched.
+    pub fn update_previews(
+        &mut self,
+        gpu: &Gpu,
+        game: &GameData,
+        area: &AreaModel,
+        at: &[usize],
+        preview: impl Fn(usize) -> Option<mg_preview::Preview>,
+    ) {
         let had = self.objects.len();
         if area.objects.len() < had || self.object_missing.len() != had {
             self.update(gpu, game, area);
@@ -1218,8 +1235,10 @@ impl AreaScene {
         let fresh: Vec<usize> =
             (at.iter().copied()).filter(|&i| i < had).chain(had..area.objects.len()).collect();
         for &i in &fresh {
+            let look = preview(i);
+            let look = look.as_ref().or(area.objects[i].preview.as_ref());
             (self.objects[i], self.object_missing[i]) =
-                shown(gpu, &mut self.object_cache, &area.objects[i], &load);
+                shown(gpu, &mut self.object_cache, look, &load);
         }
         self.load_object_chunks(gpu, &models, &fresh);
         self.keep(models);
@@ -1444,7 +1463,8 @@ impl AreaScene {
         opacity: f32,
     ) -> (Vec<Instance>, (Vec3, Vec3)) {
         let models = self.models(game);
-        let (shown, _) = shown(gpu, &mut self.object_cache, object, &|name| models.load(name));
+        let (shown, _) =
+            shown(gpu, &mut self.object_cache, object.preview.as_ref(), &|name| models.load(name));
         self.keep(models);
         if self.as_arrow(object, shown.as_ref()) {
             let arrow = self.arrow_instance(object.model_transform());
@@ -2724,10 +2744,10 @@ fn asked_of<'a>(c: &'a Composed, n: Option<&str>) -> Option<&'a Animation> {
 fn shown(
     gpu: &Gpu,
     cache: &mut Looks<Shown>,
-    o: &AreaObject,
+    preview: Option<&mg_preview::Preview>,
     load: &dyn Fn(&str) -> Option<Arc<Model>>,
 ) -> (Option<Arc<Shown>>, Option<Arc<Vec<String>>>) {
-    let Some(p) = o.preview.as_ref() else { return (None, None) };
+    let Some(p) = preview else { return (None, None) };
     let (shown, missing) = cache.get(format!("{p:?}"), || {
         let c = Composed::new(gpu, p, load);
         let missing = match &c {

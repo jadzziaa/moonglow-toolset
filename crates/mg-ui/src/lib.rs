@@ -101,6 +101,7 @@ mod plugin_pages;
 pub mod plugin_programs;
 pub mod plugins;
 pub mod prefabs;
+mod preview_values;
 pub mod problems;
 mod project_commands;
 pub mod project_fields;
@@ -1946,6 +1947,7 @@ pub struct Moonglow {
     dock_width: Option<f32>,
     /// The plugins installed, and what they are doing (`plugins`).
     pub plugins: plugins::Plugins,
+    previews: preview_values::Previews,
     /// Where plugins are installed (the application gives Moonglow's data
     /// folder's `plugins`).
     pub plugin_dir: Option<PathBuf>,
@@ -2412,6 +2414,7 @@ impl Moonglow {
             tree_width: None,
             dock_width: None,
             plugins: Default::default(),
+            previews: Default::default(),
             plugin_dir: None,
             plugin_answers: None,
             program_answers: None,
@@ -2848,6 +2851,7 @@ impl Moonglow {
         project_commands::view_wait_frame(self, ui.ctx());
         self.panels_frame(ui.ctx());
         self.layers_frame(ui.ctx());
+        self.preview_values_frame(ui.ctx());
         // (Before the Top Bar's menus and buttons, which are drawn before
         // the editor: they see the keys it had.)
         script_view::undo_target(self, ui.ctx());
@@ -9367,6 +9371,7 @@ impl Moonglow {
         // (The panels' renders hold it: stopped, to be drawn again.)
         self.plugins.stop_panels();
         self.plugins.layers.stop();
+        let interrupting = self.previews.interrupt();
         let Some(game) = &self.game else { return };
         if let Some(vp) = &mut self.viewport {
             vp.release_game_data();
@@ -9384,7 +9389,7 @@ impl Moonglow {
         let started = std::time::Instant::now();
         // (A layer's run told to stop ends at once, or else is not waited
         // for: the window never stands still for it.)
-        let wait = match self.plugins.layers.holding() {
+        let wait = match interrupting || self.plugins.layers.holding() {
             true => std::time::Duration::from_millis(50),
             false => self.release_wait,
         };
