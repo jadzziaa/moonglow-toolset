@@ -45,7 +45,7 @@ fn provider(app: &mut Moonglow, id: &str, body: &str) {
         format!(
             "[plugin]\nid = {id}\nname = Shape\nversion = 1.0.0\napi = 0.18\nlicense = MIT\n\
          [setting]\nid = add\ntype = int\ndefault = 0\nscope = user\n\
-         [preview]\nid = shape\nkinds = creature, placeable, item\n"
+         [preview]\nid = shape\nkinds = \"creature, placeable, item\"\n"
         ),
     )
     .unwrap();
@@ -57,7 +57,11 @@ fn provider(app: &mut Moonglow, id: &str, body: &str) {
     )
     .unwrap();
     app.load_plugins();
+    for installed in &app.plugins.installed {
+        installed.plugin.as_ref().unwrap();
+    }
     app.enable_plugin(id, true);
+    assert!(app.enabled_plugins().iter().any(|p| p.manifest.id == id));
 }
 
 fn actor(i: usize) -> Source {
@@ -100,6 +104,28 @@ fn apply(app: &mut Moonglow, edit: Edit) {
 }
 
 const CHOICE: &str = r#"return {{all=true, name="span", int=t.fields.Choice + ctx.settings.add}}"#;
+
+#[test]
+fn a_second_folder_with_the_same_id_cannot_restart_every_preview_on_every_frame() {
+    let mut app = window("preview-duplicates");
+    provider(&mut app, "test.shape", CHOICE);
+    let plugins = app.plugin_dir.as_ref().unwrap();
+    let first = plugins.join("test.shape");
+    let other = plugins.join("z-copy");
+    fs::create_dir(&other).unwrap();
+    for file in ["plugin.cfg", "main.luau"] {
+        fs::copy(first.join(file), other.join(file)).unwrap();
+    }
+    app.load_plugins();
+    let mut previews = Previews::default();
+    assert_eq!(previews.bindings(&mut app, true).len(), 1);
+    assert!(previews.bindings(&mut app, true).is_empty());
+    assert_eq!(previews.providers["test.shape"].plugin.dir, first);
+    settle(&mut app, &[actor(0)]);
+    assert_eq!(values(&app, &actor(0)), [Param::Int(3)]);
+    settle(&mut app, &[actor(0)]);
+    assert_eq!(app.previews.runs, 1);
+}
 
 #[test]
 fn providers_read_the_object_once_and_only_edits_of_that_object_run_them_again() {

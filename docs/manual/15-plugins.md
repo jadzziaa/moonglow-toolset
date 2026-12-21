@@ -3,8 +3,11 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong, and how to allow one external program. Covers the permissions for scripts and external programs.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:25:07Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T12:05:52Z }
 sources:
+  - id: providers
+    resource: crates/mg-ui/src/preview_values/mod.rs
+    title: The active provider for each plugin ID
   - id: previews
     resource: crates/mg-ui/src/plugins.rs
     title: The Plugins tab and PreviewStatus
@@ -658,10 +661,12 @@ scripts.
 3. Under the plugin's name, clear **Preview shader values**.
 4. To see its values again, check **Preview shader values**.
 
-Only an active plugin that supplies these values has this box. If you
-allow a project's copy, look under **This Project's Plugins**. Moonglow
-keeps your choice for that plugin ID across projects. The plugin stays
-on. Its settings and permissions stay the same.
+Only the active copy of a plugin that supplies these values has this box.
+If you allow a project's copy, look under **This Project's Plugins**.
+Otherwise, if you installed multiple copies with the same ID, Moonglow
+uses the first one in folder name order. Moonglow keeps your choice for
+that plugin ID across projects. The plugin stays on. Its settings and
+permissions stay the same.
 
 The tab shows how many previews use each plugin's values. **Previews
 off** means you cleared the box. **Shaders off** means the view cannot

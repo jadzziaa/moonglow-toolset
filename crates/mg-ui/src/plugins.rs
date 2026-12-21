@@ -3071,6 +3071,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
             // Those installed, then the open project's own.
             let ours = app.project_root();
             let mut project_heading = false;
+            let mut listed_previews = std::collections::HashSet::new();
             for installed in &app.plugins.installed {
                 if installed.project && !std::mem::replace(&mut project_heading, true) {
                     ui.separator();
@@ -3157,7 +3158,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                                 run_tests = Some(p.clone());
                             }
                         });
-                        ui.indent(("plugin", &m.id, installed.project), |ui| {
+                        ui.indent(("plugin", &installed.dir), |ui| {
                             if external {
                                 crate::plugin_programs::listed(app, ui, p);
                             } else if let Some(t) = trust {
@@ -3168,7 +3169,9 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                                     "The project has a plugin of this id, which runs in \
                                          its stead while the project is open.",
                                 );
-                            } else if let Some(status) = preview {
+                            } else if let Some(status) = preview
+                                && listed_previews.insert(m.id.as_str())
+                            {
                                 let enabled =
                                     !app.settings.disabled_plugin_previews.contains(&m.id);
                                 if let Some(action) = preview_controls(ui, status, enabled) {
@@ -3853,12 +3856,15 @@ mod tests {
         h
     }
 
-    fn preview_plugin(dir: &Path, id: &str, name: &str) {
+    fn preview_plugin(dir: &Path, id: &str, name: &str, provider: bool) {
         std::fs::create_dir_all(dir).unwrap();
-        let manifest = format!(
-            "[plugin]\nid = {id}\nname = {name}\nversion = 1.0.0\napi = 0.4\nlicense = MIT\n\
+        let mut manifest = format!(
+            "[plugin]\nid = {id}\nname = {name}\nversion = 1.0.0\napi = 0.18\nlicense = MIT\n\
              [setting]\nid = season\nlabel = Season\nscope = user\n"
         );
+        if provider {
+            manifest.push_str("[preview]\nid = color\nkinds = creature\n");
+        }
         std::fs::write(dir.join("plugin.cfg"), manifest).unwrap();
         std::fs::write(dir.join("main.luau"), "").unwrap();
     }
@@ -3870,8 +3876,8 @@ mod tests {
         let id = "test.colors";
         let switch = "Preview shader values";
         let error = "The material on the guard has no value for the current season.";
-        preview_plugin(&dir.join("colors"), id, "Seasonal colors");
-        preview_plugin(&dir.join("tags"), "test.tags", "Tags");
+        preview_plugin(&dir.join("colors"), id, "Seasonal colors", true);
+        preview_plugin(&dir.join("tags"), "test.tags", "Tags", false);
         let mut app = applying_app();
         app.plugin_dir = Some(dir.clone());
         app.load_plugins();
@@ -3944,8 +3950,9 @@ mod tests {
         let dir = mg_testkit::scratch_dir("plugin-preview-project");
         let id = "test.colors";
         let switch = "Preview shader values";
-        preview_plugin(&dir.join("installed/colors"), id, "Installed colors");
-        preview_plugin(&dir.join("plugins/colors"), id, "Project colors");
+        preview_plugin(&dir.join("installed/colors"), id, "Installed colors", true);
+        preview_plugin(&dir.join("installed/old"), id, "Old copy", true);
+        preview_plugin(&dir.join("plugins/colors"), id, "Project colors", true);
         let mut app = applying_app();
         app.ws.as_mut().unwrap().module.location =
             Some(mg_module::ModuleLocation::Folder(dir.clone()));

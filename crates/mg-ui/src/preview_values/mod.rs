@@ -120,12 +120,18 @@ impl Previews {
         let mut old = std::mem::take(&mut self.providers);
         let mut changed = HashSet::new();
         let mut active = BTreeMap::new();
+        let mut bound = HashSet::new();
         // Includes trusted project plugins in preference to installed copies.
         for plugin in app.enabled_plugins() {
-            if plugin.manifest.preview.is_none() || plugin.manifest.is_external() {
+            // Folders are ordered. Binding a second copy of an ID would
+            // replace the first and invalidate its answers on every frame.
+            let id = plugin.manifest.id.as_str();
+            if !bound.insert(id)
+                || plugin.manifest.preview.is_none()
+                || plugin.manifest.is_external()
+            {
                 continue;
             }
-            let id = plugin.manifest.id.as_str();
             active.insert(id.to_owned(), PreviewStatus { shaders, ..Default::default() });
             if !shaders || app.settings.disabled_plugin_previews.iter().any(|p| p == id) {
                 continue;
