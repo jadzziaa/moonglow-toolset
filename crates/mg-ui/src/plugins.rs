@@ -66,10 +66,25 @@ pub struct SettingsForm {
     pub values: std::collections::BTreeMap<String, mg_plugin::SettingValue>,
 }
 
+/// How many previews a plugin supplies values for, and what remains to be drawn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewStatus {
+    pub contributing: usize,
+    pub pending: usize,
+    pub deferred: usize,
+    pub failed: usize,
+    pub error: Option<String>,
+    pub shaders: bool,
+}
+
 /// The plugins as the Plugins tab has them.
 #[derive(Debug, Default)]
 pub struct Plugins {
     pub installed: Vec<Installed>,
+    /// Active providers by plugin ID, even with previews or Shaders switched off.
+    pub preview_status: BTreeMap<String, PreviewStatus>,
+    /// Plugin IDs whose failed previews the builder asked to retry.
+    pub preview_retry: Vec<String>,
     /// The console's code, and what its last run said.
     pub console: String,
     pub console_output: Vec<(Level, String)>,
