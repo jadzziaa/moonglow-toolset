@@ -3,13 +3,18 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet, including the external program protocol. Includes JSON-RPC calls, values and limits for external programs.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:44:59Z }
+sources:
+  - { id: preview-api, resource: crates/mg-plugin/src/preview.rs }
+  - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
+  - { id: preview-cache, resource: crates/mg-ui/src/preview_values/cache.rs }
+  - { id: preview-example, resource: docs/plugins/examples/shape-preview/main.luau }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.17. The API is experimental. A later release may change it. The
+API 0.18. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -35,7 +40,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The running version of Moonglow gives its plugin API as text, currently `"0.17"`. |
+| `mg.api` | The running version of Moonglow gives its plugin API as text, currently `"0.18"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -44,6 +49,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 | `mg.wizard(id, wizard)` | Registers the wizard that the manifest declares as `id` (`[wizard]`; since API 0.6). `wizard` is `{ pages = { … }, finish = function(ctx, answers) … end }` (below). `finish` makes the edits. It may return what Undo calls them. If it does not, Undo uses the wizard's title. |
 | `mg.panel(id, handler)` | Registers the panel that the manifest declares as `id` (`[panel]`; since API 0.6). `handler(ctx)` returns what the panel shows, as a list of elements (below). It only reads. |
 | `mg.layer(id, handler)` | Registers the layer that the manifest declares as `id` (`[layer]`; since API 0.12). `handler(ctx, area)` gets the resref of an area. It returns what the area's view draws in addition, as a list of entries ([below](#layers)). It only reads. |
+| `mg.preview(id, handler)` | Registers the one `[preview]` declared by a Luau plugin (API 0.18). `handler(ctx, target)` returns [material values](#material-previews) for one blueprint or placed object. |
 | `mg.image(bytes, kind?)` | A decoded picture, as an `image` (below). It can be a PNG, a TGA, or a DDS. Moonglow tells them apart by how the bytes start, or by `kind` (`"png"`, `"tga"`, `"dds"`). |
 | `mg.twoda` | Makes, reads, and writes 2DAs: `parse(bytes)`, `new(columns)`, and `kinds(name)` (below). |
 | `mg.tlk` | Makes, reads, and writes talk tables: `parse(bytes)` and `new()` (below). |
@@ -437,6 +443,99 @@ draw together. In a December 2026 test on a Radeon RX 6950 XT,
 500 goblins and 500 tiles each added 10,000 meshes. With **Shaders**
 on, the tiles added about a third more CPU time than the goblins.
 A view can fall below 144 frames a second even within the limits.
+
+## Material previews
+
+Since API 0.18, a Luau plugin may declare one
+[`[preview]`](16-writing-plugins.md#material-previews). It registers one
+function with the same id using `mg.preview(id, handler)`. Moonglow calls
+it for creatures, doors, items and nonstatic placeables of the declared
+kinds, including objects outside the selection. It runs for area views
+and blueprint and instance previews with **Shaders** on. A fallback
+shader cannot display custom parameters.
+
+### What a preview can read
+
+The handler receives two frozen tables. Their contents are read-only all
+the way down. The first, `ctx`, has just two members.
+
+- `ctx.settings` has the plugin's declared settings by id, with defaults
+  for unset values. There is no setter.
+- `ctx.game:table(name)` reads a 2DA by bare name in the active resource
+  order. It gives `rows`, `columns` and `:get(row, column)` as for a
+  [2DA](#ctxgame). Rows start at zero. A missing cell gives nil.
+  A missing or unreadable table raises an error. Use `pcall` if the
+  table is optional. Moonglow tracks the lookup even on a miss.
+
+The second table, `target`, identifies the object being drawn.
+
+- `target.kind` is `"creature"`, `"door"`, `"item"` or `"placeable"`.
+- `target.source` is `"blueprint"` or `"instance"`. A blueprint's
+  `target.resource` is its file name, such as `"guard.utc"`, and
+  `target.area` is nil. For a placed object they are the area's GIT
+  file name and resref, such as `"gate.git"` and `"gate"`.
+- `target.selected` is a boolean.
+- `target.fields` holds this object's [plain GFF values](#plain-values),
+  including lists and nested structs. It carries no editing paths.
+
+The entry script, imports and handler all run with the same restrictions.
+`require("@moonglow")` gives `mg.api` and the registration functions.
+Other handlers can register, but Moonglow calls only the preview.
+There is no `print`, log, prompt, project access, module reader or editor.
+
+### What to return
+
+Return one array of up to 64 records, numbered from 1 with no gaps.
+An empty array `{}` withdraws this provider's values. Each record has
+exactly three keys.
+
+1. Give `material`, a bare MTR name of 1 to 16 ASCII letters, digits,
+   underscores or hyphens, or give `all = true`.
+2. Give `name`, the parameter name in 1 to 128 UTF-8 bytes, without
+   control characters or leading or trailing whitespace.
+3. Give `int`, a whole number from −2147483648 through 2147483647, or
+   `float`, an array of exactly four finite numbers in the 32-bit float
+   range. A scalar float uniform reads the first component.
+
+Strings do not count as numbers. A malformed record invalidates the
+whole result. See [the example](16-writing-plugins.md#material-previews).
+
+### How the view uses the values
+
+The ordinary material values, including saved `ShaderParams`, come first.
+Providers follow in ascending plugin id order, each in the order of its
+rows. The last matching row wins. Material and parameter names ignore
+ASCII case. A named row can supply a parameter missing from the MTR.
+An `all` row applies only to materials that originally declare the
+parameter, even if an earlier row added it elsewhere.
+
+A creature's values do not carry over to its equipment. An item viewed
+on its own gets its own values. A preview changes only the drawing.
+Saving, exporting, Undo, collision and the game keep their usual behavior.
+It has no effect on raw models, palette thumbnails or command-line renders.
+
+Each call runs in a fresh sandbox. The time budget is 50 milliseconds
+from loading the entry through validation of the result. The 8 MiB budget
+covers Luau and estimates for source, the field snapshot, settings, table
+bytes and parsed cells, and the returned values. Each lookup counts again,
+up to 64 per call including misses. A snapshot can have up to 64 levels of
+child structs. A failed or canceled call contributes no values.
+
+### When the handler runs
+
+Views of the same object share the result. Editing its fields, changing
+its selection, or editing a 2DA the handler read refreshes the preview.
+This includes Undo and Redo. Changing plugin settings, reloading plugins
+or changing the resource order can also refresh it. Redrawing an unchanged
+object does not run the handler again.
+
+Moonglow runs one preview job at a time outside the drawing thread. It
+queues up to 256 jobs and keeps up to 4,096 results across plugins and
+objects, with a 32 MiB cache budget. Model views, selected objects and
+objects in sight get priority. While a result is pending, deferred or
+unavailable, the view uses the object's usual appearance with any other
+current results. See [Shader values in previews](15-plugins.md#shader-values-in-previews)
+to check the status or retry a failure.
 
 ## `ctx.selection`, `ctx.open`
 
@@ -1114,7 +1213,7 @@ project's scopes are read from the project's files, and kept in them.
 | | |
 | --- | --- |
 | `require(name)` | `"@moonglow"` gives the API. Any other name gives a script of the plugin's own folder, by its name without `.luau` (`"rules"`, `"lib/names"`). The script runs once for each job, and `require` gives what it returns. |
-| `print(...)` | Writes its arguments to the log, as `ctx.log:info` does. |
+| `print(...)` | Writes its arguments to the log, as `ctx.log:info` does. Unavailable in a preview. |
 
 The rest is [Luau's library](https://luau.org/library): `string`,
 `table`, `math`, `utf8`, `bit32`, `buffer`, `vector`, `coroutine`,
@@ -1373,6 +1472,9 @@ for a job. Moonglow notes how many more bytes it left out.
 
 ## Limits
 
+A [material preview](#material-previews) has its own time and memory limits.
+For other jobs the following limits apply.
+
 - A job has 256 MB of memory. Past that, the job fails. This is for a
   script. A program has the limits of [Programs](#programs).
 - Moonglow can hold up to 512 MB more for a job. This includes tables,
@@ -1401,8 +1503,8 @@ for a job. Moonglow notes how many more bytes it left out.
 - Moonglow stops a job when the user cancels. No `pcall` catches that.
 - Moonglow keeps nothing between jobs except the plugin's settings
   (`ctx.settings:set`). A plugin runs when the user chooses its command,
-  when its check runs with Verify Module, and by itself only on the
-  events that its manifest declares (`mg.on`).
+  when its check runs with Verify Module or when Moonglow needs a
+  declared event, panel, layer or material preview.
 - Text must fit the module's codepage (Windows-1252, unless a hak of the
   module has an `encoding.2da`).
 
@@ -1414,13 +1516,13 @@ The plugin API has no methods for the actions below. An external
 program can use its own access to the file system outside the API.
 
 - react to a change of the selection (except through a panel's
-  `refresh`);
+  `refresh` or a material preview's `target.selected`);
 - react to an area that opens, or to a field typed into (except through
   the `command` of a panel's field);
 - warn about a paste, or refuse one;
 - add their own editors;
-- draw in the area view (except the models of a [layer](#layers)) or in
-  a panel;
+- draw in the area view beyond [layers](#layers) and
+  [material previews](#material-previews), or draw in a panel;
 - be offered to open a file by its type;
 - change what is selected;
 - write files other than haks, the files of a folder that the user

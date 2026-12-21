@@ -67,6 +67,41 @@ fn models(p: &Preview) -> Vec<&str> {
 }
 
 #[test]
+fn appended_material_values_reach_the_object_s_own_parts() {
+    use mg_image::mtr::{MaterialValue, Param};
+    use mg_preview::append_material_values;
+
+    let Some(game) = game() else { return };
+    let values = [1, 2].map(|i| MaterialValue {
+        material: None,
+        name: "season".into(),
+        value: Param::Int(i),
+    });
+    let utc = blueprint(&game, "nw_hen_bod_05", ResType::UTC);
+    let mut original = creature(&game, &utc.root, &items(&game)).unwrap();
+    append_material_values(&mut original, &values[..1]);
+    let mut shown = original.clone();
+    append_material_values(&mut shown, &values[1..]);
+    assert_eq!(original.base.material_values, values[..1]);
+    assert_eq!(shown.base.material_values, values);
+    let part = |name: &str| shown.parts.iter().find(|p| p.model.starts_with(name)).unwrap();
+    assert_eq!(part("pmg0_head").material_values, values);
+    assert_eq!(part("pmg0_robe").material_values, values);
+    assert!(part("pmg0_cloak_").material_values.is_empty());
+    let held = shown.parts.iter().find(|p| p.attach.as_deref() == Some("rhand")).unwrap();
+    assert!(held.material_values.is_empty());
+
+    for name in ["nw_wswls001", "nw_aarcl001"] {
+        let mut p = item(&game, &blueprint(&game, name, ResType::UTI).root).unwrap();
+        append_material_values(&mut p, &values);
+        assert!(!p.parts.is_empty());
+        for part in std::iter::once(&p.base).chain(&p.parts) {
+            assert_eq!(part.material_values, values, "{}", part.model);
+        }
+    }
+}
+
+#[test]
 fn creatures_by_appearance() {
     let Some(game) = game() else {
         eprintln!("skipped: no game install");

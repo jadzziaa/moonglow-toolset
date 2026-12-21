@@ -83,6 +83,7 @@ fn every_example_registers_what_it_declares() {
             "example.pick-tint",
             "example.program-tags",
             "example.set-local",
+            "example.shape-preview",
             "example.store-markup",
             "example.store-wizard",
             "example.tag-conventions",
@@ -1230,4 +1231,55 @@ fn the_claims_example_runs() {
         said,
         ["kz_square is in world 1, held by ab", "kz_inn is in world 2, held by nobody"]
     );
+}
+
+#[test]
+fn shape_preview_uses_the_creatures_own_row_and_withdraws_without_it() {
+    use mg_image::mtr::{MaterialValue, Param};
+    use mg_plugin::{PreviewInput, run_preview};
+    use std::sync::Arc;
+
+    let plugin = example("shape-preview");
+    let host = Rc::new(TestHost::default());
+    let mut target = PreviewInput {
+        resource: key("guard.utc"),
+        kind: mg_rules::ObjectKind::Creature,
+        area: None,
+        selected: false,
+        codepage: mg_core::Codepage::WINDOWS_1252,
+        settings: Default::default(),
+        fields: Arc::new(Struct::default()),
+        table: Rc::new(|name| {
+            assert_eq!(name.as_str(), Some("shapeprofiles"));
+            Ok(Some(Arc::from(b"2DA V2.0\n\nWidth Height\n0 1 1\n1 1.1 0.9\n".as_slice())))
+        }),
+    };
+    assert!(run_preview(&plugin, target.clone(), host.clone()).unwrap().is_empty());
+    for row in [1, 2] {
+        let mut var = Struct::default();
+        var.set("Name", Value::String(b"shape_row".to_vec()));
+        var.set("Type", Value::Dword(1));
+        var.set("Value", Value::Int(row));
+        Arc::make_mut(&mut target.fields).set("VarTable", Value::List(vec![var]));
+        let out = run_preview(&plugin, target.clone(), host.clone()).unwrap();
+        if row == 1 {
+            assert_eq!(
+                out,
+                [
+                    MaterialValue {
+                        material: Some("body_mtr".into()),
+                        name: "shapea".into(),
+                        value: Param::Float(vec![1.1, 1., 0.9, 0.])
+                    },
+                    MaterialValue {
+                        material: None,
+                        name: "shapeindex".into(),
+                        value: Param::Int(1)
+                    },
+                ]
+            );
+        } else {
+            assert!(out.is_empty());
+        }
+    }
 }

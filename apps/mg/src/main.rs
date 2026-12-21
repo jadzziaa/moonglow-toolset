@@ -1552,10 +1552,10 @@ enum ModelCmd {
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum PluginCmd {
-    /// List plugins and what each adds: its commands, checks, events and
-    /// settings. A folder is a plugin's own, or one that holds plugins'
-    /// folders. An external program says so, with the digest of its files for
-    /// `--allow-external ID=sha256:DIGEST`.
+    /// List plugins and what each adds, including commands, checks,
+    /// material previews and settings. Give a plugin's folder or one
+    /// containing several plugins. For an external program the list gives
+    /// the digest of its files for `--allow-external ID=sha256:DIGEST`.
     List {
         folders: Vec<PathBuf>,
         /// Also the plugins this project comes with (a module folder, a

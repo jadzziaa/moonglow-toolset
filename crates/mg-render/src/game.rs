@@ -488,6 +488,14 @@ impl FrameValues {
     }
 }
 
+/// The values an instance supplies for this mesh's material.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MaterialValues<'a> {
+    pub(crate) id: u32,
+    pub(crate) mtr: &'a str,
+    pub(crate) rows: &'a [mg_image::mtr::MaterialValue],
+}
+
 /// One draw's own values.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DrawValues<'a> {
@@ -514,8 +522,9 @@ pub(crate) struct DrawValues<'a> {
     pub(crate) bbox: (Vec3, Vec3),
     /// The MTR's parameters.
     pub(crate) params: &'a [(String, MtrParam)],
-    /// What the material is, as the renderer numbers it (with `params`,
-    /// all that its template of values is made of).
+    /// The instance's values over those parameters.
+    pub(crate) overrides: Option<MaterialValues<'a>>,
+    /// What the material is, as the renderer numbers it.
     pub(crate) material: u32,
     /// `m_texture`.
     pub(crate) texture_matrix: Mat4,
@@ -531,9 +540,24 @@ pub(crate) struct DrawValues<'a> {
 }
 
 impl DrawValues<'_> {
-    /// Its MTR's parameter of this name (any case).
+    /// The last matching override wins. Only a named override can
+    /// introduce a parameter the MTR itself did not declare.
     fn param(&self, name: &str) -> Option<&MtrParam> {
-        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, p)| p)
+        let base = self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, p)| p);
+        let Some(values) = self.overrides else { return base };
+        values
+            .rows
+            .iter()
+            .rev()
+            .find(|row| {
+                row.name.eq_ignore_ascii_case(name)
+                    && match &row.material {
+                        Some(m) => m.eq_ignore_ascii_case(values.mtr),
+                        None => base.is_some(),
+                    }
+            })
+            .map(|row| &row.value)
+            .or(base)
     }
 }
 
@@ -1804,6 +1828,18 @@ struct ValuesKey {
     declared: Option<(String, String)>,
 }
 
+/// What determines the material bytes of a draw's uniform block.
+#[derive(Debug, Hash, PartialEq, Eq)]
+struct TemplateKey {
+    program: u32,
+    stage: u32,
+    material: u32,
+    /// The instance's value set, or 0 for the MTR alone.
+    values: u32,
+    /// Address in the original slots, kept for the life of the material.
+    mtr: usize,
+}
+
 /// The game's programs, their pipelines and the frame's blocks.
 #[derive(Debug)]
 pub(crate) struct GameShaders {
@@ -1859,9 +1895,7 @@ pub(crate) struct GameShaders {
     /// values, stage and set (its number plus one: the particles', with
     /// none, `u32::MAX`, at 0); `u32::MAX` where not written.
     light_places: Vec<[Vec<u32>; 2]>,
-    /// What each material decides of a draw's values, by pipeline's
-    /// values, stage, material and MTR parameters.
-    templates: Fast<(u32, usize, u32, usize), Vec<u8>>,
+    templates: Fast<TemplateKey, Vec<u8>>,
     /// The MTR parameter names the materials read so far set on each
     /// custom pair ([`GameShaders::note_set`]). A uniform its programs
     /// declare with a value holds it until an MTR sets it on them, and
@@ -2635,7 +2669,12 @@ impl GameShaders {
             return;
         }
         self.groups.retain(|&(_, m), _| !gone.contains(&m));
-        self.templates.retain(|&(_, _, m, _), _| !gone.contains(&m));
+        self.templates.retain(|key, _| !gone.contains(&key.material));
+    }
+
+    /// Drop only the templates whose instance values are no longer drawn.
+    pub(crate) fn retain_values(&mut self, live: impl Fn(u32) -> bool) {
+        self.templates.retain(|key, _| key.values == 0 || live(key.values));
     }
 
     /// Forgets the bind groups that hold the materials' textures and
@@ -3020,7 +3059,20 @@ impl GameShaders {
             if let Some(p) = &plan.draw {
                 // (What the material decides, from its template: made the
                 // first time a draw of it is written.)
-                let key = (id, stage, d.material, d.params.as_ptr() as usize);
+                // Two MTRs with no parameters can share the empty slice's
+                // address. A named override still needs to distinguish them.
+                // Both the name and the parameters live in the original slots.
+                let (values, mtr) = match d.overrides {
+                    Some(v) => (v.id, v.mtr.as_ptr() as usize),
+                    None => (0, d.params.as_ptr() as usize),
+                };
+                let key = TemplateKey {
+                    program: id,
+                    stage: stage as u32,
+                    material: d.material,
+                    values,
+                    mtr,
+                };
                 let template = self.templates.entry(key).or_insert_with(|| {
                     let mut t = vec![0; p.size as usize];
                     match set {

@@ -471,6 +471,8 @@ pub struct ModelView {
     /// it was read at: an edit in its editor rebuilds the view.
     preview: Option<Preview>,
     revision: Option<u64>,
+    /// The material providers' answer used for this picture, zero for none.
+    material_stamp: u64,
     /// Whose body armor was shown on when it was read (Options ›
     /// General): another choice reads it again.
     wearer: Wearer,
@@ -1082,7 +1084,7 @@ impl ModelView {
     /// Builds it again if the blueprint now looks different (its editor
     /// changed it), keeping the camera, and the animation where the new
     /// model has it.
-    fn refresh(&mut self, app: &mut Moonglow, source: &Source) {
+    fn refresh(&mut self, app: &mut Moonglow, source: &Source, material_stamp: u64) {
         let revision = app.ws.as_ref().map(Workspace::revision);
         let model = source.is_model();
         let wearer = app.wearer();
@@ -1095,9 +1097,10 @@ impl ModelView {
             true => same_read(&read, &self.read),
             false => revision == self.revision && wearer == self.wearer && !load_changed,
         };
-        if unchanged {
+        if unchanged && material_stamp == self.material_stamp {
             return;
         }
+        self.material_stamp = material_stamp;
         (self.revision, self.wearer, self.read) = (revision, wearer, read);
         // The editors' working copies, which the preview reads.
         if let Some(ws) = app.ws.as_mut() {
@@ -1105,7 +1108,7 @@ impl ModelView {
         }
         // Nothing to show now (an appearance with no model): why, in place
         // of the picture, rather than what it showed before.
-        let preview = match preview_of(app, source) {
+        let mut preview = match preview_of(app, source) {
             Ok(p) => p,
             Err(e) => {
                 self.model = Err(e);
@@ -1120,6 +1123,9 @@ impl ModelView {
                 return;
             }
         };
+        if material_stamp != 0 {
+            app.previews.append_model(source, &mut preview);
+        }
         let own_models = if model { Vec::new() } else { preview_models_own(app, &preview) };
         let same_models = same_composed_own(&own_models, &self.composed_own);
         let same_preview = self.preview.as_ref() == Some(&preview);
@@ -1216,6 +1222,7 @@ impl ModelView {
             composed,
             preview: preview.ok(),
             revision: app.ws.as_ref().map(Workspace::revision),
+            material_stamp: 0,
             wearer: app.wearer(),
             read: model_read(app, source),
             composed_own,
@@ -1600,7 +1607,11 @@ impl ModelView {
 pub(crate) fn info(app: &Moonglow, source: &Source) -> Option<String> {
     let view = app.model_views.get(source)?;
     let model = view.model.as_ref().ok()?;
-    Some(info_line(model, view.composed.as_ref()))
+    let mut line = info_line(model, view.composed.as_ref());
+    if view.material_stamp != 0 {
+        app.previews.model_note(source, &mut line);
+    }
+    Some(line)
 }
 
 fn info_line(model: &GpuModel, composed: Option<&Composed>) -> String {
@@ -1660,7 +1671,8 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         return false;
     }
     view.shown_in = Some(pass);
-    view.refresh(app, &source);
+    let stamp = crate::preview_values::model(app, &source, ui.ctx());
+    view.refresh(app, &source, stamp);
     let model = match &view.model {
         Ok(m) => m.clone(),
         Err(e) => {
@@ -1694,8 +1706,11 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         }
     };
     if shown.info {
-        let line = egui::RichText::new(info_line(&model, view.composed.as_ref())).weak();
-        ui.add(egui::Label::new(line).truncate());
+        let mut line = info_line(&model, view.composed.as_ref());
+        if stamp != 0 {
+            app.previews.model_note(&source, &mut line);
+        }
+        ui.add(egui::Label::new(egui::RichText::new(line).weak()).truncate());
     }
     // One header row over the view (the Creature board's): the animation
     // and how it plays at the left, how the view looks at the right; what

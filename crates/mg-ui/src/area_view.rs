@@ -623,6 +623,7 @@ pub struct AreaView {
     pub layers: crate::layers::Drawn,
     /// Moved on whenever `model` is another or changed.
     pub(crate) model_gen: u64,
+    pub(crate) materials: crate::preview_values::Applied,
     /// How many times the ARE's lists had been rewritten then
     /// ([`mg_edit::Workspace::rewrites`]).
     rewrites: Option<u64>,
@@ -1347,6 +1348,7 @@ impl AreaView {
         self.left_out.clear();
         self.terrain = None;
         self.scene = None;
+        self.materials = Default::default();
         self.ground = None;
         self.outlines.borrow_mut().clear();
         self.walkable = None;
@@ -1580,6 +1582,7 @@ impl AreaView {
             swapped: Default::default(),
             layers: Default::default(),
             model_gen: 0,
+            materials: Default::default(),
             rewrites: None,
             tileset: None,
             terrain: None,
@@ -1818,7 +1821,7 @@ impl AreaView {
 
     /// Whether a point is within the picture last drawn (one behind
     /// something counts as seen); none is before the first.
-    fn in_sight(&self, p: Vec3) -> bool {
+    pub(crate) fn in_sight(&self, p: Vec3) -> bool {
         self.screen_pos(p).is_some_and(|at| self.rect.contains(at))
     }
 
@@ -3657,6 +3660,7 @@ fn preview_variables(app: &mut Moonglow, view: &mut AreaView) {
     view.posed = None;
     if let (Some(scene), Some(vp)) = (&mut view.scene, &app.viewport) {
         scene.update_objects(&vp.gpu, &game, model, &read);
+        view.materials.reread(&read);
     }
     view.drawn = None;
     // (Their models changed with no edit: the overlays kept are made
@@ -3678,6 +3682,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
                 view.tileset = Some(read.tileset);
                 view.ground = Some(read.ground);
                 view.scene = Some(read.scene);
+                view.materials = Default::default();
                 show(app, view, &game, read.model, again, again);
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -3741,6 +3746,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
         // (The ground, the tiles' alone, is kept as it is.)
         if let (Some(s), Some(vp)) = (&mut view.scene, &app.viewport) {
             s.update_objects(&vp.gpu, &game, &model, &at);
+            view.materials.reread(&at);
         }
         show(app, view, &game, model, false, false);
         return;
@@ -3800,6 +3806,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
             // (The ground, the tiles' alone, is kept as it is.)
             if let (Some(s), Some(vp)) = (&mut view.scene, &app.viewport) {
                 s.update_objects(&vp.gpu, &game, &model, &at);
+                view.materials.reread(&at);
             }
             if let Some((_, was_git)) = &mut view.read_from {
                 *was_git = git;
@@ -3890,6 +3897,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
             Some(s) => s.update(&vp.gpu, &game, &model),
             None => view.scene = Some(AreaScene::new(&vp.gpu, &game, &model)),
         }
+        view.materials = Default::default();
         step("scene (models and textures) made");
     } else {
         step("no 3D viewport: no scene");
@@ -4828,6 +4836,7 @@ fn viewport(
     // place of those they replace.
     // The grass: as Area Properties › Grass tries it out, else the area's.
     crate::swaps::follow(app, view);
+    crate::preview_values::area(app, view, ui.ctx());
     if let (Some(scene), Some(model), Some(vp), Some(game)) = (
         view.scene.as_mut(),
         view.swapped.over(&view.model),

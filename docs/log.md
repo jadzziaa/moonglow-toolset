@@ -2,6 +2,11 @@
 
 ## 2026-12-21
 
+* Added [plugin shader values](manual/15-plugins.md#shader-values-in-previews)
+  for the area view and for blueprint and instance previews. A Luau plugin
+  can use an object's fields and 2DA tables to show the shape or color a
+  script would give it in the game. The values stay out of the module.
+
 * Fixed [Shader Parameters](manual/05-blueprints.md#the-editors) in the area
   view and blueprint previews. When you save a **Vector** for a shader
   that expects one number, it now gets the first value instead of zero.

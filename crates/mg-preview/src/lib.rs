@@ -558,10 +558,19 @@ pub fn shader_params(mut p: Preview, object: &Struct) -> Preview {
             })
         })
         .collect();
-    for part in std::iter::once(&mut p.base).chain(p.parts.iter_mut().filter(|p| !p.item)) {
-        part.material_values.extend(values.iter().cloned());
-    }
+    append_material_values(&mut p, &values);
     p
+}
+
+/// Adds values after the preview's existing material parameters. The last
+/// matching value wins. As with [`shader_params`], a creature's values reach
+/// its body but skip its equipment. An item preview takes its own values.
+pub fn append_material_values(preview: &mut Preview, values: &[mg_image::mtr::MaterialValue]) {
+    for part in
+        std::iter::once(&mut preview.base).chain(preview.parts.iter_mut().filter(|p| !p.item))
+    {
+        part.material_values.extend_from_slice(values);
+    }
 }
 
 /// PLT layers.

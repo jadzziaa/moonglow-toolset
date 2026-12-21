@@ -3,7 +3,20 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong, and how to allow one external program. Covers the permissions for scripts and external programs.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:50:44Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T12:05:52Z }
+sources:
+  - id: providers
+    resource: crates/mg-ui/src/preview_values/mod.rs
+    title: The active provider for each plugin ID
+  - id: previews
+    resource: crates/mg-ui/src/plugins.rs
+    title: The Plugins tab and PreviewStatus
+  - id: preferences
+    resource: crates/mg-ui/src/settings.rs
+    title: Settings::disabled_plugin_previews
+  - id: materials
+    resource: docs/manual/05-blueprints.md
+    title: Shader Parameters and Tint
 ---
 
 # Plugins
@@ -23,7 +36,7 @@ a plugin can be an **external program** instead. A program has no
 sandbox. It runs with your rights, so Moonglow asks about each one by
 itself ([External programs](#external-programs)).
 
-**Plugins are experimental.** The plugin API (version 0.17) may change in a
+**Plugins are experimental.** The plugin API (version 0.18) may change in a
 later release, as the people who write plugins try it.
 
 - A plugin written for an older version of the API runs. Each version
@@ -631,6 +644,44 @@ left out: a layer has at most 250 entries**). A hidden layer still counts.
 A dense layer can still slow the view. If turning the view is slow,
 hide a layer to see how much time it costs. Try showing fewer
 copies of the model or using a simpler one.
+
+## Shader values in previews
+
+A script plugin can supply shader values for the area view and for
+blueprint and instance previews. These values apply to creatures,
+doors, items, and nonstatic placeables. For example, a plugin can calculate a
+creature's shape from its variables and a 2DA table. Moonglow reads the
+table in the module's usual load order. It does not run the module's
+scripts.
+
+### Compare a preview with and without a plugin's values
+
+1. Turn on [Shaders](04-areas.md#the-header).
+2. Open **Plugins › Manage Plugins**.
+3. Under the plugin's name, clear **Preview shader values**.
+4. To see its values again, check **Preview shader values**.
+
+Only the active copy of a plugin that supplies these values has this box.
+If you allow a project's copy, look under **This Project's Plugins**.
+Otherwise, if you installed multiple copies with the same ID, Moonglow
+uses the first one in folder name order. Moonglow keeps your choice for
+that plugin ID across projects. The plugin stays on. Its settings and
+permissions stay the same.
+
+The tab shows how many previews use each plugin's values. **Previews
+off** means you cleared the box. **Shaders off** means the view cannot
+use the values. A fallback shader also ignores them.
+
+- **Pending** previews wait for the plugin's values.
+- **Deferred** previews wait for space to become available.
+- If a preview fails, read the error under the plugin's name. Choose
+  **Retry** to try its failed previews again.
+
+Moonglow applies the values after the stored shader parameters and any
+placeable tint. It applies them in ascending order by plugin ID. The last
+value for the same material and parameter wins. These values affect
+only the preview. Moonglow never saves or exports them. They make no
+change to the module, Undo, or the game.
 
 ## Checks
 

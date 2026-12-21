@@ -9,12 +9,12 @@ pub use mg_module::project_plugins::SettingValue;
 use mg_rules::ObjectKind;
 
 /// The plugin API this Moonglow serves (a manifest's `api`).
-pub const API: &str = "0.17";
+pub const API: &str = "0.18";
 /// The APIs a plugin may be written for: each later one has all of the
 /// ones before.
-pub const APIS: [&str; 17] = [
+pub const APIS: [&str; 18] = [
     "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13",
-    "0.14", "0.15", "0.16", "0.17",
+    "0.14", "0.15", "0.16", "0.17", "0.18",
 ];
 
 /// What runs a plugin's code (`[plugin]`'s `runtime`).
@@ -67,6 +67,15 @@ pub struct Manifest {
     pub panels: Vec<PanelDecl>,
     /// What it adds to an area's view (API 0.12).
     pub layers: Vec<LayerDecl>,
+    /// A read-only material value provider (API 0.18).
+    pub preview: Option<PreviewDecl>,
+}
+
+/// One plugin can supply preview values for several kinds of objects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewDecl {
+    pub id: String,
+    pub kinds: Vec<ObjectKind>,
 }
 
 /// An exporter a plugin adds to File › Export (API 0.6): it writes a file
@@ -166,7 +175,7 @@ impl Manifest {
     }
 
     /// The ids of what it declares of a kind (`command`, `check`, `event`,
-    /// `exporter`, `importer`, `wizard`, `panel`, `layer`), in its order.
+    /// `exporter`, `importer`, `wizard`, `panel`, `layer`, `preview`), in its order.
     pub fn ids(&self, kind: &str) -> Vec<&str> {
         match kind {
             "command" => self.commands.iter().map(|c| c.id.as_str()).collect(),
@@ -177,6 +186,7 @@ impl Manifest {
             "wizard" => self.wizards.iter().map(|c| c.id.as_str()).collect(),
             "panel" => self.panels.iter().map(|c| c.id.as_str()).collect(),
             "layer" => self.layers.iter().map(|c| c.id.as_str()).collect(),
+            "preview" => self.preview.iter().map(|p| p.id.as_str()).collect(),
             _ => Vec::new(),
         }
     }
@@ -185,7 +195,7 @@ impl Manifest {
 /// The kinds of thing a plugin's code registers: each kind's name, the
 /// function of `mg` that registers one (`mg.command`), and where they are
 /// kept.
-pub(crate) const KINDS: [(&str, &str, &str); 8] = [
+pub(crate) const KINDS: [(&str, &str, &str); 9] = [
     ("command", "command", "mg.commands"),
     ("check", "check", "mg.checks"),
     ("event", "on", "mg.events"),
@@ -194,6 +204,7 @@ pub(crate) const KINDS: [(&str, &str, &str); 8] = [
     ("wizard", "wizard", "mg.wizards"),
     ("panel", "panel", "mg.panels"),
     ("layer", "layer", "mg.layers"),
+    ("preview", "preview", "mg.previews"),
 ];
 
 /// A list in a manifest's value (`"csv, txt"`), each part trimmed.
@@ -1283,18 +1294,42 @@ fn check_interpreter(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn once<'a>(s: &'a Section, key: &str) -> Result<Option<&'a str>, String> {
+    let mut given = s.pairs.iter().filter(|(k, _)| k == key);
+    let first = given.next().map(|(_, v)| v.trim());
+    match given.next() {
+        None => Ok(first),
+        Some(_) => Err(format!("line {}: [{}] has {key} twice", s.line, s.name)),
+    }
+}
+
+fn preview(s: &Section) -> Result<PreviewDecl, String> {
+    use ObjectKind::{Creature, Door, Item, Placeable};
+    let get = keys(s, &["id", "kinds"])?;
+    once(s, "id")?;
+    once(s, "kinds")?;
+    let id = id_of(s, get("id"))?;
+    let mut kinds = Vec::new();
+    for name in required(s, "kinds", get("kinds"))?.split(',').map(str::trim) {
+        let Some(kind) = [Creature, Door, Item, Placeable].into_iter().find(|k| k.name() == name)
+        else {
+            return Err(format!(
+                "line {}: [preview] needs creature, door, item or placeable, got {name:?}",
+                s.line
+            ));
+        };
+        if kinds.contains(&kind) {
+            return Err(format!("line {}: [preview] names {name} twice", s.line));
+        }
+        kinds.push(kind);
+    }
+    Ok(PreviewDecl { id, kinds })
+}
+
 /// A `[plugin]`'s `runtime`, `program` and `interpreter` (API 0.17), read:
 /// what runs the plugin, and for an external one its program (the
 /// manifest's `entry`). A key given but empty is a fault, not left out.
 fn runtime_of(s: &Section, api: &str) -> Result<(Runtime, Option<String>), String> {
-    fn once<'a>(s: &'a Section, key: &str) -> Result<Option<&'a str>, String> {
-        let mut given = s.pairs.iter().filter(|(k, _)| k == key);
-        let first = given.next().map(|(_, v)| v.trim());
-        match given.next() {
-            None => Ok(first),
-            Some(_) => Err(format!("line {}: [plugin] has {key} twice", s.line)),
-        }
-    }
     let (runtime, program, interpreter) =
         (once(s, "runtime")?, once(s, "program")?, once(s, "interpreter")?);
     let Some(key) = [("runtime", runtime), ("program", program), ("interpreter", interpreter)]
@@ -1360,6 +1395,7 @@ impl Manifest {
         let mut of_0_6 = Manifest::default();
         let mut since_0_6: Option<(usize, String)> = None;
         let mut layers = Vec::<LayerDecl>::new();
+        let mut provider = None;
         for s in &all {
             match s.name.as_str() {
                 "plugin" => {
@@ -1428,6 +1464,7 @@ impl Manifest {
                         wizards: Vec::new(),
                         panels: Vec::new(),
                         layers: Vec::new(),
+                        preview: None,
                     });
                 }
                 "command" => {
@@ -1525,10 +1562,16 @@ impl Manifest {
                     kind_0_6(s, &mut of_0_6)?;
                 }
                 "layer" => layers.push(layer(s, &layers)?),
+                "preview" => {
+                    if provider.is_some() {
+                        return Err(format!("line {}: a second [preview] section", s.line));
+                    }
+                    provider = Some(preview(s)?);
+                }
                 other => {
                     return Err(format!(
                         "line {}: no section [{other}] (there are [plugin], [command], [check], \
-                         [event], [setting], [exporter], [importer], [wizard], [panel] and [layer])",
+                         [event], [setting], [exporter], [importer], [wizard], [panel], [layer] and [preview])",
                         s.line
                     ));
                 }
@@ -1542,7 +1585,8 @@ impl Manifest {
             let first = since_0_6
                 .as_ref()
                 .map(|(line, name)| format!("line {line}: [{name}]"))
-                .or_else(|| layers.first().map(|l| format!("the layer {:?}: [layer]", l.id)));
+                .or_else(|| layers.first().map(|l| format!("the layer {:?}: [layer]", l.id)))
+                .or_else(|| provider.as_ref().map(|_| "[preview]".to_string()));
             if let Some(what) = first {
                 return Err(format!(
                     "{what} is not for a plugin with runtime = \"external\" (a program has \
@@ -1645,6 +1689,13 @@ impl Manifest {
                 l.id, plugin.api
             ));
         }
+        if provider.is_some() && api_before(&plugin.api, "0.18") {
+            return Err(format!(
+                "[preview] is plugin API 0.18, the manifest says api = {:?}",
+                plugin.api
+            ));
+        }
+        plugin.preview = provider;
         plugin.layers = layers;
         plugin.commands = commands;
         plugin.checks = checks;
@@ -2003,6 +2054,38 @@ pick = "folder"
         }
     }
 
+    #[test]
+    fn one_preview_per_luau_plugin_since_0_18() {
+        use ObjectKind::{Creature, Door, Item, Placeable};
+        assert_eq!(API, "0.18");
+        let base = with_keys("").replace("0.17", "0.18");
+        let section = "\n[preview]\nid = \"shape\"\nkinds = \"creature, door,item, placeable\"\n";
+        let m = Manifest::parse(&format!("{section}{base}")).unwrap();
+        assert_eq!(m.ids("preview"), ["shape"]);
+        assert_eq!(m.preview.unwrap().kinds, [Creature, Door, Item, Placeable]);
+        assert!(Manifest::parse(SAMPLE).unwrap().preview.is_none());
+        for bad in [
+            format!("{base}{section}{section}"),
+            format!("{base}{section}id = \"other\""),
+            format!("{base}{section}kinds = \"door\""),
+            format!("{base}{section}refresh = \"edits\""),
+            format!("{base}\n[preview]\nid = \"shape\""),
+            format!("{base}\n[preview]\nkinds = \"creature\""),
+            format!("{base}{section}").replace("shape", "Shape"),
+        ] {
+            assert!(Manifest::parse(&bad).is_err(), "{bad}");
+        }
+        for bad in ["", "door, door", "item,", "store", "placed item", "area", "Creature"] {
+            let text = format!("{base}{section}").replace("creature, door,item, placeable", bad);
+            assert!(Manifest::parse(&text).is_err(), "{bad}");
+        }
+        let old = format!("{}{section}", with_keys(""));
+        assert!(Manifest::parse(&old).unwrap_err().contains("0.18"));
+        let program =
+            with_keys("runtime = \"external\"\nprogram = \"tool\"").replace("0.17", "0.18");
+        assert!(Manifest::parse(&format!("{program}{section}")).unwrap_err().contains("external"));
+    }
+
     /// A plugin of API 0.17 with these keys in its `[plugin]` section.
     fn with_keys(keys: &str) -> String {
         SAMPLE.replace("api = \"0.1\"", &format!("api = \"0.17\"\n{keys}"))
@@ -2013,7 +2096,7 @@ pick = "folder"
     /// program, and a plugin without `runtime`, or with "luau", is as before.
     #[test]
     fn a_plugin_runs_a_program_of_its_own() {
-        assert_eq!(API, "0.17");
+        assert!(APIS.contains(&"0.17"));
         assert_eq!(APIS.last(), Some(&API));
         let luau = Manifest::parse(SAMPLE).unwrap();
         assert_eq!((luau.runtime.clone(), luau.is_external()), (Runtime::Luau, false));

@@ -847,7 +847,14 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
                         })).collect::<Vec<_>>(),
                         "project": project,
                     }));
-                    // (A script's JSON is as it was: only a program has these keys.)
+                    if let (Some(preview), Some(serde_json::Value::Object(o))) =
+                        (&m.preview, all.last_mut())
+                    {
+                        let kinds: Vec<_> = preview.kinds.iter().map(|k| k.name()).collect();
+                        out.line(format!("\tpreview\t{}\tfor {}", preview.id, kinds.join(", ")));
+                        o.insert("preview".into(), json!({ "id": preview.id, "kinds": kinds }));
+                    }
+                    // Only a program has these keys.
                     if let (Some(program), Some(serde_json::Value::Object(o))) =
                         (program, all.last_mut())
                     {

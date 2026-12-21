@@ -3,12 +3,12 @@ type: Guide
 title: 'Plugins: for authors'
 description: Starting point for plugin authors - the example plugins, the editor type file, the API changes, where the manual covers plugins, and the mg plugin commands for checking, testing, running and packing one. Includes the Python example and its one-run approval.
 tags: [plugins, authors, examples]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T13:24:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:30:39Z }
 ---
 
 # Plugins: for authors
 
-Plugins are experimental. Moonglow supports API 0.17 and earlier versions.
+Plugins are experimental. Moonglow supports API 0.18 and earlier versions.
 A later release may change the API ([`CHANGES.md`](CHANGES.md) lists each change).
 
 What a plugin author needs besides the manual:
@@ -78,6 +78,10 @@ What a plugin author needs besides the manual:
     folder the user chooses (a tileset's files, as NWN Mapper exports
     them) goes into a hak, and an area is made with one of the
     tileset's groups placed.
+  - [`shape-preview`](examples/shape-preview) uses API 0.18 to preview a
+    creature's material values from an integer variable and a 2DA. The
+    [setup and sample table](../manual/16-writing-plugins.md#material-previews)
+    let you try it with your own material and shader.
   - [`program-tags`](examples/program-tags) uses API 0.17 to run the
     `tag-conventions` check and command in Python 3. It offers a fix
     for each finding and exchanges JSON with Moonglow over standard

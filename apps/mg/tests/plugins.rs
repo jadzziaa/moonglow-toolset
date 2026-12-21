@@ -2074,3 +2074,19 @@ end)"#,
     assert!(text.contains("refused: tavern.are: Keep the old tag"), "{text}");
     assert_eq!(std::fs::read(dir.join("tavern.are")).unwrap(), original);
 }
+
+#[test]
+fn list_describes_a_preview_without_running_it() {
+    let dir = mg_testkit::scratch_dir("mg-preview-list");
+    let plugin =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plugins/examples/shape-preview");
+    std::fs::copy(plugin.join("plugin.cfg"), dir.join("plugin.cfg")).unwrap();
+    std::fs::write(dir.join("main.luau"), "error('must never load')").unwrap();
+    let args = ["plugin", "list", dir.to_str().unwrap()];
+    let (ok, listed) = mg(&args);
+    assert!(ok, "{listed}");
+    assert_eq!(listed["plugins"][0]["preview"], json!({"id":"shape","kinds":["creature"]}));
+    let output = crate::mg_alone().args(args).output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("\tpreview\tshape\tfor creature"));
+}
