@@ -4675,6 +4675,143 @@ void main ()
     assert_eq!(img.pixel(32, 13), [0, 255, 0, 255], "scriptableVec1");
 }
 
+/// Two instances share a model and a third shows the material's original
+/// values. A named row can add a parameter. A later, unqualified row can
+/// only change a parameter declared in the original MTR.
+#[test]
+fn material_edits_stay_with_their_instance_and_can_be_withdrawn() {
+    use mg_image::mtr::{MaterialValue, Mtr, Param};
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.opaque("white", [255; 3]);
+    let fs = r#"
+#define SHADER_TYPE 2
+uniform vec4 hue;
+uniform float level;
+uniform int channel = 1;
+void main() {
+    gl_FragColor = vec4(hue.r * hue.a, level, float(channel) / 255.0, 1.0);
+}
+"#;
+    assets.shaders.insert("fsedit".into(), fs.into());
+    let mtr = Mtr::parse(
+        b"customshaderVS vslit\ncustomshaderFS fsedit\ntexture0 white\n\
+          parameter float hue 1 0 0 1\nparameter float level 0\n",
+    );
+    assets.materials.insert("panel".into(), mtr);
+    let (_, camera) = clip_space_scene(&gpu);
+    let model = standing_quad_with_material(&gpu, "white", Some("panel"), Vec3::Z, 0.9);
+    let mut scene = Scene { instances: vec![model; 3], ..Default::default() };
+    scene.instances[0].transform.w_axis.x = -2.5;
+    scene.instances[2].transform.w_axis.x = 2.5;
+    let row = |material: Option<&str>, name: &str, value| MaterialValue {
+        material: material.map(str::to_owned),
+        name: name.into(),
+        value,
+    };
+    let named = Some("PaNeL");
+    let edit = |channel| -> Arc<[MaterialValue]> {
+        vec![
+            row(named, "HUE", Param::Float(vec![1.0; 4])),
+            row(None, "Hue", Param::Float(vec![1.0, 0.0, 0.0, 0.0])),
+            row(None, "level", Param::Float(vec![0.0; 4])),
+            row(named, "LeVeL", Param::Float(vec![1.0, 0.0, 0.0, 0.0])),
+            row(named, "Channel", Param::Int(channel)),
+            row(None, "channel", Param::Int(0)),
+            row(Some("other"), "channel", Param::Int(0)),
+        ]
+        .into()
+    };
+    let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    renderer.game_shaders = true;
+    let draw = |r: &mut Renderer, scene: &Scene, name: &str| {
+        let img = r.render_image(&gpu, &assets, scene, &camera, 192, 192);
+        if !name.is_empty() {
+            save(&img, &mg_testkit::output_dir("render").join(format!("values-{name}.png")));
+        }
+        [39, 96, 153].map(|x| img.pixel(x, 96))
+    };
+    let original = [255, 0, 1, 255];
+    assert_eq!(draw(&mut renderer, &scene, "ordinary"), [original; 3]);
+    scene.instances[2].material_values = Some(edit(255));
+    let mut old = Vec::new();
+    for i in 0..96 {
+        let changed = edit(i);
+        old.push(Arc::downgrade(&changed));
+        scene.instances[1].material_values = Some(changed);
+        let pixels = draw(&mut renderer, &scene, if i == 0 { "edited" } else { "" });
+        assert_eq!(pixels, [original, [0, 255, i as u8, 255], [0, 255, 255, 255]]);
+        assert_eq!(renderer.drawn.game, 3);
+    }
+    assert!(renderer.game_shader_failures().is_empty());
+    scene.instances[1].material_values = None;
+    scene.instances[2].material_values = None;
+    assert_eq!(draw(&mut renderer, &scene, "withdrawn"), [original; 3]);
+    let held = old.iter().filter(|v| v.strong_count() != 0).count();
+    assert!(held < old.len() / 2, "{held} edits still kept");
+    // Once the recent edits age out, even the last one is released.
+    for _ in 0..32 {
+        assert_eq!(draw(&mut renderer, &scene, ""), [original; 3]);
+    }
+    assert!(old.iter().all(|v| v.strong_count() == 0));
+
+    // With Shaders off or a missing program, the overrides have no effect.
+    renderer.game_shaders = false;
+    let off = draw(&mut renderer, &scene, "off");
+    scene.instances[1].material_values = Some(edit(128));
+    assert_eq!(draw(&mut renderer, &scene, "off-edited"), off);
+    assert_eq!(renderer.drawn.game, 0);
+    assets.shaders.remove("fsedit");
+    let mut fallback = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    fallback.game_shaders = true;
+    let img = fallback.render_image(&gpu, &assets, &scene, &camera, 192, 192);
+    save(&img, &mg_testkit::output_dir("render").join("values-fallback.png"));
+    assert_eq!([39, 96, 153].map(|x| img.pixel(x, 96)), off);
+    assert_eq!(fallback.drawn.game, 0);
+    assert!(!fallback.game_shader_failures().is_empty());
+}
+
+/// Empty parameter slices have the same address. The two named materials
+/// share their program and texture, but only one takes the named value.
+#[test]
+fn named_overrides_distinguish_materials_without_parameters() {
+    use mg_image::mtr::{MaterialValue, Mtr, Param};
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.opaque("white", [255; 3]);
+    let fs = r#"
+#define SHADER_TYPE 2
+uniform vec4 dye = vec4(0.0, 0.0, 1.0, 1.0);
+void main() { gl_FragColor = dye; }
+"#;
+    assets.shaders.insert("fsdye".into(), fs.into());
+    for name in ["wool", "linen"] {
+        let mtr = Mtr::parse(b"customshaderVS vslit\ncustomshaderFS fsdye\ntexture0 white\n");
+        assets.materials.insert(name.into(), mtr);
+    }
+    let (_, camera) = clip_space_scene(&gpu);
+    let values: Arc<[_]> = Arc::from([MaterialValue {
+        material: Some("WOOL".into()),
+        name: "dye".into(),
+        value: Param::Float(vec![1.0, 0.0, 0.0, 1.0]),
+    }]);
+    let mut scene = Scene::default();
+    for (x, bitmap, material) in
+        [(-2.5, "white", Some("linen")), (0.0, "white", Some("wool")), (2.5, "wool", None)]
+    {
+        let mut panel =
+            standing_quad_with_material(&gpu, bitmap, material, Vec3::new(x, 0.0, 1.0), 0.9);
+        panel.material_values = Some(values.clone());
+        scene.instances.push(panel);
+    }
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = true;
+    let img = r.render_image(&gpu, &assets, &scene, &camera, 64, 64);
+    assert_eq!(r.drawn.game, 3);
+    let red = [255, 0, 0, 255];
+    assert_eq!([13, 32, 51].map(|x| img.pixel(x, 32)), [[0, 0, 255, 255], red, red]);
+}
+
 /// Two programs have identical text and sample the same texture. A
 /// sibling MTR sets the uniform on just one pair. Only this pair loses
 /// its blue initializer where no color was set, even in the next frame.
