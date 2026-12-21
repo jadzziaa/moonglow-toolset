@@ -24,6 +24,7 @@ mod kinds;
 mod layer;
 mod manifest;
 mod package;
+mod preview;
 pub mod project;
 mod runtime;
 pub mod settings;
@@ -38,8 +39,8 @@ use std::sync::Arc;
 
 pub use manifest::{
     API, APIS, CheckDecl, CommandDecl, EventDecl, EventKind, ExporterDecl, ImporterDecl, LayerDecl,
-    Manifest, PanelDecl, PanelPlace, RESOURCE_TARGETS, Runtime, Scope, SettingDecl, SettingKind,
-    SettingValue, Target, WizardDecl, is_color, path_title,
+    Manifest, PanelDecl, PanelPlace, PreviewDecl, RESOURCE_TARGETS, Runtime, Scope, SettingDecl,
+    SettingKind, SettingValue, Target, WizardDecl, is_color, path_title,
 };
 use mg_core::{ResRef, ResType};
 pub use mg_edit::fix::{Fix, Found};
@@ -53,6 +54,7 @@ pub use package::{
     Existing, MARKER, MAX_ALL, MAX_ARCHIVE, MAX_BYTES, MAX_FILES, MAX_PLUGINS, Package,
     from_archive, pack, remove,
 };
+pub use preview::{PREVIEW_BUDGET, PREVIEW_LIMIT, PreviewInput, PreviewTable, preview_field_bytes};
 pub use runtime::EVENT_NAMES;
 pub use settings::{SettingWrite, Settings};
 pub use testing::{GAME_FOLDER, GameFor, TestResult, run_tests, test_faults, test_files};
