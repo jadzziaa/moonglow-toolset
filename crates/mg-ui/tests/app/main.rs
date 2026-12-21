@@ -103,6 +103,7 @@ mod player_light;
 mod plugin_kinds;
 mod plugin_layers;
 mod plugin_pages;
+mod plugin_previews;
 #[cfg(unix)]
 mod plugin_programs;
 mod plugins;

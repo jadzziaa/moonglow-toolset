@@ -104,9 +104,15 @@ impl Work {
                     table(&game, &tables, name)
                 }),
             };
-            // Bound error text before it can accumulate in the reply queue.
-            mg_plugin::run_preview(&provider.plugin, input, host)
-                .map_err(|e| e.to_string().chars().take(512).collect())
+            // The editor supplies the target (including the placement).
+            // Bound the detail before it can collect in the reply queue.
+            mg_plugin::run_preview(&provider.plugin, input, host).map_err(|e| {
+                let detail = match e {
+                    mg_plugin::PluginError::Script { message, .. } => message,
+                    other => other.to_string(),
+                };
+                detail.chars().take(512).collect()
+            })
         };
         let reads = reads.borrow_mut().drain().collect();
         Reply { key, revision, size, stop, reads, result }

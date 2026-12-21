@@ -107,19 +107,22 @@ fn providers_read_the_object_once_and_only_edits_of_that_object_run_them_again()
     provider(&mut app, "test.shape", CHOICE);
     let town = key("town", ResType::GIT);
     let sources = [actor(0), actor(1), actor(0), blueprint()];
-    let original = app.ws.as_ref().unwrap().module.get(&town).unwrap().to_vec();
+    let ws = app.ws.as_ref().unwrap();
+    let revision = ws.revision();
+    let original = ws.module.get(&town).unwrap().to_vec();
     settle(&mut app, &sources);
     assert_eq!(values(&app, &actor(0)), [Param::Int(3)]);
     assert_eq!(values(&app, &actor(1)), [Param::Int(7)]);
     assert_eq!(values(&app, &blueprint()), [Param::Int(3)]);
     let usage = app.preview_value_usage();
     assert_eq!(usage.0, 3, "two views share the first actor");
+    let ctx = egui::Context::default();
     for _ in 0..100 {
-        frame(&mut app, &egui::Context::default(), &sources);
+        frame(&mut app, &ctx, &sources);
     }
     assert_eq!(app.preview_value_usage(), usage);
     let ws = app.ws.as_ref().unwrap();
-    assert_eq!((ws.revision(), ws.undo_depth(), ws.redo_depth()), (0, 0, 0));
+    assert_eq!((ws.revision(), ws.undo_depth(), ws.redo_depth()), (revision, 0, 0));
     assert_eq!(ws.module.get(&town).unwrap(), original);
 
     apply(
@@ -342,4 +345,72 @@ fn admission_is_bounded_and_a_deferred_target_can_move_into_view() {
     assert_eq!(cache.wanted.len(), 1);
     assert_eq!(cache.wanted[0].target, actor(4199));
     assert_eq!(cache.bytes(), bytes);
+}
+
+#[test]
+fn a_table_that_arrives_in_flight_is_read_again_in_the_active_order() {
+    use mg_resman::{LayerClass, MemContainer, priority};
+
+    let mut app = window("preview-table-order");
+    provider(
+        &mut app,
+        "test.table",
+        r#"
+        local t = ctx.game:table("rows")
+        return {{all=true, name="span", int=tonumber(t:get(0,"Width"))}}"#,
+    );
+    let k = key("rows", ResType::TWODA);
+    let sources = [blueprint()];
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx, &sources);
+    // Replies are taken only at the next frame. The pending job used
+    // the old module's table snapshot, even if it has already finished.
+    let data = |n| format!("2DA V2.0\n\nWidth\n0 {n}\n").into_bytes();
+    apply(&mut app, Edit::SetResource { key: k, data: Some(data(6)) });
+    settle(&mut app, &sources);
+    assert_eq!(app.previews.runs, 2);
+    assert_eq!(values(&app, &blueprint()), [Param::Int(6)]);
+    assert_eq!(app.plugins.preview_status["test.table"].failed, 0);
+    for (priority, name, class, n, expected) in [
+        (priority::OVERRIDE, "override", LayerClass::Directory, 3, 6),
+        (priority::HAK, "test.hak", LayerClass::Erf, 9, 9),
+    ] {
+        let mut layer = MemContainer::new();
+        layer.insert(k, data(n));
+        let game = Arc::get_mut(app.game.as_mut().unwrap()).unwrap();
+        game.resman.add(priority, name, class, layer);
+        app.load_order_changed();
+        settle(&mut app, &sources);
+        assert_eq!(values(&app, &blueprint()), [Param::Int(expected)]);
+    }
+}
+
+#[test]
+fn completion_order_does_not_determine_material_precedence() {
+    let mut app = window("preview-order");
+    provider(&mut app, "test.second", CHOICE);
+    provider(&mut app, "test.first", CHOICE);
+    let sources = [actor(0)];
+    frame(&mut app, &egui::Context::default(), &sources);
+    // Deliver both current tickets in reverse order. The real completions
+    // can no longer change either result.
+    for (name, value) in [("test.second", 20), ("test.first", 10)] {
+        let key = JobKey { target: Target::model(&sources[0]).unwrap(), plugin: name.into() };
+        let Some(State::Running(ticket)) = app.previews.cache.state(&key) else { panic!() };
+        let reply = Reply {
+            key,
+            stop: ticket.0.clone(),
+            revision: app.ws.as_ref().unwrap().revision(),
+            size: 0,
+            reads: vec![],
+            result: Ok(vec![MaterialValue {
+                material: None,
+                name: "span".into(),
+                value: Param::Int(value),
+            }]),
+        };
+        app.previews.accept(reply, app.ws.as_ref());
+    }
+    settle(&mut app, &sources);
+    assert_eq!(values(&app, &actor(0)), [Param::Int(10), Param::Int(20)]);
 }

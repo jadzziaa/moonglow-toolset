@@ -118,7 +118,8 @@ pub(crate) fn area(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context)
             || edited
             || selection_changed
             || !previews.views.areas.contains(&view.area)
-            || previews.cache.full() && applied.camera != Some(camera)
+            || (previews.cache.full() || !previews.cache.wanted.is_empty())
+                && applied.camera != Some(camera)
         {
             previews.revisit(ctx);
         }
@@ -140,10 +141,12 @@ pub(crate) fn area(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context)
             return None;
         }
         let row = previews.cache.rows.get(&Target::Object(view.area, o.kind, o.index))?;
-        if selection_changed && row.selected != view.selection.contains(&(o.kind, o.index)) {
+        if row.stamp == 0
+            || selection_changed && row.selected != view.selection.contains(&(o.kind, o.index))
+        {
             return None;
         }
-        (row.stamp != 0).then_some(row)
+        Some(row)
     };
     let mut changed = Vec::new();
     for i in 0..model.objects.len() {

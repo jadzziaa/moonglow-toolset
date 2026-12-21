@@ -251,7 +251,7 @@ impl Previews {
                 {
                     app.log.error(error.clone());
                 }
-                if status.failed == 0 {
+                if status.failed == 0 && status.pending == 0 {
                     self.logged.remove(id.as_str());
                 }
             }
@@ -306,10 +306,7 @@ impl Previews {
 
     fn finish(&mut self, key: &JobKey, mut output: Output) {
         if let Err(e) = &mut output.result {
-            // A script can raise an arbitrarily long error. Keep a short
-            // diagnosis for this target, and log once per failing provider.
-            let detail: String = e.chars().take(512).collect();
-            *e = format!("{} preview for {}. {detail}", key.plugin, key.target.label());
+            *e = format!("{} preview for {}. {e}", key.plugin, key.target.label());
         }
         self.cache.complete(key, output);
     }
