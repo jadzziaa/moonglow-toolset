@@ -3,7 +3,10 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T03:51:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:41:51Z }
+sources:
+  - { id: preview-values, resource: crates/mg-ui/src/preview_values/mod.rs }
+  - { id: request-76, resource: "https://github.com/jadzziaa/moonglow-toolset/issues/76" }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -2262,11 +2265,11 @@ is not taken for a new gap.
   Dock's panel, M4's U5: there is no OK, Cancel or close to ask about.)
   (S) (from Jasperre's tile feedback, October 2026) (Settled in the
   triage of 2026-10-28; restated by M4's U5 review, 2026-11-15.)
-- **Uniforms a script sets:** a custom shader's uniform that a module's
-  scripts set in the game (`SetMaterialShaderUniformInt`,
-  `SetMaterialShaderUniformVec4` on an object that isn't static) shows
-  the MTR's value in the area view, which runs no scripts. (S) (Heed's
-  report, October 2026) (Settled in the triage of 2026-10-28.)
+- **Uniforms a script sets:** the editor runs no module scripts. A
+  [plugin](manual/15-plugins.md#shader-values-in-previews) can reproduce
+  a script's calculation for the picture (issue #76). Without one, the
+  view uses the object's saved shader parameters and the MTR's defaults.
+  (S) (Heed's report, October 2026) (Settled in the triage of 2026-10-28.)
 - **Which tiles are a group's is worked out, not recorded:** the area's
   file doesn't say what a group placed, so a tile is a group's when the
   tileset lists it in a group (`TileIndex::is_grouped`), and the group is

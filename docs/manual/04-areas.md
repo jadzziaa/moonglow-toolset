@@ -3,10 +3,12 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-18T06:49:33Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:41:51Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - { id: material-previews, resource: crates/mg-ui/src/preview_values/views.rs }
+  - { id: shader-tip, resource: crates/mg-ui/src/area_view/header.rs }
   - id: waypoint-route
     resource: crates/mg-ui/tests/app/waypoint_routes.rs
     title: Selected creature and numbered waypoints in the area view
@@ -553,9 +555,11 @@ Open **Scene** for the following settings.
     - tangents, only where the model has them or has a render hint (the
       model's or the MTR's). Without them, a normal map draws black, as
       in the game.
-  - In the game, a script can set a uniform with
-    `SetMaterialShaderUniformInt` and the like. Here, that uniform keeps
-    the MTR's value.
+  - Moonglow reads each object's [Shader Parameters](05-blueprints.md#the-editors)
+    over the MTR's defaults. The view runs no module scripts. If a script
+    sets a value in the game, a [plugin](15-plugins.md#shader-values-in-previews)
+    can calculate it for the view. Select an object and point to **Shaders**
+    to see which plugins supplied values, in the order Moonglow applied them.
   - What moves by itself moves while the view is open. The wind is the
     area's (Area Properties › Wind Power). The indoor and outdoor flags
     are the area's own.

@@ -3,7 +3,12 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API does not have yet, including the external program protocol. Includes JSON-RPC calls, values and limits for external programs.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:30:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:44:59Z }
+sources:
+  - { id: preview-api, resource: crates/mg-plugin/src/preview.rs }
+  - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
+  - { id: preview-cache, resource: crates/mg-ui/src/preview_values/cache.rs }
+  - { id: preview-example, resource: docs/plugins/examples/shape-preview/main.luau }
 ---
 
 # Plugin API reference
@@ -515,6 +520,22 @@ covers Luau and estimates for source, the field snapshot, settings, table
 bytes and parsed cells, and the returned values. Each lookup counts again,
 up to 64 per call including misses. A snapshot can have up to 64 levels of
 child structs. A failed or canceled call contributes no values.
+
+### When the handler runs
+
+Views of the same object share the result. Editing its fields, changing
+its selection, or editing a 2DA the handler read refreshes the preview.
+This includes Undo and Redo. Changing plugin settings, reloading plugins
+or changing the resource order can also refresh it. Redrawing an unchanged
+object does not run the handler again.
+
+Moonglow runs one preview job at a time outside the drawing thread. It
+queues up to 256 jobs and keeps up to 4,096 results across plugins and
+objects, with a 32 MiB cache budget. Model views, selected objects and
+objects in sight get priority. While a result is pending, deferred or
+unavailable, the view uses the object's usual appearance with any other
+current results. See [Shader values in previews](15-plugins.md#shader-values-in-previews)
+to check the status or retry a failure.
 
 ## `ctx.selection`, `ctx.open`
 

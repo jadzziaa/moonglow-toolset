@@ -3,10 +3,12 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T10:24:09Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:41:51Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - { id: material-previews, resource: crates/mg-ui/src/preview_values/views.rs }
+  - { id: model-view, resource: crates/mg-ui/src/model_view.rs }
   - { id: creature, resource: crates/mg-ui/src/blueprint/creature.rs }
   - { id: parts, resource: crates/mg-ui/src/blueprint/part_gallery.rs }
   - { id: delete, resource: crates/mg-ui/src/palette_delete.rs }
@@ -1458,7 +1460,10 @@ Shared parts:
       the number in the first box. Moonglow uses all four boxes for a
       `vec4`.
     - With [Shaders](04-areas.md#the-header) on, the area view and the
-      blueprint's view draw them.
+      blueprint's view draw them. A [plugin](15-plugins.md#shader-values-in-previews)
+      can override them in the picture. The model information lists the
+      plugins that supplied values. The boxes here always show the object's
+      own values.
   - **Tint**: at the top of a placeable's page, where its model has a
     material that takes a tint. This is The Domains of Dread's
     colorways: the color that its scripts give to a placeable's fabric
