@@ -71,15 +71,16 @@ fn lines_value(g: &Gff) -> Value {
 }
 
 fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> Prefer) -> Merged {
+    use std::borrow::Cow;
     let (lb, lo, lt) = (lines(base), lines(ours), lines(theirs));
     let mut first = None;
     let mut aligned_base = None;
     let (mut o, mut t) = if lo != lb && lt != lb && lo != lt {
         if let Some(numbered) = align::in_place(base, ours, theirs) {
-            (ours.clone(), numbered)
+            (Cow::Borrowed(ours), Cow::Owned(numbered))
         } else if let Some([b, ours_aligned, theirs_aligned]) = align::aligned(base, ours, theirs) {
             aligned_base = Some(b);
-            (ours_aligned, theirs_aligned)
+            (Cow::Owned(ours_aligned), Cow::Owned(theirs_aligned))
         } else {
             let (mut o, mut t) = (ours.clone(), theirs.clone());
             let taken = match choose(0) {
@@ -102,10 +103,10 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
                 ours: Some(lines_value(ours)),
                 theirs: Some(lines_value(theirs)),
             });
-            (o, t)
+            (Cow::Owned(o), Cow::Owned(t))
         }
     } else {
-        (ours.clone(), theirs.clone())
+        (Cow::Borrowed(ours), Cow::Borrowed(theirs))
     };
     let base = aligned_base.as_ref().unwrap_or(base);
     let words = |g: &Gff| g.root.dword("NumWords");
@@ -116,7 +117,7 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
     {
         let sum = (i64::from(wo) + i64::from(wt) - i64::from(wb)).clamp(0, u32::MAX.into());
         for side in [&mut o, &mut t] {
-            side.root.set("NumWords", Value::Dword(sum as u32));
+            side.to_mut().root.set("NumWords", Value::Dword(sum as u32));
         }
     }
     let offset = usize::from(first.is_some());
@@ -124,7 +125,8 @@ fn conversation(base: &Gff, ours: &Gff, theirs: &Gff, choose: &dyn Fn(usize) -> 
     if let Some(c) = first {
         m.conflicts.insert(0, c);
     }
-    if as_aurora_writes(ours) && as_aurora_writes(theirs) {
+    // Successful alignment already checked the numbering of all three inputs.
+    if aligned_base.is_some() || (as_aurora_writes(ours) && as_aurora_writes(theirs)) {
         dialog::renumber(&mut m.gff);
     }
     m
