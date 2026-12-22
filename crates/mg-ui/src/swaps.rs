@@ -17,7 +17,7 @@ use crate::Moonglow;
 use crate::area_view::AreaView;
 
 /// Why the tile tools change nothing while other tiles show.
-pub const HELD: &str = "Other tiles are shown here. Hide them to paint.";
+pub const HELD: &str = "Hide the preview tiles to edit the area";
 
 /// What the view draws for its [`Swaps`]: the area's model with them in,
 /// and what it was made for.
@@ -313,7 +313,7 @@ fn swaps_row(app: &Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
         let warn = ui.visuals().warn_fg_color;
         ui.colored_label(warn, text);
         let r = ui.add(mg_uikit::Checkbox::new(&mut on, "Show them"));
-        if r.on_hover_text("Off, the view has the area's own tiles").changed() {
+        if r.on_hover_text("Turn off to see the area's original tiles").changed() {
             view.swaps.show(on);
         }
         let copy = if n == 1 { "Copy as SetTile" } else { "Copy as SetTileJson" };
