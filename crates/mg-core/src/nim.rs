@@ -1,8 +1,7 @@
 //! Text as Nim's standard library writes it, which neverwinter.nim's tools
 //! (`nwn_gff`, `nwn_tlk`) and so nasher's projects are written in: a float
-//! as `$` and `addFloat` give it, a string as `escapeJson` does. One of
-//! each, for every format's JSON: `nwn_gff` and `nwn_tlk` 2.1 write the
-//! same for the same value (measured at the edges the tests name).
+//! as `$` and `addFloat` give it, a string as `escapeJson` does. The
+//! nasher build that uses Nim 1 prints floats with 16 significant digits.
 
 /// A float as Nim writes it: the shortest digits that read back to it,
 /// with the point among them while it falls within -6 to 17 places of the
@@ -11,62 +10,56 @@
 /// `1.5e+17`). `nan`, `inf` and `-inf` for what is no number (not JSON:
 /// a caller writing JSON decides what stands there).
 pub fn float(f: f64) -> String {
-    if !f.is_finite() {
-        return if f.is_nan() {
-            "nan".into()
-        } else if f > 0.0 {
-            "inf".into()
-        } else {
-            "-inf".into()
-        };
-    }
     let mut out = String::new();
+    push_float(&mut out, f, false);
+    out
+}
+
+/// Append a Nim number. Older nasher versions use Nim 1's `%.16g`
+/// (16 significant digits and at least two digits in an exponent).
+/// Both forms keep the sign of zero and a point on whole numbers.
+pub fn push_float(out: &mut String, f: f64, g16: bool) {
+    use std::fmt::Write;
+    if f.is_nan() {
+        out.push_str("nan");
+        return;
+    }
     if f.is_sign_negative() {
         out.push('-');
     }
-    if f == 0.0 {
-        out.push_str("0.0");
-        return out;
+    if !f.is_finite() || f == 0.0 {
+        out.push_str(if f == 0.0 { "0.0" } else { "inf" });
+        return;
     }
-    // (Rust's `{:e}` gives as few digits, `1.5e0`, `9.99e-5`. Where two
-    // of that many are as near, as 2.4235000610351562 and ...563 to
-    // 2.42350006103515625, a single-precision float read as a double, it
-    // takes the higher and Nim the even one, as rounding to that many
-    // digits does: so rounded again to as many.)
-    let shortest = format!("{:e}", f.abs());
-    let places = shortest.split_once('e').map_or(0, |(m, _)| m.len().saturating_sub(2));
-    let sci = format!("{:.places$e}", f.abs());
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let n = digits.len() as i32;
-    // The decimal point's position after the first digit's.
-    let point = exp + 1;
-    if (-6..=17).contains(&point) {
-        if point <= 0 {
-            out.push_str("0.");
-            out.extend(std::iter::repeat_n('0', (-point) as usize));
-            out.push_str(&digits);
-        } else if point < n {
-            out.push_str(&digits[..point as usize]);
-            out.push('.');
-            out.push_str(&digits[point as usize..]);
-        } else {
-            out.push_str(&digits);
-            out.extend(std::iter::repeat_n('0', (point - n) as usize));
-            out.push_str(".0");
-        }
+    // Rust's shortest representation breaks a tie upward. Rounding to
+    // that many places breaks it toward even, as Nim does (2.4235f32).
+    let f = f.abs();
+    let places = if g16 { 15 } else { format!("{f:e}").find('e').unwrap().saturating_sub(2) };
+    let sci = format!("{f:.places$e}");
+    let (mantissa, exp) = sci.split_once('e').unwrap();
+    let exp = exp.parse::<i32>().unwrap();
+    let mantissa =
+        if g16 { mantissa.trim_end_matches('0').trim_end_matches('.') } else { mantissa };
+    let fixed = if g16 { -4..16 } else { -7..17 };
+    if !fixed.contains(&exp) {
+        let width = if g16 { 3 } else { 1 };
+        write!(out, "{mantissa}e{exp:+0width$}").unwrap();
+        return;
+    }
+    let (first, rest) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if exp < 0 {
+        out.push_str("0.");
+        out.extend(std::iter::repeat_n('0', (-exp - 1) as usize));
+        out.push_str(first);
+        out.push_str(rest);
     } else {
-        out.push_str(&digits[..1]);
-        if n > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        out.push('e');
-        out.push(if exp < 0 { '-' } else { '+' });
-        out.push_str(&exp.abs().to_string());
+        out.push_str(first);
+        let (whole, fraction) = rest.split_at(rest.len().min(exp as usize));
+        out.push_str(whole);
+        out.extend(std::iter::repeat_n('0', exp as usize - whole.len()));
+        out.push('.');
+        out.push_str(if fraction.is_empty() { "0" } else { fraction });
     }
-    out
 }
 
 /// What `escapeJson` writes for the control characters, by their number:

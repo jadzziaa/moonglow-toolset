@@ -413,7 +413,7 @@ fn write_pretty(out: &mut String, v: &Json, style: TextStyle, indent: usize, bea
                     Some(places) => truncate_float(f, places, bearing),
                     None => f,
                 };
-                out.push_str(&if style.g16_floats { g16_float(f) } else { mg_core::nim::float(f) });
+                mg_core::nim::push_float(out, f, style.g16_floats);
             }
         },
         Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -432,58 +432,6 @@ fn truncate_float(f: f64, places: u8, bearing: bool) -> f64 {
     }
     let v: f64 = trimmed.trim_end_matches('.').parse().unwrap_or(f);
     if bearing && trimmed == format!("{:.places$}", -std::f64::consts::PI) { v.abs() } else { v }
-}
-
-/// A float as Nim 1 wrote it: C's `%.16g` (16 significant digits, trailing
-/// zeros dropped, scientific below 1e-4 and from 1e16, with a two-digit
-/// exponent at least), then `.0` if that left neither a point nor an
-/// exponent.
-fn g16_float(f: f64) -> String {
-    if !f.is_finite() {
-        return if f.is_nan() {
-            "nan".into()
-        } else if f > 0.0 {
-            "inf".into()
-        } else {
-            "-inf".into()
-        };
-    }
-    let mut out = String::new();
-    if f.is_sign_negative() {
-        out.push('-');
-    }
-    if f == 0.0 {
-        out.push_str("0.0");
-        return out;
-    }
-    let sci = format!("{:.15e}", f.abs()); // "d.ddddddddddddddde-X", correctly rounded
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let trim = |s: &str| -> String {
-        if s.contains('.') {
-            s.trim_end_matches('0').trim_end_matches('.').to_string()
-        } else {
-            s.into()
-        }
-    };
-    if !(-4..16).contains(&exp) {
-        out.push_str(&trim(&format!("{}.{}", &digits[..1], &digits[1..])));
-        out.push_str(&format!("e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs()));
-        return out;
-    }
-    let fixed = if exp < 0 {
-        format!("0.{}{}", "0".repeat((-exp - 1) as usize), digits)
-    } else {
-        let point = (exp + 1) as usize;
-        format!("{}.{}", &digits[..point], &digits[point..])
-    };
-    let fixed = trim(&fixed);
-    out.push_str(&fixed);
-    if !fixed.contains('.') {
-        out.push_str(".0");
-    }
-    out
 }
 
 fn as_int(v: &Json, path: &str) -> Result<i128, JsonError> {
@@ -620,7 +568,8 @@ mod tests {
             (100.0, "100.0"),
             (0.3, "0.3"),
         ] {
-            assert_eq!(g16_float(v), text, "{v:e}");
+            let style = TextStyle { float_places: None, ..TextStyle::NASHER };
+            assert_eq!(to_json_text(&json!(v), style), format!("{text}\n"), "{v:e}");
         }
     }
 
