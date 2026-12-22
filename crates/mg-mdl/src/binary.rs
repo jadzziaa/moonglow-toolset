@@ -15,8 +15,7 @@ use mg_core::bin::{CopyBudget, slice};
 use crate::ctrl::{self, flags};
 use crate::{
     AabbEntry, AnimMesh, AnimMeshSets, AnimNode, Animation, Classification, Controller, Dangly,
-    Emitter, Face, Light, MdlError, Mesh, MeshExtra, Model, Node, NodeKind, Reference, Skin, Vec2,
-    Vec3,
+    Emitter, Face, Light, MdlError, Mesh, MeshExtra, Model, Node, NodeKind, Reference, Skin, Vec3,
 };
 
 /// The most nodes a model (or animation) may have; guards against loops.
@@ -134,14 +133,11 @@ impl<'a> Bin<'a> {
         Ok((p != u32::MAX).then_some(self.r + p as usize))
     }
 
-    fn vec3s_at(&self, abs: usize, count: usize) -> Result<Vec<Vec3>, MdlError> {
-        let f = self.f32s(abs, count * 3)?;
-        Ok(f.as_chunks::<3>().0.to_vec())
-    }
-
-    fn vec2s_at(&self, abs: usize, count: usize) -> Result<Vec<Vec2>, MdlError> {
-        let f = self.f32s(abs, count * 2)?;
-        Ok(f.as_chunks::<2>().0.to_vec())
+    /// Decode a raw vector stream directly into the mesh's arrays.
+    fn vectors<const N: usize>(&self, at: usize, count: usize) -> Result<Vec<[f32; N]>, MdlError> {
+        let len = count.checked_mul(N * 4).ok_or_else(|| err("count overflow"))?;
+        let floats = self.copied(at, len)?.as_chunks::<4>().0;
+        Ok(floats.as_chunks::<N>().0.iter().map(|v| v.map(f32::from_le_bytes)).collect())
     }
 
     fn controllers(&self, node: usize, node_flags: u32) -> Result<Vec<Controller>, MdlError> {
@@ -256,17 +252,17 @@ impl<'a> Bin<'a> {
         m.material = self.resname(n + 0xE8 + 64 * 3, 64)?;
         let count = self.u16(n + 0x230)? as usize;
         if let Some(at) = self.raw(n + 0x22C)?.filter(|_| count > 0) {
-            m.vertices = self.vec3s_at(at, count)?;
+            m.vertices = self.vectors::<3>(at, count)?;
         }
         let count = m.vertices.len();
         if count > 0 {
             for (i, uv) in m.uvs.iter_mut().enumerate() {
                 if let Some(at) = self.raw(n + 0x234 + 4 * i)? {
-                    *uv = self.vec2s_at(at, count)?;
+                    *uv = self.vectors::<2>(at, count)?;
                 }
             }
             if let Some(at) = self.raw(n + 0x244)? {
-                m.normals = self.vec3s_at(at, count)?;
+                m.normals = self.vectors::<3>(at, count)?;
             }
             if let Some(at) = self.raw(n + 0x248)? {
                 let b = self.copied(at, count * 4)?;
@@ -278,7 +274,7 @@ impl<'a> Bin<'a> {
             if m.renderhint.as_deref().is_some_and(|h| h != "none")
                 && let (Some(t), Some(h)) = (self.raw(n + 0x258)?, self.raw(n + 0x260)?)
             {
-                let tangents = self.vec3s_at(t, count)?;
+                let tangents = self.vectors::<3>(t, count)?;
                 let signs = self.f32s(h, count)?;
                 m.tangents =
                     tangents.iter().zip(&signs).map(|(t, &s)| [t[0], t[1], t[2], s]).collect();
@@ -350,7 +346,6 @@ impl<'a> Bin<'a> {
     /// faces are drawn. Most files' lists repeat their faces; EE files also
     /// have empty ones, and counts that are an allocated size.
     fn drawn(&self, n: usize, vertices: &[Vec3], faces: &[Face]) -> Vec<[u32; 3]> {
-        let count = vertices.len();
         let list = || -> Option<Vec<[u32; 3]>> {
             let (counts, k) = self.array(n + 0x204, 4).ok()?;
             let (lists, l) = self.array(n + 0x210, 4).ok()?;
@@ -363,23 +358,31 @@ impl<'a> Bin<'a> {
             }
             let at = self.raw(lists).ok()??;
             let b = self.copied(at, indices.checked_mul(2)?).ok()?;
-            let all: Vec<u32> =
-                b.as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_le_bytes(*c))).collect();
-            let drawn = all.as_chunks::<3>().0;
-            if drawn.len() == faces.len() && faces.iter().zip(drawn).all(|(f, d)| f.vertices == *d)
-            {
+            let drawn = b
+                .as_chunks::<2>()
+                .0
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|tri| tri.map(|v| u32::from(u16::from_le_bytes(v))));
+            // Most lists repeat the faces. Compare before allocating one.
+            if drawn.len() == faces.len() && drawn.clone().eq(faces.iter().map(|f| f.vertices)) {
                 return None;
             }
-            let sound = all.iter().all(|&i| (i as usize) < count)
-                && faces.iter().zip(drawn).all(|(f, d)| {
-                    (0..3).all(|k| {
-                        d[k] == f.vertices[k]
-                            || vertices
-                                .get(d[k] as usize)
-                                .is_some_and(|v| vertices.get(f.vertices[k] as usize) == Some(v))
-                    })
-                });
-            sound.then(|| drawn.to_vec())
+            let mut out = Vec::with_capacity(drawn.len());
+            for (i, tri) in drawn.enumerate() {
+                for (k, v) in tri.into_iter().enumerate() {
+                    let point = vertices.get(v as usize)?;
+                    if let Some(face) = faces.get(i)
+                        && v != face.vertices[k]
+                        && vertices.get(face.vertices[k] as usize) != Some(point)
+                    {
+                        return None;
+                    }
+                }
+                out.push(tri);
+            }
+            Some(out)
         };
         list().unwrap_or_default()
     }
@@ -569,12 +572,12 @@ impl<'a> Bin<'a> {
                     let verts = self.u32(off + 0x298)? as usize;
                     let tverts = self.u32(off + 0x29C)? as usize;
                     let v = if vsets > 0 {
-                        self.vec3s_at(self.m + verts, count * vsets)?
+                        self.vectors::<3>(self.m + verts, count * vsets)?
                     } else {
                         Vec::new()
                     };
                     let t = if tsets > 0 {
-                        self.vec2s_at(self.m + tverts, count * tsets)?
+                        self.vectors::<2>(self.m + tverts, count * tsets)?
                     } else {
                         Vec::new()
                     };

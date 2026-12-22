@@ -111,15 +111,11 @@ const NO_RAW: u32 = u32::MAX;
 
 impl Raw {
     fn floats(&mut self, v: impl IntoIterator<Item = f32>) -> u32 {
-        let at = self.0.len() as u32;
-        for x in v {
-            self.0.extend_from_slice(&x.to_le_bytes());
-        }
-        at
+        self.bytes(v.into_iter().flat_map(f32::to_le_bytes))
     }
-    fn bytes(&mut self, v: &[u8]) -> u32 {
+    fn bytes(&mut self, v: impl IntoIterator<Item = u8>) -> u32 {
         let at = self.0.len() as u32;
-        self.0.extend_from_slice(v);
+        self.0.extend(v);
         at
     }
 }
@@ -568,12 +564,7 @@ impl Writer<'_> {
         }
         let invalid =
             |what: &str| CompileError::Invalid { node: name.to_string(), what: what.to_string() };
-        let triangles = if m.drawn.is_empty() {
-            m.faces.iter().map(|f| f.vertices).collect()
-        } else {
-            m.drawn.clone()
-        };
-        if triangles.iter().flatten().any(|&v| v as usize >= count) {
+        if m.triangles().flatten().any(|v| v as usize >= count) {
             return Err(invalid("a face names a vertex the mesh does not have"));
         }
         let d = &mut self.data;
@@ -622,15 +613,14 @@ impl Writer<'_> {
         d.name(at + 0xE8 + 64 * 3, 64, m.material.as_deref().unwrap_or(""));
         d.u32(at + 0x1E8, m.tilefade);
         // What is drawn: one list of indices, and its length.
-        let indices = triangles.len() * 3;
+        let indices = m.triangles().count() * 3;
         if indices > 0 {
             let counts = d.alloc(4);
             d.u32(counts, indices as u32);
             d.array(at + 0x204, counts, 1);
             let lists = d.alloc(4);
-            let bytes: Vec<u8> =
-                triangles.iter().flatten().flat_map(|&v| (v as u16).to_le_bytes()).collect();
-            let list = self.raw.bytes(&bytes);
+            let list =
+                self.raw.bytes(m.triangles().flatten().flat_map(|v| (v as u16).to_le_bytes()));
             d.u32(lists, list);
             d.array(at + 0x210, lists, 1);
         }
@@ -661,7 +651,11 @@ impl Writer<'_> {
         }
         d.u32(
             at + 0x248,
-            if count > 0 && !m.colors.is_empty() { raw.bytes(&m.colors.concat()) } else { NO_RAW },
+            if count > 0 && !m.colors.is_empty() {
+                raw.bytes(m.colors.iter().flatten().copied())
+            } else {
+                NO_RAW
+            },
         );
         // Tangents and the bitangents' signs, where the game's compiler
         // puts them for a render hint.
@@ -718,17 +712,12 @@ impl Writer<'_> {
         if !s.weights.is_empty() {
             let weights = self.raw.floats(s.weights.iter().flatten().map(|w| w.1));
             d.u32(at + 0x27C, weights);
-            let refs: Vec<u8> = s
-                .weights
-                .iter()
-                .flatten()
-                .flat_map(|w| {
-                    // An unused slot: no bone.
-                    let bone = if w.0 == 0 && w.1 == 0.0 { -1i16 } else { w.0 as i16 };
-                    bone.to_le_bytes()
-                })
-                .collect();
-            let refs = self.raw.bytes(&refs);
+            let refs = s.weights.iter().flatten().flat_map(|w| {
+                // An unused slot: no bone.
+                let bone = if w.0 == 0 && w.1 == 0.0 { -1i16 } else { w.0 as i16 };
+                bone.to_le_bytes()
+            });
+            let refs = self.raw.bytes(refs);
             d.u32(at + 0x280, refs);
         } else {
             d.u32(at + 0x27C, NO_RAW);

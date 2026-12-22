@@ -368,16 +368,10 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
             })
         };
 
-    // Each node's type, for an animation's nodes of the same name.
-    let types: Vec<(String, u32)> = model
-        .nodes
-        .iter()
-        .map(|n| (n.name.to_ascii_lowercase(), binary::node_flags(&n.kind)))
-        .collect();
     let rest = rest_pose(&model);
     for (i, node) in model.nodes.iter_mut().enumerate() {
         let node_flags = binary::node_flags(&node.kind);
-        let name = node.name.clone();
+        let name = &node.name;
         node.controllers.retain(|c| {
             let known = binary::controller_id(node_flags, &c.name).is_some();
             if !known {
@@ -399,7 +393,7 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
         }
         if let MeshExtra::Skin(skin) = &mut mesh.extra {
             if skin.bones.len() > 64 {
-                return Err(CompileError::Bones { node: name, bones: skin.bones.len() });
+                return Err(CompileError::Bones { node: name.clone(), bones: skin.bones.len() });
             }
             // Where each node is from the skin at rest, for the bones.
             if skin.inverse_bind.is_empty() {
@@ -420,10 +414,7 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
                 .find_map(|n| (find.0)(n))
                 .and_then(|m| material_hint(&m))
         };
-        let hint = match mesh.renderhint.clone() {
-            Some(h) => Some(h),
-            None => found(),
-        };
+        let hint = mesh.renderhint.clone().or_else(found);
         let hinted = hint.as_deref().is_some_and(|h| {
             h.eq_ignore_ascii_case("normalandspecmapped")
                 || h.eq_ignore_ascii_case("normaltangents")
@@ -442,15 +433,26 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
             mesh.extra = MeshExtra::Aabb(aabb_tree(mesh));
         }
     }
+    // Look up the first node and first mesh of each name once for all
+    // the animations. Their source indices stay in the original meshes.
+    let mut parts = HashMap::new();
+    for node in &model.nodes {
+        let (_, mesh) = parts
+            .entry(node.name.to_ascii_lowercase())
+            .or_insert_with(|| (binary::node_flags(&node.kind), None));
+        if mesh.is_none() {
+            *mesh = node.mesh();
+        }
+    }
     for (a, anim) in model.animations.iter_mut().enumerate() {
         for (i, node) in anim.nodes.iter_mut().enumerate() {
-            let own = types.iter().find(|(n, _)| n.eq_ignore_ascii_case(&node.name));
+            let own = parts.get(&node.name.to_ascii_lowercase());
             let node_flags = match own {
-                Some((_, f)) => f & !(flags::SKIN | flags::AABB),
+                Some((f, _)) => f & !(flags::SKIN | flags::AABB),
                 None => binary::flags_for_controllers(&node.controllers),
             };
             let at = map.animations.get(a).and_then(|s| s.nodes.get(i)).map_or(0, |s| s.start);
-            let (anim_name, name) = (anim.name.clone(), node.name.clone());
+            let (anim_name, name) = (&anim.name, &node.name);
             node.controllers.retain(|c| {
                 let known = binary::controller_id(node_flags, &c.name).is_some();
                 if !known {
@@ -464,27 +466,9 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
                 }
                 known
             });
-        }
-    }
-
-    // Animated sets given per vertex of the text: a set per render vertex,
-    // each taking its source vertex's (as the mesh's own lists do).
-    let sources_of: Vec<(String, Vec<u32>, Vec<u32>)> = model
-        .nodes
-        .iter()
-        .filter_map(|n| {
-            let m = n.mesh()?;
-            Some((n.name.to_ascii_lowercase(), m.source.clone(), m.source_uv.clone()))
-        })
-        .collect();
-    for anim in &mut model.animations {
-        for node in &mut anim.nodes {
             let Some(sets) = &mut node.anim_mesh else { continue };
-            let Some((_, source, source_uv)) =
-                sources_of.iter().find(|(n, ..)| n.eq_ignore_ascii_case(&node.name))
-            else {
-                continue;
-            };
+            let Some((_, Some(mesh))) = own else { continue };
+            let (source, source_uv) = (&mesh.source, &mesh.source_uv);
             // (A set read from text follows the source `verts` and
             // `tverts`; each merged vertex takes its source's entries,
             // nwn-mdl-spec MDL-MESH-062. A set as long as the merged list
@@ -510,11 +494,11 @@ pub fn compile(text: &[u8], sources: &Sources<'_>) -> Result<Compiled, CompileEr
     // (nwn-mdl-spec MDL-NODE-012). Not an animation's tree.
     let hint = |m: &Model, i: usize| m.nodes[i].mesh().map(|x| x.transparency_hint as i32);
     for i in 0..model.nodes.len() {
-        let children = model.nodes[i].children.clone();
+        let children = &model.nodes[i].children;
         if !children.iter().any(|&c| hint(&model, c).is_some_and(|h| h > 0)) {
             continue;
         }
-        let mut sorted = children;
+        let mut sorted = std::mem::take(&mut model.nodes[i].children);
         let m = &model;
         crate::stdsort::sort(&mut sorted, &|&a, &b| match (hint(m, a), hint(m, b)) {
             (None, Some(_)) => true,
@@ -571,8 +555,7 @@ fn in_tree_order(model: &mut Model) -> Vec<usize> {
     for (new, &old) in order.iter().enumerate() {
         new_of[old] = new;
     }
-    let mut nodes: Vec<crate::Node> = order.iter().map(|&o| model.nodes[o].clone()).collect();
-    for node in &mut nodes {
+    for node in &mut model.nodes {
         node.parent = node.parent.map(|p| new_of.get(p).copied().unwrap_or(p));
         for c in &mut node.children {
             *c = new_of.get(*c).copied().unwrap_or(*c);
@@ -588,7 +571,14 @@ fn in_tree_order(model: &mut Model) -> Vec<usize> {
             }
         }
     }
-    model.nodes = nodes;
+    // Each swap puts one node in its final place without copying the mesh.
+    for i in 0..n {
+        while new_of[i] != i {
+            let j = new_of[i];
+            model.nodes.swap(i, j);
+            new_of.swap(i, j);
+        }
+    }
     order
 }
 
