@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -309,7 +309,7 @@ character still works on German and French keyboards.
 | Ctrl+P | Quick Open. |
 | Ctrl+Shift+P | Command Palette (Quick Open with commands only). |
 | Delete | In inventory contents reached by Tab or click, remove the selected items in one step. On creature equipment, unequip the slot at the cursor ([Blueprints](05-blueprints.md#creatures)). |
-| Space | On a store's item page reached by Tab or click, toggle Infinite for the selected items. In a check box list (feats, spells), tick the row at the cursor. |
+| Space | On a store's item page reached by Tab or click, toggle Infinite for the selected items. In a list of feats or spells, toggle the checkbox at the cursor. |
 | Shift+F10, the Menu key | Open the right-click menu of what has the keyboard ([Menus](#menus)). |
 | Tab, Shift+Tab | Next or previous control. A list is one stop, with arrows for its rows. In a dialog or wizard on top (also a tool window), Tab wraps, and with nothing chosen it goes to the first control. |
 
@@ -1972,8 +1972,7 @@ cannot stay chosen, so Ctrl+C copies only shown findings.
 Currently Open Scripts, or References. Its switch counts the lines, and a click
 opens one. **Edit › Find Instance…** and **Edit › Find and Replace Text…**
 (Ctrl+H) also open here, with their form as the panel header
-([Areas](04-areas.md), [Find and Replace
-Text](03-modules.md#find-and-replace-text)). Right-click (or Shift+F10) a row
+([Areas](04-areas.md), [Find and Replace Text](03-modules.md#find-and-replace-text)). Right-click (or Shift+F10) a row
 for **Copy** (the row as one line) and **Copy All** (every row in order). Ctrl+C
 copies the chosen row. Hover over a cut script or string line for all of it.
 

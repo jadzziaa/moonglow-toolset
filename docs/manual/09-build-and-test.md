@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 ---
 
 # Build, verify and test
@@ -129,8 +129,7 @@ The build cannot see a name that a script makes at run time
 module's own 2DAs). Add it to the project file: choose the Unused result in
 Problems and click **Mark as Used** in the Build Module window, or right-click
 it and choose **Mark as Used**. The module must be saved where the project file
-can go beside it. This writes `[used]` in [the project
-file](03-modules.md#the-project-file-moonglowtoml) (`NAME.moonglow.toml` beside
+can go beside it. This writes `[used]` in [the project file](03-modules.md#the-project-file-moonglowtoml) (`NAME.moonglow.toml` beside
 a `.mod`, created if needed). The result, and others the entry names, leave
 Problems.
 
@@ -424,8 +423,7 @@ it named when last asked (a repository's `latest` is one file). Also:
 does (`--online` first asks for the latest manifest). `mg nwsync-pull MODULE`
 downloads (`--sample N` for only N data files, to try a server). Both take
 `--source URL` for a server the project does not name. Since plugin API 0.11,
-`mg.nwsync.status()` gives the same state (see [the plugin
-API](17-plugin-api.md#mgnwsync)): source, manifest in the game data, haks it
+`mg.nwsync.status()` gives the same state (see [the plugin API](17-plugin-api.md#mgnwsync)): source, manifest in the game data, haks it
 holds, your newer files, data not downloaded (as the window last looked), and
 any Sync under way. It never includes the sign-in.
 
@@ -622,8 +620,7 @@ the front if anything was found.
 
 Verify writes no file of its own. With findings, the summary line says they are
 in Problems, where a right-click copies or saves them (heading: **Save These
-Findings As…**). Filter them at the top of Problems (see [Filter the
-findings](02-main-window.md#filter-the-findings)). **Clear Log** (on the log's
+Findings As…**). Filter them at the top of Problems (see [Filter the findings](02-main-window.md#filter-the-findings)). **Clear Log** (on the log's
 tab bar, or View › Clear Log) empties the log before another run.
 
 A [project](03-modules.md)'s tree holds scripts as sources, since compiled
@@ -733,8 +730,7 @@ nothing:
 | Hak over 2 GiB with files starting past that mark | The game cannot read them and skips lower haks: a 2DA reads empty, and a script does not run. Aurora and nwsync cannot read them. |
 
 Moonglow reads such haks as the game does: it lists files past the mark but
-cannot open them. Move them to another hak. The [hak
-editor](03-modules.md#the-hak-editor) reads them where they lie, so you can
+cannot open them. Move them to another hak. The [hak editor](03-modules.md#the-hak-editor) reads them where they lie, so you can
 extract them, or remove them and use **Save As…**.
 
 A missing 2DA row is a warning on a blueprint and an error on a placed object.
@@ -791,8 +787,7 @@ Globs work as in `[used]`, ignoring case:
 
 Only resources and haks take globs. Name groups, checks, and reference
 categories in full. A glob there, or an unreadable one (`[tz.set`, missing `]`),
-is refused. The project file's `[verify] skip` accepts the same things ([The
-project file](03-modules.md#the-project-file-moonglowtoml)), and both apply.
+is refused. The project file's `[verify] skip` accepts the same things ([The project file](03-modules.md#the-project-file-moonglowtoml)), and both apply.
 
 **What was left out.** JSON `skipped` has an entry for each, with `from`:
 `project`, `--skip`, or both (`"from": ["project", "--skip"]`).
@@ -1018,8 +1013,7 @@ Your first local character appears at the start location.
 - The game finds the module by name in your user folder's `modules`, so save it
   there (File › Save As).
 - The game uses that user folder (`-userdirectory`), with its characters,
-  override, and settings (for NWSync content, see [Testing with NWSync
-  content](#testing-with-nwsync-content)). For another, set it in Options ›
+  override, and settings (for NWSync content, see [Testing with NWSync content](#testing-with-nwsync-content)). For another, set it in Options ›
   Folders, or start Moonglow with `--user-dir FOLDER` for one run (see
   [Options](10-options.md)).
 - With **Minimize Toolset on test module** (Options › General), Moonglow
@@ -1074,13 +1068,14 @@ joining, NWNX output, and module log lines, and the status bar shows progress.
 Checks before start are those of `mg serve`. An error is logged and nothing
 starts.
 
-**Quick start.** With **Join with a chosen character** ticked in [Options › Test
-Module](10-options.md#test-module), the game joins with the project's chosen
-character: one from your local vault or a `.bic` of yours, remembered per
-project (the last chosen). Moonglow copies it alone into the server's vault
-(`-servervault 1`, only reading your file), so the list shows just it. You still
-pick it once, as the game has no way past the list. If none is chosen, or the
-file is gone, your own characters show, and the Log says why.
+**Quick start.** In [Options › Test Module](10-options.md#test-module),
+check **Join with a chosen character**. Choose a character from your local
+vault or a `.bic` file. Moonglow remembers your choice for each project.
+
+Moonglow copies only that character to the server's vault (`-servervault 1`)
+and leaves your file untouched. The game still asks you to select the one
+character on the list. If you have no selection or the file is missing,
+the game lists your own characters and the Log explains why.
 
 **Stopping.** When the game ends, Moonglow tells the server `exit`. It stops
 only the server and game of this test. While they run, the status bar shows a
@@ -1151,8 +1146,7 @@ from the console, on Windows from the new log and by asking for the running
 module's name.
 
 `mg serve` runs a module on the dedicated server from a terminal. `mg test` runs
-its test scripts there and reports their assertions (see [Command-line
-tools](11-command-line.md)).
+its test scripts there and reports their assertions (see [Command-line tools](11-command-line.md)).
 
 ## Reloading haks and 2DAs
 

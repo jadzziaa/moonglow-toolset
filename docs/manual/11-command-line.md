@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: How to use mg for files, game resources, modules, the server, locks, and editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 sources:
   - { id: plugin-list, resource: apps/mg/src/plugins.rs }
   - { id: server, resource: "crates/mg-serve/src/lib.rs, crates/mg-serve/src/window.rs, apps/mg/src/serve.rs" }
@@ -1105,8 +1105,7 @@ farewell = { text = "Farewell, sir.", feminine = "Farewell, my lady." }
   changed and not run. `--against OLDER.json` fails if a key has another line
   than in an older map (the main branch's).
 - **The project's lines for typed text** (`[talk] lines` and `[talk.builders]`
-  of its `moonglow.toml`: [Text typed into the talk
-  table](03-modules.md#text-typed-into-the-talk-table)): new keys skip these
+  of its `moonglow.toml`: [Text typed into the talk table](03-modules.md#text-typed-into-the-talk-table)): new keys skip these
   lines, so a key and a text typed in the window never share a line. The
   project is the one with a `moonglow.toml` in the names file's folder or a
   folder above it, or that of `--project DIR`. `--json` lists the skipped

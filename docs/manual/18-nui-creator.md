@@ -3,7 +3,7 @@ type: Manual Page
 title: NUI Creator
 description: Design, script, and build NWN Enhanced Edition UI windows (JUI) in the NUI Creator, and what the game does with them.
 tags: [manual, nui, scripts]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:51:51Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 sources:
   - id: mg-nui
     resource: crates/mg-nui
@@ -298,8 +298,7 @@ change its width, height, or both.
 - If a bind gives a size, it stays a bind when you drag a handle.
 
 A control with no width is as wide as the game makes it, and the preview
-does the same. See [a control with no
-width](#what-the-game-refuses-and-what-it-does-on-its-own) below. Set
+does the same. See [a control with no width](#what-the-game-refuses-and-what-it-does-on-its-own) below. Set
 **Width** for a wider label, button, or text field.
 
 **The canvas.** **Fit** and **100%**, at the bottom right, set the zoom,
@@ -568,10 +567,8 @@ delivery. **Custom window ID** is the window's ID in the game, separate
 from its resource name. If it is empty, the ID is the window's name.
 Each delivery choice has a tooltip that says what it does:
 
-- **Load JUI from the client by resource name** (see [Build and
-  export](#build-and-export)).
-- **Events go to the module's event script** (see [One event script for
-  several windows](#one-event-script-for-several-windows)).
+- **Load JUI from the client by resource name** (see [Build and export](#build-and-export)).
+- **Events go to the module's event script** (see [One event script for several windows](#one-event-script-for-several-windows)).
 
 The **Bindings** page shows every bind's form at once, with
 **Create Bind**. The panel beside it then shows only the table.
@@ -582,8 +579,7 @@ in **Create Bind**, in **New Bind for a Property**, or with its
 character, because the event script's section lines cannot carry them.
 
 Every bind needs an initial value. The opener sets all values before it
-watches any bind. The settings are the window's `NAME.txt` ([the
-settings file](#the-settings-file)), marked `moonglow.nui/1`. The JUI
+watches any bind. The settings are the window's `NAME.txt` ([the settings file](#the-settings-file)), marked `moonglow.nui/1`. The JUI
 holds only the game's UI data. Both files are UTF-8.
 
 ## Swap layout variants
@@ -644,8 +640,7 @@ deletes it. You cannot remove a variant that a handler shows until that
 call is gone.
 
 Editing a variant is a local preview. Try the main window in
-**Interact**, then build it and try it in the game with [Test
-Module](09-build-and-test.md).
+**Interact**, then build it and try it in the game with [Test Module](09-build-and-test.md).
 
 ## Events
 
@@ -924,8 +919,7 @@ The checks (in **Checks**, above) hold the window to the stock
 `nw_inc_nui` API and to what the build needs.
 
 A window that passes them and compiles is **not** proven to look and
-behave that way in the game. Build the module, and use [Test
-Module](09-build-and-test.md) to try its edits, clicks, watches, and
+behave that way in the game. Build the module, and use [Test Module](09-build-and-test.md) to try its edits, clicks, watches, and
 closing there.
 
 ## Without the window

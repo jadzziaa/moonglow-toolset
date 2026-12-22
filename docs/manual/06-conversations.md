@@ -3,7 +3,7 @@ type: Manual Page
 title: Conversations
 description: The Conversation Editor (tree, line Data, Search, bookmarks, Test), writing conversations elsewhere, the Script Wizard, and backups.
 tags: [manual, conversations]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 ---
 
 # Conversations
@@ -295,8 +295,7 @@ narrow, including for the editor's larger text, the label is over the field.
   goes into the module's custom talk table as a line of its own. This applies to text typed
   here, and to text typed in Input Text when you add the line. The
   conversation's line names the talk table's line. Undo takes back both
-  (see [Text typed into the talk
-  table](03-modules.md#text-typed-into-the-talk-table)).
+  (see [Text typed into the talk table](03-modules.md#text-typed-into-the-talk-table)).
 - **Text Appears When…** is the script that decides whether the game offers the
   line. It returns TRUE or FALSE. The section has its parameters and a preview
   of its source with numbered lines. **Script Wizard…**, at the section's
@@ -332,9 +331,7 @@ narrow, including for the editor's larger text, the label is over the field.
     Parameter Sets window, you rename or delete a saved set. **Undo Delete**
     puts the last deleted set back.
   - Saved sets are small JSON files, `NAME.params.json`, in the
-    `parameter-sets` folder of Moonglow's data folder (see [where
-    Moonglow keeps its
-    files](13-troubleshooting.md#where-moonglow-keeps-its-files)). You can copy
+    `parameter-sets` folder of Moonglow's data folder (see [where Moonglow keeps its files](13-troubleshooting.md#where-moonglow-keeps-its-files)). You can copy
     them in, share them, or write them by hand:
     `{ "script": "ttc_c_skillcheck", "parameters": [ { "name": "CHECK", "value": "12" }, { "name": "DC", "value": "1" } ] }`.
     `script` is optional. Values are text, like the game's parameters, and
@@ -402,9 +399,7 @@ To export several conversations at once, choose them in the module tree (Ctrl
 or Shift and a click), right-click one, and choose **Export › Export as Ink**
 (or **Twine**, **Text**, **CSV**). Each goes into a folder you choose, in a
 file with its name (`gate.ink`), written as this Export writes it. An open
-conversation is written as it is in the editor (see [the module
-tree](02-main-window.md#the-module-tree)). From the [command
-line](11-command-line.md), `mg dialog-export MODULE A.dlg B.dlg --to FOLDER --format ink`
+conversation is written as it is in the editor (see [the module tree](02-main-window.md#the-module-tree)). From the [command line](11-command-line.md), `mg dialog-export MODULE A.dlg B.dlg --to FOLDER --format ink`
 (or `--all`) does the same.
 
 **File › Import Conversation** reads a Twine (`.twee`) or Ink (`.ink`) story

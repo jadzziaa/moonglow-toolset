@@ -900,6 +900,11 @@ mod tests {
             })
             .collect();
         for (at, (file, text)) in CHAPTERS.iter().enumerate() {
+            // The viewer joins words across a line break inside a link.
+            for (end, _) in text.match_indices("](") {
+                let (_, label) = text[..end].rsplit_once('[').expect("link label");
+                assert!(!label.contains('\n'), "Keep [{label}] on one line in {file}");
+            }
             for link in links(text) {
                 if link.contains("://") {
                     continue;

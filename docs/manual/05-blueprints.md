@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -45,8 +45,7 @@ these items, from the top:
     third row. A very narrow pane (under 300 points) has a dropdown with
     their names instead, with Standard and Custom beside it.
   - **Lights** lists the game's invisible lights. Click in an area to place
-    one. Where [lights of any color and
-    reach](04-areas.md#lights-of-any-color-and-reach) are turned on, Lights
+    one. Where [lights of any color and reach](04-areas.md#lights-of-any-color-and-reach) are turned on, Lights
     lists them too.
   - **Start Location** puts the module's start location where you next click
     in an area.
@@ -222,8 +221,7 @@ With the rest of the palette:
 
 A filter change uses the groups already calculated. With TDoD's 31,346
 placeables, it takes about two thousandths of a second. `mg find` with more
-than one `--palette-group` lists the same blueprints on the [command
-line](11-command-line.md).
+than one `--palette-group` lists the same blueprints on the [command line](11-command-line.md).
 
 ### Custom palettes and categories
 
@@ -484,13 +482,11 @@ A blueprint's right-click menu in the palette has these commands:
 
 - **Open in Moonglow Viewer**: shows a creature, item, placeable, or door
   blueprint in Moonglow Viewer, with the files of the module and its haks. It
-  is gray on other blueprints. See [Open in Moonglow
-  Viewer](02-main-window.md#open-in-moonglow-viewer).
+  is gray on other blueprints. See [Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer).
 - **Find References**: opens a **References** tab that lists where the module
   places or names the blueprint. Each line goes to its place.
 - **Replace Selected › Replace Selected with This**: turns the objects of that
-  type selected in the area into objects of this blueprint, as [Update
-  Instances](#update-instances) remakes them. (Aurora has no replace command,
+  type selected in the area into objects of this blueprint, as [Update Instances](#update-instances) remakes them. (Aurora has no replace command,
   but its Update Instances remakes the same way.) The new objects keep:
   - their position and direction;
   - their visual transform (a tilt, a scale);
@@ -628,8 +624,7 @@ The Status Bar names only the mouse actions that apply at the moment:
 - Click: Give the appearance, or Take to place.
 - Right Click: Menu. Its **Give to the Selection** gives the appearance. Its
   **Open in Moonglow Viewer** shows a blueprint that Moonglow makes for the
-  appearance (see [Open in Moonglow
-  Viewer](02-main-window.md#open-in-moonglow-viewer)).
+  appearance (see [Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer)).
 - Drag: Place in an area.
 - Double Click, and the wizard it opens.
 
@@ -849,8 +844,7 @@ Options › General › [**Open a new blueprint's Properties**](10-options.md) i
 on. Otherwise it starts unchecked.
 
 The Name page shows the ResRef and Tag that the blueprint gets. They are made
-from the name, as in Aurora, and in a project start with [your builder
-code](03-modules.md#your-builder-code). Type others to choose your own. The
+from the name, as in Aurora, and in a project start with [your builder code](03-modules.md#your-builder-code). Type others to choose your own. The
 page refuses a ResRef that the module has. If the ResRef is taken before
 **Finish**, the wizard uses the next free one and replaces no blueprint. The
 Creature Wizard offers the racial types that have a name, and a monster's
@@ -942,8 +936,7 @@ you last put an editor of that kind.
   and an inventory's contents are one Tab stop each, with the arrows moving
   inside. The rail's stop is the page in view. A list with the keyboard is
   ringed.
-- In a list of check boxes (feats, spells), **Space** ticks the row at its
-  cursor.
+- In a list of feats or spells, **Space** toggles the checkbox at the cursor.
 - In a grid of pictures (an item's parts, the lighting schemes), the chosen
   picture is the stop.
 - In a list that selects several rows (an inventory's contents, the haks in
@@ -1075,8 +1068,7 @@ Shared parts:
 - **Name** and other text that players see: localized strings. **…** opens
   String Edit. If Tools › Options › Language › Put text typed into the talk
   table is on, what you type becomes a new line in the module's custom talk
-  table, and the field names the line. See [Text typed into the talk
-  table](03-modules.md#text-typed-into-the-talk-table).
+  table, and the field names the line. See [Text typed into the talk table](03-modules.md#text-typed-into-the-talk-table).
 - **Tag** and **ResRef**: a change to a blueprint's ResRef renames it
   everywhere, also in the objects placed from it (see
   [Modules](03-modules.md)). Edit Copy makes a copy under another name.
@@ -1091,8 +1083,7 @@ Shared parts:
   - Area Properties and Module Properties have the page too.
   - If the project describes variables as fields, a **Project Variables** page
     follows, with each as its own field: a check box, a list of values, a
-    number in its range, a tag, a resource, or text. See [The project's
-    variables as fields](#the-projects-variables-as-fields).
+    number in its range, a tag, a resource, or text. See [The project's variables as fields](#the-projects-variables-as-fields).
   - The variables are listed by name, ignoring case. A new one goes at the
     bottom. Moonglow saves them in the order they were made.
   - You can edit ints, floats, and strings. An object's or a location's
@@ -1133,8 +1124,7 @@ Shared parts:
       `~/.local/share/moonglow/variable-sets` on Linux,
       `%APPDATA%\Moonglow\variable-sets` on Windows, and
       `~/Library/Application Support/Moonglow/variable-sets` on macOS (see
-      [where Moonglow keeps its
-      files](13-troubleshooting.md#where-moonglow-keeps-its-files)).
+      [where Moonglow keeps its files](13-troubleshooting.md#where-moonglow-keeps-its-files)).
     - You can copy sets in, share them, and edit them by hand. The menu reads
       the folder each time it opens. The format is:
       `{ "variables": [ { "name": "MG_LOOT", "type": "int", "value": 3 } ] }`.
@@ -1399,8 +1389,7 @@ Shared parts:
 
 A team can rename a field of the door, placeable, and creature editors, give it
 a tooltip, or hide it. The team writes this in the project file, in
-`[fields.door]`, `[fields.placeable]`, and `[fields.creature]` ([Field
-names](03-modules.md#field-names)). For example, a team whose doors use
+`[fields.door]`, `[fields.placeable]`, and `[fields.creature]` ([Field names](03-modules.md#field-names)). For example, a team whose doors use
 Fortitude as their armor class names the field "Armor class". The same keys
 name a field in a struct (the Visuals page's mouse cursor), a list (its page or
 section), a list's column, and a row of several fields (the scale, the tint).
@@ -2201,8 +2190,7 @@ The pages fit the narrow panel:
 - With the keyboard on the page icons (F6), Up and Down show the page before or
   after.
 
-In the wide layout (2560 points wide or more, [The main
-window](02-main-window.md)), the panel hides while nothing editable is selected,
+In the wide layout (2560 points wide or more, [The main window](02-main-window.md)), the panel hides while nothing editable is selected,
 after the click is over.
 
 - In **Two Columns**, its column goes, and the area gets the width.

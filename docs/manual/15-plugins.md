@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Install, allow, and use plugins, with their permissions and limits.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 sources:
   - id: providers
     resource: crates/mg-ui/src/preview_values/mod.rs
@@ -35,8 +35,7 @@ the sandbox. Moonglow asks you about each program separately.
 versions still run. If a plugin needs a newer version, the Plugins tab
 tells you. Update Moonglow or use a compatible version of the plugin.
 
-Tell us on the [issue
-tracker](https://github.com/jadzziaa/moonglow-toolset/issues) what you
+Tell us on the [issue tracker](https://github.com/jadzziaa/moonglow-toolset/issues) what you
 build with plugins, and what you miss.
 
 ## What a plugin can and cannot do

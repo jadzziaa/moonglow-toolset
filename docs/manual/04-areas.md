@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -62,11 +62,9 @@ view holds one kind of control:
     **Placing** group (**Together**, **Onto Objects**, and **Stick to
     Ground**).
   - **Select Tiles**: the tile commands ([Tiles](#tiles)).
-  - **Paint**: the brush's settings ([Painting
-    placeables](#painting-placeables)).
+  - **Paint**: the brush's settings ([Painting placeables](#painting-placeables)).
   - **Ruler**: **Copy Measure** and **Clear** ([The Ruler](#the-ruler)).
-  - **Terrain**: the brush in hand and **Eraser** ([Painting
-    terrain](#painting-terrain)).
+  - **Terrain**: the brush in hand and **Eraser** ([Painting terrain](#painting-terrain)).
 - The right group stays in place when you change tools: **Show**, **Day
   and Night**, **Lighting**, **Shadows**, **Scene**, **Overlays**,
   **Grid**, **Walkmesh**, **Audio**, **Area Properties**, and **…**
@@ -149,8 +147,7 @@ four notes point at the tool shelf, the left group of the header, the
 right group, and the Status Bar.
 
 - **Got It** closes the card. It does not show again by itself.
-- **Coming from Aurora?** opens [Where Aurora's Toolbars
-  Went](14-coming-from-aurora.md#where-auroras-toolbars-went).
+- **Coming from Aurora?** opens [Where Aurora's Toolbars Went](14-coming-from-aurora.md#where-auroras-toolbars-went).
 - **Help › Area View Tour** shows the card again.
 
 ### The Status Bar
@@ -429,8 +426,7 @@ The **Lighting** arrow has **Fog** and **Player's Light**.
   While Moonglow's window does not have the focus, the views hold still
   and draw nothing, so an area left open costs the GPU nothing in the
   background. They continue when you come back. The exception is **Keep
-  animating behind other windows** in [Tools › Options ›
-  Area](10-options.md).
+  animating behind other windows** in [Tools › Options › Area](10-options.md).
 
   If the GPU takes longer over the area's picture than one frame at 144
   frames a second allows, the animations advance less often, down to five
@@ -519,8 +515,7 @@ The **Lighting** arrow has **Fog** and **Player's Light**.
     - Tangents, only where the model has them or has a render hint (the
       model's or the MTR's). Without them, a normal map draws black, as in
       the game.
-  - Moonglow reads each object's [Shader
-    Parameters](05-blueprints.md#the-editors) over the MTR's defaults. The
+  - Moonglow reads each object's [Shader Parameters](05-blueprints.md#the-editors) over the MTR's defaults. The
     view runs no module scripts. If a script sets a value in the game, a
     [plugin](15-plugins.md#shader-values-in-previews) can calculate it for
     the view. Select an object and point to **Shaders** to see which
@@ -694,8 +689,7 @@ can walk. The Overlays switch does not hide it.
 
 ### Area Properties, More and the warning
 
-- **Area Properties**: the area's properties ([Area
-  Properties](#area-properties)).
+- **Area Properties**: the area's properties ([Area Properties](#area-properties)).
 - **…** (More): **To Scratch**, **Save N as Prefab…** when several objects
   are selected (see [Prefabs](#placing-objects)), and what the row has no
   room for, in the row's order.
@@ -736,8 +730,7 @@ The tools are:
   - Taking Select Tiles puts down the terrain brush and Paint.
   - Choosing a brush puts Select Tiles down. The exceptions are Next and
     Previous Tile Appearance and Rotate Tile with tiles selected, which
-    step those tiles and leave Select Tiles on (see [Painting
-    terrain](#painting-terrain)).
+    step those tiles and leave Select Tiles on (see [Painting terrain](#painting-terrain)).
   - **Escape**, with the pointer over the view, does one thing at a time.
     During a box drag, it drops only the box. Next, it selects no tiles.
     Then, it turns Select Tiles off.
@@ -1162,22 +1155,17 @@ showing a hidden or folded dock with the section in front. Its settings are:
 A flickering light's model keys its color in its `default` animation, a
 short cycle that the game repeats.
 
-- The game plays a placeable's `default` animation only where it is dynamic.
-  Thus Moonglow places a flickering light as a dynamic placeable: its instance's
-  **Static** is unticked, and its placeables.2da row's `Static` is 0. The
-  section says so under the settings.
-- It is placed as **Plot** too, because a dynamic placeable can be destroyed
-  (a fireball takes placeables) and a light must not be.
-- A dynamic placeable costs the game more than a static one, which the game
-  merges into the area's tiles when it loads the area ([Static placeables,
-  many at once](#static-placeables-many-at-once)). Thus use flicker only
-  where needed.
-- Ticking **Static** on a flickering light stops the flicker, in the view and
-  the game.
-- **Make Placeables Static** leaves flickering lights dynamic, and says so.
-- A blueprint made of a flickering light's row must have **Static** unticked
-  too.
-- A steady light writes exactly what it wrote before lights could flicker.
+- Only dynamic placeables play their `default` animation. For a flickering
+  light, Moonglow unchecks **Static** on the instance and sets `Static` to 0
+  in placeables.2da. A note below the settings explains this.
+- Moonglow also checks **Plot** to protect the light from damage.
+- Use flicker only where you need it. Dynamic placeables take more work to draw.
+  When an area loads, the game merges static placeables into the tiles.
+  See [Static placeables, many at once](#static-placeables-many-at-once).
+- If you check **Static**, the light stops flickering in the viewer and the
+  game. Leave **Static** unchecked on blueprints that use the same row.
+- **Make Placeables Static** leaves flickering lights dynamic and reports it.
+- Moonglow writes steady lights as before.
 
 The main action and **Cancel** are at the top of the section.
 
@@ -1506,8 +1494,7 @@ Some of the items are:
     - The models go into the project's hak, which the module lists (the first
       bake adds it). The rows go into the project's rows file, which the
       project's build adds to its `placeables.2da`. The project file's
-      `[bake]` names the hak, rows, and file (see [The project
-      file](03-modules.md#the-project-file-moonglowtoml)).
+      `[bake]` names the hak, rows, and file (see [The project file](03-modules.md#the-project-file-moonglowtoml)).
     - Without `[bake]`, on a static placeable, or without a visual transform,
       the item is grayed out, and its tip says why.
     - It opens a **Bake Walkmesh to Transform** section in the Right Dock,
@@ -1562,8 +1549,7 @@ Some of the items are:
   - The lock is a field of its own (`MG_Locked`), which the game ignores.
   - Aurora drops it when it saves, which unlocks the object.
   - Nasher project files do not carry it. Moonglow keeps a project's locks in
-    its own folder (see [nasher
-    projects](03-modules.md#nasher-projects-version-control)), so locking
+    its own folder (see [nasher projects](03-modules.md#nasher-projects-version-control)), so locking
     never shows in a diff.
   - A blueprint made of a locked object is not locked.
 - Kind commands: doors have **Reverse Door** and **Initial State** (open or
@@ -1579,8 +1565,7 @@ Some of the items are:
 - **Conversation**, **Inventory** (creatures, placeables with an inventory,
   stores).
 - **Open in Moonglow Viewer** (creatures, items, placeables, doors) shows the
-  object as placed, with its own colors and parts. See [Open in Moonglow
-  Viewer](02-main-window.md#open-in-moonglow-viewer).
+  object as placed, with its own colors and parts. See [Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer).
 - **Reuse** keeps the selection to place again. Add to Palette and Export as
   Blueprint… take one object at a time.
   - **Add to Palette** makes the instance a new custom blueprint. Its ResRef
@@ -1604,8 +1589,7 @@ Some of the items are:
   - **Save as Prefab…** keeps the selected objects under a name, for example
     a group of placeables to copy (see Prefabs below).
 - **Test › Test From Here** starts the game at the right-clicked point,
-  facing as the camera looks, with the module as it is now (see [Build, verify
-  and test](09-build-and-test.md)). **Test From Here, Choose Character** does
+  facing as the camera looks, with the module as it is now (see [Build, verify and test](09-build-and-test.md)). **Test From Here, Choose Character** does
   so through the game's character selection.
 - **Create Waypoint**: select one creature, right-click where you want the
   waypoint, and choose it. For a creature tagged `Guard`, waypoints are named
@@ -1621,8 +1605,7 @@ Some of the items are:
 - **Create Set…** (waypoints) names the selected waypoints `<name>_01`,
   `<name>_02`…
 - **Levelup Wizard…** (creatures).
-- **Setup Store…** sets up a creature or placeable as a shopkeeper (see [Setup
-  Store](#setup-store)).
+- **Setup Store…** sets up a creature or placeable as a shopkeeper (see [Setup Store](#setup-store)).
 - **Add Popup Text…** gives a placeable a line that it speaks when clicked.
 - **Variables…**: the object's local variables, offering the project's
   [described variables](03-modules.md#described-variables).
@@ -1669,8 +1652,7 @@ If the module already has a conversation or script of the name that you
 typed, it is replaced, and the first page says so under the name.
 
 A server with its own way to open stores (prices, reputation, logs) says so
-in the `[store]` section of the [project
-file](03-modules.md#the-project-file-moonglowtoml):
+in the `[store]` section of the [project file](03-modules.md#the-project-file-moonglowtoml):
 
 - `open_script`: the reply that opens the store runs this script, and no
   `openstoreNNN` is written. The wizard's page says so. The log warns when
@@ -1854,8 +1836,7 @@ ground. A trigger drawn or redrawn in any way is always saved so.
 **Redraw Polygon** also puts the object itself at height 0 with every corner on
 the ground, as Aurora's does. This cures a transition raised or left off the
 ground. Verify's `transition-hidden` check finds transitions saved clockwise, or
-left a meter or more off the ground at another level (see [Build and
-Test](09-build-and-test.md#verify-module)).
+left a meter or more off the ground at another level (see [Build and Test](09-build-and-test.md#verify-module)).
 
 When you move a trigger across the ground or paste it, in any area (a drag, the
 east or north arrow, a new X or Y in **Adjust Location**, a turn with Q and E),
@@ -2063,8 +2044,7 @@ warning of each tag that the command sets and of the project's unique tags. An
 object placed by `mg apply` whose blueprint is not the module's is taken to have
 its blueprint's tag.
 
-`[tags] paste_warning` in the [project
-file](03-modules.md#the-project-file-moonglowtoml) is one of:
+`[tags] paste_warning` in the [project file](03-modules.md#the-project-file-moonglowtoml) is one of:
 
 - `"custom"`: as above.
 - `"any"`: every tag except a static placeable's. For an area copy, the window
@@ -2162,8 +2142,7 @@ In a very small split, look in **More** for **Brush**. The settings are kept.
     plane at the center's height.
   - They go at the level nearest the pointer's, and the circle follows that
     ground.
-- On water, placeables float on the visible surface (see [Water and tiles with no
-  walkmesh](#water-and-tiles-with-no-walkmesh)), and so do the pointer and circle.
+- On water, placeables float on the visible surface (see [Water and tiles with no walkmesh](#water-and-tiles-with-no-walkmesh)), and so do the pointer and circle.
 - **Row** lays pieces end to end (floor tiles, a fence, benches). Drag from start
   to end.
   - Each piece faces along the row. **Q** and **E** turn the pieces on it, and
@@ -2227,8 +2206,7 @@ works as Aurora's Terrain tab does.
   - Drag to mark every corner the pointer passes, in yellow. Running the drag back
     unmarks. Shift + drag marks the whole rectangle from where it began. On
     release, the marked corners are painted, and one undo takes back the drag.
-  - For tiles of other shapes or the whole area, see [Filling
-    tiles](#filling-tiles). The cursor shows the four tiles that a stroke changes.
+  - For tiles of other shapes or the whole area, see [Filling tiles](#filling-tiles). The cursor shows the four tiles that a stroke changes.
   - Raise/Lower moves no object: what stands on the ground stays at its height.
     Flatten Tiles and Shift Height with Keep connections move objects with the
     ground (see [Tile Properties](#tile-properties)).
@@ -2312,15 +2290,13 @@ works as Aurora's Terrain tab does.
   you click a picture, the arrows choose the next, as in the blueprint Gallery.
   Click a picture to paint with that tile itself:
   - A click places it, a drag places it in every passed tile, and Shift + drag in
-    every tile of the rectangle (for other shapes, see [Filling
-    tiles](#filling-tiles)).
+    every tile of the rectangle (for other shapes, see [Filling tiles](#filling-tiles)).
   - A right-click turns it a quarter.
   - Drag a picture into the area to place it where dropped. The surrounding tiles
     fit to it (a bit of road brings the road into its neighbors).
   - Double-click it for the tile view: the model to turn and zoom, the tileset's
     facts (terrain and height of each corner, each edge's crosser, lights, loops,
-    doors, sounds), **Paint with It**, and its textures ([A tile's
-    textures](#a-tiles-textures)).
+    doors, sounds), **Paint with It**, and its textures ([A tile's textures](#a-tiles-textures)).
   - Choosing a picture then **Refine Tile** gives **Refine Tile ->** and the
     model: it turns the tiles you click or drag over into that tile where it fits,
     leaving the rest. Click the picture again, or another brush, to let go.
@@ -2474,8 +2450,7 @@ brush is in hand:
 - **Next Tile Appearance**, **Previous Tile Appearance**, and **Rotate Tile**, as
   the palette tools, one undo step each. With Select Tiles, their keys (N, Shift+N,
   R) show.
-- **Shift Height…** and **Flatten Tiles…** (see [Tile
-  Properties](#tile-properties)).
+- **Shift Height…** and **Flatten Tiles…** (see [Tile Properties](#tile-properties)).
 - In Select Tiles: **Fill Selected Tiles with** the last palette terrain, tile, or
   group, **Fill Selected Tiles with Copied Tiles**, and **Select All Tiles**
   (Ctrl+A). See [Filling tiles](#filling-tiles).
@@ -3023,8 +2998,7 @@ per clump.
 ### Several areas together
 
 **Edit › Edit Areas Together…** (or an area's module tree menu) opens **Edit
-Areas Together** in front, with the keys, where you put it last ([The
-docks](02-main-window.md#the-docks)): a tab of its own that can go to a new
+Areas Together** in front, with the keys, where you put it last ([The docks](02-main-window.md#the-docks)): a tab of its own that can go to a new
 window, or a Right Dock section (**Move to Right Dock** and **Move to Tab** at
 the right end of its top row). The top row has **Open in Tab**, **Cancel All**,
 **Close**, and the count ("3 areas checked").

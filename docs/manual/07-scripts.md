@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: The script editor, finding your way in code, the compiler, and script fields.
 tags: [manual, scripts, nwscript]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 sources:
   - id: nwnsc-115
     resource: "https://github.com/nwneetools/nwnsc/releases/tag/v1.1.5"
@@ -100,8 +100,7 @@ If the editor is narrow, the header makes room in this order:
 
 So every command stays one click away, and OK and Cancel stay at the end at all
 widths. An unsaved script shows the dot on its tab. The header has no
-"modified" of its own, and Save is gray while there is nothing to save. [The
-header's buttons](#the-headers-buttons) describes each button. While you work in
+"modified" of its own, and Save is gray while there is nothing to save. [The header's buttons](#the-headers-buttons) describes each button. While you work in
 a script, the Status Bar hints show its keys (Find, Find next, Definition,
 References, Complete, Bookmark, Compile all, and Replace), as Options ›
 Keyboard binds them.
@@ -209,8 +208,7 @@ Each type of window keeps its own sizes. See [The main window](02-main-window.md
   dock on Search Results, and one that finds nothing opens nothing. A script in
   its own window shows hits on the window's bottom pane. The panel holds one
   search at a time. **Edit › Find Instance** and **Edit › Find and Replace
-  Text** also show results there (see [The main
-  window](02-main-window.md#search-results)), and the next script search takes
+  Text** also show results there (see [The main window](02-main-window.md#search-results)), and the next script search takes
   their place.
 
 F6 also goes round to the front Bottom Dock panel, which takes the keyboard.
@@ -282,8 +280,7 @@ tips** turns both off.
 - Any command that a plugin adds for scripts.
 
 Cut and Copy are gray with no selection. A read-only game or hak script has Cut,
-Copy, Paste, and Select All, with Cut and Paste gray, then **Find…** (see [The
-main window](02-main-window.md)). A right-click inside the selection keeps it,
+Copy, Paste, and Select All, with Cut and Paste gray, then **Find…** (see [The main window](02-main-window.md)). A right-click inside the selection keeps it,
 and one outside puts the cursor there. Shift+F10 opens the menu at the cursor.
 Up, Down, and Enter choose.
 
@@ -309,8 +306,7 @@ With the keyboard elsewhere, for example after a click in the module tree, Edit
 › Undo and the Top Bar's Undo are the module's and name its step, even with the
 pointer over the script. The Save key also saves the module there. In a field
 you typed in, Ctrl+Z is that field's. After work in a hak or 2DA editor, Undo
-and Redo are that editor's (see Undo and redo in [The main
-window](02-main-window.md#tabs-and-windows)).
+and Redo are that editor's (see Undo and redo in [The main window](02-main-window.md#tabs-and-windows)).
 
 **Replace** and **Replace All** are each one step of the script's history. While
 you work in the Replace (or Find) window (the keyboard is in one of its fields,
@@ -418,8 +414,7 @@ still starts a new line with the spaces and tabs of the line you start from.
 ### The header's buttons
 
 Open…, Find…, Replace…, and Used By are described above. **Bookmark** sets or
-clears a bookmark on the cursor's line, like F5. [Finding your way in
-code](#finding-your-way-in-code) covers Definition, References, and Rename
+clears a bookmark on the cursor's line, like F5. [Finding your way in code](#finding-your-way-in-code) covers Definition, References, and Rename
 Symbol…. The other buttons are these:
 
 - **Save** (Ctrl+S while the script's text has the keyboard, or Save's key in
@@ -546,8 +541,7 @@ Editor › Check for errors as you type** turns this off.
 **Line and column.** While the Status Bar follows the script, its right end says
 "Line 17, column 12". Columns count characters, and a tab is one.
 
-Other editors get the same features through `mg lsp` (see [Command-line
-tools](11-command-line.md)).
+Other editors get the same features through `mg lsp` (see [Command-line tools](11-command-line.md)).
 
 ## The compiler
 

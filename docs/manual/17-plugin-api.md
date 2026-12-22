@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Complete reference to plugin API calls, values, events, limits, and the external program protocol.
 tags: [manual, plugins, api]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:16Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 sources:
   - { id: preview-api, resource: crates/mg-plugin/src/preview.rs }
   - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
@@ -98,8 +98,7 @@ descriptions in file order. Each description has these fields.
 
 This tells whether the module's haks and talk table come from an NWSync
 server, as the `[nwsync] source` of its project says
-([NWSync content instead of
-haks](09-build-and-test.md#nwsync-content-instead-of-haks)), and the
+([NWSync content instead of haks](09-build-and-test.md#nwsync-content-instead-of-haks)), and the
 state of that content (since API 0.11). `mg.nwsync.status()` returns what
 was known about the content when the job began. It is nil when the
 module's project names no NWSync source. The call costs nothing, because
@@ -686,8 +685,7 @@ jobs, like a command.
 **The project-open hook.** `module-opened` is the event for a project that
 opens. Use it for work to do each time the team's module opens, such as a
 look at the claims table or a status line. A project can also run one of
-its own commands as its module opens (`[commands] on_open`; [A command as
-the module opens](03-modules.md#a-command-as-the-module-opens)). That
+its own commands as its module opens (`[commands] on_open`; [A command as the module opens](03-modules.md#a-command-as-the-module-opens)). That
 command runs after the `module-opened` jobs.
 
 **What fires no event:**

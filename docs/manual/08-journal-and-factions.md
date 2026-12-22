@@ -3,7 +3,7 @@ type: Manual Page
 title: Journal and factions
 description: The Journal Editor and the Faction Editor.
 tags: [manual, journal, factions]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:36:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
 ---
 
 # Journal and factions
@@ -87,8 +87,7 @@ Each change is one step of **Edit › Undo**. The Status Bar counts the quests a
 entries, and says what a click and double-click do over the tree.
 
 Conversations set journal entries from the **Journal** row of a line's **Other
-Actions**, on the Data tab of the Node section (see [a line's
-Data](06-conversations.md#a-lines-data)). Scripts set them with
+Actions**, on the Data tab of the Node section (see [a line's Data](06-conversations.md#a-lines-data)). Scripts set them with
 `AddJournalQuestEntry`.
 
 ## The Faction Editor
