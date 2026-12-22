@@ -3391,18 +3391,15 @@ fn run(cli: &Cli) -> Result<Output> {
             },
             Codepage::default(),
         )?,
-        Cmd::TlkDiff { a, b, base, output, lines, prefer } => diff::tlk(
-            &diff::Args {
-                a,
-                b,
-                base: base.as_ref(),
-                output: output.as_ref(),
-                changes: lines.as_ref(),
-                prefer: prefer.as_deref(),
-                resource: None,
-            },
-            Codepage::default(),
-        )?,
+        Cmd::TlkDiff { a, b, base, output, lines, prefer } => diff::tlk(&diff::Args {
+            a,
+            b,
+            base: base.as_ref(),
+            output: output.as_ref(),
+            changes: lines.as_ref(),
+            prefer: prefer.as_deref(),
+            resource: None,
+        })?,
         Cmd::MergeGff { base, ours, theirs, prefer, output, path, project } => {
             merge::merge_gff(&merge::Args {
                 base,

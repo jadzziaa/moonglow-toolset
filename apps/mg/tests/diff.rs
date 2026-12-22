@@ -21,24 +21,18 @@ fn tables_are_compared_and_merged() {
     let b = write(&dir, "feat.2da", "   Label Name Cost Weight\n0  a 10 7 ****\n1  b 11 2 5\n");
     let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
 
-    let (ok, d) = mg(&["2da-diff", &base, &a]);
+    let edits = at("e.json");
+    let (ok, d) = mg(&["2da-diff", &base, &a, "--edits", &edits, "--resource", "old.2da"]);
     assert!(ok && d["same"] == false, "{d}");
     assert_eq!(d["rows_added"], serde_json::json!([2, 3]));
     assert_eq!(d["cells"][0], serde_json::json!({"row":1,"column":"Name","from":"11","to":"99"}));
-    assert_eq!(mg(&["2da-diff", &a, &a]).1["same"], true);
+    let edit: Value = serde_json::from_slice(&std::fs::read(&edits).unwrap()).unwrap();
+    assert_eq!(edit["edits"][0]["resource"], "old.2da");
+    assert_eq!(edit["edits"][0]["text"], std::fs::read_to_string(&a).unwrap());
 
     // Merged: both sides' changes, written as a table and as an edit file.
-    let (ok, m) = mg(&[
-        "2da-diff",
-        &a,
-        &b,
-        "--base",
-        &base,
-        "-o",
-        &at("merged.2da"),
-        "--edits",
-        &at("e.json"),
-    ]);
+    let merged = at("merged.2da");
+    let (ok, m) = mg(&["2da-diff", &a, &b, "--base", &base, "-o", &merged, "--edits", &edits]);
     assert!(ok && m["merged"] == true && m["conflicts"].as_array().unwrap().is_empty(), "{m}");
     let want = write(
         &dir,
@@ -54,6 +48,23 @@ fn tables_are_compared_and_merged() {
         edits["edits"][0]["text"].as_str().unwrap().as_bytes(),
         std::fs::read(at("merged.2da")).unwrap()
     );
+
+    // An edit for mg apply must never put table bytes in a script.
+    let (bad, target) = (at("bad.json"), at("bad.2da"));
+    let (ok, _) = mg(&[
+        "2da-diff",
+        &a,
+        &b,
+        "--base",
+        &base,
+        "-o",
+        &target,
+        "--edits",
+        &bad,
+        "--resource",
+        "wrong.nss",
+    ]);
+    assert!(!ok && !dir.join("bad.2da").exists() && !dir.join("bad.json").exists());
 
     // A cell both changed: a failure and nothing written, unless told
     // whose to take.
@@ -75,31 +86,37 @@ fn talk_tables_are_compared_and_merged() {
     use mg_tlk::{Tlk, TlkEntry};
     let dir = mg_testkit::scratch_dir("mg-tlk-diff");
     let table = |name: &str, lines: &[&str]| -> String {
-        let mut t = Tlk::new(mg_core::Language::ENGLISH);
-        t.entries = lines.iter().map(|l| TlkEntry::text(*l)).collect();
+        let mut t = Tlk::new(mg_core::Language::POLISH);
+        let cp = t.language.codepage();
+        t.entries = lines.iter().map(|l| TlkEntry::text(cp.encode_lossy(l))).collect();
         let path = dir.join(name);
         std::fs::write(&path, t.to_bytes().unwrap()).unwrap();
         path.to_str().unwrap().to_string()
     };
     let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
     let base = table("base.tlk", &["one", "two", "three"]);
-    let a = table("a.tlk", &["one", "2", "three", "four"]);
+    let changed = "Zażółć gęślą jaźń";
+    let a = table("a.tlk", &["one", changed, "three", "four"]);
     let b = table("b.tlk", &["one", "two", "drei"]);
 
     let (ok, d) = mg(&["tlk-diff", &base, &a, "--lines", &at("lines.json")]);
     assert!(ok && d["lines"].as_array().unwrap().len() == 2, "{d}");
     assert_eq!(d["lines"][0]["line"], 1);
-    assert_eq!(d["lines"][0]["to"]["text"], "2");
+    assert_eq!(d["lines"][0]["to"]["text"], changed);
     assert_eq!(d["lines"][1]["from"], Value::Null);
     // The lines that differ, read into the older table, make the newer.
     std::fs::copy(&base, at("copy.tlk")).unwrap();
     assert!(mg(&["tlk-import", &at("copy.tlk"), &at("lines.json")]).0);
-    assert_eq!(mg(&["tlk-diff", &at("copy.tlk"), &a]).1["same"], true);
+    assert_eq!(std::fs::read(at("copy.tlk")).unwrap(), std::fs::read(&a).unwrap());
 
     let (ok, m) = mg(&["tlk-diff", &a, &b, "--base", &base, "-o", &at("merged.tlk")]);
     assert!(ok && m["merged"] == true, "{m}");
-    let want = table("want.tlk", &["one", "2", "drei", "four"]);
-    assert_eq!(mg(&["tlk-diff", &at("merged.tlk"), &want]).1["same"], true);
+    let want = table("want.tlk", &["one", changed, "drei", "four"]);
+    let out = at("merged.tlk");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let alias = at("sub/../merged.tlk");
+    assert!(!mg(&["tlk-diff", &a, &b, "--base", &base, "-o", &out, "--lines", &alias]).0);
+    assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(want).unwrap());
 
     let c = table("c.tlk", &["one", "zwei", "three"]);
     let (ok, m) = mg(&["tlk-diff", &a, &c, "--base", &base, "-o", &at("no.tlk")]);

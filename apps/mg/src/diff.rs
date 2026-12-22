@@ -24,18 +24,37 @@ pub(crate) struct Args<'a> {
     pub resource: Option<&'a str>,
 }
 
-fn table(path: &Path, cp: Codepage) -> Result<TwoDa> {
-    let data = std::fs::read(path).with_context(|| path.display().to_string())?;
-    TwoDa::parse(&data, cp).with_context(|| path.display().to_string())
+impl Args<'_> {
+    fn check_outputs(&self) -> Result<()> {
+        if self.base.is_none() && (self.output.is_some() || self.prefer.is_some()) {
+            bail!("-o and --prefer need a common table specified with --base");
+        }
+        // The writer replaces a directory entry. Resolve links in the
+        // parent, even when the output itself does not yet exist.
+        let target = |p: &Path| -> Result<PathBuf> {
+            let p = std::path::absolute(p)?;
+            let (dir, name) = p.parent().zip(p.file_name()).context("Give an output file name")?;
+            Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).join(name))
+        };
+        if let (Some(a), Some(b)) = (self.output, self.changes)
+            && target(a)? == target(b)?
+        {
+            bail!("Choose different files for the merged table and the changes");
+        }
+        Ok(())
+    }
 }
 
-/// `table` written as the file `like` is laid out (`TwoDa::to_bytes_like`:
-/// its columns in line or compact, their widths, its rows' labels, its
-/// tabs and line ends): a merge written like the table A it was made
-/// into, an update like the table B it is.
-fn written_like(table: &TwoDa, like: &Path, cp: Codepage) -> Result<Vec<u8>> {
-    let file = std::fs::read(like).with_context(|| like.display().to_string())?;
-    Ok(table.to_bytes_like(cp, &file)?)
+fn table(path: &Path, cp: Codepage, keep_bytes: bool) -> Result<(TwoDa, Vec<u8>)> {
+    let data = std::fs::read(path).with_context(|| path.display().to_string())?;
+    let parsed = TwoDa::parse(&data, cp).with_context(|| path.display().to_string())?;
+    Ok((parsed, if keep_bytes { data } else { Vec::new() }))
+}
+
+fn write_json(path: &Path, value: &Value) -> Result<()> {
+    let mut data = serde_json::to_vec_pretty(value)?;
+    data.push(b'\n');
+    crate::write_bytes_whole(path, &data)
 }
 
 pub(crate) fn shown_cell(cell: Option<&str>) -> String {
@@ -46,11 +65,15 @@ pub(crate) fn shown_cell(cell: Option<&str>) -> String {
     }
 }
 
-pub(crate) fn truncate_ellipsis(s: String, max_chars: usize) -> String {
-    match s.chars().count() > max_chars {
-        true => s.chars().take(max_chars.saturating_sub(1)).chain(['…']).collect(),
-        false => s,
+pub(crate) fn truncate_ellipsis(mut s: String, max_chars: usize) -> String {
+    let mut chars = s.char_indices();
+    if let Some((end, _)) = chars.nth(max_chars.saturating_sub(1))
+        && chars.next().is_some()
+    {
+        s.truncate(end);
+        s.push('…');
     }
+    s
 }
 
 fn parse_ab_prefer<T>(prefer: Option<&str>, a: T, b: T) -> Result<T> {
@@ -94,28 +117,39 @@ fn row_name(tables: &[&TwoDa], row: usize) -> String {
     }
 }
 
-/// An edit file that sets `resource` to `table`, for `mg apply`.
-/// (`like`: the file the table is written like, its layout, widths, row
-/// labels and tabs kept.)
-fn edit_file(
-    resource: &str,
-    table: &TwoDa,
-    like: &Path,
-    cp: Codepage,
-    label: &str,
-) -> Result<Value> {
-    let key = ResKey::from_filename(resource)
-        .with_context(|| format!("{resource:?} is not a resource name like classes.2da"))?;
-    let data = written_like(table, like, cp)?;
-    let edit = mg_edit::Edit::SetResource { key, data: Some(data) };
-    let command = mg_edit::Command::new(label, vec![edit]);
-    Ok(mg_edit::wire::command_to_json(&command, cp)?)
+/// Use B as read for an update, A's layout for a merge. Both outputs
+/// take the same bytes, even when the merged table replaces an input.
+fn write_table(args: &Args<'_>, data: Vec<u8>, cp: Codepage) -> Result<()> {
+    let key = if args.changes.is_some() {
+        let name = args.resource.or_else(|| args.b.file_name()?.to_str()).unwrap_or_default();
+        Some(
+            ResKey::from_filename(name)
+                .filter(|k| k.restype == mg_core::ResType::TWODA)
+                .with_context(|| {
+                    format!("Use a table name such as classes.2da for --resource (got {name:?})")
+                })?,
+        )
+    } else {
+        None
+    };
+    if let Some(path) = args.output {
+        crate::write_bytes_whole(path, &data)?;
+    }
+    if let (Some(path), Some(key)) = (args.changes, key) {
+        let verb = if args.base.is_some() { "Merge" } else { "Update" };
+        let edit = mg_edit::Edit::SetResource { key, data: Some(data) };
+        let command = mg_edit::Command::new(format!("{verb} {key}"), vec![edit]);
+        write_json(path, &mg_edit::wire::command_to_json(&command, cp)?)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn twoda(args: &Args<'_>, cp: Codepage) -> Result<Output> {
-    let (a, b) = (table(args.a, cp)?, table(args.b, cp)?);
-    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
-    let resource = args.resource.map(str::to_string).or_else(|| name(args.b)).unwrap_or_default();
+    args.check_outputs()?;
+    let write = args.output.is_some() || args.changes.is_some();
+    let (a, a_bytes) = table(args.a, cp, write && args.base.is_some())?;
+    let (b, b_bytes) = table(args.b, cp, write && args.base.is_none())?;
+
     let cells = |d: &mg_2da::diff::Diff| -> Vec<Value> {
         (d.cells.iter())
             .map(|c| json!({ "row": c.row, "column": c.column, "from": c.from, "to": c.to }))
@@ -156,27 +190,21 @@ pub(crate) fn twoda(args: &Args<'_>, cp: Codepage) -> Result<Output> {
         }
     };
     let Some(base) = args.base else {
-        if args.output.is_some() || args.prefer.is_some() {
-            bail!(
-                "-o and --prefer are for a merge: name what both tables were made from with --base"
-            );
-        }
         let d = diff_tables(&a, &b);
         let mut out = Output::new(as_json(&d));
         out.json["same"] = json!(d.is_empty());
         lines(&mut out, &d, &[&b, &a], "");
-        if let Some(file) = args.changes {
-            let edits = edit_file(&resource, &b, args.b, cp, &format!("Update {resource}"))?;
-            let text = serde_json::to_string_pretty(&edits)? + "\n";
-            crate::write_bytes_whole(file, text.as_bytes())?;
+        if args.changes.is_some() {
+            write_table(args, b_bytes, cp)?;
         }
+
         out.note(match d.is_empty() {
             true => "the tables are the same".to_string(),
             false => format!("{} cells differ", d.cells.len()),
         });
         return Ok(out);
     };
-    let base = table(base, cp)?;
+    let base = table(base, cp, false)?.0;
     let prefer = parse_ab_prefer(args.prefer, Prefer::Ours, Prefer::Theirs)?;
     let merged = merge_tables(&base, &a, &b, prefer);
     let (ours, theirs) = (diff_tables(&base, &a), diff_tables(&base, &b));
@@ -207,15 +235,15 @@ pub(crate) fn twoda(args: &Args<'_>, cp: Codepage) -> Result<Output> {
     }) {
         return Ok(out);
     }
-    if let Some(file) = args.output {
-        crate::write_bytes_whole(file, &written_like(&merged.table, args.a, cp)?)?;
+    if write {
+        let bytes = if merged.table == a {
+            a_bytes
+        } else {
+            merged.table.to_bytes_in_layout(cp, &a_bytes)?
+        };
+        write_table(args, bytes, cp)?;
     }
-    if let Some(file) = args.changes {
-        let label = format!("Merge {resource}");
-        let edits = edit_file(&resource, &merged.table, args.a, cp, &label)?;
-        let text = serde_json::to_string_pretty(&edits)? + "\n";
-        crate::write_bytes_whole(file, text.as_bytes())?;
-    }
+
     out.note(format!(
         "merged: {} cells from A, {} from B, {} changed by both",
         ours.cells.len(),
@@ -255,12 +283,15 @@ fn line_shown(e: &Option<mg_tlk::TlkEntry>, cp: Codepage) -> String {
 }
 
 /// The lines as a file `mg tlk-import` reads: each with what it is to be.
-fn lines_file(table: &mg_tlk::Tlk, lines: &[u32], cp: Codepage) -> Value {
-    let entries: Vec<Value> = (lines.iter())
-        .map(|line| {
-            let e = table.entries.get(*line as usize).cloned().unwrap_or_default();
+fn lines_file(table: &mg_tlk::Tlk, changes: &[mg_tlk::diff::Change]) -> Value {
+    let empty = mg_tlk::TlkEntry::default();
+    let cp = table.language.codepage();
+    let entries: Vec<Value> = changes
+        .iter()
+        .map(|c| {
+            let e = c.to.as_ref().unwrap_or(&empty);
             let mut o = serde_json::Map::new();
-            o.insert("id".into(), json!(line));
+            o.insert("id".into(), json!(c.line));
             o.insert("text".into(), json!(cp.decode(&e.text)));
             if let Some(sound) = e.sound_resref() {
                 o.insert("sound".into(), json!(sound.to_string()));
@@ -274,32 +305,39 @@ fn lines_file(table: &mg_tlk::Tlk, lines: &[u32], cp: Codepage) -> Value {
     json!({ "language": table.language.0, "entries": entries })
 }
 
-pub(crate) fn tlk(args: &Args<'_>, cp: Codepage) -> Result<Output> {
+/// A comparison can span two languages. Decode each side with its
+/// own table's codepage, including the JSON used for an import.
+fn compare(
+    out: &mut Output,
+    a: &mg_tlk::Tlk,
+    b: &mg_tlk::Tlk,
+    side: &str,
+) -> Vec<mg_tlk::diff::Change> {
+    let d = mg_tlk::diff::diff(a, b);
+    let (from, to) = (a.language.codepage(), b.language.codepage());
+    let mark = if side.is_empty() { String::new() } else { format!("{side} ") };
+    let mut lines = Vec::with_capacity(d.len());
+    for c in &d {
+        let (old, new) = (line_shown(&c.from, from), line_shown(&c.to, to));
+        out.line(format!("{mark}line {}: {old} -> {new}", c.line));
+        lines.push(
+            json!({"line": c.line, "from": line_json(&c.from, from), "to": line_json(&c.to, to)}),
+        );
+    }
+    let field = if side.is_empty() { "lines".into() } else { side.to_ascii_lowercase() };
+    out.json[field] = Value::Array(lines);
+    d
+}
+
+pub(crate) fn tlk(args: &Args<'_>) -> Result<Output> {
+    args.check_outputs()?;
     let (a, b) = (talk(args.a)?, talk(args.b)?);
-    let changes_json = |d: &[mg_tlk::diff::Change]| -> Vec<Value> {
-        d.iter()
-            .map(|c| json!({ "line": c.line, "from": line_json(&c.from, cp), "to": line_json(&c.to, cp) }))
-            .collect()
-    };
-    let lines = |out: &mut Output, d: &[mg_tlk::diff::Change], mark: &str| {
-        for c in d {
-            let (from, to) = (line_shown(&c.from, cp), line_shown(&c.to, cp));
-            out.line(format!("{mark}line {}: {from} -> {to}", c.line));
-        }
-    };
+    let mut out = Output::new(json!({}));
     let Some(base) = args.base else {
-        if args.output.is_some() || args.prefer.is_some() {
-            bail!(
-                "-o and --prefer are for a merge: name what both tables were made from with --base"
-            );
-        }
-        let d = mg_tlk::diff::diff(&a, &b);
-        let mut out = Output::new(json!({ "same": d.is_empty(), "lines": changes_json(&d) }));
-        lines(&mut out, &d, "");
+        let d = compare(&mut out, &a, &b, "");
+        out.json["same"] = json!(d.is_empty());
         if let Some(file) = args.changes {
-            let changed: Vec<u32> = d.iter().map(|c| c.line).collect();
-            let text = serde_json::to_string_pretty(&lines_file(&b, &changed, cp))? + "\n";
-            crate::write_bytes_whole(file, text.as_bytes())?;
+            write_json(file, &lines_file(&b, &d))?;
         }
         out.note(match d.is_empty() {
             true => "the tables are the same".to_string(),
@@ -310,23 +348,31 @@ pub(crate) fn tlk(args: &Args<'_>, cp: Codepage) -> Result<Output> {
     let base = talk(base)?;
     let prefer_theirs = parse_ab_prefer(args.prefer, false, true)?;
     let (merged, conflicts) = mg_tlk::diff::merge(&base, &a, &b, prefer_theirs);
-    let (ours, theirs) = (mg_tlk::diff::diff(&base, &a), mg_tlk::diff::diff(&base, &b));
-    let mut out = Output::new(json!({
-        "a": changes_json(&ours), "b": changes_json(&theirs),
-        "conflicts": conflicts.iter().map(|c| json!({
-            "line": c.line, "base": line_json(&c.base, cp),
-            "a": line_json(&c.ours, cp), "b": line_json(&c.theirs, cp),
-        })).collect::<Vec<_>>(),
-    }));
-    lines(&mut out, &ours, "A ");
-    lines(&mut out, &theirs, "B ");
+    if a.language != b.language || a.language != base.language {
+        out.note("The tables use different languages. The merge keeps A's language and copies the original bytes of each line.");
+    }
+    let ours = compare(&mut out, &base, &a, "A").len();
+    let theirs = compare(&mut out, &base, &b, "B").len();
+    let (old, left, right) =
+        (base.language.codepage(), a.language.codepage(), b.language.codepage());
+    out.json["conflicts"] = Value::Array(
+        conflicts
+            .iter()
+            .map(|c| {
+                json!({
+                    "line": c.line, "base": line_json(&c.base, old),
+                    "a": line_json(&c.ours, left), "b": line_json(&c.theirs, right),
+                })
+            })
+            .collect(),
+    );
     for c in &conflicts {
         out.line(format!(
             "CONFLICT line {}: {} -> A {}, B {}",
             c.line,
-            line_shown(&c.base, cp),
-            line_shown(&c.ours, cp),
-            line_shown(&c.theirs, cp)
+            line_shown(&c.base, old),
+            line_shown(&c.ours, left),
+            line_shown(&c.theirs, right)
         ));
     }
     if mark_unsettled(&mut out, conflicts.len(), args.prefer.is_some(), false, || {
@@ -342,14 +388,10 @@ pub(crate) fn tlk(args: &Args<'_>, cp: Codepage) -> Result<Output> {
         crate::write_bytes_whole(file, &merged.to_bytes()?)?;
     }
     if let Some(file) = args.changes {
-        let changed: Vec<u32> = mg_tlk::diff::diff(&base, &merged).iter().map(|c| c.line).collect();
-        let text = serde_json::to_string_pretty(&lines_file(&merged, &changed, cp))? + "\n";
-        crate::write_bytes_whole(file, text.as_bytes())?;
+        write_json(file, &lines_file(&merged, &mg_tlk::diff::diff(&base, &merged)))?;
     }
     out.note(format!(
-        "merged: {} lines from A, {} from B, {} changed by both",
-        ours.len(),
-        theirs.len(),
+        "merged: {ours} lines from A, {theirs} from B, {} changed by both",
         conflicts.len()
     ));
     Ok(out)
@@ -443,7 +485,7 @@ pub(crate) fn check(
         };
         for (table_path, description_path) in found {
             let name = table_path.display().to_string();
-            let t = table(&table_path, cp)?;
+            let t = table(&table_path, cp, false)?.0;
             // (No file: Moonglow's description of the game's table.)
             let ours = description_path.as_os_str().is_empty();
             let stem = table_path.file_stem().map(|n| n.to_string_lossy().into_owned());
