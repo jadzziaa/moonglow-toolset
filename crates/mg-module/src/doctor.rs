@@ -3677,10 +3677,10 @@ fn described_tables(d: &mut Doctor, module: &Module) {
                 let files = walked.entry(root.clone()).or_insert_with(|| Beside::of(root));
                 let mut unique = HashMap::new();
                 for (table, description) in files.described() {
-                    let Some(file) = table.file_name().and_then(|n| n.to_str()) else { continue };
+                    let Some(file) = table.file_name() else { continue };
                     // Two sources with the same name would be a guess.
                     unique
-                        .entry(file.to_ascii_lowercase())
+                        .entry(file.to_string_lossy().to_ascii_lowercase())
                         .and_modify(|v| *v = None)
                         .or_insert(Some(description));
                 }
