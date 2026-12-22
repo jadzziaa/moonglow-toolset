@@ -3,10 +3,10 @@ type: Report
 title: Adversarial review of Moonglow 5.34.0
 description: 'Reproduced failures in saves, exports, and previews, measured editor costs, and checks retained after test consolidation.'
 tags: [review, data-loss, performance, testing, manual]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T12:12:26Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T12:40:25Z }
 sources:
   - id: code
-    resource: git log c9912ba2a..7a17157f9
+    resource: git log c9912ba2a..2d6d50d3a
     title: 'Review changes since 5.34.0, including the examples, manual, and regression tests'
   - id: cases
     resource: 'git:crates/mg-module/src, crates/mg-ui/tests/app, crates/mg-render/src, and crates/mg-corpus-tests/tests'
@@ -139,6 +139,11 @@ We combined checks that shared setup. We removed waits and duplicate cases.
   layout and button emphasis in the same window. It still exercises
   disabled controls, actual clicks, keyboard commands, and all 120
   sampled control placements.
+- Eight interaction tests and 12 visual tests share setup for areas,
+  properties, menus, and the palette. Each still opens its own window.
+  Placed sounds use the same random stream as the brush. With those
+  sounds off and a fixed seed in the paint test, all 47 pictures from
+  these tests matched outside the log timestamps.
 - The renderer starts eight fewer GPU devices. The ripple checks still
   take 505 pictures. The transparency checks kept all 4,534 reference
   files and eight verdict reports. A blocked corridor test now sets a
@@ -153,19 +158,18 @@ We combined checks that shared setup. We removed waits and duplicate cases.
   times exclude compilation. Hosted runners use different hardware
   and run tests in parallel.
 
-In `apps` and `crates` we added 12,260 lines and removed 12,649.
-That leaves 389 fewer lines. Test directories shrank by 1,151 lines.
+In `apps` and `crates` we added 12,489 lines and removed 13,101.
+That leaves 612 fewer lines. Test directories shrank by 1,374 lines.
 Source files also contain unit tests. New checks cover data loss,
 recovery, malformed inputs, and visible regressions.
 
 ## Checks
 
-On `f11e94dfb`, 7,048 workspace tests, 299 full corpus tests, and
+On `81ec16360`, 7,048 workspace tests, 299 full corpus tests, and
 28 documentation tests passed. The same 90, eight, and two tests
 remained ignored. All 108 shader programs in the game and hak check
 compiled. We also checked five Clippy configurations, formatting,
 documentation links, and both application builds.
 
-The last two changes in the range corrected the manual link labels,
-added a check to the existing chapter test, and clarified instructions
-for checkboxes, project merges, haks, and talk tables.
+The final change in the range shares test setup. It leaves the
+application and test list unchanged.

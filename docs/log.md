@@ -4,6 +4,7 @@
 
 * Recorded the [review of 5.34.0](adversarial-review-5-34.md), including
   save conflicts, export races, editor timings, and test consolidation.
+  The paint screenshots now repeat the same brush strokes.
 * Updated [Saving](manual/03-modules.md#saving),
   [Recovering unsaved work](manual/03-modules.md#recovering-unsaved-work),
   [Saving a hak](manual/03-modules.md#saving-a-hak), and
