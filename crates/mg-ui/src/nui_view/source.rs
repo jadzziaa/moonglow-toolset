@@ -369,7 +369,7 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
     let scroll_bar = ui.spacing().scroll.allocated_width();
     let total = ui.available_width() - scroll_bar;
     let wrap = wraps.then_some(total - gutter_width - crate::script_layout::TEXT_MARGINS);
-    laid.set_wrap(wrap);
+    let wrap = laid.set_wrap(wrap);
     // (Not typed in, the galley laid out for this text: the text is not
     // compared again. Typed in, `LaidOut` finds what changed.)
     let made_with =

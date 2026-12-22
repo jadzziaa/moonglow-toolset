@@ -320,6 +320,7 @@ fn the_menu_row_switches_each_kind_and_is_kept() {
 #[test]
 fn a_nui_source_wraps_and_marks_the_whole_line() {
     let mut app = app_with(Vec::new());
+    put_in(&mut app, Mode::Tabs);
     app.settings.wrap_nui_source_lines = true;
     app.ws = Some(mg_edit::Workspace::new(mg_module::Module::new()));
     app.run(mg_ui::Action::NewNui("nui_test".into()));
@@ -330,25 +331,42 @@ fn a_nui_source_wraps_and_marks_the_whole_line() {
     app.actions.push(mg_ui::Action::NuiSource(nui, true));
     let mut h = harness(app, 1400.0, 800.0);
     settle(&mut h);
-    let field = h.get_by_label(mg_ui::nui_names::SOURCE_TEXT);
-    let rect = field.rect();
-    let numbers: Vec<(usize, egui::Rect)> = painted_texts(&h)
-        .into_iter()
-        .filter(|(_, r)| r.right() <= rect.left() + 1.0 && r.top() >= rect.top() - 1.0)
-        .filter_map(|(t, r)| Some((t.parse::<usize>().ok()?, r)))
-        .collect();
-    let y = |n: usize| numbers.iter().find(|(m, _)| *m == n).map(|(_, r)| r.top());
-    let (Some(three), Some(four)) = (y(3), y(4)) else { panic!("numbers 3 and 4: {numbers:?}") };
+    // Each source line gets one number, including the wrapped title.
+    let positions = |h: &Harness<'_, Moonglow>| {
+        let rect = h.get_by_label(mg_ui::nui_names::SOURCE_TEXT).rect();
+        let mut numbers = std::collections::BTreeMap::new();
+        for (t, r) in painted_texts(h) {
+            if r.right() <= rect.left() + 1.0
+                && r.top() >= rect.top() - 1.0
+                && let Ok(n) = t.parse::<usize>()
+            {
+                assert!(numbers.insert(n, r.top()).is_none(), "duplicate line number {n}");
+            }
+        }
+        assert!(same(numbers[&2] - numbers[&1], ROW));
+        (rect, numbers[&3], numbers[&4])
+    };
+    let (rect, three, four) = positions(&h);
     let rows = ((four - three) / ROW).round() as usize;
-    assert!(rows >= 2, "line 3, the title, takes rows: {three} {four}");
-    assert!(numbers.iter().all(|(n, _)| y(*n).is_some()), "one number a line");
-    let (Some(one), Some(two)) = (y(1), y(2)) else { panic!("numbers 1 and 2") };
-    assert!(same(two - one, ROW), "an unwrapped line a row");
+    assert!(rows >= 2, "title at {three}..{four}");
     // A click on the title's second row: the band over all its rows.
     click_pos(&h, egui::pos2(rect.left() + 120.0, three + ROW * 1.5));
     settle(&mut h);
     let band = Moonglow::nui_source_band_for_test(&h.ctx).expect("the band");
     assert!(same(band.min, three) && same(band.max, four), "the band its rows: {band:?}");
+
+    for (width, wrap) in [(1400.5, true), (760.0, true), (1400.0, false), (1400.0, true)] {
+        h.state_mut().settings.wrap_nui_source_lines = wrap;
+        h.set_size(egui::vec2(width, 800.0));
+        settle(&mut h);
+        let (_, a, b) = positions(&h);
+        let count = ((b - a) / ROW).round() as usize;
+        if width < 1400.0 {
+            assert!(count > rows);
+        } else {
+            assert_eq!(count, if wrap { rows } else { 1 });
+        }
+    }
 }
 
 /// Page Down goes down by the rows in sight, not by lines: wrapped lines

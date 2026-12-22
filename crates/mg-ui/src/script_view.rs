@@ -1905,7 +1905,6 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         // the selection.
         let row = palette.row_height(ui.ctx().pixels_per_point());
         let page = ((ui.available_height() / row).floor() as isize - 1).max(1);
-        let text = buf.text.clone();
         for (k, lines) in [(Key::PageDown, page), (Key::PageUp, -page)] {
             let select = ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, k));
             if !select && !ui.input_mut(|i| i.consume_key(Modifiers::NONE, k)) {
@@ -1916,7 +1915,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
             let Some(r) = state.cursor.char_range() else { continue };
             // (With wrap, by the rows in sight, not lines.)
             let to = match cached.wraps() {
-                true => crate::script_layout::rows_moved(ui, cached, &text, &palette, r, lines),
+                true => crate::script_layout::rows_moved(ui, cached, &buf.text, &palette, r, lines),
                 false => egui::text::CCursor::new(
                     cached.line_moved_char(usize::from(r.primary.index), lines),
                 ),
