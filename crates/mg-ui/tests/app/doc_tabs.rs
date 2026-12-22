@@ -1214,6 +1214,9 @@ fn a_table_s_look_ends_with_its_tab_behind_another() {
         h.step();
     }
     assert!(walking(&h), "its look under way");
+    // The same in-flight lookup must let the UI rest while it is in
+    // front, then finish when a different tab covers it.
+    h.try_run().expect("no immediate frames requested during the lookup");
     h.state_mut().actions.push(mg_ui::Action::OpenTab(start()));
     let started = std::time::Instant::now();
     while h.state().active_editor() != Some(&start()) && started.elapsed().as_secs() < 10 {
@@ -1221,35 +1224,6 @@ fn a_table_s_look_ends_with_its_tab_behind_another() {
     }
     assert_ne!(h.state().active_editor(), Some(&Tab::Table(id)), "the table behind the area");
     hold.store(false, std::sync::atomic::Ordering::Relaxed);
-    settle(&mut h);
-    assert!(!walking(&h));
-}
-
-/// A table's look for its description, under way, asks for no frames at
-/// once in a test (`Moonglow::frame_after`): it asked for one in 30 ms,
-/// which kittest draws at once, so a plain `Harness::run` went on frame
-/// after frame until the look's thread was done, and on Windows CI, where
-/// the look took longer, two dialog tests overran its four steps
-/// (`table_view.rs`'s `take_look` the repaint's cause).
-#[test]
-fn a_table_s_look_under_way_asks_for_no_frames_at_once() {
-    let mut h = one_group("ui-doc-tab-look-frames", 0, &[], egui::vec2(1400.0, 900.0));
-    h.state_mut().settings.window_places = vec![("table".into(), "middle".into())];
-    let hold = h.state().hold_description_looks.clone();
-    hold.store(true, std::sync::atomic::Ordering::Relaxed);
-    let key = ResKey::parse("mytable", ResType::TWODA).unwrap();
-    mg_ui::table_view::open_in_module(h.state_mut(), key).unwrap();
-    let walking = |h: &Harness<'_, Moonglow>| h.state().tables.iter().any(|t| t.walking());
-    let started = std::time::Instant::now();
-    while !walking(&h) && started.elapsed().as_secs() < 10 {
-        h.step();
-    }
-    assert!(walking(&h), "its look under way");
-    let ran = h.try_run();
-    hold.store(false, std::sync::atomic::Ordering::Relaxed);
-    if let Err(e) = ran {
-        panic!("frames asked for at once while the look is under way: {e}");
-    }
     settle(&mut h);
     assert!(!walking(&h));
 }

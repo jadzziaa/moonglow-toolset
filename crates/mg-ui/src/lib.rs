@@ -6714,15 +6714,21 @@ impl Moonglow {
                 let r = if redo { ws.redo() } else { ws.undo() };
                 match r {
                     Ok(Some(label)) => {
-                        talk_typed::stepped(self, action == Action::Redo, depth);
+                        // Follow the new text even in a background tab. Keep
+                        // editor state when its script did not change.
+                        self.scripts.retain(|key, buffer| {
+                            if buffer.untitled || buffer.is_dirty() {
+                                return true;
+                            }
+                            let Some(bytes) = ws.module.get(key) else { return buffer.from_game };
+                            buffer.follow_module(bytes, tree::stored_stamp(ws, key, bytes));
+                            true
+                        });
+                        talk_typed::stepped(self, redo, depth);
                         blueprint::follow::retarget(self, followed);
                         if let Some(step) = step {
                             dialog_view::save_as_stepped(self, step, redo);
                         }
-                        // (A script's editor reads its text again where
-                        // the step changed it; one with unsaved text
-                        // keeps it, as it does when its file changes.)
-                        self.scripts.retain(|_, b| b.is_dirty());
                         // (A plugin's haks written with it, before the
                         // module's haks are layered again; Verify's fixes
                         // made as it.)
@@ -9309,6 +9315,11 @@ impl Moonglow {
             .map(|b| b.numbered.iter().enumerate().filter_map(|(n, l)| Some((n, (*l)?))).collect())
             .unwrap_or_default()
     }
+}
+
+/// Two spellings of the same path, including links to an existing file.
+fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || a.canonicalize().is_ok_and(|p| b.canonicalize().is_ok_and(|q| p == q))
 }
 
 pub(crate) use mg_module::build::user_content;

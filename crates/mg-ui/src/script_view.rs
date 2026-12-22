@@ -382,12 +382,6 @@ impl Moonglow {
         !laid.stamped_in_sync(b.text_hash()) || laid.lines_are(&b.text)
     }
 
-    /// A script's bookmarked lines (from 0), for tests.
-    #[doc(hidden)]
-    pub fn script_bookmarks_for_test(&self, key: ResKey) -> Vec<usize> {
-        self.scripts.get(&key).map(|b| b.bookmarks.iter().copied().collect()).unwrap_or_default()
-    }
-
     /// Sets a bookmark on the line of the character `at` of an open
     /// script, as its Bookmark would (for tests).
     #[doc(hidden)]
@@ -3713,6 +3707,44 @@ mod tests {
         scripts.insert(key, open);
         assert_eq!(read(&scripts).as_deref(), Some("// ą\nvoid main() {}\n"), "the editor's");
         crate::text::set_edit_language(Language::ENGLISH);
+    }
+
+    /// Module history can replace a script behind an open tab. Unrelated
+    /// editors must keep their text, bookmarks and external editor links.
+    #[test]
+    fn module_history_updates_only_clean_scripts_it_changes() {
+        let [changed, dirty, clean, game, new] = ["changed", "dirty", "clean", "game", "new"]
+            .map(|s| ResKey::parse(s, ResType::NSS).unwrap());
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        let mut module = mg_module::Module::new();
+        for k in [changed, dirty, clean] {
+            module.set(k, b"before".to_vec());
+        }
+        let mut ws = mg_edit::Workspace::new(module);
+        let set = |key| mg_edit::Edit::SetResource { key, data: Some(b"after".to_vec()) };
+        ws.apply(mg_edit::Command::new("Edit", vec![set(changed), set(dirty)])).unwrap();
+        app.ws = Some(ws);
+        for k in [changed, dirty, clean, game, new] {
+            let mut b = ScriptBuffer::read(
+                if k == changed || k == dirty { b"after" } else { b"before" },
+                (0, 0, 0),
+            );
+            b.untitled = k == new;
+            b.from_game = k == game;
+            app.scripts.insert(k, b);
+        }
+        app.scripts.get_mut(&dirty).unwrap().text = "unsaved".into();
+        let b = app.scripts.get_mut(&clean).unwrap();
+        b.bookmarks.insert(0);
+        b.external = Some(("editing.nss".into(), None));
+        for (action, expected) in [(Action::Undo, "before"), (Action::Redo, "after")] {
+            app.run(action);
+            assert_eq!(app.script_text(changed).as_deref(), Some(expected));
+            assert_eq!(app.script_text(dirty).as_deref(), Some("unsaved"));
+            assert!(app.scripts[&game].from_game && app.scripts[&new].untitled);
+            assert_eq!(app.script_bookmarks(clean), [0]);
+            assert!(app.scripts[&clean].external.is_some());
+        }
     }
 
     /// The keys left for a script's editor not drawn (Find went to it

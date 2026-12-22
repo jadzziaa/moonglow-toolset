@@ -360,11 +360,21 @@ fn saving_over_a_script_open_with_unsaved_changes_asks_first() {
     // The second saved under its name.
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(second)));
     settle(&mut h);
-    save_as(&mut h, "mg_open");
+    // The highlighted row is the target, even with just a prefix typed.
+    script_click(&mut h, "Save");
+    settle(&mut h);
+    h.state_mut().script_picker.as_mut().unwrap().name = "mg_o".into();
+    settle(&mut h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    assert_eq!(h.state().script_picker.as_ref().unwrap().selected, Some(open.resref));
+    assert!(h.query_by_label_contains("Save replaces mg_open.nss").is_some());
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
     let p = h.state().script_picker.as_ref().expect("asked, still open");
     assert_eq!(p.confirm.map(|r| r.to_string()).as_deref(), Some("mg_open"));
     assert!(h.query_by_label("Replace").is_some(), "the button says Replace");
-    assert!(h.query_by_label_contains("changes that are not saved").is_some());
+    assert!(h.query_by_label_contains("mg_open.nss has unsaved changes").is_some());
     assert!(h.state().script_text(open).unwrap().contains("mine"), "kept until replaced");
     // Replace: one tab of it, the one saved.
     h.key_press(egui::Key::Enter);

@@ -395,10 +395,15 @@ impl ScriptPicker {
                     ScriptsShown::Module => *from == ScriptFrom::Module,
                     ScriptsShown::Haks => *from == ScriptFrom::Hak,
                 })
-                .map(|(k, _)| k.resref.to_string())
-                .filter(|n| filter.is_none_or(|(_, f)| mg_resman::name_filter_takes(n, f)))
-                .filter(|n| begins_with(n.as_bytes(), typed))
-                .filter_map(|n| ResRef::from_str(&n).ok())
+                .map(|(k, _)| k.resref)
+                .filter(|r| {
+                    let name = match r.as_str() {
+                        Some(s) => std::borrow::Cow::Borrowed(s),
+                        None => std::borrow::Cow::Owned(r.to_string()),
+                    };
+                    begins_with(name.as_bytes(), typed)
+                        && filter.is_none_or(|(_, f)| mg_resman::name_filter_takes(&name, f))
+                })
                 .collect();
             self.listed_for = Some(now);
         }
@@ -772,20 +777,14 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
     let (title, button) =
         if saving { ("Save Resource", "Save") } else { ("Select Resource", "Open") };
     let module = app.ws.as_ref().map(|w| &w.module);
-    let name = ResRef::from_str(p.name.trim()).ok().filter(|r| !r.is_empty());
-    let taken =
-        name.is_some_and(|n| module.is_some_and(|m| m.contains(&ResKey::new(n, ResType::NSS))));
     // (A script of this name open in another editor with unsaved changes:
     // asked first, the button saying Replace once asked.)
     let unsaved = |app: &Moonglow, r: ResRef| {
         let b = app.scripts.get(&ResKey::new(r, ResType::NSS));
         b.is_some_and(|b| !b.untitled && b.is_dirty())
     };
-    if p.confirm.is_some() && p.confirm != name.or(p.selected) {
-        p.confirm = None;
-    }
-    let button = if saving && p.confirm.is_some() { "Replace" } else { button };
-    let mut chosen: Option<ResRef> = None;
+    let mut target = None;
+    let mut double_clicked = false;
     let footed = crate::widgets::modal(ctx, title).id(egui::Id::unique("script-picker")).show_foot(
         ctx,
         |ui| {
@@ -809,19 +808,19 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                 }
             }
             if moved != 0 && count > 0 {
-                let at = p.selected.and_then(|s| p.listed().iter().position(|r| *r == s));
+                let at = p.selected.and_then(|s| p.listed.iter().position(|r| *r == s));
                 let to = match at {
                     Some(a) => (a as isize + moved).clamp(0, count as isize - 1) as usize,
                     None => 0,
                 };
-                p.selected = p.listed().get(to).copied();
+                p.selected = p.listed.get(to).copied();
             }
             let mut picked_row = None;
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 let area =
                     egui::ScrollArea::vertical().max_height(280.0).auto_shrink([false, false]);
                 let selected = p.selected;
-                let rows = p.listed().to_vec();
+                let rows = &p.listed;
                 mg_uikit::show_rows(area, ui, rows.len(), |ui, range| {
                     ui.set_width(ui.available_width().max(360.0));
                     // (Each row across the list, its name at the left.)
@@ -846,9 +845,7 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
             });
             if let Some((r, take)) = picked_row {
                 p.selected = Some(r);
-                if take {
-                    chosen = Some(r);
-                }
+                double_clicked = take;
             }
             ui.add_space(4.0);
             // (Side by side, as Aurora's; one above the other where the
@@ -866,7 +863,9 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                         (ScriptsShown::Module, "Module only"),
                         (ScriptsShown::Haks, "Haks only"),
                     ] {
-                        ui.radio_value(&mut p.shown, shown, label);
+                        if ui.radio_value(&mut p.shown, shown, label).changed() {
+                            p.selected = None;
+                        }
                     }
                 });
                 ui.add_space(12.0);
@@ -941,29 +940,34 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                     },
                 );
             });
+            // A row takes precedence over the prefix typed to find it.
+            // Use the same name for the warning, confirmation and write.
+            target = p
+                .selected
+                .or_else(|| ResRef::from_str(p.name.trim()).ok().filter(|r| !r.is_empty()));
+            if p.confirm != target {
+                p.confirm = None;
+            }
             if let Some(r) = p.confirm.filter(|_| saving) {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    format!(
-                        "{r}.nss is open in another editor with changes that are not saved. \
-                         Replace them?"
-                    ),
+                    format!("{r}.nss has unsaved changes in another editor. Replace them?"),
                 );
-            } else if saving && taken {
+            } else if saving
+                && let (Some(name), Some(module)) = (target, module)
+                && module.contains(&ResKey::new(name, ResType::NSS))
+            {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    "The module has a script of this name: Save replaces it.",
+                    format!("Save replaces {name}.nss in this module."),
                 );
             }
-            let ok = name.is_some() || p.selected.is_some();
-            ((), crate::widgets::Foot::new().main(button, ok).cancel())
+            let button = if saving && p.confirm.is_some() { "Replace" } else { button };
+            ((), crate::widgets::Foot::new().main(button, target.is_some()).cancel())
         },
     );
-    // (Open takes the row selected, else the name typed: typing lets go
-    // of the row.)
-    if footed.as_ref().is_some_and(|f| f.pressed.main()) {
-        chosen = chosen.or(p.selected).or(name);
-    }
+    let accept = double_clicked || footed.as_ref().is_some_and(|f| f.pressed.main());
+    let chosen = target.filter(|_| accept);
     let cancelled = footed.as_ref().is_some_and(|f| f.pressed.cancelled());
     match (chosen, &p.purpose) {
         (Some(r), Purpose::Select(id)) => {

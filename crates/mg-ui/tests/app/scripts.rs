@@ -439,36 +439,6 @@ fn save_as_folder_includes_an_open_scripts_pending_text() {
     assert!(!h.state().has_unsaved_work());
 }
 
-/// The module's Undo and Redo (the keys somewhere else than a script's
-/// editor) dropped every script editor's text: what was typed and not
-/// yet saved was gone without a word (the review of November 2026, S1).
-#[test]
-fn the_module_s_undo_keeps_a_script_s_unsaved_text() {
-    let (mut h, key, text, edited) = script_with_a_new_line("ui-undo-keeps-script-text", false);
-    // The keys leave the editor: Undo is the module's.
-    h.ctx.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
-    h.run();
-    assert!(!script_has_keys(&h, key));
-    h.state_mut().actions.push(mg_ui::Action::Undo);
-    h.run();
-    let ws = |h: &Harness<'_, Moonglow>| h.state().ws.as_ref().unwrap().can_undo().is_some();
-    assert!(!ws(&h), "the module's step is taken back");
-    assert_eq!(
-        h.state().script_text(key).as_deref(),
-        Some(edited.as_str()),
-        "the typed line stays"
-    );
-    h.state_mut().actions.push(mg_ui::Action::Redo);
-    h.run();
-    assert!(ws(&h));
-    assert_eq!(h.state().script_text(key).as_deref(), Some(edited.as_str()));
-    assert_ne!(edited, text);
-}
-
 /// The open Edit menu's Undo or Redo row (`what`), as it reads (with its
 /// key).
 fn edit_row(h: &Harness<'_, Moonglow>, what: &str) -> String {
@@ -1732,8 +1702,10 @@ fn search_results_keep_ten_thousand_lines_and_draw_those_in_sight() {
     let dir = mg_testkit::scratch_dir("ui-script-search-results");
     let path = sample_module(&dir);
     let key = ResKey::parse("many", ResType::NSS).unwrap();
-    let long = "x".repeat(400);
-    let text: String = (0..12_500).map(|i| format!("int n{i} = {i}; // word {long}\n")).collect();
+    // Keep every visible line long enough to wrap. Short matches past
+    // the first screen exercise the same limit without a 5 MB source.
+    let mut text = format!("// word {}\n", "x".repeat(400)).repeat(200);
+    text.push_str(&"// word\n".repeat(12_300));
     let mut m = Module::open(&path).unwrap();
     m.set(key, text.into_bytes());
     m.save().unwrap();
@@ -1741,25 +1713,25 @@ fn search_results_keep_ten_thousand_lines_and_draw_those_in_sight() {
     app.open_module(&path);
     app.actions.push(mg_ui::Action::OpenTab(Tab::Script(key)));
     let mut h = harness(app, 1280.0, 800.0);
-    h.run_steps(4);
+    settle(&mut h);
     let search = &mut h.state_mut().script_tools.search;
     (search.open, search.script, search.in_files) = (true, Some(key), true);
     search.find = "word".into();
-    h.run_steps(3);
+    settle(&mut h);
     h.get_by_label("Find All").click();
-    h.run_steps(3);
+    settle(&mut h);
     assert_eq!(h.state().search_results.hits.len(), 10_000);
     let said = "\"word\": 12500 lines found: the first 10000 are in Search Results";
     assert!(h.state().log.entries.iter().any(|(_, m)| m == said), "{:?}", h.state().log.entries);
     h.state_mut().script_tools.search.open = false;
-    h.run_steps(3);
+    settle(&mut h);
     let rows: Vec<egui::Rect> = h.query_all_by_label_contains("many(").map(|n| n.rect()).collect();
     assert!((1..200).contains(&rows.len()), "{} rows laid out", rows.len());
     let line = h.ctx.global_style().spacing.interact_size.y;
     assert!(rows.iter().all(|r| r.height() <= line + 1.0), "one line each: {:?}", rows[0]);
     // A row in sight goes to its line.
     h.get_by_label_contains("many(1):").click();
-    h.run_steps(3);
+    settle(&mut h);
     assert_eq!(script_cursor(&h, key), Some((0, 0)));
 }
 

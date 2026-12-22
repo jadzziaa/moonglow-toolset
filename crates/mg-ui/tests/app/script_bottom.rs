@@ -485,7 +485,7 @@ fn the_window_comes_to_rest_with_each_panel_in_front_or_behind() {
                 modifiers: egui::Modifiers::NONE,
             });
             settle(&mut h);
-            assert!(!h.state().script_bookmarks_for_test(key).is_empty(), "{mode:?} {front}");
+            assert!(!h.state().script_bookmarks(key).is_empty(), "{mode:?} {front}");
             script_click(&mut h, "Compile");
             settle(&mut h);
             assert!(h.state().script_tools.messages.iter().any(|m| m.script == key));
@@ -535,7 +535,7 @@ fn records_naming_the_old_bottom_pane_or_its_tabs_read_without_error() {
         assert_eq!(h.state().active_editor(), Some(&Tab::Script(key)));
         assert_eq!(h.state().bottom_dock_shows(), Some(front), "{kept}");
         assert_eq!(cursor_of(&h, key), Some((3, 3)), "its cursor kept");
-        assert_eq!(h.state().script_bookmarks_for_test(key), [1], "its bookmark kept");
+        assert_eq!(h.state().script_bookmarks(key), [1], "its bookmark kept");
     }
 }
 
@@ -842,7 +842,7 @@ fn only_a_failure_or_hits_open_the_dock_or_take_the_log_s_place() {
     settle(&mut h);
     assert_eq!(h.state().bottom_dock_shows(), None, "a compile that passed");
     f5(&mut h);
-    assert_eq!(h.state().script_bookmarks_for_test(key), [0], "the bookmark set");
+    assert_eq!(h.state().script_bookmarks(key), [0], "the bookmark set");
     assert_eq!(h.state().bottom_dock_shows(), None, "a bookmark");
     let search = &mut h.state_mut().script_tools.search;
     (search.open, search.script, search.in_open) = (true, Some(key), true);
@@ -960,7 +960,7 @@ fn a_failure_in_front_among_several_saved_opens_compiler() {
     h.state_mut().actions.push(mg_ui::Action::Save);
     h.key_press(egui::Key::F5);
     settle(&mut h);
-    assert_eq!(h.state().script_bookmarks_for_test(failing), [0], "the bookmark set");
+    assert_eq!(h.state().script_bookmarks(failing), [0], "the bookmark set");
     assert_eq!(h.state().bottom_dock_shows(), Some(Panel::Bookmarks), "the front's, not the last");
 }
 
