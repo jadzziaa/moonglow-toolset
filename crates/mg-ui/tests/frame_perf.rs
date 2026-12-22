@@ -6008,7 +6008,7 @@ fn big_tileset(game: &mg_rules::GameData, dir: &std::path::Path) -> std::path::P
 /// feat.2da of 20,000 rows, portraits.2da of 32,000, appearance.2da of
 /// 30,000 and 999 icons of a simple item in the scratch user folder's
 /// `development` (B22's rest, B26; the window with nothing open, timed on
-/// both sides, tells a drift from a cost); and the Appearance Gallery of
+/// both sides, tells a drift from a cost); and the 30,000-row Appearance Gallery of
 /// creatures scrolled to its end, a long way a frame as its scroll bar
 /// dragged, and the frames until the pictures in sight are made (B25).
 /// The frames a click, a key or an opening lands in are held to the
@@ -6356,11 +6356,14 @@ fn blueprint_editors_at_scale() {
         close(&mut h, &t);
     }
 
-    // B22's rest and B26: the tables' views, with the install's tables
-    // and grown.
+    // The gallery needs the same 30,000 rows even when FRAME_VIEW skips
+    // the comparison with the install's tables.
+    let gallery_name = "Appearance Gallery";
+    let show_gallery = wanted(&r, gallery_name);
     let name = "tables";
-    if wanted(&r, name) {
-        let small = tables_views(&mut h, &mut r, &mut lines, &made, "the install's tables");
+    let small = wanted(&r, name)
+        .then(|| tables_views(&mut h, &mut r, &mut lines, &made, "the install's tables"));
+    if small.is_some() || show_gallery {
         let sizes = grow_tables(&h, &dev);
         h.state_mut().actions.push(Action::ReloadResources);
         let begun = Instant::now();
@@ -6380,6 +6383,8 @@ fn blueprint_editors_at_scale() {
             assert_eq!(len("appearance"), sizes.appearance, "{name}: appearance.2da not grown");
             assert_eq!(icons_of(game, &made.icon_prefix), 999, "{name}: not 999 icons");
         }
+    }
+    if let Some(small) = small {
         let large = tables_views(&mut h, &mut r, &mut lines, &made, "grown tables");
         for (what, a, b) in [
             ("the window with nothing open (the control)", small.control, large.control),
@@ -6399,8 +6404,8 @@ fn blueprint_editors_at_scale() {
     }
 
     // B25: the Appearance Gallery scrolled to its end.
-    let name = "Appearance Gallery";
-    if wanted(&r, name) {
+    if show_gallery {
+        let name = gallery_name;
         let rows = h.state().game.as_deref().unwrap().table("appearance").map_or(0, |t| t.len());
         let mut gallery = mg_ui::appearance_gallery::Gallery::default();
         gallery.kind = mg_ui::appearance_gallery::Kind::Creature;
