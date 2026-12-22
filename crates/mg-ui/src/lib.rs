@@ -5470,8 +5470,8 @@ impl Moonglow {
         // hak is no module's, and one opened with the module, in the same
         // frame, was let go with the last one's tabs.)
         let side: Vec<Tab> = (self.dock.iter_all_tabs())
+            .filter(|(_, t)| side_doc::is_side(t) && self.side_doc(t).is_some())
             .map(|(_, t)| t.clone())
-            .filter(|t| side_doc::is_side(t) && self.side_doc(t).is_some())
             .collect();
         self.close_keeping(&side);
         trace::note(format!(
@@ -5491,24 +5491,7 @@ impl Moonglow {
         if self.game_free_for(|w| w.layers = true)
             && let (Some(game), Some(gi)) = (exclusive(&mut self.game), &self.install)
         {
-            let mg_module::Stacked { missing, wrong, nwsync } = m.stack(&mut game.resman, gi);
-            for h in missing {
-                self.log.warn(text::capitalized(&gi.hak_not_found(&h)));
-            }
-            if let Some(e) = wrong {
-                self.log.error(format!("Could not open the module's haks: {e}"));
-            }
-            // (The NWSync server the project names: its content over the
-            // haks, from what is here; Build › NWSync Content downloads.)
-            if let Some(n) = nwsync {
-                if let Some(line) = n.summary() {
-                    self.log.info(line);
-                }
-                for w in n.warnings() {
-                    self.log.warn(format!("NWSync content: {w}"));
-                }
-                self.nwsync_content.mounted = Some(n);
-            }
+            self.nwsync_content.mounted = stack_module(&m, game, gi, &mut self.log);
             game.invalidate();
             text::set_game_codepage(Some(game.codepage()));
             self.haks_layered = m.haks().unwrap_or_default();
@@ -6121,7 +6104,7 @@ impl Moonglow {
         if self.game_free_for(|w| w.layers = true)
             && let Some(game) = exclusive(&mut self.game)
         {
-            remove_layers(&mut game.resman, is_module_layer);
+            game.resman.remove_layers(is_module_layer);
             game.invalidate();
             text::set_game_codepage(Some(game.codepage()));
         }
@@ -8342,7 +8325,7 @@ impl Moonglow {
             );
             return false;
         };
-        remove_layers(&mut game.resman, is_hak_layer);
+        game.resman.remove_layers(is_hak_layer);
         self.haks_layered.clear();
         // (The window takes nothing while the command runs: the area views
         // keep what they show, read again after.)
@@ -8392,7 +8375,7 @@ impl Moonglow {
             return;
         }
         let (Some(game), Some(gi)) = (exclusive(&mut self.game), &self.install) else { return };
-        remove_layers(&mut game.resman, is_hak_layer);
+        game.resman.remove_layers(is_hak_layer);
         match game.resman.add_haks(gi, &listed) {
             Ok(missing) => {
                 for h in missing {
@@ -9483,7 +9466,7 @@ impl Moonglow {
     /// must be free.
     fn layer_open_module(&mut self) {
         let Some(game) = exclusive(&mut self.game) else { return };
-        remove_layers(&mut game.resman, is_module_layer);
+        game.resman.remove_layers(is_module_layer);
         // (What was mounted replaced, nothing else of the NWSync window:
         // this is reached after edits and before jobs that read the game,
         // and a Sync under way goes on. Closing or opening a module
@@ -9495,23 +9478,7 @@ impl Moonglow {
                 // (Module Properties' hak list as it is now, unsaved
                 // changes included.)
                 let _ = ws.flush();
-                let mg_module::Stacked { missing, wrong, nwsync } =
-                    ws.module.stack(&mut game.resman, gi);
-                for h in missing {
-                    self.log.warn(text::capitalized(&gi.hak_not_found(&h)));
-                }
-                if let Some(e) = wrong {
-                    self.log.error(format!("Could not open the module's haks: {e}"));
-                }
-                if let Some(n) = nwsync {
-                    if let Some(line) = n.summary() {
-                        self.log.info(line);
-                    }
-                    for w in n.warnings() {
-                        self.log.warn(format!("NWSync content: {w}"));
-                    }
-                    self.nwsync_content.mounted = Some(n);
-                }
+                self.nwsync_content.mounted = stack_module(&ws.module, game, gi, &mut self.log);
                 layered = ws.module.haks().unwrap_or_default();
             }
             // (No game install: the module's own layer alone, as
@@ -9629,13 +9596,29 @@ fn is_module_layer(layer: &mg_resman::Layer) -> bool {
         || mg_module::nwsync_content::is_nwsync_layer(layer)
 }
 
-/// Takes the layers `gone` says out of the load order.
-fn remove_layers(resman: &mut mg_resman::ResMan, gone: impl Fn(&mg_resman::Layer) -> bool) {
-    let labels: Vec<String> =
-        resman.layers().iter().filter(|l| gone(l)).map(|l| l.label.clone()).collect();
-    for label in labels {
-        resman.remove(&label);
+/// Mount the module and report the same hak and NWSync diagnostics on open and reload.
+fn stack_module(
+    module: &Module,
+    game: &mut GameData,
+    install: &GameInstall,
+    log: &mut Log,
+) -> Option<mg_module::nwsync_content::Mounted> {
+    let mg_module::Stacked { missing, wrong, nwsync } = module.stack(&mut game.resman, install);
+    for hak in missing {
+        log.warn(text::capitalized(&install.hak_not_found(&hak)));
     }
+    if let Some(e) = wrong {
+        log.error(format!("Could not open the module's haks: {e}"));
+    }
+    if let Some(mounted) = &nwsync {
+        if let Some(line) = mounted.summary() {
+            log.info(line);
+        }
+        for warning in mounted.warnings() {
+            log.warn(format!("NWSync content: {warning}"));
+        }
+    }
+    nwsync
 }
 
 /// The game data to change (its layers, its talk table): only while

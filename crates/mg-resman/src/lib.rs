@@ -265,6 +265,11 @@ impl ResMan {
         Some(self.layers.remove(i))
     }
 
+    /// Remove matching layers in one pass. Labels need not be unique.
+    pub fn remove_layers(&mut self, gone: impl Fn(&Layer) -> bool) {
+        self.layers.retain(|layer| !gone(layer));
+    }
+
     /// Gives the layer with this label another priority: it goes below
     /// the layers of that priority there are (so layers moved one by one,
     /// in an order, keep it). Whether there is such a layer.
@@ -1004,6 +1009,12 @@ mod tests {
         assert_eq!(labels, ["first", "second"], "the same place among equals");
         assert_eq!(rm.get(&key("x", ResType::NSS)).unwrap().as_ref(), b"one");
         assert!(rm.replace("third", one(b"3")).is_none());
+
+        // An older module can have the same label as a layer above it.
+        rm.add(priority::MODULE, "first", LayerClass::Erf, one(b"module"));
+        rm.remove_layers(|l| l.priority == priority::MODULE);
+        assert_eq!(rm.layers().len(), 2);
+        assert_eq!(rm.get(&key("x", ResType::NSS)).unwrap().as_ref(), b"one");
 
         let dir = mg_testkit::scratch_dir("mg-resman-rescan");
         let _ = std::fs::remove_dir_all(&dir);
