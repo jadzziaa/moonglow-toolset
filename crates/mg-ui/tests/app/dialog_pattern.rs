@@ -430,8 +430,10 @@ fn every_dialog_is_listed() {
     let (made, direct) = made_in_sources();
     // (A key's variant after a space: the kinds of a plugin's question, all
     // drawn by the job's window.)
+    let openers = all();
+    assert!(openers.iter().filter(|op| !op.bare).count() > 50, "dialogs with a footer");
     let listed: std::collections::BTreeSet<String> =
-        all().iter().map(|o| o.key.split(' ').next().unwrap().to_string()).collect();
+        openers.iter().map(|o| o.key.split(' ').next().unwrap().to_string()).collect();
     let missing: Vec<&String> = made.difference(&listed).collect();
     let gone: Vec<&String> = listed.difference(&made).collect();
     assert!(
@@ -957,12 +959,48 @@ fn said(e: Box<dyn std::any::Any + Send>) -> String {
         .unwrap_or_default()
 }
 
+/// Reuse the open dialog for the accent check in both themes. The
+/// separate GPU test in dialog_looks verifies the rasterized colors.
+fn accent(h: &mut Harness<'static, Moonglow>, op: &Opener) {
+    let was = h.state().settings.light_theme;
+    for light in [!was, was] {
+        h.state_mut().settings.light_theme = light;
+        h.event(egui::Event::PointerGone);
+        rested(h, op.title, op.job);
+        let accent = mg_uikit::tokens(&h.ctx).accent_fill;
+        let shapes = drawn_clipped(h);
+        for b in seen(h, op.title).buttons {
+            let at = egui::pos2(b.rect.left() + 3.0, b.rect.center().y);
+            let fill = shapes.iter().rev().find_map(|(shape, clip)| match shape {
+                egui::Shape::Rect(r)
+                    if clip.contains(at)
+                        && r.rect.contains(at)
+                        && r.fill != egui::Color32::TRANSPARENT =>
+                {
+                    Some(r.fill)
+                }
+                _ => None,
+            });
+            assert_eq!(
+                fill == Some(accent),
+                b.main && b.enabled,
+                "{} (light {light}): {} drawn {fill:?}, accent {accent:?}",
+                op.title,
+                b.words
+            );
+        }
+    }
+}
+
 /// One of `ops` held to the pattern (module comment).
 fn hold_one(op: &Opener) {
     let screen = egui::vec2(1280.0, 720.0);
     let title = op.title;
     let Some(mut h) = opened(op, screen, 1.0) else { return };
     let shown = holds_the_pattern(&mut h, op, "at 1280 by 720");
+    if !op.bare {
+        accent(&mut h, op);
+    }
     escape(&mut h, op, &shown);
     if !op.bare {
         // Enter with nothing holding the keys.
@@ -970,7 +1008,7 @@ fn hold_one(op: &Opener) {
         enter(&mut h, op, None, "nothing holding the keys");
         // Withheld: Enter on the main action holding the focus presses it.
         if shown.enter_withheld {
-            let mut h = opened(op, screen, 1.0).expect("opened before");
+            // The first Enter just proved this dialog stayed open.
             enter_on_the_focused_main(&mut h, op);
         }
         // Enter in a one-line field.
@@ -994,12 +1032,11 @@ fn hold_one(op: &Opener) {
     // already checked above when op.states is empty.)
     if op.states.is_empty() {
         let mut h = opened(op, mg_ui::LEAST_WINDOW_SIZE, 1.0).expect("opened before");
-        for (size, zoom) in
-            [(mg_ui::LEAST_WINDOW_SIZE, 1.0_f32), (screen, 1.25_f32), (screen, 1.5_f32)]
-        {
-            let at = format!("at {size:?}, zoom {zoom}");
-            h.state_mut().settings.ui_scale = Some((zoom * 100.0).round() as u16);
-            h.set_size(size);
+        holds_the_pattern(&mut h, op, "at the minimum window size");
+        h.set_size(screen);
+        for percent in [125, 150] {
+            let at = format!("at {screen:?}, zoom {percent}%");
+            h.state_mut().settings.ui_scale = Some(percent);
             rested(&mut h, title, op.job);
             holds_the_pattern(&mut h, op, &at);
         }

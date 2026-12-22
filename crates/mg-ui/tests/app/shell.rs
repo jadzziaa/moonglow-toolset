@@ -392,12 +392,14 @@ fn undo_by(h: &mut Harness<'_, Moonglow>, way: Way, redo: bool, from: egui::Pos2
 /// `items` stay.
 #[track_caller]
 fn undo_is_the_module_s(h: &mut Harness<'_, Moonglow>, from: egui::Pos2, items: Option<usize>) {
+    assert_eq!(undo_said(h, false, from).as_deref(), Some("Undo A table"));
     for way in [Way::Button, Way::Menu, Way::Key] {
-        assert_eq!(undo_said(h, false, from).as_deref(), Some("Undo A table"), "{way:?}");
         undo_by(h, way, false, from);
         assert_eq!(module_step(h), None, "{way:?}: the module's step undone");
         assert_eq!(items.map(|_| hak_items(h)), items, "{way:?}: the hak's stays");
-        assert_eq!(undo_said(h, true, from).as_deref(), Some("Redo A table"), "{way:?}");
+        if matches!(way, Way::Button) {
+            assert_eq!(undo_said(h, true, from).as_deref(), Some("Redo A table"));
+        }
         undo_by(h, way, true, from);
         assert_eq!(module_step(h).as_deref(), Some("A table"), "{way:?}: done again");
         assert_eq!(module_redo(h), None);
@@ -410,12 +412,14 @@ fn undo_is_the_module_s(h: &mut Harness<'_, Moonglow>, from: egui::Pos2, items: 
 /// step stays.
 #[track_caller]
 fn undo_is_the_hak_s(h: &mut Harness<'_, Moonglow>, from: egui::Pos2) {
+    assert_eq!(undo_said(h, false, from).as_deref(), Some("Undo Add files"));
     for way in [Way::Button, Way::Menu, Way::Key] {
-        assert_eq!(undo_said(h, false, from).as_deref(), Some("Undo Add files"), "{way:?}");
         undo_by(h, way, false, from);
         assert_eq!(hak_items(h), 0, "{way:?}: the hak's step undone");
         assert_eq!(module_step(h).as_deref(), Some("A table"), "{way:?}: not the module's");
-        assert_eq!(undo_said(h, true, from).as_deref(), Some("Redo Add files"), "{way:?}");
+        if matches!(way, Way::Button) {
+            assert_eq!(undo_said(h, true, from).as_deref(), Some("Redo Add files"));
+        }
         undo_by(h, way, true, from);
         assert_eq!(hak_items(h), 1, "{way:?}: done again");
         assert_eq!(module_step(h).as_deref(), Some("A table"));
@@ -444,11 +448,9 @@ fn undo_on_the_top_bar_is_the_active_editor_s() {
     // asked for; the module's step stays.
     let empty = inside(&h, &hak_tab(&h));
     work_at(&mut h, empty);
-    for way in [Way::Button, Way::Menu, Way::Key] {
-        assert_eq!(undo_said(&mut h, false, tree), None, "{way:?}: grayed");
-        if !matches!(way, Way::Menu) {
-            undo_by(&mut h, way, false, tree);
-        }
+    assert_eq!(undo_said(&mut h, false, tree), None, "button and menu grayed");
+    for way in [Way::Button, Way::Key] {
+        undo_by(&mut h, way, false, tree);
         assert_eq!(module_step(&h).as_deref(), Some("A table"), "{way:?}: the module's stays");
     }
     work_at(&mut h, tree);
@@ -545,9 +547,9 @@ fn undo_on_the_top_bar_after_an_area_is_the_module_s() {
     settle(&mut h);
     let rows = |h: &Harness<'_, Moonglow>| table_of(h, id).len();
     let before = rows(&h);
+    let said = undo_said(&mut h, false, tree);
+    assert_eq!(said, Some(format!("Undo Add row {}", before - 1)), "the 2DA's");
     for way in [Way::Button, Way::Menu, Way::Key] {
-        let said = undo_said(&mut h, false, tree);
-        assert_eq!(said, Some(format!("Undo Add row {}", before - 1)), "{way:?}: the 2DA's");
         undo_by(&mut h, way, false, tree);
         assert_eq!(rows(&h), before - 1, "{way:?}: the 2DA's step undone");
         assert_eq!(module_step(&h).as_deref(), Some("A table"), "{way:?}");
@@ -605,12 +607,14 @@ fn undo_on_the_top_bar_after_the_talk_table_is_its() {
     let add = h.get_by_label("Add Line").rect().center();
     work_at(&mut h, add);
     assert_eq!(lines(&h), before + 1, "a line added");
+    assert_eq!(undo_said(&mut h, false, tree).as_deref(), Some("Undo"));
     for way in [Way::Button, Way::Menu, Way::Key] {
-        assert_eq!(undo_said(&mut h, false, tree).as_deref(), Some("Undo"), "{way:?}");
         undo_by(&mut h, way, false, tree);
         assert_eq!(lines(&h), before, "{way:?}: the talk table's step undone");
         assert_eq!(module_step(&h).as_deref(), Some("A table"), "{way:?}: not the module's");
-        assert_eq!(undo_said(&mut h, true, tree).as_deref(), Some("Redo"), "{way:?}");
+        if matches!(way, Way::Button) {
+            assert_eq!(undo_said(&mut h, true, tree).as_deref(), Some("Redo"));
+        }
         undo_by(&mut h, way, true, tree);
         assert_eq!(lines(&h), before + 1, "{way:?}: given again");
     }

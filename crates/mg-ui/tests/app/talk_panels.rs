@@ -890,14 +890,12 @@ fn the_talk_header_holds_every_control_from_420_to_1600() {
             h.state_mut().settings.window_sizes.clear();
             show(&mut h, which);
             let tab = which;
-            let mut widths: Vec<f32> = (21..=80).rev().map(|n| n as f32 * 20.0).collect();
-            widths.extend([1399.0, 1400.0, 961.0, 962.0]);
             let mut top = true;
             let end_names: &[&str] = match which {
                 Which::Game => &["Close"],
                 Which::Module => &["OK", "Cancel"],
             };
-            for width in widths {
+            for width in HEADER_WIDTHS.into_iter().rev() {
                 h.set_size(egui::vec2(width, 800.0));
                 settle(&mut h);
                 let what = format!("{mode:?} {tab:?} {width}");

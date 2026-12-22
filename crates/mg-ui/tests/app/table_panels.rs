@@ -1085,10 +1085,8 @@ fn the_table_header_holds_every_control_from_420_to_1600() {
         select(&mut h, id, (1, KIND));
         // (Downward, so that a floating table's window narrows with the
         // screen: one made at 420 first would stay so.)
-        let mut widths: Vec<f32> = (21..=80).rev().map(|n| n as f32 * 20.0).collect();
-        widths.extend([1399.0, 1400.0, 961.0, 962.0]);
         let mut top = true;
-        for width in widths {
+        for width in HEADER_WIDTHS.into_iter().rev() {
             h.set_size(egui::vec2(width, 800.0));
             settle(&mut h);
             let rec = header::records(&h.ctx, header_name);

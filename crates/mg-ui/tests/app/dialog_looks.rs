@@ -158,65 +158,6 @@ fn the_main_action_is_drawn_in_the_accent_fill() {
     }
 }
 
-/// The fill color of the topmost painted rectangle covering `at` within its
-/// clip rectangle.
-fn shape_fill_at(h: &Harness<'_, Moonglow>, at: egui::Pos2) -> Option<egui::Color32> {
-    drawn_clipped(h).into_iter().rev().find_map(|(shape, clip)| match shape {
-        egui::Shape::Rect(r)
-            if clip.contains(at) && r.rect.contains(at) && r.fill != egui::Color32::TRANSPARENT =>
-        {
-            Some(r.fill)
-        }
-        _ => None,
-    })
-}
-
-/// The same for every dialog of the table (U27's review, fault 4), Dark
-/// and Light: the painted rectangle just inside each footer button's left
-/// edge is `accent-fill` for the main action, while it is enabled, and for
-/// no other button. End-to-end GPU rasterization of `accent-fill` is checked
-/// above by [`the_main_action_is_drawn_in_the_accent_fill`]. The pointer is
-/// parked off the window, so no button is hovered.
-#[test]
-fn every_dialog_s_main_action_is_drawn_in_the_accent_fill() {
-    crate::dialog_pattern::running("-accent");
-    let mut failed = Vec::new();
-    let mut held = 0;
-    for op in crate::dialog_pattern::all() {
-        if op.bare {
-            continue;
-        }
-        let screen = egui::vec2(1280.0, 720.0);
-        let Some(mut h) = crate::dialog_pattern::opened(&op, screen, 1.0) else { continue };
-        for light in [false, true] {
-            let theme = if light { "Light" } else { "Dark" };
-            h.state_mut().settings.light_theme = light;
-            h.event(egui::Event::PointerGone);
-            crate::dialog_pattern::rested(&mut h, op.title, op.job);
-            let tokens = mg_uikit::tokens(&h.ctx);
-            let seen = mg_ui::widgets::footers_shown(&h.ctx);
-            let Some(foot) = seen.iter().find(|f| f.title == op.title) else {
-                failed.push(format!("{} {theme}: not shown", op.title));
-                continue;
-            };
-            for b in &foot.buttons {
-                let at = egui::pos2(b.rect.left() + 3.0, b.rect.center().y);
-                let fill = shape_fill_at(&h, at);
-                let accent = fill == Some(tokens.accent_fill);
-                if accent != (b.main && b.enabled) {
-                    failed.push(format!(
-                        "{} ({}) {theme}: {} (main {}, enabled {}) drawn {fill:?}, the accent {:?}",
-                        op.title, op.key, b.words, b.main, b.enabled, tokens.accent_fill
-                    ));
-                }
-            }
-            held += 1;
-        }
-    }
-    assert!(held > 100, "the table's dialogs checked: {held}");
-    assert!(failed.is_empty(), "{} off:\n{}", failed.len(), failed.join("\n"));
-}
-
 /// The Creature Wizard's step list, at each of its nine steps: "Step N of
 /// 9" over the nine steps by name, the steps before the one shown done
 /// (not selected, enabled), it current (selected), those after to come

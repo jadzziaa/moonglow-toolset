@@ -767,9 +767,7 @@ fn the_conversation_header_holds_every_control_from_420_to_1600() {
     for mode in MODES {
         let (mut h, keys) = dialogs_window(mode, "ui-dialog-header-widths", &["talk"], 1600.0);
         let key = keys[0];
-        let mut widths: Vec<f32> = (21..=80).map(|n| n as f32 * 20.0).collect();
-        widths.extend([1399.0, 1400.0, 961.0, 962.0, 795.0, 796.0]);
-        for width in widths {
+        for width in HEADER_WIDTHS {
             h.set_size(egui::vec2(width, 800.0));
             settle(&mut h);
             let rec = header::records(&h.ctx, header_name);

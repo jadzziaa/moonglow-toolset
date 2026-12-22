@@ -1011,6 +1011,13 @@ pub(crate) fn apart<'t>(h: &'t Harness<'_, Moonglow>, name: &'t str) -> egui_kit
     first
 }
 
+/// Sample the editor headers at desktop and narrow widths, including
+/// both sides of each known breakpoint. The kit tests the layout itself.
+pub(crate) const HEADER_WIDTHS: [f32; 24] = [
+    420., 500., 580., 660., 740., 759., 760., 795., 796., 820., 900., 961., 962., 980., 1060.,
+    1140., 1220., 1300., 1380., 1399., 1400., 1460., 1540., 1600.,
+];
+
 /// That the editor header named `group` (`mg_uikit::header`) holds each
 /// of `names`, wherever it put them at this width: on the row (with its
 /// words, as an icon, a joined group's button, or a popover's rows
@@ -3185,30 +3192,36 @@ pub(crate) fn click_away(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
     h.run_steps(4);
 }
 
-/// Every shape of the frame just drawn, groups opened.
-pub(crate) fn drawn(h: &Harness<'_, Moonglow>) -> Vec<egui::Shape> {
-    fn add(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+/// The frame's shapes in paint order, including nested groups.
+fn frame_shapes<'a, T>(
+    h: &'a Harness<'_, Moonglow>,
+    map: impl Fn(&'a egui::Shape, egui::Rect) -> T,
+) -> Vec<T> {
+    fn add<'a, T>(
+        shape: &'a egui::Shape,
+        clip: egui::Rect,
+        map: &impl Fn(&'a egui::Shape, egui::Rect) -> T,
+        out: &mut Vec<T>,
+    ) {
         match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| add(s, out)),
-            s => out.push(s.clone()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| add(s, clip, map, out)),
+            s => out.push(map(s, clip)),
         }
     }
     let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| add(&c.shape, &mut out));
+    h.output().shapes.iter().for_each(|c| add(&c.shape, c.clip_rect, &map, &mut out));
     out
 }
 
-/// [`drawn`], each shape with the rectangle it is clipped to.
-pub(crate) fn drawn_clipped(h: &Harness<'_, Moonglow>) -> Vec<(egui::Shape, egui::Rect)> {
-    fn add(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<(egui::Shape, egui::Rect)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| add(s, clip, out)),
-            s => out.push((s.clone(), clip)),
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| add(&c.shape, c.clip_rect, &mut out));
-    out
+pub(crate) fn drawn(h: &Harness<'_, Moonglow>) -> Vec<egui::Shape> {
+    frame_shapes(h, |shape, _| shape.clone())
+}
+
+/// The painted shapes and their clip rectangles without copying the shapes.
+pub(crate) fn drawn_clipped<'a>(
+    h: &'a Harness<'_, Moonglow>,
+) -> Vec<(&'a egui::Shape, egui::Rect)> {
+    frame_shapes(h, |shape, clip| (shape, clip))
 }
 
 /// Opens Quick Open by its key (Ctrl+P) and types `text` into its field
