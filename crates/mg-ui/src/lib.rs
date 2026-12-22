@@ -6653,12 +6653,10 @@ impl Moonglow {
                         // Follow the new text even in a background tab. Keep
                         // editor state when its script did not change.
                         self.scripts.retain(|key, buffer| {
-                            if buffer.untitled || buffer.is_dirty() {
-                                return true;
-                            }
-                            let Some(bytes) = ws.module.get(key) else { return buffer.from_game };
-                            buffer.follow_module(bytes, tree::stored_stamp(ws, key, bytes));
-                            true
+                            buffer.follow_module(ws, key)
+                                || buffer.untitled
+                                || buffer.from_game
+                                || buffer.is_dirty()
                         });
                         talk_typed::stepped(self, redo, depth);
                         blueprint::follow::retarget(self, followed);
@@ -7114,8 +7112,20 @@ impl Moonglow {
         let tagged = (tag_clash::made_by(ws, &cmd.edits), format!("“{}”", cmd.label));
         // (What no longer goes with a step of the history is let go of.)
         self.typed.prune(ws.undo_depth(), ws.redo_depth());
+        let scripts = !self.scripts.is_empty()
+            && cmd.edits.iter().any(|edit| edit.key().restype == ResType::NSS);
         ws.apply(cmd)?;
         self.typed.applied();
+        // The NUI Creator and other writers can edit a script behind its
+        // tab. Follow successful writes only. A rename still needs the
+        // buffer under the old name until it moves the tab.
+        if scripts {
+            for (key, buffer) in &mut self.scripts {
+                if ws.changed_at(key) == ws.revision() {
+                    buffer.follow_module(ws, key);
+                }
+            }
+        }
         if ours {
             tool_sections::made(self);
         }

@@ -814,24 +814,23 @@ impl ScriptBuffer {
         self.invalidate_hash();
     }
 
-    /// Follows the module's script (`bytes`) where it changed underneath
-    /// (undo, import, a command of the NUI Creator or a plugin) and the
-    /// text has no unsaved changes: its line ends too. Another language
-    /// chosen in Options: a script without unsaved changes is read again
-    /// in its codepage. An editor does so as it is drawn, and whatever
-    /// takes places in every open script's text (References, Rename
-    /// Symbol) before it does: a tab behind another is not drawn.
-    pub(crate) fn follow_module(&mut self, bytes: &[u8], source: crate::tree::Stamp) {
+    /// Refresh a clean editor from the module, including its line endings.
+    /// A background tab can change without a draw. Leave the old stamp on
+    /// unsaved text so the editor can catch up if the user undoes the typing.
+    /// Returns false if the module no longer has the script.
+    pub(crate) fn follow_module(&mut self, ws: &mg_edit::Workspace, key: &ResKey) -> bool {
+        let Some(bytes) = ws.module.get(key) else { return false };
+        let source = crate::tree::stored_stamp(ws, key, bytes);
         let codepage = script_codepage();
-        let recoded = self.codepage != codepage && !self.is_dirty();
-        if self.source != source || recoded {
+        if (self.source != source || self.codepage != codepage)
+            && !self.untitled
+            && !self.is_dirty()
+        {
             self.source = source;
-            if !self.is_dirty() {
-                let module_text = codepage.decode(bytes).into_owned();
-                self.codepage = codepage;
-                self.follow(module_text);
-            }
+            self.codepage = codepage;
+            self.follow(codepage.decode(bytes).into_owned());
         }
+        true
     }
 
     /// Whether it has text that the module's Save puts into the module:
@@ -1487,10 +1486,11 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
             open_external(app, key, &editor);
         }
         let Some(ws) = &app.ws else { return };
-        let Some(bytes) = ws.module.get(&key) else { return };
         let buffer = app.scripts.get_mut(&key).expect("just inserted");
+        if !buffer.follow_module(ws, &key) {
+            return;
+        }
         buffer.from_game = false;
-        buffer.follow_module(bytes, crate::tree::stored_stamp(ws, &key, bytes));
     }
     let ctx = ui.ctx().clone();
 
@@ -3743,15 +3743,9 @@ mod tests {
         for k in [changed, dirty, clean] {
             module.set(k, b"before".to_vec());
         }
-        let mut ws = mg_edit::Workspace::new(module);
-        let set = |key| mg_edit::Edit::SetResource { key, data: Some(b"after".to_vec()) };
-        ws.apply(mg_edit::Command::new("Edit", vec![set(changed), set(dirty)])).unwrap();
-        app.ws = Some(ws);
+        app.ws = Some(mg_edit::Workspace::new(module));
         for k in [changed, dirty, clean, game, new] {
-            let mut b = ScriptBuffer::read(
-                if k == changed || k == dirty { b"after" } else { b"before" },
-                (0, 0, 0),
-            );
+            let mut b = ScriptBuffer::read(b"before", (0, 0, 0));
             b.untitled = k == new;
             b.from_game = k == game;
             app.scripts.insert(k, b);
@@ -3760,7 +3754,19 @@ mod tests {
         let b = app.scripts.get_mut(&clean).unwrap();
         b.bookmarks.insert(0);
         b.external = Some(("editing.nss".into(), None));
-        for (action, expected) in [(Action::Undo, "before"), (Action::Redo, "after")] {
+        let set = |key| Edit::SetResource { key, data: Some(b"after".to_vec()) };
+        let bad = Edit::SetField {
+            key: ResKey::parse("absent", ResType::UTC).unwrap(),
+            path: Default::default(),
+            label: "Tag".into(),
+            value: None,
+        };
+        assert!(app.apply(Command::new("Rejected", vec![set(changed), bad])).is_err());
+        assert_eq!(app.script_text(changed).as_deref(), Some("before"));
+        let write = Action::Apply(Command::new("Edit", vec![set(changed), set(dirty)]));
+        for (action, expected) in
+            [(write, "after"), (Action::Undo, "before"), (Action::Redo, "after")]
+        {
             app.run(action);
             assert_eq!(app.script_text(changed).as_deref(), Some(expected));
             assert_eq!(app.script_text(dirty).as_deref(), Some("unsaved"));

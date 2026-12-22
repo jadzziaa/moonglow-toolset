@@ -27,9 +27,8 @@ pub(super) struct EventScript {
     pub(super) code: Option<String>,
 }
 
-/// The event script as it is now: an editor's unsaved text, else the
-/// module's. (An editor's text without changes may be older than the module:
-/// it is read again only while its tab shows.)
+/// Prefer unsaved text. Otherwise read the module, including any changes
+/// made outside the editor's command history.
 pub(super) fn current_script(app: &Moonglow, key: &ResKey) -> Option<String> {
     app.scripts
         .get(key)

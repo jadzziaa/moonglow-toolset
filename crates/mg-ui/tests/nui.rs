@@ -686,10 +686,12 @@ fn the_creator_writes_into_an_event_script_typed_in_after_storing_what_was_typed
     assert_eq!(now.matches("NuiDestroy(oPlayer, nToken);").count(), 2, "{now}");
     assert_eq!(h.state().script_text(script).as_deref(), Some(now.as_str()), "the editor shows it");
     // One Undo takes back the insert, the next what was typed.
-    undo(&mut h);
-    assert_eq!(text(h.state(), script), typed);
-    undo(&mut h);
-    assert_eq!(text(h.state(), script), written);
+    for expected in [typed, written] {
+        h.state_mut().run(Action::Undo);
+        h.run();
+        assert_eq!(text(h.state(), script), expected);
+        assert_eq!(h.state().script_text(script).as_deref(), Some(expected.as_str()));
+    }
 }
 
 /// A color being picked is shown and not set; it is set when the picker
