@@ -1,17 +1,17 @@
 ---
 type: Gotcha
-title: "Recovery copy locks are unlocked, not only closed: a starting child kept them held"
+title: Release the recovery lock before closing its file
 description: "Why modules::unsaved_work_survives_a_crash once found 0 recoveries: a child process another thread was starting had a copy of the lock's open file; fixed in the product by unlocking before closing, as mg-update's staging lock."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-25T14:00:53Z }
-touches: ["crates/mg-ui/src/recovery.rs:find", "crates/mg-ui/tests/app/common.rs:find_recoveries_let_go", "crates/mg-ui/tests/app/modules.rs:unsaved_work_survives_a_crash"]
+generated: { by: agdb/0.3.0, at: 2026-12-22T08:20:35Z }
+touches: ["crates/mg-ui/src/recovery.rs:try_hold", "crates/mg-ui/src/recovery.rs:a_copy_let_go_of_is_offered_while_a_program_has_its_lock_file", "crates/mg-ui/tests/app/modules.rs:unsaved_work_survives_a_crash"]
 asks:
   - Why did unsaved_work_survives_a_crash find no recovery copy?
   - Is the recovery flake real data loss?
   - How should a UI test look for a recovery copy a dropped window left?
   - "Why does recovery::find skip a copy right after its window is gone?"
-fingerprint: v2-d9d14a5ac696568e
+fingerprint: v3-a309458f53999b18.d36bfb69cb3b6368.1837972fba3ff353.c415aa75487b7466
 created: 2026-11-25
 author: augustaugur
 ---
@@ -21,12 +21,11 @@ A recovery copy's lock (`<name>-<id>.lock`, flock via `File::try_lock`, `recover
 ## Not data loss
 The copy stays on disk and is offered once the child execs.
 
-## Fix (product)
-`Lock::drop` and `held()` call `unlock()` (LOCK_UN acts on the description, so every copy lets go) before the file closes, as [[update-staging-lock-held-on-by-programs-starting-on-other-th]] did for mg-update. The tests' deadline waits (`once_let_go`, an app-test helper) were removed: they no longer earn their place.
+## Fix
+Both `hold` and `held` use `try_hold`. When the resulting `Lock` drops, it calls `unlock()` before closing the file. This releases the lock across copies of the same open file description. See [[update-staging-lock-held-on-by-programs-starting-on-other-th]].
 
 ## Tests
-- `a_copy_let_go_of_is_offered_while_a_program_has_its_lock_file`: a `try_clone` of the lock's file stands in for the child's copy; without the unlock 0 offered.
-- `a_lock_let_go_of_is_free_while_programs_start`: hold, let go and look 2000 times while a thread runs `true`; without the unlocks 359 refused.
+`a_copy_let_go_of_is_offered_while_a_program_has_its_lock_file` keeps a `try_clone` of the open file alive after the window drops. Without the explicit unlock, no copy is offered. A separate launch loop once counted 359 refusals in 2,000 probes. The duplicate handle reproduces the overlap deterministically without launching programs.
 
 ## Ruled out
 - A child started on the test's own thread: `Command::spawn` returns only after exec, so it can't reproduce it.

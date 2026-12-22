@@ -144,6 +144,10 @@ fn hold(archive: &Path) -> Hold {
     // writing.)
     let opened = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path);
     let Ok(file) = opened else { return Hold::Unlocked };
+    try_hold(file, path)
+}
+
+fn try_hold(file: std::fs::File, path: PathBuf) -> Hold {
     match file.try_lock() {
         // (The file its holder removed as it let go, opened before it
         // went: the lock is of a file no longer there, which holds
@@ -180,14 +184,7 @@ fn same_file(file: &std::fs::File, path: &Path) -> bool {
 fn held(archive: &Path) -> bool {
     let path = archive.with_extension("lock");
     let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) else { return false };
-    match file.try_lock() {
-        // (Let go of at once, unlocked as `Lock` is.)
-        Ok(()) => {
-            let _ = file.unlock();
-            false
-        }
-        Err(e) => matches!(e, std::fs::TryLockError::WouldBlock),
-    }
+    matches!(try_hold(file, path), Hold::Others)
 }
 
 /// The copy the window holds for the open module: its archive (the
@@ -341,7 +338,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(250);
 /// The autosave's state.
 #[derive(Debug)]
 pub(crate) struct Autosave {
-    /// When the last copy was tried, and of which work
+    /// When the copy was last checked and which work it holds
     /// ([`Moonglow::unsaved_mark`]; `u64::MAX`: none is kept).
     last: Option<(std::time::Instant, u64)>,
     writing: Option<Writing>,
@@ -538,7 +535,7 @@ impl Moonglow {
             return;
         }
         crate::trace::note("a panic elsewhere: writing the recovery copy");
-        self.log.warn("Something failed in the background (Moonglow goes on)");
+        self.log.warn("A background task failed. Moonglow is still running.");
         self.write_in_background(true);
     }
 
@@ -585,7 +582,7 @@ impl Moonglow {
         self.ws.as_ref().map(mg_edit::Workspace::revision).hash(&mut h);
         let mut typed: Vec<_> = (self.scripts.iter())
             .filter(|(_, b)| b.module_dirty())
-            .map(|(k, b)| (*k, crate::script_tools::hash(&b.text)))
+            .map(|(k, b)| (*k, b.text_hash()))
             .collect();
         typed.sort();
         typed.hash(&mut h);
@@ -615,16 +612,19 @@ impl Moonglow {
         if writing {
             return Some(LOOK_AGAIN);
         }
-        if now.saturating_duration_since(since) < every {
-            return Some(every);
+        let elapsed = now.saturating_duration_since(since);
+        if elapsed < every {
+            return Some(every - elapsed);
         }
         // (What a copy would hold, told apart. Looked at only when a copy
         // is due.)
         let state = self.unsaved_mark();
+        // Advance the clock even when the copy still matches. Otherwise
+        // every frame after an idle interval checks all script editors.
+        self.autosave.last = Some((now, state));
         if saved == state {
             return Some(every);
         }
-        self.autosave.last = Some((now, state));
         self.write_in_background(false);
         Some(LOOK_AGAIN)
     }
@@ -672,8 +672,7 @@ impl Moonglow {
                 let failed_before = std::mem::take(&mut self.autosave.failing);
                 if failed_before || done.after_panic {
                     self.log.info(
-                        "The unsaved work is kept in a recovery copy, offered at the next start \
-                         if Moonglow stops before you save",
+                        "Your work is kept in a recovery copy until you save or close the module.",
                     );
                 }
             }
@@ -696,8 +695,7 @@ impl Moonglow {
         }
         if !std::mem::replace(&mut self.autosave.failing, true) {
             self.log.warn(format!(
-                "Could not write the recovery copy of the unsaved work (Moonglow tries again \
-                 later): {e}"
+                "Could not write the recovery copy. Moonglow will try again later. {e}"
             ));
         }
     }
@@ -959,6 +957,8 @@ mod tests {
         // The clock starts; five minutes later a copy is written.
         assert_eq!(app.autosave_tick(t0), Some(Duration::from_secs(300)));
         assert!(find_all(&dir.join("recovery")).is_empty());
+        let almost = t0 + Duration::from_secs(299);
+        assert_eq!(app.autosave_tick(almost), Some(Duration::from_secs(1)));
         app.autosave_tick(t0 + Duration::from_secs(301));
         settle(&mut app);
         let copies = find_all(&dir.join("recovery"));
@@ -966,8 +966,10 @@ mod tests {
         let copy = Module::open(&copies[0].archive).unwrap();
         assert_eq!(copy.get(&key), Some(&b"// changed"[..]));
         // Not again for the same revision.
-        app.autosave_tick(t0 + Duration::from_secs(700));
+        let later = t0 + Duration::from_secs(700);
+        app.autosave_tick(later);
         assert!(!app.writing());
+        assert_eq!(app.autosave.last.unwrap().0, later);
         // Text typed in a script's editor and nothing else: a copy too, and
         // another when more is typed (it was in no copy until the script
         // was saved: the review of November 2026, S4).
@@ -1021,39 +1023,6 @@ mod tests {
         drop(first);
         assert_eq!(find(&dir.join("recovery")).len(), 1, "offered at once");
         drop(childs);
-    }
-
-    /// A lock taken and let go of, and a look at whether it is held, leave
-    /// it free while programs start on another thread (each has a copy of
-    /// every open file until it runs). Closed without unlocking, about a
-    /// quarter of mg-update's like loop was refused.
-    #[cfg(unix)]
-    #[test]
-    fn a_lock_let_go_of_is_free_while_programs_start() {
-        let dir = mg_testkit::scratch_dir("ui-recovery-lock-spawn");
-        let archive = dir.join("m-00000000.mod");
-        let stop = Arc::new(AtomicBool::new(false));
-        let starting = {
-            let stop = stop.clone();
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::Acquire) {
-                    let _ = std::process::Command::new("true").status();
-                }
-            })
-        };
-        let mut refused = 0;
-        for _ in 0..2000 {
-            match hold(&archive) {
-                Hold::Ours(lock) => drop(lock),
-                _ => refused += 1,
-            }
-            if held(&archive) {
-                refused += 1;
-            }
-        }
-        stop.store(true, Ordering::Release);
-        starting.join().unwrap();
-        assert_eq!(refused, 0);
     }
 
     /// The minutes between copies, by default.
@@ -1378,9 +1347,9 @@ mod tests {
                 app.ws.as_mut().unwrap().undo().unwrap();
                 assert_eq!(app.autosave_tick(now), None);
             }),
-            ("saved", |app, _, _| app.save(None)),
+            ("saved", |app, _, _| assert!(app.save(None))),
             ("saved elsewhere", |app, dir, _| {
-                app.save(Some(ModuleLocation::Archive(dir.join("other.mod"))));
+                assert!(app.save(Some(ModuleLocation::Archive(dir.join("other.mod")))));
             }),
             ("closed", |app, _, _| app.close()),
             ("quit", |app, _, _| app.run_now(crate::Action::Quit)),

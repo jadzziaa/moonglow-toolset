@@ -564,39 +564,6 @@ mod tests {
         assert_eq!(std::fs::read(&image).unwrap(), b"the old AppImage");
     }
 
-    /// A download begun again at once, while this run starts programs on
-    /// other threads (as the other tests of this binary do): the lock let
-    /// go of isn't held on by a program in the middle of starting.
-    #[cfg(unix)]
-    #[test]
-    fn a_lock_let_go_of_is_free_while_programs_start() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let dir = crate::tests::scratch("stage-lock-spawn");
-        let cache = dir.join("cache");
-        let stop = std::sync::Arc::new(AtomicBool::new(false));
-        let starting = stop.clone();
-        let programs = std::thread::spawn(move || {
-            while !starting.load(Ordering::Relaxed) {
-                let _ = std::process::Command::new("true").status();
-            }
-        });
-        let mut refused = 0;
-        for i in 0..4000 {
-            if i % 2 == 0 {
-                match hold(&cache) {
-                    Ok(_) => release_lock(&cache),
-                    Err(_) => refused += 1,
-                }
-            } else {
-                // (Its own hold of the lock, let go of as it ends.)
-                clean(&Kind::Other, &cache);
-            }
-        }
-        stop.store(true, Ordering::Relaxed);
-        programs.join().unwrap();
-        assert_eq!(refused, 0, "refused {refused} of 2000 times");
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_folder_that_can_t_be_written_is_said_before_downloading() {
@@ -807,6 +774,13 @@ mod tests {
         ));
         clean(&kind, &cache);
         assert!(!staged.exists());
+        // A program starting on another thread inherits this same open
+        // file. A retry must work even before the program closes its copy.
+        let inherited =
+            held().iter().find(|(dir, _)| dir == &cache).unwrap().1.0.try_clone().unwrap();
         release_lock(&cache);
+        assert!(hold(&cache).unwrap());
+        release_lock(&cache);
+        drop(inherited);
     }
 }
