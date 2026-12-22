@@ -5939,6 +5939,10 @@ impl Moonglow {
         // (Another module's blueprints of these names look different.)
         self.thumbnails.forget(self.viewport.as_ref());
         self.scripts.clear();
+        self.untitled.clear();
+        self.script_names = None;
+        self.script_picker = None;
+        self.game_script_ask = None;
         // (The module's own 2DAs too: kept, the next module's Save would
         // write them into it, and it would look changed from the start.)
         table_view::keep_all_bookmarks(self);
@@ -5950,6 +5954,8 @@ impl Moonglow {
         self.script_tools.seen.clear();
         self.buffers.clear();
         self.held_text = None;
+        self.text_typed = None;
+        self.command_after_text = None;
         self.closed_tabs.clear();
         self.tabs_recent.clear();
         self.tab_cycle = None;
@@ -5967,6 +5973,8 @@ impl Moonglow {
         self.area_views.clear();
         self.area_contents.clear();
         self.dialog_views.clear();
+        self.dialog_search_forward = None;
+        self.dialog_conversation_heights.clear();
         self.nui_views.clear();
         self.nui_build_error = None;
         self.new_nui = None;
@@ -5982,6 +5990,8 @@ impl Moonglow {
         self.hak_report = None;
         self.claims = Default::default();
         self.resize_area = None;
+        self.resize_steps.clear();
+        self.scaling = None;
         self.rotate_area = None;
         self.shift_height = None;
         self.flatten = None;
@@ -6017,6 +6027,9 @@ impl Moonglow {
         self.problems.remove(&problems::Source::Verify);
         self.area_focus = None;
         self.start_focus = None;
+        self.start_pick = None;
+        self.area_tour = None;
+        self.after_new_area = (false, false);
         self.heard = None;
         self.tree_reveal = None;
         self.tree_area = None;
@@ -6056,6 +6069,7 @@ impl Moonglow {
         self.loc_edit = None;
         self.var_pages.clear();
         self.picker = None;
+        self.open_table = None;
         self.picked.clear();
         self.levelup = None;
         self.store_wizard = None;
@@ -6065,6 +6079,8 @@ impl Moonglow {
         self.script_wizard = None;
         self.placeable_gallery = None;
         self.palette_categories = None;
+        self.palette_new = None;
+        self.palette_category_delete = None;
         self.tag_clash = None;
         self.import = None;
         self.export = None;
@@ -9996,7 +10012,23 @@ mod tests {
         assert!(app.browser.pictures.is_empty());
         assert!(!app.browser.bytes_shown.is_empty());
 
+        // A module dropped over a picker can replace its workspace.
+        // The old picker must not apply an answer to the new one.
+        let mut module = mg_module::Module::new();
+        module.set(ResKey::new(key.resref, ResType::TWODA), b"2DA V2.0\n\nX\n0 a\n".to_vec());
+        app.ws = Some(mg_edit::Workspace::new(module));
+        crate::table_view::open_table_window(&mut app);
+        crate::palette_categories::open_new(&mut app, mg_rules::ObjectKind::Item);
+        app.open_script_picker(crate::script_field::Purpose::Select(egui::Id::new("field")), "");
+        app.game_script_ask = Some(key);
+        assert!(
+            app.open_table.is_some() && app.palette_new.is_some() && app.script_picker.is_some()
+        );
         app.close_keeping(&[]);
+        assert!(
+            app.open_table.is_none() && app.palette_new.is_none() && app.script_picker.is_none()
+        );
+        assert!(app.game_script_ask.is_none());
         assert!(app.closed_tabs.is_empty());
         assert!(app.confirm_delete.is_none());
         assert!(!app.claims.held);
