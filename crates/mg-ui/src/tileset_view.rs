@@ -24,7 +24,7 @@ use std::sync::Arc;
 use egui::Ui;
 use mg_core::{Codepage, ResType};
 use mg_resman::ResKey;
-use mg_set::edit::{self, SetFile};
+use mg_set::edit::{self, SetFile, Step};
 use mg_set::{CORNERS, EDGES, Tileset};
 
 use crate::dialogs::FileKind;
@@ -184,37 +184,6 @@ fn type_names(t: &Tileset) -> [Vec<String>; 2] {
     [of(&t.terrains), of(&t.crossers)]
 }
 
-/// A step of the tileset editor's undo: the lines it changed, as they
-/// were before it (`lines`, from line `at` on), in place of `now` lines
-/// of the file after it. Single-key edits use `TilesetDoc::set_key` in
-/// place; structural edits diff via `TilesetDoc::change`.
-#[derive(Debug, Clone, PartialEq)]
-struct Step {
-    at: usize,
-    now: usize,
-    lines: Vec<String>,
-}
-
-impl Step {
-    /// The step that makes `after` into `before` again: the lines between
-    /// what the two begin and end alike with.
-    fn back(before: &SetFile, after: &SetFile) -> Step {
-        let (a, b) = (before.lines(), after.lines());
-        let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-        let most = a.len().min(b.len()) - head;
-        let tail =
-            a.iter().rev().zip(b.iter().rev()).take(most).take_while(|(x, y)| x == y).count();
-        Step { at: head, now: b.len() - head - tail, lines: a[head..a.len() - tail].to_vec() }
-    }
-
-    /// Takes the step on `file`: the step that takes it back again.
-    fn take(self, file: &mut SetFile) -> Step {
-        let now = self.lines.len();
-        let lines = file.splice_lines(self.at, self.now, self.lines);
-        Step { at: self.at, now, lines }
-    }
-}
-
 impl TilesetDoc {
     /// A key's value in a section of the file (`SetFile::get`), the
     /// section read once for each revision of the file.
@@ -331,18 +300,15 @@ impl TilesetDoc {
 
     /// Changes the file, as one undo step.
     pub fn change(&mut self, f: impl FnOnce(&mut SetFile)) {
-        let before = self.file.clone();
-        f(&mut self.file);
-        if self.file == before {
-            return;
+        if let Some(step) = self.file.change(f) {
+            self.record_step(step);
         }
-        self.record_step(Step::back(&before, &self.file));
     }
 
     /// Sets one key in one section in place without cloning the file.
     pub fn set_key(&mut self, section: &str, key: &str, value: &str) {
-        if let Some((at, now, lines)) = self.file.set_in_place(section, key, value) {
-            self.record_step(Step { at, now, lines });
+        if let Some(step) = self.file.set_with_undo(section, key, value) {
+            self.record_step(step);
         }
     }
 
@@ -2846,8 +2812,6 @@ mod tests {
             texts.push(d.file.text());
         }
         assert_eq!(d.undo.len(), steps.len());
-        assert_eq!((d.undo[0].lines.len(), d.undo[0].now), (1, 1), "one line of one value");
-        assert_eq!((d.undo[2].lines.len(), d.undo[2].now), (1, 1));
         for back in (0..steps.len()).rev() {
             d.undo();
             assert_eq!(d.file.text(), texts[back], "undone to {back}");
@@ -2858,11 +2822,30 @@ mod tests {
             d.redo();
             assert_eq!(d.file.text(), *text, "redone to {forward}");
         }
+        // A real section inserted ahead of LF lines in a mixed file
+        // with no final newline. They follow the section in both directions.
+        let mixed = "[TILE0]\r\nModel=oak\nDoors=0\r\n\r\n[TILE1]\nModel=fir";
+        let mut d = TilesetDoc::new(1, PathBuf::from("mixed.set"), SetFile::parse(mixed), None);
+        d.change(|f| {
+            edit::add_door(f, 0, 1).unwrap();
+        });
+        let added = d.file.text();
+        assert!(added.starts_with("[TILE0]\r\nModel=oak\nDoors=1\r\n\r\n[TILE0DOOR0]\r\n"));
+        assert!(added.ends_with("\r\n\r\n[TILE1]\nModel=fir"));
+        d.set_key("TILE1", "Model", "pine");
+        d.undo();
+        assert_eq!(d.file.text(), added);
+        d.undo();
+        assert_eq!(d.file.text(), mixed);
+        d.redo();
+        assert_eq!(d.file.text(), added);
+        d.redo();
+        assert_eq!(d.file.text(), added.replace("fir", "pine"));
         // (Lines alike at both ends of a change are counted once.)
         let before = SetFile::parse("a\nb\nb\nc\n");
         let after = SetFile::parse("a\nb\nc\n");
-        let step = Step::back(&before, &after);
-        let mut file = after.clone();
+        let mut file = before.clone();
+        let step = file.change(|f| *f = after.clone()).unwrap();
         let again = step.take(&mut file);
         assert!(file == before);
         again.take(&mut file);

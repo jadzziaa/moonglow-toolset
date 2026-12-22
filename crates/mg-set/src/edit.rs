@@ -8,29 +8,42 @@
 //! tileset's things (terrains, crossers, tiles, groups) keeping the counts
 //! in step.
 
-use crate::ini::Ini;
+use crate::ini::{Ini, header, pair};
 
 /// A tileset file as lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetFile {
     lines: Vec<String>,
-    /// The line end it uses (`\r\n` or `\n`).
-    newline: &'static str,
-    /// Whether the last line ends with one.
+    /// One flag per line, including the end to use if a last line
+    /// without a separator becomes an interior line.
+    crlf: Vec<bool>,
+    default_crlf: bool,
     trailing: bool,
 }
 
-fn header(line: &str) -> Option<&str> {
-    let t = line.trim();
-    t.strip_prefix('[').and_then(|l| l.strip_suffix(']')).map(str::trim)
+/// A reversible edit. Only the lines between the common prefix and
+/// suffix are kept, with their own separators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    at: usize,
+    now: usize,
+    old: SetFile,
 }
 
-fn key_of(line: &str) -> Option<&str> {
-    let t = line.trim_start();
-    if t.starts_with(';') || t.starts_with('#') {
-        return None;
+impl Step {
+    /// Apply the edit and return its inverse.
+    pub fn take(self, file: &mut SetFile) -> Step {
+        let at = self.at.min(file.lines.len());
+        let range = at..at.saturating_add(self.now).min(file.lines.len());
+        let now = self.old.lines.len();
+        let old = SetFile {
+            lines: file.lines.splice(range.clone(), self.old.lines).collect(),
+            crlf: file.crlf.splice(range, self.old.crlf).collect(),
+            default_crlf: std::mem::replace(&mut file.default_crlf, self.old.default_crlf),
+            trailing: std::mem::replace(&mut file.trailing, self.old.trailing),
+        };
+        Step { at, now, old }
     }
-    line.split_once('=').map(|(k, _)| k.trim())
 }
 
 /// A section's family: its name without its number (`TILE12` and
@@ -41,32 +54,44 @@ fn family(name: &str) -> String {
 
 impl SetFile {
     pub fn parse(text: &str) -> SetFile {
-        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let default_crlf = text.contains("\r\n");
         let trailing = text.ends_with('\n');
-        let lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string());
-        let mut lines: Vec<String> = lines.collect();
-        if trailing {
-            lines.pop();
+        let (mut lines, mut crlf): (Vec<_>, Vec<_>) = text
+            .split_inclusive('\n')
+            .map(|line| match line.strip_suffix('\n') {
+                Some(s) => (s.strip_suffix('\r').unwrap_or(s).to_string(), s.ends_with('\r')),
+                None => (line.to_string(), default_crlf),
+            })
+            .unzip();
+        if text.is_empty() {
+            lines.push(String::new());
+            crlf.push(default_crlf);
         }
-        SetFile { lines, newline, trailing }
+        SetFile { lines, crlf, default_crlf, trailing }
     }
 
     /// An empty file using `\r\n`, as the game's are.
     pub fn new() -> SetFile {
-        SetFile { lines: Vec::new(), newline: "\r\n", trailing: true }
+        SetFile { lines: Vec::new(), crlf: Vec::new(), default_crlf: true, trailing: true }
     }
 
     pub fn text(&self) -> String {
-        let mut s = self.lines.join(self.newline);
-        if self.trailing {
-            s.push_str(self.newline);
+        let mut s = String::with_capacity(self.lines.iter().map(|l| l.len() + 2).sum());
+        for (i, (line, &crlf)) in self.lines.iter().zip(&self.crlf).enumerate() {
+            s.push_str(line);
+            if i + 1 < self.lines.len() || self.trailing {
+                s.push_str(if crlf { "\r\n" } else { "\n" });
+            }
+        }
+        if self.lines.is_empty() && self.trailing {
+            s.push_str(if self.default_crlf { "\r\n" } else { "\n" });
         }
         s
     }
 
     /// The file as the reader sees it.
     pub fn ini(&self) -> Ini {
-        Ini::parse(&self.text())
+        Ini::from_lines(self.lines.iter().flat_map(|line| line.split('\n')))
     }
 
     /// Its lines, without their ends.
@@ -74,13 +99,54 @@ impl SetFile {
         &self.lines
     }
 
-    /// Puts `with` in place of `remove` lines from line `at` on (clamped
-    /// to the file), and gives back the lines taken out: for an editor's
-    /// undo to keep the lines a step changed, not a copy of the file.
+    /// Replace lines, keeping the separators on the overlapping lines.
+    /// For exact undo of structural changes use [`SetFile::change`].
     pub fn splice_lines(&mut self, at: usize, remove: usize, with: Vec<String>) -> Vec<String> {
         let at = at.min(self.lines.len());
         let end = at.saturating_add(remove).min(self.lines.len());
+        let same = with.len().min(end - at);
+        self.crlf.splice(at + same..end, std::iter::repeat_n(self.default_crlf, with.len() - same));
         self.lines.splice(at..end, with).collect()
+    }
+
+    /// Record a structural change as one undo step. Use [`SetFile::set_with_undo`]
+    /// to edit one key without copying or comparing the whole file.
+    pub fn change(&mut self, f: impl FnOnce(&mut SetFile)) -> Option<Step> {
+        let mut before = self.clone();
+        f(self);
+        let a = before.lines.iter().zip(&before.crlf);
+        let b = self.lines.iter().zip(&self.crlf);
+        let at = a.clone().zip(b.clone()).take_while(|(x, y)| x == y).count();
+        let most = a.len().min(b.len()) - at;
+        let tail = a.rev().zip(b.rev()).take(most).take_while(|(x, y)| x == y).count();
+        let range = at..before.lines.len() - tail;
+        let now = self.lines.len() - at - tail;
+        if range.is_empty()
+            && now == 0
+            && before.default_crlf == self.default_crlf
+            && before.trailing == self.trailing
+        {
+            return None;
+        }
+        let old = SetFile {
+            lines: before.lines.drain(range.clone()).collect(),
+            crlf: before.crlf.drain(range).collect(),
+            ..before
+        };
+        Some(Step { at, now, old })
+    }
+
+    /// Set one key and keep only the replaced line, if any, for undo.
+    pub fn set_with_undo(&mut self, section: &str, key: &str, value: &str) -> Option<Step> {
+        let (at, now, lines) = self.set_in_place(section, key, value)?;
+        // An existing key keeps its separator. Insertion replaced no lines.
+        let old = SetFile {
+            crlf: self.crlf[at..at + lines.len()].to_vec(),
+            lines,
+            default_crlf: self.default_crlf,
+            trailing: self.trailing,
+        };
+        Some(Step { at, now, old })
     }
 
     /// The line range of a section's body (after its header), if it is
@@ -122,10 +188,10 @@ impl SetFile {
     /// A key's value in a section.
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         let (a, b) = self.body(section)?;
-        self.lines[a..b].iter().find_map(|l| {
-            (key_of(l)?.eq_ignore_ascii_case(key))
-                .then(|| l.split_once('=').map_or("", |(_, v)| v.trim()))
-        })
+        self.lines[a..b]
+            .iter()
+            .filter_map(|l| pair(l))
+            .find_map(|(k, v)| k.trim().eq_ignore_ascii_case(key).then(|| v.trim()))
     }
 
     /// A section's keys and values, in order.
@@ -133,10 +199,8 @@ impl SetFile {
         let Some((a, b)) = self.body(section) else { return Vec::new() };
         self.lines[a..b]
             .iter()
-            .filter_map(|l| {
-                let k = key_of(l)?;
-                Some((k.to_string(), l.split_once('=').map_or("", |(_, v)| v.trim()).to_string()))
-            })
+            .filter_map(|l| pair(l))
+            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
             .collect()
     }
 
@@ -162,17 +226,17 @@ impl SetFile {
         key: &str,
         value: &str,
     ) -> Option<(usize, usize, Vec<String>)> {
-        if !self.has_section(section) {
+        let Some((a, b)) = self.body(section) else {
             let at = self.add_section_index(section);
             let before = self.lines.len();
             self.insert_section(at, section, &[(key.to_string(), value.to_string())]);
             return Some((at, self.lines.len() - before, Vec::new()));
-        }
-        let (a, b) = self.body(section).expect("section exists");
+        };
         for (offset, line) in self.lines[a..b].iter().enumerate() {
-            if key_of(line).is_some_and(|k| k.eq_ignore_ascii_case(key)) {
+            if let Some((written, _)) = pair(line)
+                && written.trim().eq_ignore_ascii_case(key)
+            {
                 let i = a + offset;
-                let written = line.split_once('=').map(|(k, _)| k).unwrap_or(key);
                 let next = format!("{written}={value}");
                 if *line == next {
                     return None;
@@ -182,17 +246,18 @@ impl SetFile {
             }
         }
         let at = self.end_of(a, b);
-        self.lines.insert(at, format!("{key}={value}"));
+        self.splice_lines(at, 0, vec![format!("{key}={value}")]);
         Some((at, 1, Vec::new()))
     }
 
     /// Takes a key out of a section.
     pub fn remove_key(&mut self, section: &str, key: &str) {
         if let Some((a, b)) = self.body(section)
-            && let Some(i) = (a..b)
-                .find(|&i| key_of(&self.lines[i]).is_some_and(|k| k.eq_ignore_ascii_case(key)))
+            && let Some(i) = (a..b).find(|&i| {
+                pair(&self.lines[i]).is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+            })
         {
-            self.lines.remove(i);
+            self.splice_lines(i, 1, Vec::new());
         }
     }
 
@@ -236,7 +301,7 @@ impl SetFile {
         let mut new = if at == 0 { Vec::new() } else { vec![String::new()] };
         new.push(format!("[{name}]"));
         new.extend(entries.iter().map(|(k, v)| format!("{k}={v}")));
-        self.lines.splice(at..at, new);
+        self.splice_lines(at, 0, new);
     }
 
     /// Sets a section's keys where it is there (one past a count, which
@@ -270,10 +335,11 @@ impl SetFile {
         }
         // Keep one blank line between the sections around it.
         let keep_blank = start < a - 1 && b < self.lines.len();
-        self.lines.drain(start..b);
-        if keep_blank {
-            self.lines.insert(start, String::new());
-        }
+        self.splice_lines(
+            start,
+            b - start,
+            if keep_blank { vec![String::new()] } else { Vec::new() },
+        );
     }
 
     /// How many items of a list the file really has, by its sections
@@ -384,15 +450,14 @@ pub fn rename_type(f: &mut SetFile, crosser: bool, index: usize, to: &str) -> Op
             seen.clear();
             continue;
         }
-        let Some(key) = key_of(line).and_then(|k| keys.iter().find(|x| x.eq_ignore_ascii_case(k)))
-        else {
+        let Some((written, value)) = pair(line) else { continue };
+        let Some(key) = keys.iter().find(|x| x.eq_ignore_ascii_case(written.trim())) else {
             continue;
         };
         if seen.contains(key) {
             continue;
         }
         seen.push(key);
-        let (written, value) = line.split_once('=').expect("a key's line");
         if value.trim().eq_ignore_ascii_case(&from) {
             *line = format!("{written}={to}");
             changed += 1;
@@ -743,6 +808,30 @@ mod tests {
         let mut f = SetFile::parse(SAMPLE);
         assert_eq!(f.text(), SAMPLE);
         assert_eq!(SetFile::parse("[A]\nb=1").text(), "[A]\nb=1");
+        let mixed = "[A]\r\nb=1\n; comment\r\n\n[B]\nz=2\r";
+        let mut file = SetFile::parse(mixed);
+        assert_eq!(file.text(), mixed);
+        let key = file.set_with_undo("A", "b", "3").unwrap();
+        assert_eq!((key.old.lines.len(), key.now), (1, 1));
+        assert_eq!(file.text(), mixed.replace("b=1", "b=3"));
+        let step = file
+            .change(|f| {
+                f.splice_lines(1, 2, vec!["temp".into()]);
+            })
+            .unwrap();
+        assert_eq!((step.old.lines.len(), step.now), (2, 1));
+        step.take(&mut file);
+        assert_eq!(file.text(), mixed.replace("b=1", "b=3"));
+        let single = file.change(|f| f.set("A", "b", "1")).unwrap();
+        assert_eq!((single.old.lines.len(), single.now), (1, 1));
+        assert_eq!(file.text(), mixed);
+        // A change of separators alone is still an edit.
+        let lf = mixed.replace("\r\n", "\n");
+        let endings = file.change(|f| *f = SetFile::parse(&lf)).unwrap();
+        let redo = endings.take(&mut file);
+        assert_eq!(file.text(), mixed);
+        redo.take(&mut file);
+        assert_eq!(file.text(), lf);
         f.set("general", "transition", "7.5");
         assert!(f.text().contains("Transition=7.5\r\n"), "the key keeps its spelling");
         f.set("GENERAL", "Interior", "1");

@@ -180,21 +180,22 @@ impl<'a> Sections<'a> {
                 .and_then(|n| n.split_once("DOOR"))
                 .and_then(|(t, d)| Some((t.parse().ok()?, d.parse().ok()?)))
             {
-                let of_tile = doors.entry(tile).or_default();
-                if !of_tile.iter().any(|(d, _)| *d == door) {
-                    of_tile.push((door, s));
-                }
+                doors.entry(tile).or_default().push((door, s));
             }
             named.entry(name).or_insert(s);
         }
         for of_tile in doors.values_mut() {
+            // The first section of each number wins, even across case changes.
             of_tile.sort_by_key(|(d, _)| *d);
+            of_tile.dedup_by_key(|(d, _)| *d);
         }
         Sections { named, doors, most: ini.sections.len() * 8 + 4096 }
     }
 
     fn find(&self, name: &str) -> Option<&'a Section> {
-        self.named.get(&name.to_ascii_uppercase()).copied()
+        // Callers form names from the uppercase section prefixes.
+        debug_assert!(!name.bytes().any(|b| b.is_ascii_lowercase()));
+        self.named.get(name).copied()
     }
 
     fn get(&self, name: &str) -> Result<&'a Section, SetError> {

@@ -2,6 +2,18 @@
 //! `Key=Value` lines, `;` comments on their own lines, CRLF or LF. Section and
 //! key lookups ignore ASCII case; order and duplicates are kept.
 
+pub(crate) fn header(line: &str) -> Option<&str> {
+    line.trim().strip_prefix('[')?.strip_suffix(']').map(str::trim)
+}
+
+/// The two sides as written, including spacing for in-place edits.
+pub(crate) fn pair(line: &str) -> Option<(&str, &str)> {
+    if line.trim_start().starts_with([';', '#']) {
+        return None;
+    }
+    line.split_once('=')
+}
+
 /// A `[SECTION]` with its entries in file order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Section {
@@ -42,15 +54,15 @@ pub struct Ini {
 
 impl Ini {
     pub fn parse(text: &str) -> Ini {
+        Self::from_lines(text.lines())
+    }
+
+    pub(crate) fn from_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Ini {
         let mut sections = vec![Section::default()];
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-                continue;
-            }
-            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                sections.push(Section { name: name.trim().to_string(), entries: Vec::new() });
-            } else if let Some((k, v)) = line.split_once('=') {
+        for line in lines {
+            if let Some(name) = header(line) {
+                sections.push(Section { name: name.to_string(), entries: Vec::new() });
+            } else if let Some((k, v)) = pair(line) {
                 let current = sections.last_mut().expect("at least one section");
                 current.entries.push((k.trim().to_string(), v.trim().to_string()));
             }
