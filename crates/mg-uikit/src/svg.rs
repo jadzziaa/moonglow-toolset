@@ -43,7 +43,7 @@ pub(crate) fn parse_icon(markup: &str) -> Result<Vec<Poly>, String> {
         }
         let (tag, attrs) = element.split_once(char::is_whitespace).unwrap_or((element, ""));
         let attrs = attributes(attrs)?;
-        let get = |name: &str| attrs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str());
+        let get = |name: &str| attrs.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
         let num = |name: &str| -> Result<f32, String> {
             let v = get(name).ok_or_else(|| format!("<{tag}> without {name}"))?;
             v.trim().parse::<f32>().map_err(|_| format!("<{tag}> {name}={v:?} is not a number"))
@@ -106,7 +106,7 @@ pub(crate) fn parse_icon(markup: &str) -> Result<Vec<Poly>, String> {
 }
 
 /// `name="value"` pairs.
-fn attributes(text: &str) -> Result<Vec<(&str, String)>, String> {
+fn attributes(text: &str) -> Result<Vec<(&str, &str)>, String> {
     let mut out = Vec::new();
     let mut rest = text.trim();
     while !rest.is_empty() {
@@ -116,7 +116,7 @@ fn attributes(text: &str) -> Result<Vec<(&str, String)>, String> {
         let quote = after.chars().next().filter(|c| *c == '"' || *c == '\'');
         let quote = quote.ok_or_else(|| format!("{name}= not quoted"))?;
         let end = after[1..].find(quote).ok_or_else(|| format!("{name}= not closed"))? + 1;
-        out.push((name, after[1..end].to_string()));
+        out.push((name, &after[1..end]));
         rest = after[end + 1..].trim_start();
     }
     Ok(out)

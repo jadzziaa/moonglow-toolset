@@ -501,11 +501,13 @@ fn a_toggle_on_is_accent_filled_in_both_themes() {
     use mg_uikit::IconButton;
     for theme in Theme::ALL {
         let t = theme.tokens();
+        let selected = Cell::new(false);
+        let mut h = Harness::new_ui(|ui| {
+            mg_uikit::apply(ui.ctx(), theme);
+            ui.add(IconButton::new(Icon::Grid, "Grid").icon_only(true).selectable(selected.get()));
+        });
         for on in [true, false] {
-            let mut h = Harness::new_ui(|ui| {
-                mg_uikit::apply(ui.ctx(), theme);
-                ui.add(IconButton::new(Icon::Grid, "Grid").icon_only(true).selectable(on));
-            });
+            selected.set(on);
             h.run();
             let filled = rects(&h).iter().any(|r| r.fill == t.accent_fill);
             assert_eq!(filled, on, "{theme:?} on {on}");
@@ -568,13 +570,17 @@ fn an_icon_button_is_quiet_in_a_read_only_form() {
     use mg_uikit::IconButton;
     for theme in Theme::ALL {
         let t = theme.tokens();
-        for on in [false, true] {
-            let mut h = Harness::new_ui(|ui| {
-                mg_uikit::apply(ui.ctx(), theme);
-                mg_uikit::read_only(ui, |ui| {
-                    ui.add(IconButton::new(Icon::Grid, "Grid").icon_only(true).selectable(on))
-                });
+        let selected = Cell::new(false);
+        let mut h = Harness::new_ui(|ui| {
+            mg_uikit::apply(ui.ctx(), theme);
+            mg_uikit::read_only(ui, |ui| {
+                ui.add(
+                    IconButton::new(Icon::Grid, "Grid").icon_only(true).selectable(selected.get()),
+                )
             });
+        });
+        for on in [false, true] {
+            selected.set(on);
             h.run();
             h.get_by_label("Grid").hover();
             h.run();

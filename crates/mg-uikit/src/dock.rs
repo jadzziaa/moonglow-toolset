@@ -287,10 +287,10 @@ const EXTENSION_MOST: usize = 8;
 /// characters (egui lays out one glyph a character: a sequence joined by
 /// zero-width joiners, or a letter and its combining marks, may be parted).
 fn middle_cut(title: &str, max: f32, width: &dyn Fn(&str) -> f32) -> String {
-    let chars: Vec<char> = title.chars().collect();
-    if chars.len() < 2 || width(title) <= max {
+    if max == f32::INFINITY || title.chars().nth(1).is_none() || width(title) <= max {
         return title.to_owned();
     }
+    let chars: Vec<char> = title.chars().collect();
     let dot = chars.iter().rposition(|&c| c == '.').filter(|&at| {
         let ext = &chars[at + 1..];
         at > 0

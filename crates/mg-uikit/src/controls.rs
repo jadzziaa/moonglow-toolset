@@ -33,6 +33,17 @@ use crate::metrics;
 use crate::theme;
 use crate::tokens::Tokens;
 
+/// The same tooltip in either state. egui takes the accessible
+/// description from `on_hover_text` even for a disabled control.
+pub(crate) fn tooltip(r: Response, tip: impl Into<egui::WidgetText>) -> Response {
+    let tip = tip.into();
+    if r.enabled() {
+        r.on_hover_text(tip)
+    } else {
+        r.on_hover_text(tip.clone()).on_disabled_hover_text(tip)
+    }
+}
+
 /// The side of a check box's box and a radio's circle (the mock's
 /// `.check .box`).
 pub const BOX: f32 = 14.0;

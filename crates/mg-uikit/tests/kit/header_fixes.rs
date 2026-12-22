@@ -24,15 +24,21 @@ const H: &str = "Fix header";
 
 // ------------------------------------------------------------------ A1
 
-/// A disabled popover moved into More: its rows there are said disabled
-/// and a click on one changes nothing.
+/// Disabled popover and menu rows remain inert when they move into More.
 #[test]
-fn a_disabled_popover_is_disabled_in_more() {
+fn disabled_rows_stay_disabled_in_more() {
     let grid = Cell::new(false);
+    let hit = Cell::new(false);
     let mut h = harness(vec2(600.0, 400.0), |ui| {
         let mut g = grid.get();
         let pop = Popover::new("Overlays").check(PopCheck::new(&mut g, "Grid"));
+        let menu = Item::menu(Some(Icon::Export), "Export", |ui| {
+            if ui.button("CSV…").clicked() {
+                hit.set(true);
+            }
+        });
         let _ = EditorHeader::new(H)
+            .left(menu.enabled(false).in_more())
             .right(Item::popover(Some(Icon::Overlays), pop).enabled(false).in_more())
             .show(ui);
         grid.set(g);
@@ -41,38 +47,14 @@ fn a_disabled_popover_is_disabled_in_more() {
     h.get_by_label(H).get_by_label(header::MORE).click();
     h.run();
     let more = header::more_name(H);
-    assert!(h.get_by_label(&more).get_by_label("Grid").accesskit_node().is_disabled());
-    h.get_by_label(&more).get_by_label("Grid").click();
-    h.run();
-    assert!(!grid.get(), "a disabled popover's row flipped in More");
-}
-
-/// A disabled menu in More: its rows are drawn in a disabled `Ui`, so a
-/// click on one does nothing.
-#[test]
-fn a_disabled_menu_is_disabled_in_more() {
-    let hit = Cell::new(false);
-    let mut h = harness(vec2(600.0, 400.0), |ui| {
-        let _ = EditorHeader::new(H)
-            .left(
-                Item::menu(Some(Icon::Export), "Export", |ui| {
-                    if ui.button("CSV…").clicked() {
-                        hit.set(true);
-                    }
-                })
-                .enabled(false)
-                .in_more(),
-            )
-            .show(ui);
-    });
-    h.run();
-    h.get_by_label(H).get_by_label(header::MORE).click();
-    h.run();
-    let more = header::more_name(H);
-    assert!(h.get_by_label(&more).get_by_label("CSV…").accesskit_node().is_disabled());
-    h.get_by_label(&more).get_by_label("CSV…").click();
-    h.run();
-    assert!(!hit.get(), "a disabled menu's row in More did its work");
+    for name in ["Grid", "CSV…"] {
+        let row = h.get_by_label(&more).get_by_label(name);
+        assert!(row.accesskit_node().is_disabled(), "{name} in More");
+        row.click();
+        h.run();
+        assert!(!grid.get(), "{name} flipped the disabled grid");
+        assert!(!hit.get(), "{name} ran the disabled export");
+    }
 }
 
 /// A disabled part of the caller's: its `Ui` is disabled on the row, in

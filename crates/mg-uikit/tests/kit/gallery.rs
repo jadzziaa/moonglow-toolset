@@ -359,21 +359,21 @@ fn each_cell_is_a_named_button_said_selected_with_a_click() {
 fn each_state_draws_as_quiet_tiles() {
     for theme in Theme::ALL {
         let t = theme.tokens();
-        let draw = |cell: &dyn Fn() -> GalleryCell<'static>, state: CellState| {
-            let cell = cell();
-            let mut h =
-                Harness::builder().with_size(egui::vec2(200.0, 200.0)).build_ui(move |ui| {
-                    mg_uikit::apply(ui.ctx(), theme);
-                    let (rect, r) =
-                        ui.allocate_exact_size(egui::vec2(128.0, 176.0), egui::Sense::click());
-                    cell.paint(ui, rect, egui::Vec2::splat(128.0), state, &r);
-                });
-            h.run();
-            h
-        };
         let rest = CellState::default();
         let plain = || GalleryCell::new("Corpse Wagon", Picture::Making).kind(Icon::Placeable);
-        let h = draw(&plain, rest);
+        // Redraw the same slot for each state, keeping the theme and font atlas.
+        let current = std::cell::RefCell::new((plain(), rest));
+        let mut h = Harness::builder().with_size(egui::vec2(200.0, 200.0)).build_ui(|ui| {
+            mg_uikit::apply(ui.ctx(), theme);
+            let (rect, r) = ui.allocate_exact_size(egui::vec2(128.0, 176.0), egui::Sense::click());
+            let (cell, state) = &*current.borrow();
+            cell.paint(ui, rect, egui::Vec2::splat(128.0), *state, &r);
+        });
+        let draw = |h: &mut Harness<'_>, cell, state| {
+            current.replace((cell, state));
+            h.run();
+        };
+        h.run();
         assert!(rims(&h).contains(&(1.0, t.line)), "{theme:?} at rest: {:?}", rims(&h));
         assert!(texts(&h).contains(&("Corpse Wagon".into(), t.text_2)), "{theme:?}");
         assert!(!texts(&h).iter().any(|(s, _)| s.contains('…')), "no … while made");
@@ -384,7 +384,7 @@ fn each_state_draws_as_quiet_tiles() {
             _ => false,
         });
         assert!(icon_drawn, "{theme:?}: the kind's icon while it is made");
-        let h = draw(&plain, CellState { hovered: true, ..rest });
+        draw(&mut h, plain(), CellState { hovered: true, ..rest });
         // (Light: `text-off`, which shows on the panel the rim stands on.)
         let hover = if theme == Theme::Light { t.text_off } else { t.raised_hover };
         assert!(rims(&h).contains(&(1.0, hover)), "{theme:?} hovered");
@@ -394,7 +394,7 @@ fn each_state_draws_as_quiet_tiles() {
             Theme::Light => 3.0,
             _ => 2.0,
         };
-        let h = draw(&selected, CellState { keys: true, ..rest });
+        draw(&mut h, selected(), CellState { keys: true, ..rest });
         assert!(rims(&h).contains(&(ring, t.accent)), "{theme:?} selected: {:?}", rims(&h));
         assert!(texts(&h).contains(&("Corpse Wagon".into(), t.text)), "{theme:?} selected");
         // The ring is drawn outside the tile, and its clip holds all of it
@@ -405,25 +405,27 @@ fn each_state_draws_as_quiet_tiles() {
         });
         let (tile, clip) = clipped.expect("the ring");
         assert!(clip.contains_rect(tile.expand(ring)), "{theme:?}: {tile:?} clipped to {clip:?}");
-        let h = draw(&selected, rest);
+        draw(&mut h, selected(), rest);
         assert!(rims(&h).contains(&(ring, t.text_3)), "{theme:?} selected without the keys");
         let missing = || GalleryCell::new("Basket", Picture::Missing).kind(Icon::Placeable);
-        assert!(texts(&draw(&missing, rest)).iter().any(|(s, _)| s == "No picture"));
+        draw(&mut h, missing(), rest);
+        assert!(texts(&h).iter().any(|(s, _)| s == "No picture"));
         let no_model = || plain().no_model(true);
-        let h = draw(&no_model, rest);
+        draw(&mut h, no_model(), rest);
         assert!(texts(&h).contains(&("No model".into(), t.thumb_badge_text)), "{theme:?}");
         let badge =
             shapes(&h).iter().any(|s| matches!(s, Shape::Rect(r) if r.fill == t.thumb_badge));
         assert!(badge, "{theme:?}: the badge");
         let favorite = || plain().favorite(true);
-        let h = draw(&favorite, rest);
+        draw(&mut h, favorite(), rest);
         let flag = shapes(&h).iter().any(|s| matches!(s, Shape::Path(p) if p.fill == t.thumb_flag));
         assert!(flag, "{theme:?}: the bookmark filled");
         assert!(!texts(&h).iter().any(|(s, _)| s.contains('★')), "no star before the name");
         let disabled = || plain().disabled(true);
-        assert!(texts(&draw(&disabled, rest)).contains(&("Corpse Wagon".into(), t.text_off)));
+        draw(&mut h, disabled(), rest);
+        assert!(texts(&h).contains(&("Corpse Wagon".into(), t.text_off)));
         let detail = || GalleryCell::new("Wraith", Picture::Making).detail(Some("CR 5"));
-        let h = draw(&detail, rest);
+        draw(&mut h, detail(), rest);
         assert!(texts(&h).contains(&("Wraith".into(), t.text_2)));
         assert!(texts(&h).contains(&("CR 5".into(), t.text_3)), "{theme:?}: the detail");
         // (Right under a one-line name, as GalleryWide's "Dire Wolf" over
@@ -445,7 +447,7 @@ fn each_state_draws_as_quiet_tiles() {
         // A model name: Hack, one line, cut.
         let model =
             || GalleryCell::new("tcn01_a02_01_and_a_long_tail", Picture::Making).model(true);
-        let h = draw(&model, rest);
+        draw(&mut h, model(), rest);
         let fonts: Vec<(String, egui::FontFamily)> = shapes(&h)
             .into_iter()
             .filter_map(|s| match s {
@@ -465,7 +467,7 @@ fn each_state_draws_as_quiet_tiles() {
         );
         // The small variant: its name 11.
         let small = || GalleryCell::new("Plague Victim Pyre", Picture::Making).small(true);
-        let h = draw(&small, rest);
+        draw(&mut h, small(), rest);
         let size = shapes(&h).into_iter().find_map(|s| match s {
             Shape::Text(t) if t.galley.text().starts_with("Plague") => {
                 Some(t.galley.job.sections[0].format.font_id.size)
@@ -522,15 +524,15 @@ fn a_filled_picture_covers_its_tile_with_the_part_named() {
         );
     });
     h.run();
-    let meshes: Vec<egui::epaint::Mesh> = shapes(&h)
+    let meshes: Vec<&egui::epaint::Mesh> = shapes(&h)
         .into_iter()
         .filter_map(|s| match s {
-            Shape::Mesh(m) if m.texture_id == texture => Some((*m).clone()),
+            Shape::Mesh(m) if m.texture_id == texture => Some(m.as_ref()),
             _ => None,
         })
         .collect();
     assert_eq!(meshes.len(), 1, "the picture drawn once");
-    let m = &meshes[0];
+    let m = meshes[0];
     let (mut at, mut uvs) = (Rect::NOTHING, Rect::NOTHING);
     for v in &m.vertices {
         at.extend_with(v.pos);

@@ -331,7 +331,7 @@ fn icon_button_ui(ui: &mut Ui, icon: Icon, tooltip: &str, on: Option<bool>) -> R
         paint_icon_button(ui.painter(), &tokens, rect, icon, state, active);
         paint_on_fill_focus(ui.painter(), &tokens, rect, active && enabled && response.has_focus());
     }
-    response.on_hover_text(tooltip).on_disabled_hover_text(tooltip)
+    crate::controls::tooltip(response, tooltip)
 }
 
 /// An icon button: 22 px square, frameless until hovered (the mock's

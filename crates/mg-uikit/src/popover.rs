@@ -1081,7 +1081,7 @@ impl<'a> Popover<'a> {
                                 });
                             }
                         }
-                        out.parts.push((switch_name.clone(), r.rect));
+                        out.parts.push((switch_name, r.rect));
                         if r.clicked() {
                             *on = !*on;
                             out.changed = true;
@@ -1359,7 +1359,7 @@ impl<'a> Popover<'a> {
                         let r = action_row(ui, width, &a, enabled && a.enabled);
                         take_focus(&r, &mut focus_first);
                         if r.clicked() {
-                            out.clicked.push(a.words.clone());
+                            out.clicked.push(a.words);
                             out.changed = true;
                             ui.close();
                         }
@@ -1477,7 +1477,7 @@ fn arrow_button(
         let color = if enabled { t.text_2 } else { t.text_off };
         controls::paint_chevron(ui.painter(), rect.center(), 1.0, color);
     }
-    if tip.is_empty() { r } else { r.on_hover_text(tip).on_disabled_hover_text(tip) }
+    if tip.is_empty() { r } else { controls::tooltip(r, tip) }
 }
 
 /// Whether this pass's click was the keyboard's (Enter or Space on a
@@ -1667,7 +1667,7 @@ fn check_row(ui: &mut Ui, width: f32, c: &PopCheck<'_>, enabled: bool) -> Respon
         paint_words(&painter, x, y, &c.words, text);
     }
     match &c.tip {
-        Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
+        Some(tip) => controls::tooltip(response, tip),
         None => response,
     }
 }
@@ -1696,7 +1696,7 @@ fn action_row(ui: &mut Ui, width: f32, a: &PopAction, enabled: bool) -> Response
         }
     }
     match &a.tip {
-        Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
+        Some(tip) => controls::tooltip(response, tip),
         None => response,
     }
 }
