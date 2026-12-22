@@ -115,9 +115,7 @@ fn choice(app: &Moonglow, pick: &HakPick) -> Result<HakChoice, String> {
 fn plan_for(app: &Moonglow, spec: LightSpec, pick: &HakPick) -> Result<Plan, String> {
     let hak = choice(app, pick)?;
     // (Open in the hak editor: its own edits would be lost, or ours.)
-    if app.haks.iter().any(|d| d.hak.path.as_deref() == Some(hak.path.as_path())) {
-        return Err(format!("{}.hak is open in the hak editor: close it there first", hak.name));
-    }
+    crate::hak_view::require_closed(&app.haks, &hak.path)?;
     let game = app.game.as_deref().ok_or("no game data")?;
     let first = project_rules(app).first_row;
     mg_module::lights::plan(&game.resman, game.codepage(), spec, hak, first)

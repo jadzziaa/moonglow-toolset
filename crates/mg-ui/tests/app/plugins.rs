@@ -1411,7 +1411,7 @@ fn a_plugin_reads_a_chosen_folder_and_writes_a_hak() {
     let (user, export) = (user_folder(&dir, &[]), dir.join("export"));
     std::fs::create_dir_all(&export).unwrap();
     std::fs::write(export.join("note.txt"), "from the folder").unwrap();
-    let dialogs = NoDialogs { folders: vec![export], ..Default::default() };
+    let dialogs = NoDialogs { folders: vec![export.clone(), export.clone()], ..Default::default() };
     let mut app = game_app_with(&root, Some(user.clone()), dialogs);
     app.open_module(&path);
     app.palette_dock = false;
@@ -1424,30 +1424,22 @@ fn a_plugin_reads_a_chosen_folder_and_writes_a_hak() {
         ctx.hak:attach("made")
     "#
     .into();
-    h.state_mut().run_console();
-    let wait_for = |h: &mut Harness<'_, Moonglow>, label: &str| {
-        let started = std::time::Instant::now();
-        while h.query_by_label(label).is_none() {
-            h.run_steps(1);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            assert!(started.elapsed() < std::time::Duration::from_secs(20), "no {label:?}");
+    let write = |h: &mut Harness<'_, Moonglow>| {
+        h.state_mut().run_console();
+        // Each modal sizes itself on the first frame. Move to the
+        // button, then click it in its settled position.
+        for (label, prompt) in
+            [("Choose Folder…", "The folder to take"), ("Yes", "made.hak in your hak folder")]
+        {
+            until(h, label, |h| h.query_by_label(label).is_some());
+            h.get_by_label(label).hover();
+            h.run();
+            h.get_by_label_contains(prompt);
+            h.get_by_label(label).click();
         }
-        h.run_steps(3);
+        settle(h);
     };
-    wait_for(&mut h, "Choose Folder…");
-    h.get_by_label("The folder to take");
-    h.get_by_label("Choose Folder…").click();
-    // Then its leave to write the hak, in the API's own words.
-    wait_for(&mut h, "Yes");
-    h.get_by_label_contains("made.hak in your hak folder");
-    h.get_by_label("Yes").click();
-    let started = std::time::Instant::now();
-    while h.state().busy() {
-        h.run_steps(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(started.elapsed() < std::time::Duration::from_secs(20), "the job never ended");
-    }
-    h.run_steps(2);
+    write(&mut h);
     let hak = mg_module::hak_edit::Hak::open(&user.join("hak/made.hak")).unwrap();
     assert_eq!(hak.data(ResKey::parse("note", ResType::TXT).unwrap()).unwrap(), b"from the folder");
     let ws = h.state_mut().ws.as_mut().unwrap();
@@ -1461,6 +1453,24 @@ fn a_plugin_reads_a_chosen_folder_and_writes_a_hak() {
     // Undo takes the hak back with the edits (the job made it: it goes),
     // Redo writes it again.
     let made = user.join("hak/made.hak");
+    let before = std::fs::read(&made).unwrap();
+    let step = h.state().ws.as_ref().unwrap().last_step();
+    let id = mg_ui::hak_view::open_at(h.state_mut(), &made).unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::ModuleProperties));
+    settle(&mut h);
+
+    // Neither a new write nor taking back the previous one can go
+    // underneath the open document. The whole step stays available.
+    std::fs::write(export.join("note.txt"), "a different version").unwrap();
+    write(&mut h);
+    assert_eq!(std::fs::read(&made).unwrap(), before);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert!(h.state().log.entries.iter().any(|(_, s)| s.contains("Close made.hak")));
+    assert_eq!(h.state().ws.as_ref().unwrap().last_step(), step);
+    assert_eq!(std::fs::read(&made).unwrap(), before);
+    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Hak(id)));
+    settle(&mut h);
     h.state_mut().actions.push(mg_ui::Action::Undo);
     h.run();
     assert!(!made.exists(), "{:?}", h.state().log.entries);

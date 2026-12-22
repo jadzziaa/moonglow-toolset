@@ -32,10 +32,6 @@ pub(crate) trait SideDoc {
     }
     /// Undoes (or redoes) its last step.
     fn undo(&mut self, redo: bool);
-    /// Saves it where it lives (asking where, if it must): whether it was.
-    fn save(app: &mut Moonglow, id: u32) -> bool
-    where
-        Self: Sized;
 }
 
 impl SideDoc for hak_view::HakDoc {
@@ -77,9 +73,6 @@ impl SideDoc for hak_view::HakDoc {
         }
         self.changed();
     }
-    fn save(app: &mut Moonglow, id: u32) -> bool {
-        hak_view::save(app, id, false)
-    }
 }
 
 impl SideDoc for table_view::TableDoc {
@@ -113,9 +106,6 @@ impl SideDoc for table_view::TableDoc {
             self.changed();
         }
     }
-    fn save(app: &mut Moonglow, id: u32) -> bool {
-        table_view::save(app, id)
-    }
 }
 
 impl SideDoc for tileset_view::TilesetDoc {
@@ -136,27 +126,6 @@ impl SideDoc for tileset_view::TilesetDoc {
             self.redo();
         } else {
             self.undo();
-        }
-    }
-    fn save(app: &mut Moonglow, id: u32) -> bool {
-        let Some(d) = app.tilesets.iter_mut().find(|d| d.id == id) else { return false };
-        match d.save() {
-            Ok(palette) => {
-                app.log.info(format!("Saved {}", d.path.display()));
-                if let Some(note) = palette {
-                    app.log.info(note);
-                }
-                true
-            }
-            Err(e) => {
-                // (Not written over a file changed outside: asked again
-                // which to keep, though Later was answered.)
-                if d.theirs.is_some() {
-                    app.ask_outside_again();
-                }
-                app.log.error(e);
-                false
-            }
         }
     }
 }
@@ -362,9 +331,29 @@ impl Moonglow {
 
     fn save_side_now(&mut self, tab: &Tab) -> bool {
         match *tab {
-            Tab::Hak(id) => <hak_view::HakDoc as SideDoc>::save(self, id),
-            Tab::Table(id) => <table_view::TableDoc as SideDoc>::save(self, id),
-            Tab::Tileset(id) => <tileset_view::TilesetDoc as SideDoc>::save(self, id),
+            // Hak saves always go through the job, which closes the tab.
+            Tab::Table(id) => table_view::save(self, id),
+            Tab::Tileset(id) => {
+                let Some(d) = self.tilesets.iter_mut().find(|d| d.id == id) else { return false };
+                match d.save() {
+                    Ok(palette) => {
+                        self.log.info(format!("Saved {}", d.path.display()));
+                        if let Some(note) = palette {
+                            self.log.info(note);
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        // (Not written over a file changed outside: asked again
+                        // which to keep, though Later was answered.)
+                        if d.theirs.is_some() {
+                            self.ask_outside_again();
+                        }
+                        self.log.error(e);
+                        false
+                    }
+                }
+            }
             Tab::TalkTable => crate::talk_view::save(self),
             Tab::Script(key) => {
                 crate::script_view::save_script(self, key, crate::script_view::ScriptSave::Save);

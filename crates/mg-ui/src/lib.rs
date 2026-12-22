@@ -6634,6 +6634,16 @@ impl Moonglow {
                 }
                 let Some(ws) = &mut self.ws else { return };
                 let step = if redo { ws.next_redo_step() } else { ws.last_step() };
+                // A plugin's edit and its haks form one step. Check the
+                // files before moving either the module or its history.
+                if let Some((_, files)) =
+                    self.plugins.hak_steps.iter().find(|(s, _)| Some(*s) == step)
+                    && let Err(why) =
+                        files.iter().try_for_each(|h| hak_view::require_closed(&self.haks, &h.path))
+                {
+                    self.log.warn(why);
+                    return;
+                }
                 let r = if redo { ws.redo() } else { ws.undo() };
                 match r {
                     Ok(Some(label)) => {

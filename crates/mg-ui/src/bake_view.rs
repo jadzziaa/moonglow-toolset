@@ -431,11 +431,8 @@ fn made(app: &mut Moonglow, d: &BakeDraft, plan: &Plan) {
     };
     // (Open in the hak editor: its own edits would be lost, or ours.)
     let hak_path = dir.join(format!("{}.hak", plan.hak));
-    if app.haks.iter().any(|h| h.hak.path.as_deref() == Some(hak_path.as_path())) {
-        return say(
-            app,
-            format!("{}.hak is open in the hak editor: close it there first", plan.hak),
-        );
+    if let Err(why) = crate::hak_view::require_closed(&app.haks, &hak_path) {
+        return say(app, why);
     }
     let mut written = Vec::new();
     if !plan.files.is_empty() {
@@ -613,6 +610,12 @@ pub(crate) fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
     let Some(ask) = app.bake.ask.clone() else { return };
     let mut open = true;
     let hak = rules(app).map(|(r, _)| r.hak).unwrap_or_default();
+    let blocked = app
+        .install
+        .as_ref()
+        .filter(|_| !app.haks.is_empty())
+        .and_then(|i| i.find_hak(&hak))
+        .and_then(|path| crate::hak_view::require_closed(&app.haks, &path).err());
     let footed = crate::widgets::dialog(ctx, "Baked Models No Longer Used", &mut open)
         .collapsible(false)
         .resizable(false)
@@ -636,10 +639,13 @@ pub(crate) fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
                  still use one. Tidy Up takes them out of the rows file and the hak (kept \
                  beside itself as .bak). Keep Them leaves them.",
             );
+            if let Some(why) = &blocked {
+                ui.colored_label(ui.visuals().warn_fg_color, why);
+            }
             (
                 (),
                 crate::widgets::Foot::new()
-                    .main("Tidy Up", true)
+                    .main("Tidy Up", blocked.is_none())
                     .button("Keep Them", true)
                     .cancel(),
             )
@@ -677,12 +683,13 @@ fn tidy_up(app: &mut Moonglow, unused: &bake::Unused) {
                 && let Err(e) = rows.write(&path)
             {
                 app.log.error(format!("Tidy Up: {e}"));
+            } else {
+                app.log.info(format!(
+                    "Tidy Up: {} row(s) and {} baked model(s) taken out",
+                    unused.rows.len(),
+                    unused.models.len()
+                ));
             }
-            app.log.info(format!(
-                "Tidy Up: {} row(s) and {} baked model(s) taken out",
-                unused.rows.len(),
-                unused.models.len()
-            ));
         }
         Err(e) => app.log.error(format!("Tidy Up: {e}")),
     }

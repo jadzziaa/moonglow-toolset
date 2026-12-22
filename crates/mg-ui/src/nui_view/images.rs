@@ -271,7 +271,8 @@ const PICTURES_JOB: &str = "Add Pictures to Hak";
 /// changes; else, one step of its Undo, left for you to save there, which
 /// is said (and is not written: false).
 fn write_hak(app: &mut Moonglow, path: &Path, pictures: Vec<(ResKey, Source)>, then: Written) {
-    if let Some(doc) = app.haks.iter_mut().find(|d| d.hak.path.as_deref() == Some(path)) {
+    if let Some(i) = crate::hak_view::open_index(&app.haks, path) {
+        let doc = &mut app.haks[i];
         let (id, unsaved) = (doc.id, doc.hak.is_dirty());
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let added = match doc.hak.add_sources_as("Add pictures", pictures) {
@@ -615,7 +616,7 @@ pub(super) fn page(
                             }
                         };
                         use_hak(app, at, Box::new(made));
-                    } else if app.haks.iter().any(|d| d.hak.path.as_deref() == Some(at.as_path())) {
+                    } else if crate::hak_view::open_index(&app.haks, &at).is_some() {
                         app.log.info(
                             "The module keeps its pictures until the hak with them is saved: \
                              Move them again once it is",

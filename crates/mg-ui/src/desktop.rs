@@ -953,12 +953,12 @@ mod tests {
         assert!(app.haks[0].hak.is_dirty());
         // A file cannot be the destination directory, even when run as root.
         app.haks[0].hak.path = Some(path.join("invalid.hak"));
-        assert!(!crate::hak_view::save(&mut app, parent, false));
+        crate::hak_view::save_then(&mut app, parent, false, crate::hak_view::Then::Stay);
         assert!(app.failed_saving(&archive).is_some());
         assert!(app.desktop_of(&archive).is_some());
         assert!(app.desktop_of(&Tab::Table(table)).is_some());
         app.haks[0].hak.path = Some(path.clone());
-        assert!(crate::hak_view::save(&mut app, parent, false));
+        crate::hak_view::save_then(&mut app, parent, false, crate::hak_view::Then::Stay);
         assert!(app.failed_saving(&archive).is_none());
         let bytes = Hak::open(&path).unwrap().data(key).unwrap();
         let saved = mg_2da::TwoDa::parse(&bytes, mg_core::Codepage::default()).unwrap();

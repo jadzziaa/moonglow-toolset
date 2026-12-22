@@ -2133,40 +2133,29 @@ impl Moonglow {
         let (mut wrote, mut wrote_files) = (false, false);
         let mut written: Vec<mg_plugin::HakWritten> = Vec::new();
         let result = result.and_then(|outcome| {
-            let dir = self.install.as_ref().and_then(mg_resman::GameInstall::user_hak_dir);
-            for hak in &outcome.haks {
-                let Some(dir) = dir.clone() else {
-                    return Err(PluginError::Package(format!(
-                        "{name}: {title}: there is no user folder to write the hak {} into",
-                        hak.name
-                    )));
-                };
-                match hak.write_kept(&dir) {
-                    Ok(done) => {
-                        wrote = true;
-                        let undone = if outcome.edits.is_empty() {
-                            "with no edits, Undo doesn't take a hak back"
-                        } else {
-                            "Edit › Undo takes it back with the edits"
-                        };
-                        say(
-                            self,
-                            Level::Info,
-                            format!(
-                                "{name}: {title} put {} resources into {} ({} replaced; {undone})",
-                                done.added + done.replaced,
-                                done.path.display(),
-                                done.replaced,
-                            ),
-                        );
-                        written.push(done);
-                    }
-                    Err(e) => {
-                        return Err(PluginError::Package(format!(
-                            "{name}: {title}: the hak {} was not written: {e}",
-                            hak.name
-                        )));
-                    }
+            if !outcome.haks.is_empty() {
+                let dir = self.install.as_ref().and_then(mg_resman::GameInstall::user_hak_dir)
+                    .ok_or_else(|| PluginError::Package(format!("{name}: {title}: no user hak folder")))?;
+                // Check the entire group before writing its first archive.
+                for hak in &outcome.haks {
+                    let path = dir.join(format!("{}.hak", hak.name));
+                    crate::hak_view::require_closed(&self.haks, &path).map_err(PluginError::Package)?;
+                }
+                for hak in &outcome.haks {
+                    let done = hak.write_kept(&dir).map_err(|e| PluginError::Package(format!(
+                        "{name}: {title}: the hak {} was not written: {e}", hak.name
+                    )))?;
+                    wrote = true;
+                    let undone = if outcome.edits.is_empty() {
+                        "with no edits, Undo doesn't take a hak back"
+                    } else {
+                        "Edit › Undo takes it back with the edits"
+                    };
+                    say(self, Level::Info, format!(
+                        "{name}: {title} put {} resources into {} ({} replaced; {undone})",
+                        done.added + done.replaced, done.path.display(), done.replaced,
+                    ));
+                    written.push(done);
                 }
             }
             // Then the files for folders the user chose.
@@ -2458,12 +2447,10 @@ impl Moonglow {
         let Some((_, haks)) = self.plugins.hak_steps.iter_mut().find(|(s, _)| *s == step) else {
             return;
         };
-        let mut said = Vec::new();
         let mut changed = false;
-        let order: Vec<usize> =
-            if redo { (0..haks.len()).collect() } else { (0..haks.len()).rev().collect() };
-        for i in order {
-            let done = &mut haks[i];
+        let len = haks.len();
+        for i in 0..len {
+            let done = &mut haks[if redo { i } else { len - i - 1 }];
             match if redo { done.redo() } else { done.undo() } {
                 Ok(()) => {
                     changed = true;
@@ -2472,13 +2459,10 @@ impl Moonglow {
                         (false, true) => "as it was",
                         (false, false) => "taken away (the plugin made it)",
                     };
-                    said.push((Level::Info, format!("{}: {what}", done.path.display())));
+                    self.log.info(format!("{}: {what}", done.path.display()));
                 }
-                Err(e) => said.push((Level::Warning, e)),
+                Err(e) => self.log.warn(e),
             }
-        }
-        for (l, text) in said {
-            self.log.said(l, text);
         }
         if changed {
             self.reload_resources(false);

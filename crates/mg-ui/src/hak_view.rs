@@ -781,11 +781,25 @@ pub fn open_hak(app: &mut Moonglow) {
     open_at(app, &path);
 }
 
+/// Document for this archive, including a second spelling through a link.
+pub(crate) fn open_index(haks: &[HakDoc], path: &Path) -> Option<usize> {
+    haks.iter().position(|d| d.hak.path.as_deref().is_some_and(|p| crate::same_path(p, path)))
+}
+
+/// A writer that cannot edit the open document must leave its file alone.
+pub(crate) fn require_closed(haks: &[HakDoc], path: &Path) -> Result<(), String> {
+    if open_index(haks, path).is_some() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!("Close {name} in the hak editor first."));
+    }
+    Ok(())
+}
+
 /// Opens a hak's file in the hak editor (its tab brought to the front if
 /// it is open already); its id.
 pub fn open_at(app: &mut Moonglow, path: &std::path::Path) -> Option<u32> {
-    if let Some(d) = app.haks.iter().find(|d| d.hak.path.as_deref() == Some(path)) {
-        let id = d.id;
+    if let Some(i) = open_index(&app.haks, path) {
+        let id = app.haks[i].id;
         app.actions.push(crate::Action::OpenTab(Tab::Hak(id)));
         return Some(id);
     }
@@ -841,16 +855,20 @@ fn save_to(app: &mut Moonglow, i: usize, ask: bool) -> Result<Option<PathBuf>, (
         .take()
         .or_else(|| app.haks[i].hak.path.clone())
         .or_else(|| hak_dir(app).map(|d| d.join("new.hak")));
-    match app.dialogs.save_file(FileKind::Hak, suggested.as_deref()) {
-        Some(p) if in_game_folder(app, &p) => {
-            let why = "Moonglow doesn't write into the game's folder: save the hak elsewhere";
-            app.log.error(why);
-            app.note_failed(&Tab::Hak(app.haks[i].id), why);
-            Err(())
+    let path = app.dialogs.save_file(FileKind::Hak, suggested.as_deref()).ok_or(())?;
+    let why = if in_game_folder(app, &path) {
+        "Moonglow doesn't write into the game's folder: save the hak elsewhere".to_owned()
+    } else if let Some(open) = open_index(&app.haks, &path) {
+        if open == i {
+            return Ok(None);
         }
-        Some(p) => Ok(Some(p)),
-        None => Err(()),
-    }
+        "Another editor has this hak open. Close it first.".to_owned()
+    } else {
+        return Ok(Some(path));
+    };
+    app.log.error(&why);
+    app.note_failed(&Tab::Hak(app.haks[i].id), why);
+    Err(())
 }
 
 /// After hak `i` was saved: its views made again, the folder it was
@@ -873,48 +891,6 @@ fn after_save(app: &mut Moonglow, i: usize) {
     }
     // The module's haks are read again if this is one.
     app.reload_resources(false);
-}
-
-/// Saves a hak (asking where for a new one, or with `ask`), here and
-/// now: whether it was. A side editor's save in its own right
-/// ([`crate::side_doc::SideDoc::save`]); every save of a hak the window
-/// makes is a job: the hak editor's own Save, its tab's OK and its
-/// question on closing ([`save_then`]), the module's Save and a NUI
-/// window's pictures ([`save_and`], each going on once the hak is
-/// written). A hak the module uses is read again.
-pub(crate) fn save(app: &mut Moonglow, id: u32, ask: bool) -> bool {
-    set_typed(app, id);
-    let Some(i) = app.haks.iter().position(|d| d.id == id) else { return false };
-    let Ok(to) = save_to(app, i, ask) else { return false };
-    let link = to.as_deref().or(app.haks[i].hak.path.as_deref()).and_then(|p| source_link(app, p));
-    let pending = link.as_ref().and(app.haks[i].source_pending.clone());
-    // (Linked to a source: what the save changes is read before it is written.)
-    let saved = match &link {
-        None => app.haks[i].hak.save(to.as_deref()).map(|()| None),
-        Some(_) => (|| {
-            let hak = &mut app.haks[i].hak;
-            let saving = hak.saving(to.as_deref())?;
-            let changes = saving.changes().map(|c| pending.map_or(c.clone(), |p| p.then(c)));
-            let written = saving.write(&mut |_| true)?.ok_or("the save was stopped")?;
-            hak.saved(written)?;
-            Ok(Some(changes))
-        })(),
-    };
-    match saved {
-        Ok(changes) => {
-            after_save(app, i);
-            if let (Some(link), Some(changes)) = (&link, changes) {
-                let outcome = update_with(link, changes);
-                source_done(app, id, outcome);
-            }
-            true
-        }
-        Err(e) => {
-            app.log.error(format!("Could not save the hak: {e}"));
-            app.note_failed(&Tab::Hak(id), e);
-            false
-        }
-    }
 }
 
 /// How far a job that writes `total` bytes is, `done` of them written:
@@ -980,24 +956,12 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
     set_typed(app, id);
     let Some(i) = app.haks.iter().position(|d| d.id == id) else { return after(app, false) };
     app.clear_failed(&Tab::Hak(id));
-    // (One job at a time: started under another, it was not started, and
-    // what was to follow it was dropped without a word. Under a hak's own
-    // save, a second is refused, said why; under another job, the hak is
-    // written here and now, as it was before it was a job.)
-    if let Some(job) = &app.job {
-        if job.title == SAVE_JOB {
-            let why =
-                format!("{SAVE_JOB} is still running: wait for it to finish, or cancel it, first");
-            app.log.error(format!("Could not save the hak: {why}"));
-            app.note_failed(&Tab::Hak(id), why);
-            failed(app, id, then);
-            return after(app, false);
-        }
-        let saved = save(app, id, ask);
-        if !saved {
-            failed(app, id, then);
-        }
-        return after(app, saved);
+    if app.job.as_ref().is_some_and(|job| job.title == SAVE_JOB) {
+        let why = "Save Hak is still running. Wait for it to finish or cancel it.";
+        app.log.error(why);
+        app.note_failed(&Tab::Hak(id), why);
+        failed(app, id, then);
+        return after(app, false);
     }
     // (Not where the Save dialog was canceled: that is no failure.)
     let Ok(to) = save_to(app, i, ask) else {
@@ -1017,88 +981,92 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
     // (Linked to a source: it is updated once the hak is written, with what
     // the save changes, read before; and what an earlier update left.)
     let link = source_link(app, saving.path());
-    let pending = link.as_ref().and(app.haks[i].source_pending.clone());
+    let pending = link.as_ref().and_then(|_| app.haks[i].source_pending.clone());
     // (Taken by the job's end; left here where it never began.)
-    let after = std::rc::Rc::new(std::cell::RefCell::new(Some(after)));
+    let after = std::rc::Rc::new(std::cell::Cell::new(Some(after)));
     let at_end = after.clone();
-    app.start_job_apart(
-        SAVE_JOB,
-        move |cx| {
-            // (A panic is a failure said, and what follows is told so: it
-            // skipped the job's end, and what was to follow with it.)
-            let work = || {
-                let changes = link.as_ref().map(|_| {
-                    cx.progress.say("Reading what the save changes");
-                    saving.changes().map(|c| pending.map_or(c.clone(), |p| p.then(c)))
+    let work = move |progress: &crate::jobs::Progress| {
+        let write = || {
+            let changes = link.as_ref().map(|link| {
+                progress.say("Reading what the save changes");
+                let changes = saving.changes().map(|new| match pending {
+                    Some(old) => old.then(new),
+                    None => new,
                 });
-                let saved = saving.write(&mut |done| written(&cx.progress, done, total));
-                let source = match (&link, changes, &saved) {
-                    (Some(link), Some(changes), Ok(Some(_))) => {
-                        cx.progress.say(format!("Updating the source, {}", link.root.display()));
-                        Some(update_with(link, changes))
+                (link, changes)
+            });
+            let written = saving.write(&mut |n| written(progress, n, total));
+            let source = if matches!(written, Ok(Some(_))) {
+                changes.map(|(link, changes)| {
+                    progress.say(format!("Updating the source, {}", link.root.display()));
+                    update_with(link, changes)
+                })
+            } else {
+                None
+            };
+            (written, source)
+        };
+        // A panic must also tell the next step the save failed.
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(write)).unwrap_or_else(|p| {
+            let why = format!("it stopped unexpectedly: {}", crate::jobs::panic_text(&p));
+            (Err(why), None)
+        })
+    };
+    type SaveResult = (Result<Option<mg_module::hak_edit::Saved>, String>, Option<SourceOutcome>);
+    let finish = move |app: &mut Moonglow, (saved, source): SaveResult| {
+        // (A source not updated keeps the tab open, as a failed save
+        // does: what it was to take goes with the tab.)
+        let source_failed = source.as_ref().is_some_and(SourceOutcome::failed);
+        let ok = match app.haks.iter().position(|d| d.id == id) {
+            // (Let go of meanwhile: written, or not.)
+            None => matches!(saved, Ok(Some(_))),
+            Some(i) => {
+                match saved.and_then(|s| s.map(|s| app.haks[i].hak.saved(s)).transpose()) {
+                    Ok(Some(())) => {
+                        after_save(app, i);
+                        // (Changed again while it was written: it stays, with
+                        // what is unsaved.)
+                        let saved =
+                            app.haks.get(i).is_some_and(|d| d.id == id && !d.hak.is_dirty());
+                        if then == Then::Close && saved && !source_failed {
+                            let tab = crate::Tab::Hak(id);
+                            app.side_closing.retain(|t| *t != tab);
+                            app.forget_side(&tab);
+                            app.actions.push(crate::Action::CloseTab(tab));
+                        }
+                        true
                     }
-                    _ => None,
-                };
-                (saved, source)
-            };
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|p| {
-                let why = format!("it stopped unexpectedly: {}", crate::jobs::panic_text(&p));
-                (Err(why), None)
-            })
-        },
-        move |app, (saved, source): (_, Option<SourceOutcome>)| {
-            // (A source not updated keeps the tab open, as a failed save
-            // does: what it was to take goes with the tab.)
-            let source_failed = source.as_ref().is_some_and(SourceOutcome::failed);
-            // (The source's update is said once the hak's save is.)
-            let source_after = |app: &mut Moonglow| {
-                if let Some(outcome) = source {
-                    source_done(app, id, outcome);
-                }
-            };
-            let ok = match app.haks.iter().position(|d| d.id == id) {
-                // (Let go of meanwhile: written, or not.)
-                None => matches!(saved, Ok(Some(_))),
-                Some(i) => {
-                    match saved.and_then(|s| s.map(|s| app.haks[i].hak.saved(s)).transpose()) {
-                        Ok(Some(())) => {
-                            after_save(app, i);
-                            // (Changed again while it was written: it stays, with
-                            // what is unsaved.)
-                            let saved =
-                                app.haks.get(i).is_some_and(|d| d.id == id && !d.hak.is_dirty());
-                            if then == Then::Close && saved && !source_failed {
-                                let tab = crate::Tab::Hak(id);
-                                app.side_closing.retain(|t| *t != tab);
-                                app.forget_side(&tab);
-                                app.actions.push(crate::Action::CloseTab(tab));
-                            }
-                            true
-                        }
-                        // (Stopped: the file is as it was.)
-                        Ok(None) => {
-                            app.log.info("Save Hak: canceled");
-                            false
-                        }
-                        Err(e) => {
-                            app.log.error(format!("Could not save the hak: {e}"));
-                            app.note_failed(&Tab::Hak(id), e);
-                            failed(app, id, then);
-                            false
-                        }
+                    // (Stopped: the file is as it was.)
+                    Ok(None) => {
+                        app.log.info("Save Hak: canceled");
+                        false
+                    }
+                    Err(e) => {
+                        app.log.error(format!("Could not save the hak: {e}"));
+                        app.note_failed(&Tab::Hak(id), e);
+                        failed(app, id, then);
+                        false
                     }
                 }
-            };
-            source_after(app);
-            let after = at_end.borrow_mut().take();
-            if let Some(after) = after {
-                after(app, ok);
             }
-        },
-    );
+        };
+        if let Some(outcome) = source {
+            source_done(app, id, outcome);
+        }
+        if let Some(after) = at_end.take() {
+            after(app, ok);
+        }
+    };
+    // Another job already owns the progress window. Save here as before,
+    // with the same source update and closing behavior.
+    if app.job.is_some() {
+        return finish(app, work(&crate::jobs::Progress::default()));
+    }
+    app.start_job_apart(SAVE_JOB, move |cx| work(&cx.progress), finish);
     // (Its thread could not be started: said in the log.)
-    let left = if app.job.is_none() { after.borrow_mut().take() } else { None };
-    if let Some(after) = left {
+    if app.job.is_none()
+        && let Some(after) = after.take()
+    {
         after(app, false);
     }
 }
