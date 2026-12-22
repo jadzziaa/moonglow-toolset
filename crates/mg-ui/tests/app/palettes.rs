@@ -4295,7 +4295,7 @@ fn deleting_an_item_blueprint_leaves_the_items_held() {
     palette_delete(&mut h, "Del Torch", "Delete");
     assert!(h.query_by_label("mg_del_torch has 1 instance in 1 area:").is_some());
     assert!(h.query_by_label("Items held in inventories and stores are not removed.").is_some());
-    h.get_by_label("2 places in the module name it, left as they are:");
+    h.get_by_label("2 places will still refer to it:");
     h.get_by_label("Delete with 1 Instance").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&torch));
@@ -4327,12 +4327,33 @@ fn deleting_a_blueprint_leaves_a_read_only_area_s_instances() {
     };
     let gate = del_key("mg_del_gate", ResType::UTW);
     let second_before = both_gits(&mut h, [second, second]).remove(0);
-    palette_delete(&mut h, "Del Gate", "Delete");
-    let draft = h.state().palette_delete.clone().expect("the window");
-    assert_eq!((draft.found.removed(), draft.found.total()), (2, 3));
-    h.get_by_label("1 place in the module names it, left as they are:");
+    // A project reload changes access without editing the module. Both
+    // dialogs must count again and update the references that will remain.
     let said = format!("Not removed: 1 instance in {second}, which is read-only here");
-    assert!(h.query_by_label_contains(&said).is_some(), "said apart");
+    for tree in [true, false] {
+        if tree {
+            tree_delete(&mut h, &[gate]);
+        } else {
+            palette_delete(&mut h, "Del Gate", "Delete");
+        }
+        // A click queued for two must not remove three after the reload.
+        h.get_by_label("Delete with 2 Instances").click();
+        for (code, n) in [("cd", 3), ("ab", 2)] {
+            let m = &mut h.state_mut().ws.as_mut().unwrap().module;
+            let mut project = m.project_file.clone();
+            project.user.builder_code = Some(code.to_owned());
+            m.reread_project_file_as(project);
+            settle(&mut h);
+            h.get_by_label(&format!("Delete with {n} Instances"));
+            assert_eq!(h.query_by_label_contains(&said).is_some(), n == 2);
+            assert_eq!(h.query_by_label("1 place will still refer to it:").is_some(), n == 2);
+        }
+        if tree {
+            h.get_by_label("Cancel").click();
+            settle(&mut h);
+        }
+    }
+
     h.get_by_label("Delete with 2 Instances").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
@@ -4370,7 +4391,7 @@ fn delete_reports_the_item_in_a_store_even_when_the_store_is_listed() {
     tree_delete(&mut h, &[store, torch]);
     h.get_by_label("Delete with 2 Instances");
     // The chest and the store both hold a torch.
-    h.get_by_label("2 places in the module name them, left as they are:");
+    h.get_by_label("2 places will still refer to them:");
 }
 
 /// The module tree's Delete of a blueprint placed in two areas offers

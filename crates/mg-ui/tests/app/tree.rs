@@ -511,7 +511,7 @@ fn deleting_says_what_names_it_and_takes_those_chosen_together() {
     h.state_mut().actions.push(mg_ui::Action::DeleteDialog(hello));
     h.run_steps(3);
     h.get_by_label("Delete hello.nss and its compiled script?");
-    h.get_by_label("1 place in the module names it, left as they are:");
+    h.get_by_label("1 place will still refer to it:");
     h.get_by_label("  start › creature GREETER › OnSpawn");
     h.get_by_label("Spelled out in scripts (1), which may mean it:");
     h.get_by_label_contains("caller.nss line 2: ExecuteScript(\"hello\", OBJECT_SELF);");
@@ -526,7 +526,7 @@ fn deleting_says_what_names_it_and_takes_those_chosen_together() {
     h.state_mut().actions.push(mg_ui::Action::DeleteDialog(yard_are));
     h.run_steps(3);
     h.get_by_label("Delete the area yard and everything placed in it?");
-    h.get_by_label("1 place in the module names it, left as they are:");
+    h.get_by_label("1 place will still refer to it:");
     h.get_by_label("  start › door TO_YARD › LinkedTo");
     h.get_by_label("Edit › Undo brings back what is deleted.");
     h.get_by_label("Cancel").click();

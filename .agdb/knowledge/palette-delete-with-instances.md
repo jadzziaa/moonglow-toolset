@@ -1,23 +1,23 @@
 ---
 type: Decision
 title: Palette and module tree Delete with instances
-description: "How the palette's and the module tree's Delete remove a blueprint's placed instances in one command, and why the button says Delete with N Instances."
+description: "How both deletion dialogs count editable and read-only instances, refresh on project changes and delete in one command."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-02T14:52:08Z }
+generated: { by: agdb/0.3.0, at: 2026-12-22T10:36:46Z }
 touches: [crates/mg-ui/src/palette_delete.rs, crates/mg-ui/src/references.rs, crates/mg-module/src/instances.rs, crates/mg-ui/tests/app/palettes.rs]
 asks:
   - Why does Delete on a palette blueprint ask about instances?
   - "Does the module tree's Delete of a blueprint remove its placed objects?"
   - Why is the button Delete with N Instances and not Delete Blueprint and N Instances?
   - "Why are a read-only area's objects left when a blueprint is deleted with its instances?"
-fingerprint: v2-82e89a25ec6df713
+  - Why does Delete track project reads as well as module edits?
+fingerprint: v3-2cf826e04b1b104b.2ab4712b4736bd85/9d417f6f5bcd9e7e/48f8bdcbfedb9c39.924e90307d9938a5/cfe64935a67e7141/da559d2c7c29268e.f6843542f08e011c/a2156a1a25482dd2/6e44e4b2fb5a8450.4883283068cc6e22/09bfb836181a2707/7fd9ddb1e641e3a8
 created: 2026-12-02
 author: augustaugur
 ---
-* The palette's Delete: Pick::Delete takes the selection (sel.bulk, filtered to the module's own keys). Moonglow::delete_blueprints asks (DeleteDraft in app.palette_delete) only where mg_module::instances::placed_from finds objects; with none it is one command as before.
-* The module tree's Delete... (references.rs delete_window) offers the same choice in its own window where blueprints with instances are among the keys (found through palette_delete::found_now, cached in app.delete_found by keys and module revision). Delete Blueprint(s) Only pushes Action::DeleteResources, Delete with N Instances Action::DeleteResourcesAndInstances; delete_resources(keys, with_instances) puts palette_delete::instance_edits first in its one command (skipping areas deleted whole), and the Protected Area window's follow-up keeps the variant. With instances, the Don't Ask check box is not shown (it is always asked then, and three buttons fill the footer), and the usages that are the listed objects are filtered out of what names them.
-* Both find the objects again at apply time (the windows are widgets::modal, no barrier to other edits), then palette_delete::after_removed clears the touched views' selection, tree_object(s) and edits_in tabs as the tree's Delete of objects does.
-* Areas read-only by claims are left out of the command (claims::gate refuses a whole command that touches one) and counted apart in the window. Held items are never removed (owner's ruling). Locked objects are removed, as Update Instances touches them.
-* The main action is Delete Blueprint Only (Enter). 'Delete Blueprint and N Instances' made the dialog 443 points wide, over the dialog pattern's least window (420): the button is 'Delete with N Instances' (orchestrator's ruling: keep it).
-* A test fixture that writes blueprints with set_gff must rebuild the custom palette (rebuild_custom_palette) or their palette rows are missing. The tree window says 'Nothing else in the module names it.' for one key, 'them' for several.
+The palette asks when a module blueprint has placed objects. The module tree also offers both choices for a mixed selection. Delete, Keep Instances is the main action (Enter). Delete with N Instances fits the 420-point dialog. The longer label made it 443 points wide. With instances to choose from the dialog always asks, even if the builder normally skips confirmation.
+
+Both dialogs count editable instances and list objects in read-only areas separately. The counts and remaining references share palette_delete::Counted, covering workspace identity, revision and Module::project_reads. The tree shares its Found list across frames. A claim or builder code can change outside Undo. Before tracking project reads, both buttons still offered two while deleting three. Ignore a click on the old count when refreshing. Check both directions with deleting_a_blueprint_leaves_a_read_only_area_s_instances. Rebuild the custom palette when seeding blueprints with set_gff.
+
+At apply time both paths find placements again. The tree's DeleteResourcesAndInstances keeps its choice through the Protected Area question. Deletion and its instance edits are one command. Skip areas being deleted whole, leave read-only areas alone, and preserve inventory and store items. Locked placed objects follow Update Instances. After removal clear the affected views' selection, tree objects and multi-edit tabs. The reference list filters only the placed object's own template, so stock inside a listed store still appears.

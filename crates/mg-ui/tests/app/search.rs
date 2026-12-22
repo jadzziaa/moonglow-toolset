@@ -1564,7 +1564,7 @@ fn the_references_window_says_where_things_are() {
     // The Delete window's, in the order of their text.
     h.state_mut().actions.push(mg_ui::Action::DeleteDialog(hello));
     h.run_steps(3);
-    h.get_by_label("16 places in the module name it, left as they are:");
+    h.get_by_label("16 places will still refer to it:");
     let named = h.state().references.named.clone().expect("what names it");
     let order: Vec<String> =
         named.usages.iter().map(|u| format!("{} {}", u.from, u.path)).collect();

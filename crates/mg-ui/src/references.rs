@@ -48,8 +48,7 @@ impl Default for Index {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
     keys: Vec<ResKey>,
-    identity: u64,
-    revision: u64,
+    counted: crate::palette_delete::Counted,
     /// The places that name one of them, outside what is deleted with
     /// them.
     pub usages: Vec<Usage>,
@@ -663,16 +662,16 @@ impl Moonglow {
     /// [`kept_from_several`]: Moonglow::kept_from_several
     /// [`palette_delete::find`]: crate::palette_delete::find
     pub(crate) fn delete_resources(&mut self, keys: &[ResKey], with_instances: bool) {
-        let mut going: Vec<ResKey> = Vec::new();
-        for &key in keys {
+        let mut going = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for &key in keys.iter().filter(|&&k| seen.insert(k)) {
             let why = match keys.len() {
                 1 => self.undeletable(key),
                 _ => self.kept_from_several(key),
             };
             match why {
                 Some(why) => self.log.warn(why),
-                None if !going.contains(&key) => going.push(key),
-                None => {}
+                None => going.push(key),
             }
         }
         if going.is_empty() {
@@ -752,17 +751,16 @@ impl Moonglow {
         keys: &[ResKey],
         found: &crate::palette_delete::Found,
     ) -> Option<&Named> {
-        let ws = self.ws.as_mut()?;
-        let (identity, revision) = (ws.identity(), ws.revision());
+        let counted = crate::palette_delete::now(self);
         if let Some(named) = &self.references.named
             && named.keys == keys
-            && named.identity == identity
-            && named.revision == revision
+            && named.counted == counted
         {
             return self.references.named.as_ref();
         }
-        ws.flush().ok()?;
-        let mut gone: Vec<ResKey> = keys.iter().flat_map(|k| self.deleted_with(*k)).collect();
+        self.ws.as_mut()?.flush().ok()?;
+        let mut gone: std::collections::HashSet<_> =
+            keys.iter().flat_map(|k| self.deleted_with(*k)).collect();
         gone.extend(keys);
         let areas: Vec<ResRef> =
             keys.iter().filter(|k| k.restype == ResType::ARE).map(|k| k.resref).collect();
@@ -812,13 +810,7 @@ impl Moonglow {
         usages.sort_by_cached_key(|u| (u.from, u.path.to_string()));
         usages.dedup();
         mentions.dedup();
-        Some(self.references.named.insert(Named {
-            keys: keys.to_vec(),
-            identity,
-            revision,
-            usages,
-            mentions,
-        }))
+        Some(self.references.named.insert(Named { keys: keys.to_vec(), counted, usages, mentions }))
     }
 
     /// The scripts that deleting `key` takes (a script itself, a NUI
@@ -1206,7 +1198,7 @@ const NAMED_SHOWN: usize = 12;
 /// first (an area's objects go with it), and says what in the module
 /// names them, which is left as it is.
 pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
-    let Some(asked) = app.confirm_delete.clone() else { return };
+    let Some(asked) = app.confirm_delete.take() else { return };
     // (Of several: those that stay, and why; one alone says why it can't.)
     let (keys, kept): (Vec<ResKey>, Vec<String>) = match asked.as_slice() {
         [key] => (vec![*key], Vec::new()),
@@ -1233,6 +1225,12 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
     // The objects placed from the blueprints among them: the window offers
     // to delete them too (as the palette's Delete does).
     let blueprints = crate::palette_delete::blueprints_of(&keys);
+    let changed = app.delete_found.as_ref().is_some_and(|(previous, counted, _)| {
+        previous == &blueprints && *counted != crate::palette_delete::now(app)
+    });
+    if changed {
+        ctx.request_repaint();
+    }
     let found = match why_not.is_none() && !blueprints.is_empty() {
         true => crate::palette_delete::found_now(app, &blueprints),
         false => Default::default(),
@@ -1256,7 +1254,6 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         && named.is_some_and(alone)
     {
         app.actions.push(Action::DeleteResources(keys));
-        app.confirm_delete = None;
         return;
     }
     let mut open = true;
@@ -1347,7 +1344,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         // asked then, and the three buttons take the footer's room.)
         let foot = match placed {
             true => (crate::widgets::Foot::new().main(only, named.is_some()))
-                .button(with.clone(), named.is_some() && found.removed() > 0),
+                .button(with.clone(), !changed && named.is_some() && found.removed() > 0),
             false => crate::widgets::Foot::new()
                 .check("Don't ask when nothing else names them", always_on, Some(always_tip))
                 .main("Delete", named.is_some()),
@@ -1366,8 +1363,8 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
                     app.settings.delete_without_asking = true;
                 }
                 app.actions.push(match with_instances {
-                    true => Action::DeleteResourcesAndInstances(keys.clone()),
-                    false => Action::DeleteResources(keys.clone()),
+                    true => Action::DeleteResourcesAndInstances(keys),
+                    false => Action::DeleteResources(keys),
                 });
                 open = false;
             }
@@ -1380,8 +1377,8 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         app.find_references(Query::Resource(key));
         open = false;
     }
-    if !open {
-        app.confirm_delete = None;
+    if open {
+        app.confirm_delete = Some(asked);
     }
 }
 
@@ -1407,11 +1404,7 @@ pub(crate) fn named_ui(ui: &mut Ui, named: Option<&Named>, find: &mut Option<Res
     let warn = ui.visuals().warn_fg_color;
     if !named.usages.is_empty() {
         let n = named.usages.len();
-        let name = if n == 1 { "names" } else { "name" };
-        ui.colored_label(
-            warn,
-            format!("{} in the module {name} {them}, left as they are:", places(n)),
-        );
+        ui.colored_label(warn, format!("{} will still refer to {them}:", places(n)));
         for u in named.usages.iter().take(NAMED_SHOWN) {
             ui.label(format!("  {}", u.place)).on_hover_text(format!("{} {}", u.from, u.path));
         }

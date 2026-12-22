@@ -1522,8 +1522,9 @@ pub struct Moonglow {
     /// the blueprints).
     pub palette_delete: Option<palette_delete::DeleteDraft>,
     /// The objects placed from the blueprints a Delete window asks about,
-    /// for those blueprints and the module as it was (identity, revision).
-    pub(crate) delete_found: Option<(Vec<ResKey>, (u64, u64), palette_delete::Found)>,
+    /// including the project rules that keep some areas read-only.
+    pub(crate) delete_found:
+        Option<(Vec<ResKey>, palette_delete::Counted, Arc<palette_delete::Found>)>,
     /// The Edit Areas Together window: the areas being chosen.
     pub(crate) area_chooser: Option<area_props::AreaChooser>,
     /// Find and Replace Text's form and the strings it found (Search
