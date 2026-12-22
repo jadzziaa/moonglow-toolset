@@ -4,13 +4,13 @@ title: A soft break joins words in a manual link
 description: How to preserve spaces in link text in the embedded User Manual and check the displayed wording.
 tags: []
 status: stable
-generated: { by: agdb/0.3.0, at: 2026-12-22T11:58:09Z }
-touches: [crates/mg-ui/src/manual.rs, docs/manual/]
+generated: { by: agdb/0.3.0, at: 2026-12-22T11:58:26Z }
+touches: [crates/mg-ui/src/manual.rs]
 asks:
   - Why does the manual show Paintingplaceables without a space?
   - Can I wrap the label of a long Markdown link in the manual?
   - Why does a valid chapter link have two words stuck together?
-fingerprint: v3-f79e82bbc50af27f.f7f1a463acbf05e7/5c99759469f49cb4/5b63f17a267e03eb.missing
+fingerprint: v3-6991f6dc42c31792.f7f1a463acbf05e7/5c99759469f49cb4/5b63f17a267e03eb
 created: 2026-12-22
 author: august
 ---

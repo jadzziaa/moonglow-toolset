@@ -1,5 +1,19 @@
 # Update log
 
+## 2026-12-22
+
+* Recorded the [review of 5.34.0](adversarial-review-5-34.md), including
+  save conflicts, export races, editor timings, and test consolidation.
+* Updated [Saving](manual/03-modules.md#saving),
+  [Recovering unsaved work](manual/03-modules.md#recovering-unsaved-work),
+  [Saving a hak](manual/03-modules.md#saving-a-hak), and
+  [Exporting](manual/03-modules.md#exporting). The editor checks for changes
+  to files and project claims before it acts on an earlier choice.
+* Shortened the [manual](manual/README.md) and editor tooltips. The
+  [command reference](manual/11-command-line.md) now groups long option
+  lists by task and lists [JSON results](manual/11-command-line.md#json-output)
+  by command. Fixed missing spaces in link labels in the built-in manual.
+
 ## 2026-12-21
 
 * Added [plugin shader values](manual/15-plugins.md#shader-values-in-previews)
