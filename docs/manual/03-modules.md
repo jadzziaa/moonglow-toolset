@@ -38,7 +38,7 @@ Moonglow opens these kinds of module:
 - The Options, the Plugins tab, the User Manual, the Appearance Gallery, and a tile's view.
 - References, which searches again.
 
-The tabs open in the same order and places: the main pane, a pane split off it, or a window. Each window opens where it was, with the same tabs and panes. The tab that was in front of each pane is in front again, and the tab that had the keys gets them.
+The tabs open in the same order and places: the main pane, a pane split off it, or a window. Each window opens where it was, with the same tabs and panes. The tab that was in front in each pane is in front again, and the tab that had the keys gets them.
 
 Each tab shows what it showed before:
 
@@ -55,7 +55,7 @@ The tabs are kept in Moonglow's data folder, never in the module, in an `open-ta
 
 At first, Moonglow reads and draws only the area in front. It reads the others when you choose their tabs. A module opened from its recovery copy (Recover Unsaved Work) opens with its tabs too.
 
-No tabs open the first time you open a module, or when **Open a module with the tabs it had when it was closed** (Tools › Options › General) is off. The module then opens on the area you opened last in it. The first time, or if that area is gone, it opens on the first area the module tree lists. Tools › Options › General switches off opening on the last area too.
+No tabs open the first time you open a module, or when **Open a module with the tabs it had when it was closed** (Tools › Options › General) is off. The module then opens on the area you opened last in it. The first time, or if that area is gone, it opens on the first area the module tree lists. **Open a module on the area opened last** (Tools › Options › General) switches this off.
 
 ### A `.mod` with its folder beside it
 
@@ -210,7 +210,12 @@ With several conditions, **Find objects** offers:
 
 The lists come from the game's 2DAs and the module's haks. With no game data loaded, choose rows by number.
 
-**The haks' and the game's blueprints too** also searches the blueprints that the haks and game have and the module does not (those the standard palette offers), each as the game reads it: a hak's blueprint replaces the game's one of the same name. They are listed after the module's, with their layer (`(hak:cep2_top_v28)`, `(key:nwn_base)`). They are read-only and never checked, and a click opens the copy to look at. A module blueprint carrying a found game item, or an encounter spawning a found game creature, is the module's and can be changed (`crate.utp › carries nw_it_gem001.uti`). The option costs little (the game's 6,500 or so blueprints add some 30 ms) but lists much, so it is off by default.
+**The haks' and the game's blueprints too** also searches the blueprints that the haks and the game have and the module does not. These are the ones that the standard palette offers, each as the game reads it: a hak's blueprint replaces the game's one of the same name.
+
+- They are listed after the module's, with their layer (`(hak:cep2_top_v28)`, `(key:nwn_base)`).
+- They are read-only and never checked. A click opens the copy to look at.
+- A module blueprint that carries a found game item is the module's, and you can change it (`crate.utp › carries nw_it_gem001.uti`). So is an encounter that spawns a found game creature.
+- The option costs little: the game's 6,500 or so blueprints add some 30 ms. It lists much, so it is off by default.
 
 **Results** are listed by place, such as `keep › creature GUARD_01 › item OLD_SWORD`, `sword.uti`, or `keep (area)`, with what matched (`Skill Bonus: Hide +5`, `sDeidad (string) = "Ezra"`).
 
@@ -246,7 +251,7 @@ Lists follow the rules of [lists edited together](05-blueprints.md): an entry is
 - Conversations open one at a time. Change sets a script or field on each line found.
 - **Choose N Areas…** (**Choose 1 Area…** for one) opens Edit Areas Together in the Right Dock, with the areas of the checked results checked.
 
-The results are the module as it was when searched. If it changed since (an object deleted, Undo, or a file read again), then a change, an Edit Together, or a click on a place first runs the search again, checks every result, says "The module changed since this was found…", and does nothing else. Look at the new list and ask again.
+The results show the module as it was when you searched. It can change after that (an object is deleted, you use Undo, or a file is read again). Then a change, an Edit Together, or a click on a place first runs the search again. It checks every result and says "The module changed since this was found…". It does nothing else. Look at the new list and ask again.
 
 ## nasher projects (version control)
 
@@ -292,7 +297,7 @@ Put it in the target's own `[target.sources]`, not in `[package.sources]`: a hak
 
 ### Changes made elsewhere
 
-While the project is open, the system (inotify on Linux, FSEvents on macOS, ReadDirectoryChangesW on Windows) tells Moonglow which source files another program (an editor, a `git checkout` that discards a change, or a `git pull`) changed, added, or deleted. With **Reload haks, override and development when they change** (Tools › Options › Folders), Moonglow reads only those files a moment after they are written. The log names them, and open editors show them.
+While the project is open, the system (inotify on Linux, FSEvents on macOS, ReadDirectoryChangesW on Windows) tells Moonglow which source files another program changed, added, or deleted. Such a program can be an editor, a `git checkout` that discards a change, or a `git pull`. With **Reload haks, override and development when they change** (Tools › Options › Folders), Moonglow reads only those files a moment after they are written. The log names them, and open editors show them.
 
 - If the system cannot tell Moonglow (no watches are left, or a folder cannot be watched), Moonglow checks every file every few seconds. Even when it can, it checks all files every half minute, to catch a missed change (for example on a network share, written by another machine).
 - A file moved within the project is read from its new place.
@@ -362,7 +367,7 @@ nasher rounds numbers to 4 decimal places (`truncateFloats`), so objects can dif
 
 A project's settings can say `gffFormat = "nwnt"` (nasher with WilliamDraco's `nwn_nwnt` as `gffUtil`). It then keeps GFF files as NWNT, one line per field (`Creature List[].Tag$CExoString = GUARD`).
 
-- Moonglow reads and saves these as it does JSON, and writes each `.nwnt` as `nasher unpack` does (fields sorted, floats to the project's places, line breaks in text as `\n`, CRLF line ends, without `Mod_ID` and an area's `Version`), so untouched files stay the same.
+- Moonglow reads and saves these as it does JSON. It writes each `.nwnt` as `nasher unpack` does, so untouched files stay the same: fields sorted, floats to the project's places, line breaks in text as `\n`, CRLF line ends, and no `Mod_ID` or area `Version`.
 - New resources get a `.nwnt` file. An existing JSON file (from before the format changed) stays JSON.
 - Save As nasher Project takes in `.nwnt` in place of `.json` when the settings it saves under (the global `user.cfg`, or one in the folder's `.nasher`) say NWNT.
 
@@ -437,7 +442,13 @@ An object both moved *and* retagged counts as removed plus added. If the other s
 
 - **The module's area list** is a union: the base's areas, minus removals, plus each side's new ones.
 - **Localized strings** merge by language, so your English and their French of a name are both kept. Only a language both changed conflicts.
-- **Lists merged by identity:** variables by name and type (an int and a string of one name are two variables, as in the game), haks and cached scripts by name, a creature's feats, classes, and spells by what they are, equipped items by slot, journal quests by tag and entries by number, and faction standings by faction pair.
+- **Lists merged by identity:**
+  - Variables by name and type (an int and a string of one name are two variables, as in the game).
+  - Haks and cached scripts by name.
+  - A creature's feats, classes, and spells by what they are.
+  - Equipped items by slot.
+  - Journal quests by tag, and their entries by number.
+  - Faction standings by faction pair.
 - **Inventories** merge by item (blueprint and grid place). Items put in different places are both kept, and overlaps are not checked. A store's panes merge by pane, an encounter's creatures by blueprint, item properties by property and subtype, and special abilities by spell.
 - **Every other list** (tiles, skills) merges by place. Items added at one place on both sides conflict.
 
@@ -519,7 +530,7 @@ git config merge.mg-claims.driver "mg merge-claims %O %A %B --path %P"
 
 A team keeps its Moonglow rules with its module, in version control, in a `moonglow.toml` file: beside `nasher.cfg` in a nasher project, or at the root of a module folder. Moonglow reads it when the module opens and again when it changes, even with Tools › Options › Folders' reloading off, and says so in the log. An open window (Setup Store) follows the new rules.
 
-A `.mod` keeps its own file beside it, named for the module (the folder holds other modules too): `krezk.moonglow.toml` and `krezk.variables.toml` (below) beside `krezk.mod`. For such a file, Moonglow ignores what belongs to a checkout or builder and says so: `[claims]`, `[commands]`, `[plugins]`, `[haks]`, `[builder]`, `[nwsync]`'s `upload`, `cache`, and sign-in, and `.moonglow/user.toml`. It reads the rest of `[nwsync]` (`source`, `manifest`, `keep`), so a `.mod` shared with its file opens with its NWSync content, kept in your own cache.
+A `.mod` keeps its own file beside it, named for the module (the folder holds other modules too): `krezk.moonglow.toml` and `krezk.variables.toml` (below) beside `krezk.mod`. For such a file, Moonglow ignores what belongs to a checkout or builder and says so: `[claims]`, `[commands]`, `[plugins]`, `[haks]`, `[builder]`, `[nwsync]`'s `upload`, `cache`, and sign-in, and `.moonglow/user.toml`. It reads the rest of `[nwsync]` (`source`, `manifest`, `keep`), so a `.mod` shared with its file opens with its NWSync content, kept in Moonglow's cache.
 
 Without the file, Moonglow behaves as for any module.
 
@@ -631,7 +642,7 @@ Names are matched by globs, ignoring case: `*` any characters, `?` one character
 | `[make_static] keep_resrefs` | A placeable from such a blueprint (`TemplateResRef`) stays dynamic. | None. |
 | `[tags] unique` | Tags allowed on only one area or placed object. Verify Module warns (`tag-unique`). | None. |
 | `[tags] unique_in_area` | Tags allowed on one object per area (an area's own tag counts in that area), as for a store a script finds as the nearest with that tag. Verify Module warns (`tag-unique`) on two in one area, and a paste counts them in the target area. These rules override `unique`: with `unique = ["KZ_*"]` and `unique_in_area = ["*_STORE_*"]`, `KZ_SQUARE_STORE_1` can be once in each area. | None. |
-| `[tags] paste_warning` | Which duplicate tags a change (paste, copy, typed tag, placed object, or `mg set`) reports. `"custom"`: builder-set tags (not the blueprint's) and those in `unique` and `unique_in_area`. `"any"`. `"unique"`: only those in the two lists. `"off"`. Static placeables' tags are never reported. A `unique_in_area` tag is reported only when twice in one area (with `"any"`, also across areas). If set, overrides Tools › Options › General › Show duplicate tags warning. | The builder's option: `"custom"` when on, `"unique"` when off (the default). |
+| `[tags] paste_warning` | Which duplicate tags a change reports. A change is a paste, copy, typed tag, placed object, or `mg set`. `"custom"` reports tags that a builder set (not the blueprint's) and those in `unique` and `unique_in_area`. `"any"` reports any. `"unique"` reports only those in the two lists. `"off"` reports none. A static placeable's tag is never reported. A `unique_in_area` tag is reported only when it is twice in one area (with `"any"`, also across areas). If set, this has priority over Tools › Options › General › Show duplicate tags warning. | The builder's option: `"custom"` when it is on, `"unique"` when it is off (the default). |
 | `[store] open_script` | Script the shopkeeper's reply runs to open the store. Moonglow writes no script. | An `openstoreNNN` script that calls `OpenStore`. |
 | `[store] tag` | The store's tag. `{area}` is the area's tag, `{n}` the first number no object has (for a `unique_in_area` tag, none in the area). | With `[store]`, the blueprint's tag, numbered if taken. Without it, the blueprint's tag, as Aurora. |
 | `[store] blueprint` | The store blueprint chosen at first. | None. |
@@ -639,7 +650,7 @@ Names are matched by globs, ignoring case: `*` any characters, `?` one character
 | `[resrefs] pattern` | How proposed ResRefs are made. `{name}` occurs once. `{code}` (builder code) and `{kind}` (text by `kinds`) at most once each. The rest is letters, digits, and `_` (`"{name}_{code}"`, `"t{code}{name}"`). Without `{code}`, it is the team's prefix for everyone, with a code or not (`"tdod_{name}"`, `"tdod_{kind}{name}"`). | `"{code}_{name}"`, where a builder has a code. |
 | `[resrefs] kinds` | The `{kind}` text by resource kind: `area`, `creature`, `door`, `encounter`, `item`, `placeable`, `sound`, `store`, `trigger`, `waypoint`, `script`, `conversation` (`{ creature = "n_", item = "i_" }`). Unnamed kinds have none. | No `{kind}` text. |
 | `[used] scripts`, `conversations`, `blueprints` | What [Unused](09-build-and-test.md#what-counts-as-used) (Build Module, `mg verify --unused`) counts as used though nothing names it: a script `ExecuteScript` runs by a runtime-built name (`"j_ai_" + sMode`), a blueprint `CreateObject` makes that way (any type, by ResRef), or a conversation started that way. Names and globs follow Verify's leave-outs (`*`, `?`, `[abc]`, `[a-z]`, `[!abc]`, `{a,b}`, case ignored) on the ResRef. Build Module's **Mark as Used** and **Counted as Used**, and `mg used`, write this key and keep the rest of the file. Aurora never touches it. | None. |
-| `[verify] skip` | What [Verify](09-build-and-test.md#verify-module) leaves out for everyone: the words of **Options › Verify**'s **Also leave out** and `mg verify --skip` (groups, checks, reference categories, haks, folders, resources, hak globs `"hak:cep2*"`, and resource globs `"ashto_*.mdl"`, `"[tz]cn01.set"`, matching the whole name with extension, case ignored). Use it for known-bad hak content the module does not use. It adds to each builder's Options (or `--skip`). The summary line and the JSON's `skipped` say where each came from (`from the project`). An unreadable word warns with its line when the module opens and on each Verify and is not used. A word that leaves nothing out warns on Verify. It is the team's section: in `.moonglow/user.toml` it warns. Moonglow 5.18.0 warns "[verify] is not a section Moonglow reads" and reads the rest. | Only each builder's own. |
+| `[verify] skip` | What [Verify](09-build-and-test.md#verify-module) leaves out for everyone. The words are those of **Options › Verify**'s **Also leave out** and `mg verify --skip`: groups, checks, reference categories, haks, folders, resources, hak globs (`"hak:cep2*"`), and resource globs (`"ashto_*.mdl"`, `"[tz]cn01.set"`). A resource glob matches the whole name with its extension, and case is ignored. Use it for known-bad hak content that the module does not use. Each builder's own Options (or `--skip`) still apply too. The summary line and the JSON's `skipped` say where each came from (`from the project`). A word that Verify cannot read is not used, and warns with its line when the module opens and on each Verify. A word that leaves nothing out warns on Verify. This is the team's section: in `.moonglow/user.toml` it warns. Moonglow 5.18.0 warns "[verify] is not a section Moonglow reads" and reads the rest. | Only what each builder leaves out. |
 | `[tilesets] hidden` | Tilesets (resref or glob, as `["zcn01", "z*"]`, case ignored) left out of the [Area Wizard](04-areas.md) and Change Tileset lists, for versions the team does not want picked (the game's set, its EE facelift, or a hak's copy). They stay in the load order, and areas on them work and are named as usual. **Show hidden tilesets** (off at open) lists them. Change Tileset always lists the area's own. | All listed. |
 | `[pack] compile_models` | **Build › Pack** (and `mg build`) compiles ASCII `.mdl` models into the target file, as **Compile Models** does, each against its supermodel from the project, haks, or game. A model that cannot compile (errors, or no supermodel) goes in as text, and the log says why. Sources stay text. | Models go in as text. |
 | `[lights] generated` | [Custom Light](04-areas.md#lights-of-any-color-and-reach) (lights of any color and reach, as a model and `placeables.2da` row in a hak) on or off for everyone, overriding Tools › Options › Area. | Each builder's Tools › Options › Area (off by default). |
@@ -708,7 +719,14 @@ model = "mgbk_0001"
 label = "Baked: Boulder 03 at 0.25"
 ```
 
-Each `[[row]]` has `row` (its number), `copy_of` (the row whose every column it copies), `model` (its `ModelName`), and `label` (its `Label`, spaces kept and quoted as 2DAs quote them). If the whole file cannot be read, Moonglow says why by line and bakes nothing. Until the build adds a row, the game has none. Moonglow draws such a placeable as the build will make it, and Verify says so. A module cannot carry the table: the engine reads `placeables.2da` only from a hak or `override`.
+Each `[[row]]` is a row to add:
+
+- `row` is its number.
+- `copy_of` is the row whose every column it copies.
+- `model` is its `ModelName`.
+- `label` is its `Label`. Spaces are kept, quoted as 2DAs quote them.
+
+If the whole file cannot be read, Moonglow says why by line and bakes nothing. Until the build adds a row, the game has none. Moonglow draws such a placeable as the build will make it, and Verify says so. A module cannot carry the table: the engine reads `placeables.2da` only from a hak or `override`.
 
 **Verify Module** (and `mg verify`) compares the bake with the game's table:
 
@@ -770,7 +788,7 @@ The `from` file holds groups by name, each a list of ResRefs. A bare ResRef coun
 "Animals" = ["dd_cat01.utp", "dd_wolf01.utc"]
 ```
 
-A blueprint goes under every group whose words, patterns, or list take it, else under **Other**. What Moonglow does not understand (a key, a type, a bad regular expression, a missing or non-TOML `from` file, an entry that is not a ResRef) is reported in the log by file and line and by Verify (`palette-rules`), and the grouping works without it. Verify also notes:
+A blueprint goes under every group whose words, patterns, or list take it, else under **Other**. What Moonglow does not understand is reported in the log by file and line, and by Verify (`palette-rules`). Examples are a key, a type, a bad regular expression, a missing or non-TOML `from` file, and an entry that is not a ResRef. The grouping works without it. Verify also notes:
 
 - A group no blueprint of its palettes falls in, in the standard or custom palette (`palette-group-empty`).
 - Blueprints a `from` file lists that are nowhere in the module, its haks, or the game (`palette-list-missing`).
@@ -813,7 +831,14 @@ Will     = { hidden = true }
 label = "Bloodline"
 ```
 
-A table can name any field drawn as a row (names, tag, appearance, category, lock, trap, and transition fields, scripts, the Advanced page's fields, description, and comment, and a creature's statistics, colors and body parts, alignment, and associates), as well as a field in a struct, a list and its columns, or a row of several fields (next section).
+A table can name any field that the editor draws as a row:
+
+- The names, tag, appearance, and category.
+- The lock, trap, and transition fields.
+- The scripts, the Advanced page's fields, the description, and the comment.
+- A creature's statistics, colors and body parts, alignment, and associates.
+
+It can also name a field in a struct, a list and its columns, or a row of several fields (next section).
 
 Some rows set two fields. Name the first, and its name, tooltip, and visibility apply to both: `HP` (with `CurrentHP`), a creature's `HitPoints` (with `CurrentHitPoints`), and a door's `GenericType_New` (with the older `GenericType`). A creature's alignment presets show while `GoodEvil` or `LawfulChaotic` shows.
 
@@ -920,7 +945,7 @@ What you type is taken as typed, in those names (you can erase the code for a sc
 
 ### Described variables
 
-Scripts read local variables by name and type, and a mistake fails silently. A variable read as another type has that type's empty value (an Int read as a String is `""`, a String read as an Int is 0), and a name matches only in its own case (`tdod_lit` is not `TDOD_LIT`), as the game's server shows.
+Scripts read local variables by name and type, and a mistake fails silently. A variable read as another type has that type's empty value: an Int read as a String is `""`, and a String read as an Int is 0. A name matches only in its own case (`tdod_lit` is not `TDOD_LIT`), as the game's server shows.
 
 A team describes its variables in `variables.toml` beside `moonglow.toml` (or without one). Beside a `.mod` it is `krezk.variables.toml`, as a table's columns are described beside the table. It gives each variable's type, values, object kinds, requirements, default, and help.
 
@@ -1049,19 +1074,26 @@ These show an object's, blueprint's, area's, or module's variables. The page is 
 
 - Typing a name offers the described variables for that object (with type and object kinds), then pattern names (`tdod_rental_*`) by their fixed start (`tdod_rental_`), to type on. Click an offer, or use **Down**, **Up**, and **Enter** (which then takes the offer, not OK). **Escape** closes the offer, not the window.
 - A chosen (or fully typed) variable takes its type, and you pick a value from its values (more than 30, such as table rows, get a Filter field). Help is the name's tooltip. A name with a `default` takes it as value.
-- Under the list, the window says what is wrong by the description (wrong type, unlisted value, wrong object, wrong case, undescribed project-like name, or a scripts-only name), and what a variable needs beside it that the object lacks (*tdod_rental needs tdod_rental_door beside it*).
+- Under the list, the window says what the description finds wrong: a wrong type, an unlisted value, the wrong kind of object, the wrong case, an undescribed name like the project's, or a name that only the scripts set.
+- It also says what a variable needs beside it that the object lacks (*tdod_rental needs tdod_rental_door beside it*).
 - OK (or leaving the field on the page) writes it as you have it anyway.
 
 #### The Project Variables page
 
-An object, blueprint, area, or the module has this page when a `form = true` variable goes on it (one without `on` goes on every kind, as in the Variables window). It is on the rail after Variables, and absent when none applies.
+An object, blueprint, area, or the module has this page when a variable with `form = true` goes on it. A variable without `on` goes on every kind of object, as in the Variables window. The page is on the rail after Variables, and is absent when no variable applies.
 
-- One row per variable, in file order, named by `label` or else its name. Hover for the description and `help`.
-- The field follows the description: a check box for a bool, a list for `values`, `constants`, or `table`, a number box for an Int or Float (with its range, `1 to 60`, which it enforces), a text box with a tag list for `tag` (other tags can be typed), a resource box with **…** for `resref`, and a text box for a plain String.
-- An unset variable shows **Not set**, with its `default` (or nothing) in gray. Scripts use the default when unset.
-- Setting a value adds the variable with its described type. **Clear** removes it. Each change is one Undo step named for the field ("Undo Breakable", "Undo Clear Breakable").
-- If the object has the name as another type, the row says so and shows Not set. Setting it replaces the variable with one of the described type.
-- Editing several objects, the field shows the first's value, with "≠" if they differ. What you set goes to each, and they keep other variables.
+- Each variable is one row, in the file's order, named by its `label` or else its name. Point at the name to read its description and `help`.
+- The field depends on the description:
+  - A bool has a check box.
+  - `values`, `constants`, or `table` give a list.
+  - An Int or Float has a number box, with its range (`1 to 60`) beside it, which the box enforces.
+  - `tag` gives a text box and a list of tags. You can type another tag.
+  - `resref` gives a resource box with **…**.
+  - A plain String has a text box.
+- An unset variable shows **Not set**, with its `default` (or nothing) in gray. The scripts use the default when it is unset.
+- Setting a value adds the variable with its described type. **Clear** removes it. Each change is one Undo step, named for the field ("Undo Breakable", "Undo Clear Breakable").
+- If the object has the name with another type, the row says so and shows Not set. Setting it replaces the variable with one of the described type.
+- With several objects, the field shows the first object's value, with a "≠" mark if they differ. What you set goes to each, and each keeps its other variables.
 - An area's variables are in its GIT, where the game reads them.
 - The Variables page still lists every variable.
 
@@ -1188,7 +1220,7 @@ Choosing a command does this:
    - Moonglow keeps allowances in its settings (your configuration folder), by project folder full path, command name, and exact text, never in project files. An `[allowed_commands]` in `moonglow.toml` or `.moonglow/user.toml` is ignored with a log note. The project in another folder asks again.
    - A command runs on module open only if `on_open` names it ([below](#a-command-as-the-module-opens)), after the same question.
    - The question does not block editing. If you change something while it is open, **Allow and Run** asks about it (Save, Don't Save, Cancel) first. It closes with its project.
-3. **Lets go of the project's files.** It stops watching them and closes the module's haks so the command can overwrite them (Windows refuses to replace an open file). If the game data is still in use, haks stay open and the log says so. With `writes = false` or `releases_haks = false` they stay open, so areas are not redrawn after. While haks are closed, each area view keeps its picture rather than redraw without them (an area on a hak's tileset would show only its grid), and areas are reread after.
+3. **Lets go of the project's files.** It stops watching them and closes the module's haks so the command can overwrite them (Windows refuses to replace an open file). Moonglow keeps no other project file open. If the game data is still in use, haks stay open and the log says so. With `writes = false` or `releases_haks = false` they stay open, so areas are not redrawn after. While haks are closed, each area view keeps its picture rather than redraw without them (an area on a hak's tileset would show only its grid), and areas are reread after.
 4. **Runs it** in the project folder by the system's shell (`sh -c` on Linux and macOS, `cmd /S /C` on Windows), so a command starting with a quoted program (`"%MOONGLOW_MG%" tlk-alloc "my module"`) runs as written.
    - It sets `MOONGLOW_PROJECT` (folder), `MOONGLOW_BUILDER` (your code, if any), and `MOONGLOW_MG` (the full path of Moonglow's `mg`, `mg.exe` on Windows, whose installer does not add it to `PATH`, for scripts such as a merge driver with `mg merge-gff`). With `view_picture = true` it may also get `MOONGLOW_VIEW_PNG`.
    - Output goes to the log (errors in warning color) and the running window, which follows the last line. An unfinished line (`Continue? [y/N] `) shows at once.
@@ -1295,11 +1327,11 @@ Editing the list:
 - **Remove** (or Delete) takes them off.
 - After a click in the list, with the pointer over it, Up and Down choose rows (Shift extends), Home and End go to the ends.
 - Each move or removal is one Undo step.
-- **Add hak…** lists unused haks in your hak folders, adding one at the bottom (click, or click the box and press Down, then Up, Down, and Enter). Over 30 haks have a **Filter** field: open with a click and type, and only names containing every word (any case) stay. In the field, Enter adds the first, Down goes into the list (letters still go to the field), and Escape clears the field, then closes the list.
+- **Add hak…** lists unused haks in your hak folders, adding one at the bottom (click, or click the box and press Down, then Up, Down, and Enter). A list of more than 30 haks has a **Filter** field: open with a click and type, and only names containing every word (any case) stay. In the field, Enter adds the first, Down goes into the list (letters still go to the field), and Escape clears the field, then closes the list.
 
 **Add Haks and Talk Table…** attaches downloaded content:
 
-1. Choose haks and a talk table, or the `.zip`, `.7z`, or `.rar` archive (RAR 4 or 5) they came in, from which Moonglow takes them. Unpack first a password-protected archive or a volume set (`name.part1.rar`).
+1. Choose haks and a talk table, or the `.zip`, `.7z`, or `.rar` archive (RAR 4 or 5) they came in, from which Moonglow takes them. You must first unpack an archive with a password, or one volume of a set (`name.part1.rar`), and Moonglow says so.
 2. Order the haks, highest priority first.
 3. Moonglow copies haks to the user folder's `hak` and the talk table to `tlk` (asking before replacing different files of the same names), puts the haks at the top of the list, and names the table.
 
@@ -1332,17 +1364,44 @@ The walk starts at every module resource and follows what each names, anywhere i
   - An appearance (`SetCreatureAppearanceType`): the creature's look.
 
   A number computed at run time (a variable, a sum) cannot be read. The report counts calls followed and not, and `--json` names each not followed (`by_number`).
-- **An area**: its tileset (`.set` and palette), its placed tiles (model, walkmesh, map image), textures from a tile's replacement (replacetexture.2da, where the model has `replace_tex`), grass and environment map, every model of `<tileset>_edge.2da` (the edge tiles drawn past the area), skybox models, loading screen, ambient sounds, and music with stingers.
-- **Objects as drawn**: a placeable's or door's model and sounds (placeableobjsnds.2da). A creature's body (head, parts, wings, tail, worn items), portrait, sound set (`.ssf` and sounds), and footstep and combat sounds (footstepsounds.2da, appearancesndset.2da, weaponsounds.2da for claws and each striking weapon). An item's models and icons (an armor's part layers for both sexes), a weapon's hits and **Visual Effect** model, and an armor's parts and cloaks for every gender, part-based race, and phenotype with a model, since anyone can wear them. A part's model comes with the texture the game draws, not always the mesh's: the PLT of its own name (`pme0_chest009.plt` on an elf whose mesh names the human's texture, or a head whose mesh names none). A cloak's model comes with its `cloakmodel.2da` texture, also where the cloak lies in an area.
+- **An area:**
+  - Its tileset (`.set` and palette).
+  - The tiles that it places, each with model, walkmesh, and map image.
+  - Textures from a tile's replacement (replacetexture.2da, where the model has `replace_tex`).
+  - The grass and environment map.
+  - Every model of `<tileset>_edge.2da` (the edge tiles drawn past the area).
+  - Skybox models, loading screen, ambient sounds, and music with stingers.
+- **Objects as drawn:**
+  - A placeable's or door's model and sounds (placeableobjsnds.2da).
+  - A creature's body (head, parts, wings, tail, and worn items), portrait, and sound set (`.ssf` and its sounds).
+  - A creature's footstep and combat sounds: footstepsounds.2da, appearancesndset.2da, and weaponsounds.2da for its claws and each weapon that strikes it.
+  - An item's models and icons (for armor, the part layers for both sexes), and a weapon's hits and **Visual Effect** model.
+  - An armor's parts and cloaks for every gender, part-based race, and phenotype that has a model, because anyone can wear them.
+  - A part's model comes with the texture that the game draws, which is not always the mesh's. It is the PLT of the part's own name, such as `pme0_chest009.plt` on an elf whose mesh names the human's texture, or on a head whose mesh names none.
+  - A cloak's model comes with its `cloakmodel.2da` texture, also where the cloak lies in an area.
 - **A model's files**: walkmeshes, textures (the DDS or TGA the game picks, and PLT), materials and TXIs and what they name, emitter models, and supermodels' models (not their textures, since supermodel meshes are not drawn).
 - **Scripts the game runs from 2DAs** (the module's view, such as a hak's `spells.2da`): spell impact scripts, the three area-of-effect scripts (`vfx_persistent.2da`), state scripts (`statescripts.2da`), and trap, disease, and poison scripts (the columns [Unused](09-build-and-test.md#what-counts-as-used) reads).
 - **2DAs the game reads itself**: a hak copy of a game table (classes.2da, spells.2da…) is used, as is a table a used 2DA names in a cell (class feat and skill tables, item property subtypes).
 - **Rows the game shows by itself** once the table is used: every icon in feat.2da, masterfeats.2da, skills.2da, classes.2da, domains.2da, racialtypes.2da, effecticons.2da, and iprp_spells.2da, and in spells.2da every icon, conjuring, casting, and projectile model, and sound. So a hak's new feats and spells carry their icons and visuals with its `feat.2da` and `spells.2da`. appearance.2da and placeables.2da rows are used only by objects that have them.
-- **Character creation choices** for player races (racialtypes.2da `PlayerRace`): each gender, offered phenotypes (ruleset.2da `CHARGEN_ENABLED_PHENOTYPES`, normally normal and large), every head, offered body parts (part 1 of each, and part 2 of chest, biceps, forearms, and shins, the tattoos, the same for every race and read from no table), each with its texture, race portraits, and player voice sets (soundset.2da type 0).
+- **Character creation choices** for player races (`PlayerRace` in racialtypes.2da):
+  - Each gender and every head.
+  - The offered phenotypes (`CHARGEN_ENABLED_PHENOTYPES` in ruleset.2da, normally normal and large).
+  - The offered body parts: part 1 of each, and part 2 of the chest, biceps, forearms, and shins (the tattoos). Part 2 is the same for every race and is read from no table. Each part comes with its texture.
+  - The races' portraits, and the player voice sets (type 0 in soundset.2da).
 
-Each hak resource is **used** (reached, and this copy loads), **shadowed** (a higher hak or the module has it), **not judged**, or **unused**. Not judged are things the game reads by itself besides 2DAs (a hak's own unnamed 2DA that a script or server extension could read, GUI, fonts, shaders no material names, palettes, NUI windows) and a hak's replacements of game resources other than 2DAs.
+Each hak resource is **used** (reached, and this copy loads), **shadowed** (a higher hak or the module has it), **not judged**, or **unused**. Not judged are these:
 
-Limits: computed numbers are not followed. Body parts beyond creation's (chest 3, unoffered phenotypes) count only when module creatures or items wear them, so a part given by `SetCreatureBodyPart` shows unused. A matching string counts whatever it is for, so a cut keeps too much rather than too little. The walk is a player's view: no `override` or `development`, and haks found where the game finds them. On The Domains of Dread's module and 143 haks (29.5 GB), it takes about 5 seconds.
+- What the game reads by itself besides 2DAs: a hak's own unnamed 2DA (a script or server extension could read it), GUI, fonts, shaders that no material names, palettes, and NUI windows.
+- A hak's replacements of game resources other than 2DAs.
+
+The walk has these limits:
+
+- It does not follow numbers that a script works out as it runs.
+- Body parts beyond those of creation (chest 3, or a phenotype that creation does not offer) count only when the module's creatures or items wear them. A part given by `SetCreatureBodyPart` shows as unused.
+- A matching string counts whatever it is for. Thus a release cut keeps too much rather than too little.
+- It takes the game as a player has it. It leaves out `override` and `development`, and finds haks where the game does.
+
+On The Domains of Dread's module and 143 haks (29.5 GB), it takes about 5 seconds.
 
 ### The talk table editor
 
@@ -1392,7 +1451,7 @@ A `.tlk` kept in the module is edited and saved into the module (the module's Sa
 
 #### The game's dialog.tlk
 
-`dialog.tlk` opens read-only in the Talk Table tab from its Resources panel row (layer `lang:en`, the game data's language) or Quick Open. An open tab comes forward. The module's table waits behind it as you left it (unsaved lines, Undo steps, chosen line, and typing), and **Module's Table** in More brings it back (or a file opened with Open File… that has unsaved changes, as the tooltip says). Every other route (Tools › Talk Table, Module Properties' Edit… or New…, a 2DA cell's Talk Table) shows the module's table.
+`dialog.tlk` opens read-only in the Talk Table tab from its Resources panel row (layer `lang:en`, the game data's language) or Quick Open. An open tab comes forward. The module's table waits behind it as you left it, with its unsaved lines, Undo steps, chosen line, and typing. **Module's Table** in More brings it back. If a file opened with Open File… waits with unsaved changes, it brings that file back instead, as the tooltip says. Every other route (Tools › Talk Table, Module Properties' Edit… or New…, a 2DA cell's Talk Table) shows the module's table.
 
 It is the installation's `lang/<language>/data/dialog.tlk`, masculine (as Aurora shows lines), not a user-folder or `override` copy. Lines are numbered by their StrRefs from 0 (line 18608 is StrRef 18608). Nothing changes it: Add Line, Remove Last Line, Save, and imports are off, String's fields are read-only (you can copy from them), the header ends with Close alone, and the Status Bar says "112228 lines, read-only". Find, Go to, Only lines with text, and exports work as usual.
 
@@ -1412,11 +1471,17 @@ In String Edit (**…** beside a name or description), **Move to Talk Table** ad
 Aurora writes typed names and descriptions into the file. A translated persistent world, or one keeping text in one place, wants them in the talk table. Turn on **Tools › Options › Language › Put text typed into the talk table** (off by default), or `[talk] typed = true` in the project. Typed text then becomes a custom talk table line, and the field names it by StrRef.
 
 - **Fields:** names and descriptions on every Properties tab (blueprints, placed objects, areas, Module Properties, journal), a creature's random name, and a conversation line typed in the editor or Input Text. String Edit keeps each language as written (use **Move to Talk Table**), as do the GFF editor, imports, pastes, wizards, and plugins.
-- **The line:** the text goes to your next free line (feminine table gets the same, or the string's feminine text), the field takes its StrRef (16777216 and up), and the field's own text in that language is removed because the game reads the line. The log says which line. Objects edited together share one. Retyping makes a new line, and a line keeps its text, so an item a player carries never changes what it says. Change it everywhere in the talk table editor.
+- **The line:** the text goes to your next free line, and the field takes its StrRef (16777216 and up). A feminine table gets the same text, or the string's feminine text. The field's own text in that language is removed, because the game reads the line. The log says which line.
+- Objects edited together share one line. Retyping makes a new line. A line keeps its text, so an item that a player carries never changes what it says. To change a line everywhere, use the talk table editor.
 - **Text already in the table:** Moonglow asks: **Use Line N**, **Add a Line**, or **Keep in the File** (as Aurora, for this text). Tools › Options › Language can set Use that line or Add a line without asking. The question blocks the editor. Escape keeps the text in the file, and a second such text is asked after.
 - **Undo** and Redo take the field and line together. A line changed since in the talk table editor is left, and Redo refuses if its line now has other text. The talk table editor's Cancel keeps lines typed for module fields.
 - **Saving:** the table saves with the module. If it cannot be written, the module is not saved either, and the log says why, so fields never name missing lines.
-- **Text stays in the file** (with one log note) if the module has no custom table or it is a hak's, a nasher project keeps several languages (the line would be empty in the others), you type in another language than the table's (Tools › Options › Language), the string has text in another language (the game would show it instead, `engine_tlk`), or your lines are used up.
+- **Text stays in the file**, with one log note, in these cases:
+  - The module has no custom table, or its table is a hak's.
+  - A nasher project keeps several languages (the line would be empty in the others).
+  - You type in another language than the table's (Tools › Options › Language).
+  - The string has text in another language (the game would show it instead, `engine_tlk`).
+  - Your lines are used up.
 
 **A team's word:** `[talk] typed = true` turns it on for everyone regardless of their switch, and `typed = false` off, so a team's text is all in the table (names one builder wrote in the file would be missed by a translation). Options shows the project's value, grayed for that module, and keeps your switch for other projects.
 
@@ -1434,7 +1499,7 @@ cd = "110000-119999"
 
 **Module Properties › Custom Content › Typed text lines** sets `lines`, writing it into the project file and keeping the rest. It shows which builders have parts, the next free line, and how many are left. Without `lines`, lines are added at the table's end. The next free line is your first that is past the end or empty and not named by [`mg tlk-alloc`](11-command-line.md#strings-by-name)'s map. A builder with a part uses only it, and one without uses `lines` past every part, so two builders in their own checkouts never give one line two texts. `mg tlk-alloc` also skips the typed-text lines.
 
-**Verify** (`talk-range`) warns when a tenth of your lines is left (an error when none), when the map's lines are inside the range, when parts overlap, and when others have parts and you have none.
+**Verify** (`talk-range`) warns when a tenth of your lines is left (an error when none is). It also warns when the map's lines are inside the range, when builders' parts overlap, and when others have parts and you have none.
 
 **Resources in haks:** if the module and a hak share a resource, the hak's wins. Moonglow warns in the log when a resource you add (made, imported, copied from the palette, or renamed) is one, or replaces a game resource (Tools › Options › General). A large import names the first few and counts the rest.
 
@@ -1454,25 +1519,47 @@ A narrow editor drops button words (tooltips keep them), then moves buttons into
 
 ### The table and panels
 
-The table lists each resource with type icon, name, type ("Model", "Texture", "Table"…), size, and source file for new additions. A column head sorts (arrow shows direction, second click reverses, Size largest first). Click, Ctrl+click, and Shift+click select.
+The table lists each resource with its type's icon, name, type ("Model", "Texture", "Table"…), and size. Files just added also show their source file. Click a column head to sort by it. An arrow shows the direction, and a second click reverses it. Size sorts the largest first.
 
-- Right-click for **View**, **Edit Table** (2DA), **Open in Moonglow Viewer** (model, walkmesh, texture, or blueprint as the hak has it now, [Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer)), **Rename…**, **Extract…**, and **Remove** (if the row you right-click is selected, Extract… and Remove act on all selected rows, else on that row alone).
-- A click, F6, or Down from **Find** (first row) gives it the keys: Up, Down, Page Up, Page Down, Home, and End choose, and Enter views. The table is outlined then.
-- The selection stays with its resources through sort, Find, add, and remove.
+- Click, Ctrl+click, and Shift+click select.
+- Right-click for **View**, **Edit Table** (a 2DA), **Open in Moonglow Viewer**, **Rename…**, **Extract…**, and **Remove**. **Open in Moonglow Viewer** takes a model, walkmesh, texture, or blueprint as the hak has it now ([Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer)).
+- If the row you right-click is selected, **Extract…** and **Remove** act on all selected rows. Otherwise, they act on that row only.
+- The table gets the keys when you click it, reach it with F6, or press Down from **Find** (which chooses the first row). Then Up, Down, Page Up, Page Down, Home, and End choose a resource, and Enter views it. The table is outlined while it has the keys.
+- The selection stays with its resources through a sort, a Find, an addition, and a removal.
 
-The Status Bar shows count, size, and selected count, and editor clicks when the pointer is over it.
+The Status Bar shows the hak's count and size, and how many resources are selected. With the pointer over the editor, it also shows the editor's clicks.
 
-**Preview** (Right Dock) shows the resource clicked (or Ctrl+clicked) last if selected, else the start of a Shift run, else the first selected by name:
+**Preview** (in the Right Dock) shows one resource: the one you clicked (or Ctrl+clicked) last, if it is selected. Otherwise it shows the start of a Shift+click run, else the first selected resource by name. It shows:
 
-- A picture (TGA or DDS, or PLT in each layer's first color) with its size, reading large ones in the background ("Reading the picture…").
-- A sound with **Play** and **Stop** (a `.bmu` holding WAVE is marked unplayable by the game). It stops on another resource or Play, or when the Preview is closed, folded, behind another tab or module, or the hak closed.
-- 2DA rows and columns, GFF fields, or text, as the resource browser shows them, else first bytes. Pictures and sounds use the read-only tab's viewers.
+- A picture (a TGA or DDS, or a PLT in each layer's first color) with its size. A large picture is read in the background, with "Reading the picture…".
+- A sound with **Play** and **Stop**. A `.bmu` that holds a WAVE is marked as one the game does not play.
+- A 2DA's rows and columns, a GFF's fields, or a text file's text, as the resource browser shows them.
+- Else, the resource's first bytes.
 
-A model is drawn in 3D, paused until **Play**, with facts below: compiled or text, size, nodes, faces, vertices, textures, animations, supermodel. If the game reads this copy (the hak is listed by the module and saved), it is drawn as the game reads it, and **Open the Model in a Tab** opens it. Otherwise it is drawn from the hak as it is now, taking supermodels and textures from the hak, then module haks, module, and game. An unreadable model shows as text or says why. **Close the Preview** puts it away until you choose another. **View** or double-click shows it again, unfolding the Right Dock.
+A sound stops when you choose another resource or press another Play, or when the Preview is no longer shown (closed, folded, behind another tab or module, or the hak closed). Pictures and sounds use the same viewers as the read-only tab.
 
-**Details** (under Preview, same tab bar under 1400 points) shows **File**, **Contents** ("2706 resources, 183.8 MB"), **Built from** (with **Update from Folder**), and **Description** (the hak's note for people, not shown by the game). It is set when you leave the field, save, close, or switch hak, as one Undo step, and Undo while typing sets and takes it back (nothing to redo).
+A model is drawn in 3D, paused until you click **Play**. Under it are its facts: compiled or text, size, nodes, faces, vertices, textures, animations, and supermodel.
 
-The **Outliner** (Left Dock, even with no module) lists the hak's types by count, ties by type number. Click one to Find it (Find gets `.mdl`) and mark it, click again to restore what Find held before (even after choosing other types), unless you typed over Find. Its keys are Up, Down, Page Up, Page Down, Home, End, Enter, and extension letters.
+- If the game reads this copy (the module lists the hak, and it is saved), the model is drawn as the game reads it, and **Open the Model in a Tab** opens it.
+- Otherwise, it is drawn from the hak as it is now. Supermodels and textures come from the hak first, then the module's haks, the module, and the game.
+- A model that cannot be read shows as text, or says why.
+
+**Close the Preview** puts the resource away until you choose another. **View** or a double-click shows it again, and the Right Dock unfolds on the Preview.
+
+**Details** is under the Preview, and shares its tab bar under 1400 points wide. It shows:
+
+- The hak's **File**.
+- Its **Contents** ("2706 resources, 183.8 MB").
+- What it was **Built from**, with **Update from Folder**.
+- Its **Description**, a note for people that the game does not show.
+
+The description is set when you leave the field, save, close the hak, or bring another hak forward. Setting it is one Undo step. While you still type, Undo sets it and takes it back, with nothing to redo.
+
+The **Outliner** (in the Left Dock, also with no module open) lists the hak's types with their counts, the most numerous first. Types with equal counts are in type-number order.
+
+- Click a type to find it: Find gets `.mdl`, for example, and the type's row is marked.
+- Click it again to restore what Find held before, also after you chose other types. If you typed over Find, your text stays.
+- The keys are Up, Down, Page Up, Page Down, Home, End, Enter, and the letters of an extension.
 
 ### Changing a hak
 
@@ -1503,7 +1590,7 @@ A team can keep a hak's files in a nasher project, and the hak editor's **Save**
 - **Link to Source…** (in More) asks for the source folder, inside the module's project, whose `nasher.cfg` has a target with the hak's file name (`cep_custom.hak`). Only a `.hak` can link, and a `.mod` module cannot keep links. The link is written into the project file, keeping the rest. To use another target, add `target` to the link by hand.
 - **Save** writes the hak as before (the game, Test Module, and tools read it), then writes the files of added or changed resources and removes those of deleted ones, new files going where the target's rules put them.
 - Only changes since the hak was opened or last saved are taken. A source file changed meanwhile (a pull or hand edit) stays, unless the resource changed in the editor too, and then the editor's version wins.
-- It reads only changed resources (into memory, so much after Update from Folder or a big addition) plus every source file to compare. The save window says when it updates the source. A description-only save does not read the source. The log counts files written and removed.
+- It reads only the changed resources into memory, which can be much data after Update from Folder or a big addition. It also reads every source file, to compare. The save window says when it updates the source. A description-only save does not read the source. The log counts files written and removed.
 - If the source cannot be updated (no target for the hak), the hak stays saved, the log says why, and the notice says the source was not updated. **Update Source** (More) retries, and the next Save also takes what failed. **OK** does not close then. If you close the hak, those changes are lost to the source: use `mg update-project` with `--base`, or edit the source.
 - If Moonglow cannot read back what the save changed (another program changed the hak on disk), the hak stays saved and the source takes nothing, as the log and notice say. **Update Source** then unpacks the whole saved hak into the source, writing every resource and removing source files of absent resources, replacing source changes made after the last save. The notice stays until it succeeds.
 - Undo does not take back a source update: use version control.
@@ -1522,60 +1609,95 @@ A table edited in a hak has tab `appearance.2da from hak:myhak` (`from New hak` 
 
 ### The grid and header
 
-Column names stay at the top and row numbers at the left. The header holds, from the left:
+The column names stay at the top, and the row numbers stay at the left. The header holds these, from the left:
 
-- **Save**, **Add Row** (with count), **Empty Row**, **Delete Row**, and **Add Column…**, as icons.
-- **Find**, **Go to**, and **N cells are wrong** (if any).
-- **Values as names** (where described) and **Strings as text**, as toggles.
+- **Save**, **Add Row** (with its count), **Empty Row**, **Delete Row**, and **Add Column…**, as icons.
+- **Find**, **Go to**, and **N cells are wrong** (if there are some).
+- **Values as names** (where a description names values) and **Strings as text**, as toggles.
 - **More**, with **Save As File…**, **Take Rows…**, **Compact**, **Show Hidden Columns**, and **Reset All Widths**.
 - **OK** and **Cancel**.
- Narrow windows drop words, then move buttons into More (Find, Go to, and Save last, never OK and Cancel). OK saves and closes the tab. Cancel closes without saving (also Cell panel values), asking first if there are unsaved changes (**Save**, **Don't Save**, or **Cancel**), as the close button does. A table's changes are its own, and the module's Undo does not bring them back.
 
-The selected cell is in the Right Dock's **Cell** panel, its row's users in **References** below (one tab bar under 1400 points), and columns in the **Outliner** under the Left Dock's tabs (alone, with its fold button on its header, when no module is open). A floating table window (Open editors: As Floating Windows) keeps Cell and References at the right and columns at the left, folding columns to a strip (its icon unfolds them) if narrow.
+In a narrow window, the buttons first lose their words, then move into More. Find, Go to, and Save go last. OK and Cancel never move.
 
-The Status Bar shows selected cells (if several), rows and columns, where the table is kept, and the grid's keys while it has them: **Enter** Type, **Shift + Click** Select to, **Delete** Empty, **Ctrl + C** Copy, **Ctrl + V** Paste, **Tab** Next column, **F5** Bookmark, **Esc** Leave grid.
+**OK** saves the table and closes its tab. **Cancel** closes it without saving, and also drops what you set in the Cell panel. With unsaved changes, Cancel first asks (**Save**, **Don't Save**, or **Cancel**), as the close button does. A table's changes are its own. The module's Undo does not bring them back.
 
-The grid has the keys while its table is the editor you pressed last. A press in another editor (main or floating window), a dock panel, or a dialog takes them, and a cell click returns them. The key cell is filled with the accent color and ringed, other chosen cells tinted, its column name accented, and its row banded with a brighter number (the band stays on that row with several selected).
+The other parts of the editor are in these places:
 
-- Click selects. Double-click, Enter, or F2 types, and typing a letter or digit replaces the cell, as in a spreadsheet. Enter keeps and goes down, Escape restores, Delete empties (`****`). Arrows, Tab, Page Up, Page Down, Home, and End move.
-- Select a rectangle with Shift+arrows, Shift+click, or a drag (scrolling past the edge). Delete empties it in one step.
-- **Ctrl+C** copies, **Ctrl+X** cuts, **Ctrl+V** pastes from the first selected cell. Rows are lines and cells tabs, as spreadsheets copy, so data moves between tables. A paste past the end adds rows, and extra columns are dropped. While **Find** narrows, it fills the shown rows from the cursor down, leaving rows between alone, so a cut returns to them. Too many lines for the rows shown is refused: clear Find first.
-- **Add Row** adds empty rows at the end, as many as the count (for padding up to your own rows), in one step. No row is inserted between.
-- **Empty Row** keeps the row and numbering. **Delete Row** lowers every later number by one, and nothing that names rows (tables, blueprints, areas, scripts) is updated, so delete only where nothing names the later rows. **Find References to Row** shows what does. Otherwise empty the row.
-- **Column widths:** drag the right edge of a name, or double-click it to fit the widest cell of all rows. Widths persist by where the table is (the module's `appearance.2da` by name, also used for the game's copy in the resource browser, a hak's by hak and name, a file's by folder, so two `custom.2da` differ, and an unset table takes its name's widths). Right-click for **Reset Width** and **Reset All Widths**. The resource browser's **From** column widens too.
-- **Hide Column** (right-click) or a column's **eye** in the Outliner hides it while open (cells kept and saved, arrows skip). **Show Hidden Columns** (More, "Show Hidden Columns (2)") or the Outliner header's eye restores all.
-- **Add Column…** adds at the end. Drag a name onto another to move it (a line shows where), or use **Move Left** and **Move Right** in its right-click menu, which also renames or removes it (Undo restores).
-- **Undo** and **Redo** (Top Bar, Edit, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, or your Tools › Options › Keyboard keys) act on table steps (paste, typed cell, Cell value) with the pointer over the editor, Cell, or References, or with keys in grid, Cell, or Outliner columns.
-- **Find** (Ctrl+F over the table) narrows to rows containing the text in any cell, and Escape clears. **Go to** takes a row number and Enter.
+- The selected cell is in the Right Dock's **Cell** panel.
+- The row's users are in its **References** panel, under Cell. Under 1400 points wide, the two panels share one tab bar.
+- The columns are in the **Outliner**, under the Left Dock's tabs. With no module open, the Left Dock holds the Outliner alone, and its fold button is on the Outliner's header.
+- A floating table window (Open editors: As Floating Windows) keeps Cell and References at its right and the columns at its left. In a narrow window, the columns fold to a strip, and the strip's icon unfolds them.
+
+The Status Bar shows how many cells are selected (if more than one), the rows and columns, and where the table is kept. While the grid has the keys, it also shows them: **Enter** Type, **Shift + Click** Select to, **Delete** Empty, **Ctrl + C** Copy, **Ctrl + V** Paste, **Tab** Next column, **F5** Bookmark, **Esc** Leave grid.
+
+The grid has the keys while its table is the editor that you pressed last. A press in another editor (in the main window or a floating one), in a dock's panel, or in a dialog takes the keys away. A click on a cell gives them back. The cell with the keys is filled in the accent color and ringed, and other chosen cells are tinted. Its column name is in the accent color. Its row is banded, with a brighter number. With several cells chosen, the band stays on that row.
+
+- A click selects a cell. A double-click, Enter, or F2 starts to type in it. A letter or digit replaces the cell, as in a spreadsheet. Enter keeps the text and goes down, and Escape restores the cell. Delete empties it (`****`). The arrows, Tab, Page Up, Page Down, Home, and End move.
+- Select a rectangle with Shift and the arrows, a Shift+click, or a drag. A drag past the edge scrolls the grid. Delete empties the selection in one step.
+- **Ctrl+C** copies, **Ctrl+X** cuts, and **Ctrl+V** pastes from the first selected cell. The text has a line for each row and tabs between cells, as a spreadsheet copies them, so rows can move between tables. A paste past the end adds rows. Extra columns are dropped.
+- While **Find** narrows the rows, a paste fills the rows shown, from the cursor's row down, and leaves the rows between them alone. Thus cut rows go back where they were. A paste with more lines than the rows shown is refused. Clear Find first.
+- **Add Row** adds empty rows at the end, as many as the count says, in one step. Use the count to pad up to your own rows. No row is inserted between others.
+- **Empty Row** keeps the row, and the numbers stay.
+- **Delete Row** lowers every later row's number by one. Nothing that names rows (tables, blueprints, areas, and scripts) is updated. Delete only where nothing names the later rows. **Find References to Row** shows what does. Otherwise, empty the row.
+- **Column widths:** drag the right edge of a column name. Double-click that edge to fit the widest cell of all rows.
+- Moonglow keeps widths between runs, by where the table is: the module's `appearance.2da` by name, a hak's table by hak and name, and a file's table by folder. Thus two `custom.2da` can differ. A table with no widths of its own takes the widths of its name. The game's `appearance.2da` in the resource browser also shows the module's widths.
+- Right-click a column for **Reset Width** and **Reset All Widths**. The resource browser's **From** column widens in the same way.
+- **Hide Column** (right-click), or a column's **eye** in the Outliner, hides it while the table is open. Its cells are kept and saved, and the arrow keys skip it. **Show Hidden Columns** (in More, "Show Hidden Columns (2)") or the eye on the Outliner's header shows all again.
+- **Add Column…** adds a column at the end. To move a column, drag its name onto another (a line shows where it goes). Or use **Move Left** and **Move Right** in its right-click menu. The menu also renames or removes it, and Undo puts it back.
+- **Undo** and **Redo** (Top Bar, Edit, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, or your Tools › Options › Keyboard keys) act on the table's steps: a paste, a typed cell, or a value set in Cell. They do so with the pointer over the editor, Cell, or References, or with the keys in the grid, Cell, or the Outliner's columns.
+- **Find** (Ctrl+F over the table) shows only the rows with the text in any cell. Escape clears it. **Go to** takes a row number, and Enter goes there.
 
 ### Bookmarks and the Outliner
 
-Click a row number or press **F5** to bookmark a row (mark before the number, accent color, as in the script margin). **Ctrl+F2** and **Ctrl+Shift+F2** go to the next and previous, wrapping, and clear a Find that hides it (keys set in Tools › Options › Keyboard under 2DA Editor). A bookmark follows its row through deletes above, delete and Undo, added rows taken back, and Redo, and goes with a deleted row until Undo. Bookmarks are kept while Moonglow runs, never saved. A read-only table in the resource browser bookmarks the same way but has no list.
+Bookmarks mark rows to come back to.
 
-The **Outliner** shows a **Bookmarks** group with its count (a quiet row at 0), each with number and label (click to go), then the columns, each with its kind icon and words ("any of 7 flags", "a talk-table string's number") and eye. Clicking a column goes to it in the selected row and gives the list the keys: Up, Down, Page Up, Page Down, Home, End, and Enter (letters go by name, Escape returns keys, F6 stops there). In bookmarks, Up and Down also run into the columns, Up from the first column returns, Right and Left open and close the group, Home goes to the group row, and End to the last column. The seam over the Outliner is separate from the one beside an area or conversation.
+- Click a row's number, or press **F5** in the grid, to add or remove a bookmark. A bookmarked row has a mark before its number, in the accent color, as in the script editor's margin.
+- **Ctrl+F2** goes to the next bookmarked row, and **Ctrl+Shift+F2** to the previous one. They wrap around. A Find that hides the row is cleared. Set other keys in Tools › Options › Keyboard, under 2DA Editor.
+- A bookmark stays on its row when rows above it are deleted, when Undo puts a deleted row back, when added rows are taken back, and on Redo. A deleted row takes its bookmark with it until Undo.
+- Moonglow keeps bookmarks while it runs, and never saves them.
+- A read-only table in the resource browser takes bookmarks in the same way, but has no list of them.
+
+The **Outliner** shows the **Bookmarks** group first, with its count. With none, it is a quiet row with 0. Each bookmark shows its row number and label, and a click goes there.
+
+The columns follow. Each shows its kind's icon and words ("any of 7 flags", "a talk-table string's number") and its eye. A click on a column goes to its cell in the selected row and gives the list the keys:
+
+- Up, Down, Page Up, Page Down, Home, and End move along the list, and Enter goes to the column.
+- Letters go to a column by name. Escape gives the keys back. F6 stops there.
+- Among the bookmarks, Up and Down also run on into the columns, and Up from the first column goes back. Right and Left open and close the group. Home goes to the group's row, and End to the last column.
+
+The seam over the Outliner is kept apart from the seam beside an area or conversation.
 
 ### Cell checks and the Cell panel
 
-Cells are checked as you type, as Verify Module checks hak tables, and outlined red for a missing or blank row of another table (a required feat, spell feat, package class, class requirement), a missing table (a class's feat list, with game data), or a missing talk-table string. Hover says why. A value equal to the game's own copy is not outlined even if wrong there (seven appearances name footstep 30 of 18). The header count steps through them.
+Cells are checked as you type, as Verify Module checks a hak's tables. A cell is outlined in red for:
 
-The **Cell** panel shows the selected cell by its column (the key cell if several are selected, while Delete, Ctrl+C, and Ctrl+V act on all). **Value** is its text: Enter, Tab, or a click elsewhere sets it as one step, Escape drops it. Typed text follows its cell if rows above go (Undo or an outside change), and is dropped if the cell is gone, never put in another.
+- A row of another table that is missing or blank (a required feat, a spell's feat, a package's class, or a class requirement).
+- A table that is missing (a class's feat list, with the game's data).
+- A talk-table string that is missing.
 
-If you typed a name where a value is required, it can offer a fix (**Set to 1** for `Cone` standing for `1`, and one Undo restores `Cone`). Flags take several (`Red | Blue`, each a nonzero flag). It matches your spelling first, then ignores case of A to Z if the matches agree. Numbers, unknown names, and missing references are left to you.
+Point at the cell to see why. A cell with the same value as the game's own copy is not outlined, even if it is wrong there too. For example, seven appearances name footstep 30 of 18. The count in the header goes to each wrong cell in turn.
 
-The panel also shows column name, kind, and choosers:
+The **Cell** panel shows the selected cell by what its column holds. With several cells selected, it shows the cell with the keys, while Delete, Ctrl+C, and Ctrl+V act on all of them.
 
-- List values and flags are one scrolling list of rows with values (a few rows high). Tab stops once, then Up, Down, Page Up, Page Down, Home, End, and letters move, and Space, Enter, or click chooses or checks.
-- A talk-table string shows its text (**Strings as text** does so in the grid). **Choose String…** lists module table and `dialog.tlk` strings by part of their text, module first. **New Line…** puts a new module table line number (16777216 and on) holding your text. The line is added on table save (OK or module Save) if a cell still names it, and Cancel with Don't Save adds none. Until then the cell shows it by text. Once in the talk table, its own Save or the module's saves it.
-- A row of another table shows its name, with a list to choose.
-- A model (appearance `RACE`, placeable `ModelName`, door model) shows whether the game has it and in which layer, or that no model of that name is in game, haks, or module. **Choose Model…** lists models by part of name. Only the chosen cell is checked, because the game's tables name models it never shipped.
+**Value** is the cell's text. Enter, Tab, or a click elsewhere sets it as one step, and Escape drops it. What you typed follows its cell if rows above it go (by Undo or an outside change). If the cell is gone, the text is dropped. It is never put in another cell.
 
-**Find References to Row** (in the **References** panel, whose header names the row) lists:
+If you typed a name where a value is required, the panel can offer a fix. For example, where `Cone` stands for `1`, click **Set to 1**. One Undo restores `Cone`. For flags, you can give several names (`Red | Blue`), each a nonzero flag. Moonglow tries your spelling first, then ignores the case of A to Z if the matches agree. It leaves numbers, unknown names, and missing references for you.
 
-- Cells in every game-read table in columns known to name a row here.
-- Module places: blueprint, area, and placed object fields holding the row (appearance, classes, feats, spells, skills, base item, item property subtypes and values, placeable or door appearance, area music and load screen).
-- Script lines naming it by `nwscript` constant (`SPELL_FIREBALL` for row 58 of `spells.2da`, `FEAT_`, `CLASS_TYPE_`, `APPEARANCE_TYPE_`, `VFX_`…) or `Get2DAString` at the row (number or constant).
+The panel also shows the column's name, kind, and choosers:
 
-Clicking a module place goes there: these are what emptying the row would break. Rows computed at run time are not found. It searches on its own thread (**Looking through the game's tables and the module…**), stops if you choose another row or the table changes, and shows **In the game's tables** and **In the module** with counts, or that nothing names the row.
+- A list's values and a flags column's flags are one short, scrolling list of rows, each with its value. Tab stops on it once. Up, Down, Page Up, Page Down, Home, End, and letters move in it. Space, Enter, or a click chooses a value or checks a flag.
+- A talk-table string shows its text (**Strings as text** does this in the grid too). **Choose String…** lists strings from the module's table and `dialog.tlk` that hold part of the text you give, the module's first.
+- **New Line…** puts a new module table line number (16777216 and up) in the cell, holding your text. The line is added when the table is saved (OK or the module's Save), if a cell still names it. Cancel with Don't Save adds none. Until then, the cell shows the line by its text. After that, the talk table's Save or the module's Save saves it.
+- A row of another table shows its name, with a list to choose from.
+- A model (an appearance's `RACE`, a placeable's `ModelName`, or a door's model) shows whether the game has it and in which layer. Or it says that the game, its haks, and the module have no such model. **Choose Model…** lists models by part of a name. Moonglow checks only the chosen cell, because the game's own tables name models that it never shipped.
+
+**Find References to Row** (in the **References** panel, whose header names the row) lists these:
+
+- Cells in every table that the game reads, in the columns known to name a row of this table.
+- Fields of the module's blueprints, areas, and placed objects that hold the row: appearance, classes, feats, spells, skills, base item, an item property's subtype and value, a placeable's or door's appearance, and an area's music and load screen.
+- Script lines that name the row, by an `nwscript` constant (`SPELL_FIREBALL` for row 58 of `spells.2da`, `FEAT_`, `CLASS_TYPE_`, `APPEARANCE_TYPE_`, `VFX_`…) or by `Get2DAString` at the row (with a number or a constant).
+
+A click on a place in the module goes there. These places would point at nothing if you emptied the row. Rows that a script works out as it runs are not found. References searches on its own thread and says **Looking through the game's tables and the module…**. It stops if you choose another row or change the table. It shows **In the game's tables** and **In the module** with counts, or says that nothing names the row.
 
 ### Take Rows and saving
 
@@ -1585,7 +1707,13 @@ Clicking a module place goes there: these are what emptying the row would break.
 - For a row you both changed, **Cells…** shows each differing cell (**changed there**, **changed here**, or **changed in both**). Check cells to take.
 - **Take** brings checked rows and cells in one step.
 
-Saving keeps the file's layout: aligned columns as wide as before (wider if needed), or with **Compact** one space between cells (smaller and quicker for the game to read, while aligned is easier to read and copy), tabs where the file had them, its line ends, and its row labels (the game ignores them, so `Sword` stays `Sword`, and added rows are numbered). Compact starts as the file was. Checking it is a change to save. A trailing row of empty cells counts as a row and is written, unlike blank lines. `mg 2da-diff -o` and its edit file also lay out as table A (or B, for an update).
+Saving keeps the file's layout:
+
+- Columns stay aligned, as wide as before (wider if a cell needs it). With **Compact**, there is one space between cells instead. A compact file is smaller and quicker for the game to read, and aligned columns are easier to read and copy.
+- Tabs stay where the file had them, and line ends stay.
+- Row labels stay (the game ignores them, so `Sword` stays `Sword`). Added rows are numbered.
+
+Compact starts as the file was: one space or one tab between cells counts as compact. Checking it is a change to save. A trailing row of empty cells counts as a row and is written, unlike blank lines. `mg 2da-diff -o` and its edit file also lay out as table A (or B, for an update).
 
 A table changed where it was read from (the module's Undo of its save, the hak's table replaced, or a file changed outside) is reread if nothing is unsaved. Otherwise the editor says so over the table, and Save writes yours over it.
 
@@ -1673,7 +1801,7 @@ A family description (`tables`) also applies there to tables without their own. 
 - From the tree, right-click **Export › Export…**, choosing several with Ctrl and Shift. A placed object's **Export as Blueprint…** writes it as a blueprint ([Areas](04-areas.md)).
 - An area's `.are` always takes its `.git` and `.gic`, or Import would bring an empty area.
 - The window lists areas, conversations, scripts, blueprints, then the rest by extension. **Kind** lists one kind, **Filter** matches names, **Select the N Listed** and **Clear Them** act on what is listed. Its foot has **Export N…**, **Export N as Files…** (N checked), and **Cancel**.
-- For an existing archive it asks as Aurora does: **Append** (Aurora's Yes: adds, replacing same names, keeping the rest and description), **Overwrite** (No: replaces the file), or **Cancel**. **Always do this** sets Tools › Options › General › **Exporting to an archive there** (the log says which each time). Set it back to Ask to be asked. A file dialog's replace question comes after.
+- For an existing archive it asks as Aurora does: **Append** (Aurora's Yes: adds, replacing same names, keeping the rest and description), **Overwrite** (No: replaces the file), or **Cancel**. **Always do this** sets Tools › Options › General › **Exporting to an archive there** (the log says which each time). Set it back to Ask to be asked. The file dialog can ask about replacing the file first, and this question comes after it.
 
 **File › Export Changed Resources…** opens the same window with what changed since the module opened checked, for a builder sending changes to a team.
 
@@ -1684,7 +1812,11 @@ A family description (`tables`) also applies there to tables without their own. 
 - The top line says what is checked ("12 resources changed since the module was opened"). Adjust, then export as usual. **Include the resources they use** starts off. The command is grayed with no changes. **Select Changed** does the same in any Export window.
 - A warning names open scripts and 2DAs with unsaved changes, which export as last saved.
 
-**An export says what it was made from.** After the description, the archive holds a stamp with the git commit (if in a checkout: nasher project, module folder, or a `.mod`'s folder) and whether files were uncommitted, Moonglow's version, and the module's name and tag:
+**An export says what it was made from.** After the description, the archive holds a stamp with these:
+
+- The git commit, if the module is in a checkout (a nasher project, a module folder, or a `.mod`'s folder), and whether files were uncommitted.
+- Moonglow's version.
+- The module's name and tag.
 
   ```
   Moonglow-Export: 2.0.0
@@ -1696,7 +1828,14 @@ A download `.mod` outside a checkout can name its base with a module string vari
 
 **Export as Files…** (the window's **Export N as Files…**, or **Export › Export as Files…** on a tree resource) writes `name.ext` files into a folder as they are now, saved or not. A script takes `.ncs` (and `.ndb` if any), an area its `.git` and `.gic`, and **Include the resources they use** applies from the window.
 
-**Export Files…** (over an object's picture in its editor for placeables, doors, items, and creatures, and in the model viewer) writes what the game draws it with: models and walkmeshes (`.pwk`, `.dwk`), textures, materials and settings (`.mtr`, `.txi`), emitter models, and animation source models, from anywhere in the load order, so a broken placeable goes to its fixer without digging in haks. The blueprint (a placed object's source blueprint) goes with them, and its table row as a one-row 2DA with its number (`placeables.2da-row-312.txt`, so nothing takes it for the table): `placeables.2da` for a placeable, `genericdoors.2da` or `doortypes.2da` for a door, `appearance.2da` for a creature, `baseitems.2da` for an item. A tile view (double-click a tile in the palette) also writes the walkmesh (`.wok`) with its model. Game files are omitted unless the whole object is the game's. The log lists each file and its hak, and names textures the model names that nowhere has. Existing files are asked about (replace, skip, or cancel).
+**Export Files…** writes the files that the game draws an object with into a folder. It is over the picture of a placeable, door, item, or creature in its editor, and in the model viewer. You can then hand a broken placeable to its fixer without digging through haks. It writes:
+
+- Models and walkmeshes (`.pwk`, `.dwk`), textures, materials, and their settings (`.mtr`, `.txi`).
+- The models that its emitters throw, and the model that its animations come from. All come from wherever in the load order they are.
+- The blueprint (for a placed object, the one it was placed from).
+- The table row that chooses its look, as a 2DA of that one row, with its number (`placeables.2da-row-312.txt`, so that nothing takes it for the table). This is `placeables.2da` for a placeable, `genericdoors.2da` or `doortypes.2da` for a door, `appearance.2da` for a creature, and `baseitems.2da` for an item.
+
+A tile view (double-click a tile in the palette) also writes the walkmesh (`.wok`) with its model. The game's own files are left out, unless the whole object is the game's. The log lists each file and its hak, and names textures that the model names but that exist nowhere. If files already exist, Moonglow asks: replace, skip, or cancel.
 
 **Export › Export Model Files…** on an area writes its `.are` and `.git`, tileset (`.set`), tile models, walkmeshes, minimaps and replacement textures, edge tiles, skybox and loading screen, and every placed creature, door, placeable, and item model. `mg model-files` does both.
 
@@ -1706,7 +1845,14 @@ A module opened as a folder or nasher project already has its resources as files
 
 ### Importing
 
-**File › Import…** adds an `.erf`'s resources. You check which existing ones to overwrite (none until checked, **Select All** and **Select None** as Aurora's Overwrite page, with a count), in a resizable window for hundreds of resources. It lists what imports refer to that neither module nor game has. For an archive Moonglow made, the window and log warn when your git checkout has moved on: **older work** (that many commits on, so copying in undoes changes since: import on a branch from the named commit and merge), **other work** or an unknown commit, or uncommitted changes. `mg import` says the same.
+**File › Import…** adds an `.erf`'s resources to the module.
+
+- You check which existing resources to overwrite. None is overwritten until you check it. **Select All** and **Select None** work as on Aurora's Overwrite page, and a count shows how many will be overwritten.
+- The window can be resized, for archives of hundreds of resources.
+- It lists what the imported resources refer to that neither the module nor the game has.
+- For an archive that Moonglow made, the window and log warn when your git checkout has moved on. **Older work** means that the module is that many commits further on, so copying the archive in undoes later changes: import it on a branch from the commit it names, and merge. The warning can also say **other work** or an unknown commit, or that the archive had uncommitted changes.
+
+`mg import` says the same.
 
 **File › Import Files…** and **File › Import Folder…** bring loose files (scripts, blueprints, conversations, areas, journal, 2DAs, and more) in by name and extension (`guard.utc`), as Export as Files writes them. A builder asked for this, to change a few files elsewhere (nasher, another toolset, or an editor) without repacking.
 
