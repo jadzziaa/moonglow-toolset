@@ -659,14 +659,11 @@ fn corridor_x(k: usize) -> f32 {
     -4.0 + 1.6 * k as f32
 }
 
-/// A walker of [`walk_corridors`]: its name, corridor, the area y it
-/// starts at and the one it is sent to, and where the engine stops it
-/// (`None`: it gets there).
+/// A walker of [`walk_corridors`]: name, corridor, the query's start
+/// and end y, and the stopping edge, if any.
 type Walker = (&'static str, usize, f32, f32, Option<f32>);
 
-/// The walkers: each one's name, corridor, the area y it starts at and the
-/// one it is sent to, and where the engine stops it (`None`: it gets
-/// there). Tile row 2 is y 20 to 30, so tile y -1 is area y 24 there.
+/// Tile row 2 is y 20 to 30, so tile y -1 is area y 24 there.
 /// `ramp_100`'s walker is put on the ramp's top in tile row 3 by the
 /// engine (it is sent to start on the ground at y 39, and is put at 35.7),
 /// goes down it, across the seam and up the ramp of row 2.
@@ -915,9 +912,14 @@ fn walk_corridors(name: &str, corridors: &[(&str, Rows)], walkers: &[Walker]) {
     // Corridor k in tile column k + 1.
     let x = |k: usize| 10.0 * (k + 1) as f32 + 5.0 + corridor_x(k);
     let mut walks = String::new();
-    for &(name, k, y0, y1, _) in walkers {
+    for &(name, k, y0, y1, stop) in walkers {
+        // A goal several meters beyond an impassable seam sometimes
+        // sends the server's pathfinder off to one side before the walker
+        // reaches the seam. Aim half a meter across it, still well beyond
+        // the stop tolerance. The query below keeps the full segment.
+        let goal = stop.map_or(y1, |y| y + (y1 - y0).signum() * 0.5);
         walks += &format!(
-            "    DelayCommand(2.0, Walk(oArea, \"{name}\", {:.2}, {y0:.1}, {y1:.1}));\n",
+            "    DelayCommand(2.0, Walk(oArea, \"{name}\", {:.2}, {y0:.1}, {goal:.1}));\n",
             x(k)
         );
     }
