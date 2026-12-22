@@ -781,12 +781,7 @@ fn read_groups(r: &mut Reader, (key, value): Entry, g: &mut Grouping) {
                     }
                 }
                 "resrefs" => {
-                    if let Some(p) = r.patterns(e) {
-                        let mut all = group.resrefs.globs.clone();
-                        all.extend(p.globs);
-                        let all: Vec<&str> = all.iter().map(String::as_str).collect();
-                        group.resrefs = Patterns::new(&all).expect("each read");
-                    }
+                    r.extend_patterns(e, &mut group.resrefs);
                 }
                 _ => r.unknown(&section, e),
             }
