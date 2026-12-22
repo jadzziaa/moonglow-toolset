@@ -473,3 +473,27 @@ fn the_module_and_an_area_have_the_page() {
     let are = ResKey::new(start, ResType::ARE);
     assert_eq!(held(&mut h, &are, "lit"), None, "not in the ARE");
 }
+
+/// Past MIXED_LIMIT (66 objects edited together): mixed markers are omitted,
+/// as on every other page, and setting a field still updates every object.
+#[test]
+fn many_objects_edited_together_omit_mixed_marks_and_all_take_a_set() {
+    let owned: Vec<(String, Gff)> = (0..66)
+        .map(|i| {
+            let name = format!("mg_many_{i:02}");
+            let vars = if i == 0 { vec![var("material", 3, text("stone"))] } else { Vec::new() };
+            let g = placeable(&name, vars);
+            (name, g)
+        })
+        .collect();
+    let refs: Vec<(&str, Gff)> = owned.iter().map(|(n, g)| (n.as_str(), g.clone())).collect();
+    let (mut h, keys) = vars_app("many", Some(VARIABLES), &refs, |k| Tab::Blueprints(k.to_vec()));
+    settle(&mut h);
+    assert_eq!(h.query_all_by_value("mixed").count(), 0, "mixed markers omitted past 65");
+    input(&h, "Breakable").click();
+    settle(&mut h);
+    for k in &keys {
+        assert_eq!(held(&mut h, k, "breakable"), Some((1, Value::Int(0))), "{k}");
+    }
+    assert_eq!(undo_name(&h).as_deref(), Some("Breakable"));
+}
