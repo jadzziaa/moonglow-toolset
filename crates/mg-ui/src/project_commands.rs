@@ -1175,7 +1175,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         ended_with(app, "Stopped.".to_string());
     }
     output_window(app, ctx);
-    let Some(ask) = app.project_commands.ask.clone() else { return };
+    let Some(ask) = &app.project_commands.ask else { return };
     // (Asked of another project than the one open now, or of one closed
     // since: its command is not this module's to run.)
     if ask.upload.is_none() && project_root(app).as_deref() != Some(ask.root.as_path()) {
@@ -1205,37 +1205,33 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             });
             ui.add_space(4.0);
             ui.label(
-                "It runs as you, with everything you may do: a project's files can name any \
-                 program. Allow it only if you trust where this project came from, and the \
-                 command reads as you expect.",
+                "This command can run any program with your permissions. Allow it only if \
+                 you trust the project and understand the command.",
             );
+            ui.weak("Moonglow remembers your permission on this computer for this folder until the command changes.");
             ui.weak(if ask.upload.is_some() {
-                "Allowed, it runs without asking until its text changes (kept in Moonglow's own \
-                 settings for this folder, not in the project). It runs once for each part of \
-                 the repository in turn, so that the web server never serves a manifest whose \
-                 data isn't there yet."
+                "The command runs once per part, uploading data before the manifest that needs it."
             } else {
-                "Allowed, it runs without asking until its text changes (kept in Moonglow's own \
-                 settings for this folder, not in the project). Moonglow saves the module first, \
-                 and reads its files again after."
+                "Moonglow saves the module first and reloads its files afterward."
             });
+
             ((), crate::widgets::Foot::new().main("Allow and Run", true).no_enter().cancel())
         });
     let (run, cancel) = match footed {
         Some(f) => (f.pressed.main(), f.pressed.cancelled()),
         None => (false, false),
     };
+    if !run && !cancel && open {
+        return;
+    }
+    let Some(ask) = app.project_commands.ask.take() else { return };
     if run {
-        app.project_commands.ask = None;
         allow_and_run(app, &ask);
-    } else if cancel || !open {
-        app.project_commands.ask = None;
-        if ask.on_open {
-            app.log.info(format!(
-                "{} was not run (the project asks again the next time its module opens)",
-                ask.label
-            ));
-        }
+    } else if ask.on_open {
+        app.log.info(format!(
+            "{} was not run (the project asks again the next time its module opens)",
+            ask.label
+        ));
     }
 }
 

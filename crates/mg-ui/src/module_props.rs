@@ -697,8 +697,8 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
         false => ui.horizontal(commands),
     };
     ui.weak(
-        "Drag rows to reorder them (Ctrl or Shift + click chooses more), or click the list and \
-         use the keys: Up and Down, Alt + Up and Down to move, Delete to remove.",
+        "Drag rows to reorder. Ctrl+click or Shift+click selects more. In the list, use Up or \
+         Down to select, Alt+Up or Alt+Down to move, and Delete to remove.",
     );
     // One undoable step for a move or a removal, of all the rows chosen.
     let rewritten = |order: &[usize]| Edit::SetField {

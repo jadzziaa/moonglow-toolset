@@ -3862,7 +3862,7 @@ fn stock_mark() -> mg_uikit::marks::Badge {
 }
 
 /// What the mark says on hover.
-const STOCK_MARK_TIP: &str = "One of the game's own blueprints";
+const STOCK_MARK_TIP: &str = "Blueprint from the game";
 
 fn blueprint_label(name: &str, resref: Option<ResRef>, cr: Option<f32>) -> String {
     let mut label = name.to_string();
@@ -5090,7 +5090,7 @@ fn prefabs_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                         Ok(holds) => ui.label(holds),
                         Err(e) => ui.colored_label(ui.visuals().error_fg_color, e),
                     };
-                    ui.weak("Click here and then in the area to place it, or right-click for more");
+                    ui.weak("Select a prefab, then click in the area to place it or right-click here for options");
                 });
                 list.seen(ui, slot, r.rect, None, false);
                 if r.clicked() {

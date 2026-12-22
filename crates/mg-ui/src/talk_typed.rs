@@ -610,7 +610,7 @@ pub(crate) fn stepped(app: &mut Moonglow, redo: bool, depth: usize) {
 /// taken back when the answer applied it.
 pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
     show_when_free(app);
-    let Some(ask) = app.typed.ask.clone() else { return };
+    let Some(ask) = &app.typed.ask else { return };
     let mut answer = None;
     let title = "Text in the Talk Table";
     let always_id = egui::Id::unique("talk-typed-always");
@@ -634,17 +634,17 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 ui.add(egui::Label::new(egui::RichText::new(short(&ask.text)).strong()).wrap());
                 ui.add_space(4.0);
                 ui.weak(
-            "The field can name that line, or have a line of its own: a line named by several \
-             fields changes for each of them when it is changed in the talk table editor.",
-        );
+                    "Editing a shared line later changes the text for every field that uses it.",
+                );
+
                 let foot = crate::widgets::Foot::new()
                     .check("Always do this", on, Some(tip))
                     .main(format!("Use Line {}", ask.row), true)
-                    .tip("The field uses a talk table reference")
+                    .tip("Use the existing talk table line")
                     .button("Add a Line", true)
-                    .tip("A new line with the same text")
+                    .tip("Give this field its own copy in the talk table")
                     .leave("Keep in the File")
-                    .tip("The field stores the text directly, as in Aurora");
+                    .tip("Store the text directly in the field, as in Aurora");
                 ((), foot)
             })
             .1
@@ -670,7 +670,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         answer = answer.or(Some(Answer::File));
     }
     if let Some(answer) = answer {
-        app.typed.ask = None;
+        let ask = app.typed.ask.take().expect("the question just answered");
         let mut answers = ask.answers;
         answers.push((ask.text, answer));
         app.actions.push(Action::ApplyTypedWith(ask.cmd, answers));

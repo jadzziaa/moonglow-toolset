@@ -178,8 +178,8 @@ fn a_bake_is_one_step_of_undo_and_tidied_when_unused() {
     // Saved: no placeable uses the bake now; asked, and tidied.
     h.state_mut().actions.push(mg_ui::Action::Save);
     h.run_steps(3);
-    h.get_by_label_contains("No placeable of this module uses these any longer");
-    h.get_by_label_contains("This module alone was looked at");
+    h.get_by_label_contains("No placeable in this module uses these rows or models");
+    h.get_by_label_contains("Other modules and blueprints in haks may still need these models");
     assert!(h.state().ws.as_ref().unwrap().is_modified(), "held for the answer");
     h.get_by_label("Tidy Up").click();
     h.run_steps(4);

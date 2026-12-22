@@ -196,7 +196,7 @@ impl BakeRules {
 }
 
 /// A row of the rows file: a placeables.2da row the project's build adds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BakedRow {
     /// The row it is, in `[bake] rows`.
     pub row: u32,
@@ -923,7 +923,9 @@ pub fn hak_models(rm: &ResMan, hak: &str) -> Vec<String> {
 /// Takes `unused` out: its rows from `rows` and its models (`.mdl`,
 /// `.pwk`) from the hak at `hak` (kept beside itself as `.bak` first).
 pub fn tidy(unused: &Unused, rows: &mut RowsFile, hak: Option<&Path>) -> Result<(), String> {
-    rows.rows.retain(|r| !unused.rows.contains(r));
+    // Compare whole rows. The same number may have been reused.
+    let removed: HashSet<_> = unused.rows.iter().collect();
+    rows.rows.retain(|r| !removed.contains(r));
     if let Some(path) = hak.filter(|_| !unused.models.is_empty()) {
         let mut keys = Vec::new();
         for m in &unused.models {

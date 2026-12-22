@@ -38,7 +38,7 @@ pub enum OptionsPage {
 const DUPLICATE_TAGS_TIP: &str = "Warn when copying or pasting duplicates a tag you set";
 
 /// Options › General › Closing a window cancels its changes, on hover.
-const CLOSE_CANCELS_TIP: &str = "Close editors with OK and Cancel as if you clicked Cancel";
+const CLOSE_CANCELS_TIP: &str = "Discard changes when you close an editor that has a Cancel button";
 
 /// The user folders `nwn.ini` may put elsewhere that Moonglow reads or
 /// writes (`GameInstall::user_folder`), said under the user folder where
@@ -2496,7 +2496,7 @@ fn editors(ui: &mut Ui, draft: &mut OptionsDraft) {
         .wrap(),
     );
     ui.check_box(&mut draft.open_new_blueprints, OPEN_NEW_BLUEPRINTS)
-        .on_hover_text("Check the wizards' Launch Properties box to begin with.");
+        .on_hover_text("Select Launch Properties by default in blueprint wizards");
     ui.add_space(4.0);
     ui.label(egui::RichText::new("Floating windows").color(mg_uikit::tokens(ui.ctx()).text_2));
     ui.check_box(&mut draft.properties_together, "Open Properties as tabs of one window")

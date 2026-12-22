@@ -916,8 +916,9 @@ pub(crate) fn table_body(app: &mut Moonglow, ui: &mut egui::Ui) {
                 // (Too narrow for them: the row's menu button, its actions
                 // in the menu by the same names.)
                 let more = mg_uikit::IconButton::new(mg_uikit::Icon::MoreHorizontal, ACTIONS);
-                let r =
-                    row.add(more.small()).on_hover_text(format!("What you can do with {}", l.area));
+                let r = row
+                    .add(more.small())
+                    .on_hover_text(format!("Show claim actions for {}", l.area));
                 egui::Popup::menu(&r).show_menu(|ui| {
                     ui.set_min_width(120.0);
                     acts(ui);
@@ -965,23 +966,19 @@ fn end_pass(app: &mut Moonglow) {
 }
 
 fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
-    let Some(ask) = app.claims.save_ask.take() else { return };
+    let Some(mut ask) = app.claims.save_ask.take() else { return };
     // The claims read again while it waits (a pull): the list made again,
     // and the save gone on with where none is left.
-    let now = project(app).map(whose).unwrap_or_default();
-    let ask = if now == ask.by {
-        ask
-    } else {
-        let areas = if kept(app) { others_changed(app) } else { Vec::new() };
-        if areas.is_empty() {
-            app.log.info("The claims table changed: the save writes no area not yours now");
+    if project(app).is_none_or(|p| !still_whose(p, &ask.by)) {
+        ask.areas = if kept(app) { others_changed(app) } else { Vec::new() };
+        if ask.areas.is_empty() {
+            app.log.info("Claims changed. The save no longer affects other builders' areas.");
             app.actions.push(ask.then);
             return;
         }
-        SaveAsk { areas, by: now, ..ask }
-    };
-    app.claims.save_ask = Some(ask.clone());
-    let SaveAsk { areas, then, .. } = ask;
+        ask.by = project(app).map(whose).unwrap_or_default();
+    }
+
     let mut open = true;
     let (mut save, mut cancel) = (false, false);
     let footed = crate::widgets::dialog(ctx, "Areas Not Yours", &mut open)
@@ -991,15 +988,15 @@ fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
             crate::widgets::fit_width(ui, 460.0);
             ui.label("The save would write changes to areas you have not claimed:");
             ui.add_space(4.0);
-            for (_, why) in &areas {
+            for (_, why) in &ask.areas {
                 ui.label(format!("  •  {why}"));
             }
             ui.add_space(4.0);
             ui.weak(
-                "Two builders' changes to one area are the conflict version control can't \
-                 merge. Claim an area before building in it (its menu's Claim This Area), or \
-                 save anyway.",
+                "Two builders' edits to one area can conflict. Use Claim This Area in the \
+                 area's menu before editing, or choose Save Anyway.",
             );
+
             ((), crate::widgets::Foot::new().main("Save Anyway", true).no_enter().cancel())
         });
     if let Some(f) = footed {
@@ -1007,17 +1004,17 @@ fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
         cancel = f.pressed.cancelled();
     }
     if save {
-        app.claims.save_ask = None;
         app.claims.cleared = true;
-        app.actions.push(then);
+        app.actions.push(ask.then);
     } else if cancel || !open {
-        app.claims.save_ask = None;
         app.log.info("Not saved: the areas not yours are as they were edited, unsaved");
+    } else {
+        app.claims.save_ask = Some(ask);
     }
 }
 
 fn protected_window(app: &mut Moonglow, ctx: &egui::Context) {
-    let Some(ask) = app.claims.protected_ask.clone() else { return };
+    let Some(ask) = app.claims.protected_ask.take() else { return };
     let mut open = true;
     let (mut anyway, mut copy, mut cancel) = (false, false, false);
     let footed = crate::widgets::dialog(ctx, "Protected Area", &mut open)
@@ -1090,17 +1087,16 @@ fn protected_window(app: &mut Moonglow, ctx: &egui::Context) {
         cancel = f.pressed.cancelled();
     }
     if anyway {
-        app.claims.protected_ask = None;
         app.claims.let_through =
             ask.changes.iter().map(|(area, _, what)| Pass { area: *area, what: *what }).collect();
         app.actions.push(ask.then);
     } else if copy {
-        app.claims.protected_ask = None;
         app.cancel_pending_protected();
         app.actions.push(Action::CopyDialog(ResKey::new(ask.changes[0].0, ResType::ARE)));
     } else if cancel || !open {
-        app.claims.protected_ask = None;
         app.cancel_pending_protected();
+    } else {
+        app.claims.protected_ask = Some(ask);
     }
 }
 

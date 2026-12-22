@@ -57,6 +57,22 @@ pub(crate) struct RowsWritten {
 pub(crate) struct TidyAsk {
     unused: bake::Unused,
     then: Action,
+    /// Models without a matching row appear at the end of the list.
+    extra: Vec<usize>,
+}
+
+impl TidyAsk {
+    fn new(unused: bake::Unused, then: Action) -> Self {
+        let shown: std::collections::HashSet<_> =
+            unused.rows.iter().map(|r| r.model.to_ascii_lowercase()).collect();
+        let extra = unused
+            .models
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| (!shown.contains(&m.to_ascii_lowercase())).then_some(i))
+            .collect();
+        Self { unused, then, extra }
+    }
 }
 
 /// The Bake Walkmesh panel's state.
@@ -598,44 +614,51 @@ pub(crate) fn hold_save(app: &mut Moonglow, then: Action) -> bool {
     if unused.is_empty() || app.bake.kept.as_ref() == Some(&unused) {
         return false;
     }
-    app.bake.ask = Some(TidyAsk { unused, then });
+    app.bake.ask = Some(TidyAsk::new(unused, then));
     true
 }
 
 /// The save's question, while it waits.
 pub(crate) fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
-    let Some(ask) = app.bake.ask.clone() else { return };
+    let Some(ask) = &app.bake.ask else { return };
     let mut open = true;
-    let hak = rules(app).map(|(r, _)| r.hak).unwrap_or_default();
+    let hak = app
+        .ws
+        .as_ref()
+        .and_then(|ws| ws.module.project_file.bake.hak.as_deref())
+        .unwrap_or_default();
     let blocked = app
         .install
         .as_ref()
         .filter(|_| !app.haks.is_empty())
-        .and_then(|i| i.find_hak(&hak))
+        .and_then(|i| i.find_hak(hak))
         .and_then(|path| crate::hak_view::require_closed(&app.haks, &path).err());
     let footed = crate::widgets::dialog(ctx, "Baked Models No Longer Used", &mut open)
         .collapsible(false)
         .resizable(false)
         .show_foot(ctx, |ui| {
             crate::widgets::fit_width(ui, 460.0);
-            ui.label("No placeable of this module uses these any longer:");
+            ui.label("No placeable in this module uses these rows or models.");
             ui.add_space(4.0);
-            egui::ScrollArea::vertical().id_salt("bake-unused").max_height(240.0).show(ui, |ui| {
-                for r in &ask.unused.rows {
-                    ui.label(format!("  •  row {} ({}): {}", r.row, r.model, r.label));
-                }
-                let in_rows =
-                    |m: &str| ask.unused.rows.iter().any(|r| r.model.eq_ignore_ascii_case(m));
-                for m in ask.unused.models.iter().filter(|m| !in_rows(m)) {
-                    ui.label(format!("  •  {m} in {hak}.hak, which no row names"));
+            let rows = &ask.unused.rows;
+            let area = egui::ScrollArea::vertical().id_salt("bake-unused").max_height(240.0);
+            mg_uikit::show_rows(area, ui, rows.len() + ask.extra.len(), |ui, range| {
+                for i in range {
+                    let line = if let Some(r) = rows.get(i) {
+                        format!("  •  row {} ({}): {}", r.row, r.model, r.label)
+                    } else {
+                        let m = &ask.unused.models[ask.extra[i - rows.len()]];
+                        format!("  •  {m} in {hak}.hak has no row")
+                    };
+                    ui.add(egui::Label::new(line).truncate());
                 }
             });
             ui.add_space(4.0);
             ui.weak(
-                "This module alone was looked at: another module, or a blueprint in a hak, may \
-                 still use one. Tidy Up takes them out of the rows file and the hak (kept \
-                 beside itself as .bak). Keep Them leaves them.",
+                "Other modules and blueprints in haks may still need these models. Tidy Up removes \
+                 the listed rows and models and keeps the old hak as .bak. Choose Keep Them to leave both files unchanged.",
             );
+
             if let Some(why) = &blocked {
                 ui.colored_label(ui.visuals().warn_fg_color, why);
             }
@@ -651,11 +674,11 @@ pub(crate) fn save_window(app: &mut Moonglow, ctx: &egui::Context) {
     let keep = footed.as_ref().is_some_and(|f| f.pressed.clicked("Keep Them"));
     let cancel = footed.as_ref().is_some_and(|f| f.pressed.cancelled());
     if tidy || keep {
-        app.bake.ask = None;
+        let Some(ask) = app.bake.ask.take() else { return };
         if tidy {
             tidy_up(app, &ask.unused);
         } else {
-            app.bake.kept = Some(ask.unused.clone());
+            app.bake.kept = Some(ask.unused);
         }
         app.bake.cleared = true;
         // (The claims and the plugins were asked before, and the module is
@@ -716,9 +739,10 @@ mod tests {
                 label: format!("Baked {i}"),
             })
             .collect();
-        let unused = bake::Unused { rows, models: vec!["mgbk_lone".into()] };
-        app.bake.ask = Some(TidyAsk { unused, then: Action::Save });
+        let unused = bake::Unused { rows, models: vec!["MGBK_0000".into(), "mgbk_lone".into()] };
+        app.bake.ask = Some(TidyAsk::new(unused, Action::Save));
         let mut h = Harness::builder()
+            .with_max_steps(16) // Allow the long wheel scroll to settle.
             .with_context_setup(mg_uikit::FieldLabels::install)
             .with_size(egui::vec2(900.0, 700.0))
             .build_ui_state(|ui, app: &mut Moonglow| save_window(app, ui.ctx()), app);
@@ -727,24 +751,24 @@ mod tests {
         let tidy = h.get_by_label("Tidy Up").rect();
         assert!(tidy.bottom() <= 700.0, "the buttons are on the screen: {tidy:?}");
         assert!(tidy.top() - first.top() < 400.0, "the list is bounded: {first:?} {tidy:?}");
-        // (The rows past the list's height lie under the buttons until
-        // scrolled to.)
-        let last_of = |h: &Harness<'_, Moonglow>| h.get_by_label_contains("mgbk_lone in").rect();
-        assert!(last_of(&h).top() > tidy.top(), "the last row is below, scrolled out");
-        for _ in 0..40 {
-            h.hover_at(first.center());
-            h.event(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -200.0),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                modifiers: egui::Modifiers::NONE,
-            });
-            h.run();
-        }
-        let last = last_of(&h);
+        // Rows outside the view need no layout. Scroll to the last one.
+        let last_of =
+            |h: &Harness<'_, Moonglow>| h.query_by_label_contains("mgbk_lone in").map(|r| r.rect());
+        assert!(last_of(&h).is_none());
+        h.hover_at(first.center());
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2400.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+
+        let last = last_of(&h).expect("the last row");
         assert!(last.bottom() < tidy.top(), "the last row is reached: {last:?} {tidy:?}");
         assert!(last.top() >= first.top() - 1.0, "and shown in the list: {last:?} {first:?}");
-        assert!(h.query_by_label_contains("row 50000 (mgbk_0000)").is_some());
+        assert!(h.query_by_label_contains("row 50000 (mgbk_0000)").is_none());
+        assert!(h.query_by_label_contains("MGBK_0000 in").is_none(), "already shown with its row");
     }
 }

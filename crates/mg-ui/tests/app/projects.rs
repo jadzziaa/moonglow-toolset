@@ -2092,7 +2092,7 @@ fn an_area_another_builder_claimed_is_read_only_or_asked_about_before_a_save() {
     h.run();
     h.run();
     assert!(h.query_by_label("Areas Not Yours").is_none());
-    assert!(logged(&h, "The claims table changed: the save writes no area not yours now"));
+    assert!(logged(&h, "Claims changed. The save no longer affects other builders' areas."));
     assert!(!h.state().has_unsaved_work(), "saved");
 }
 
