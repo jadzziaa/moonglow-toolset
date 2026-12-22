@@ -999,7 +999,7 @@ fn page(
                         .char_limit(mg_module::tags::MAX_TAG)
                         .desired_width(180.0),
                 )
-                .on_hover_text("Left empty: made from the name");
+                .on_hover_text("Leave blank to generate it from the name");
                 ui.end_row();
             });
             let own = w.resref.trim();
@@ -1036,9 +1036,7 @@ fn page(
             );
         }
         7 => {
-            ui.label(
-                "Check that the following statistics are correct. Click Back to make any changes.",
-            );
+            ui.label("Review the statistics and choose Back to make changes.");
             egui::ScrollArea::vertical().auto_shrink([false, true]).show_nested(ui, |ui| {
                 ui.label(summary);
             });

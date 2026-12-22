@@ -214,7 +214,7 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
     );
     let arrow_r = ui
         .interact(arrow_rect, id.with("script-drop-arrow"), egui::Sense::click())
-        .on_hover_text("The module's and its haks' scripts");
+        .on_hover_text("Scripts in the module and its haks");
     arrow_r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, SHOW_LIST));
     let look = *ui.style().interact(&arrow_r);
     mg_uikit::combo_icon(ui, arrow_rect, &look, drop.open);

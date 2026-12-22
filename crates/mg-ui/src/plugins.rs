@@ -483,6 +483,11 @@ pub(crate) fn menu_on(
     }
 }
 
+/// Shared by plugin commands, panel entries and their submenus.
+pub(crate) fn menu_tip(name: &str, hint: &str) -> String {
+    if hint.is_empty() { format!("From {name}") } else { format!("{hint}\nFrom {name}") }
+}
+
 /// The plugins' commands for what a right-click menu is on (`kinds`),
 /// the rows of the menu's Plugins group (`MenuGroup::Plugins`, which the
 /// kit sets apart: after the menu's own commands, above Delete, Variables
@@ -515,10 +520,7 @@ fn nested_commands(
     let mut made: Vec<&str> = Vec::new();
     for &(i, c) in commands {
         let Some(name) = c.menu.get(depth) else {
-            let tip = match c.hint.as_str() {
-                "" => format!("A command of the plugin {}", c.plugin_name),
-                hint => format!("{hint}\nA command of the plugin {}", c.plugin_name),
-            };
+            let tip = crate::plugins::menu_tip(&c.plugin_name, &c.hint);
             if ui.button(&c.title).on_hover_text(tip).clicked() {
                 *chosen = Some(i);
                 ui.close();
@@ -3114,7 +3116,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                             if !m.settings.is_empty()
                                 && ui
                                     .small_button("Settings…")
-                                    .on_hover_text("The values this plugin keeps")
+                                    .on_hover_text("Settings saved by this plugin")
                                     .clicked()
                             {
                                 open_settings = Some(m.id.clone());
@@ -3132,7 +3134,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
                                     .on_hover_text(
                                         "Run the plugin's tests/*.toml fixtures and log each result",
                                     )
-                                    .on_disabled_hover_text("Allow its program first")
+                                    .on_disabled_hover_text("Allow the external program first")
                                     .clicked()
                             {
                                 run_tests = Some(p.clone());

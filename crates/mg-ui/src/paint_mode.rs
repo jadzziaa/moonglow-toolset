@@ -1277,7 +1277,7 @@ pub(crate) fn hints(app: &Moonglow, k: &crate::shell::HintKeys) -> Option<Vec<Hi
     let mut out = Vec::new();
     if s.erase {
         out.push(Hint::note(format!("Erasing {what}")));
-        out.push(Hint::keys(["Drag"], "Take them out (not locked ones)"));
+        out.push(Hint::keys(["Drag"], "Remove unlocked objects"));
         out.push(size);
         out.push(stop);
     } else if s.fill {
@@ -1501,7 +1501,7 @@ pub(crate) fn header_items<'a>(
             let mut cm = i32::from(p.radius_cm);
             let (low, high) = (f32::from(RADIUS.0) / 100.0, f32::from(RADIUS.1) / 100.0);
             meters(ui, &mut cm, (low, high), ("Radius", field_size))
-                .on_hover_text("The circle's size (Shift+wheel)");
+                .on_hover_text("Brush radius (Shift+wheel)");
             p.radius_cm = cm.clamp(i32::from(RADIUS.0), i32::from(RADIUS.1)) as u16;
             s.set(p);
         };
@@ -1605,12 +1605,12 @@ pub(crate) fn header_items<'a>(
         let width = ui.available_width();
         ui.vertical(|ui| {
             ui.set_width(width);
-            let words = "Row and Fill take Gap, Height and Lock, Erase the radius alone.";
+            let words = "Row and Fill use Gap, Height, and Lock. Erase uses only Radius.";
             ui.add(egui::Label::new(egui::RichText::new(words).color(note)).wrap());
         });
     });
     pop = pop.separator().heading("Placement Snapping").custom(placing);
-    let tip = "The brush's other settings, and Snap and Turn";
+    let tip = "More brush settings, Snap and Turn";
     h.left(Item::popover(Some(mg_uikit::Icon::Brush), pop).words_icon(false).primary().tip(tip))
 }
 
@@ -1669,11 +1669,8 @@ pub(crate) fn brush_section(
         });
     }
     let words = match keys.len() {
-        0 => "Choose placeables in the palette (Ctrl + click for several).",
-        _ => {
-            "Ctrl + click in the palette for more, or fewer. The brush's numbers are in the \
-             header."
-        }
+        0 => "Choose placeables in the palette. Ctrl+click to select several.",
+        _ => "Ctrl+click to add or remove placeables. Adjust the brush in the header.",
     };
     let width = ui.available_width();
     ui.vertical(|ui| {

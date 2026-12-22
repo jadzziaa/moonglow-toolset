@@ -400,7 +400,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.weak(note)
-                .on_hover_text("The higher hak takes precedence when two supply the same resource");
+                .on_hover_text("Use the higher hak when two haks supply the same resource");
         });
     });
     let row_height = ui.spacing().interact_size.y;

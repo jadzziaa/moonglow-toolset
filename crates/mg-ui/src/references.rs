@@ -1047,7 +1047,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             ui.heading(format!("{k}"));
             if ui
                 .button("Rename…")
-                .on_hover_text("Rename it and everything that names it")
+                .on_hover_text("Rename the resource and update its references")
                 .clicked()
             {
                 rename_key = Some(*k);
@@ -1224,7 +1224,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
     };
     let why_not = match asked.as_slice() {
         [key] => app.undeletable(*key),
-        _ if keys.is_empty() => Some(format!("None of them can be deleted: {}.", kept.join("; "))),
+        _ if keys.is_empty() => Some(format!("Cannot delete the selection ({})", kept.join("; "))),
         _ => None,
     };
     let mut unsaved: Vec<ResKey> = keys.iter().flat_map(|k| app.unsaved_with(*k)).collect();

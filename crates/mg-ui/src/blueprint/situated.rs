@@ -938,12 +938,12 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
                         egui::RadioButton::new(state.connection == c, c.label()),
                     )
                     .on_hover_text(match c {
-                        Connection::BothWays => "Each leads to the other",
+                        Connection::BothWays => "Link both ways",
                         Connection::CurrentToTarget => {
-                            "This object leads there, the target is unchanged"
+                            "Link this object to the target only"
                         }
                         Connection::TargetToCurrent => {
-                            "The target leads here, this object is unchanged"
+                            "Link the target to this object only"
                         }
                     });
                 if let Some(why) = why {

@@ -2024,7 +2024,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
 }
 
 /// A row's number's tip in the grid's gutter.
-pub const GUTTER_TIP: &str = "Click to bookmark the row, or take its bookmark off";
+pub const GUTTER_TIP: &str = "Add or remove a bookmark on this row";
 
 /// Where the grid of table `id` notes its current row's band as drawn
 /// (its row and rect), for the tests.
@@ -2169,7 +2169,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
     let go = |ui: &mut Ui| {
         let mut text = go_to.borrow_mut();
         let field = mg_uikit::text_field(&mut *text).desired_width(GO_TO).hint_text("Go to row");
-        let r = ui.add(field).on_hover_text("Go to a row by its number: Enter");
+        let r = ui.add(field).on_hover_text("Type a row number and press Enter");
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Go to"));
         // (Its Enter taken: the grid, given the keys, began typing in the
         // row's cell with it, as it did before M4's U16.)

@@ -4819,7 +4819,7 @@ fn a_placeable_s_appearance_is_chosen_from_pictures() {
     h.run_steps(3);
     assert_eq!(field(&mut h, &key).integer("Appearance"), Some(next.row as i64));
     assert!(h.state().dock.find_tab(&Tab::PlaceableGallery).is_some(), "the gallery stays, a tab");
-    assert!(h.query_by_label_contains("A click gives my_chest.utp the appearance").is_some());
+    assert!(h.query_by_label_contains("Click to apply this appearance to my_chest.utp").is_some());
 }
 
 /// The Appearance Gallery opens scrolled to the object's own appearance,

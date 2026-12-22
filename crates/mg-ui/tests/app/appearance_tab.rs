@@ -515,7 +515,7 @@ fn over(h: &mut Harness<'_, Moonglow>, name: &str) {
 
 /// The hint strip's words for each mode.
 const STRIPS: [&str; 5] = [
-    ".utc the appearance",
+    "Click to apply this appearance to u26_mode_target.utc",
     "Click to place a new object or right-click for Give to the Selection (1 placeable)",
     "Click to apply this appearance to the area selection (1 creature)",
     "Click to place a new object or double-click to create a blueprint.",

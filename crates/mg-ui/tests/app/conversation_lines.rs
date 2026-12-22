@@ -525,7 +525,7 @@ fn f5_toggles_the_line_s_bookmark() {
     let bar = h.get_by_label(crate::conversation_panels::node_bar(Mode::Tabs));
     let rect = bar.get_by_label("Bookmark").rect();
     let tip = tip_at(&mut h, rect).unwrap_or_default();
-    assert_eq!(tip, "Bookmark the line chosen, or take its bookmark off (F5)");
+    assert_eq!(tip, "Add or remove a bookmark on this line (F5)");
     // Typing in Data: F5 is not the field's, and bookmarks nothing.
     let text = h
         .get_all_by_role(egui::accesskit::Role::MultilineTextInput)

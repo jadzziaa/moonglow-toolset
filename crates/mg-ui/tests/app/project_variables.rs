@@ -309,7 +309,7 @@ fn a_number_is_set_within_its_range() {
 fn a_tag_is_picked_from_the_module_s_objects_of_its_kind() {
     let (mut h, key) = one("tag", Vec::new());
     settle(&mut h);
-    h.get_by_label("The tags of the module's waypoints").click();
+    h.get_by_label("Choose a waypoint tag from this module").click();
     settle(&mut h);
     assert!(h.query_by_label("WP_GATE").is_some() && h.query_by_label("WP_HOME").is_some());
     assert!(h.query_by_label("CHEST").is_none(), "a placeable's tag is not a waypoint's");

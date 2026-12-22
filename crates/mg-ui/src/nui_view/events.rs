@@ -441,7 +441,7 @@ fn insert_menu(ui: &mut Ui, handler: &mg_nui::Handler, s: &Settings) -> Option<S
             ui,
             "Set bind",
             s.bindings.is_empty(),
-            "No binds yet: create one in Bindings",
+            "Create a bind in Bindings first",
             &mut |ui| {
                 for (bind, b) in &s.bindings {
                     if ui.button(bind).clicked() {

@@ -1339,7 +1339,7 @@ fn a_talk_table_without_a_module_has_its_panels_docked() {
     choose(&mut h, Which::Module, 3);
     assert_eq!(h.state().right_dock_shows(), Some(Panel::String));
     assert!(shows(&h, "Text", "The watch asks for line 3."), "its line in String");
-    h.get_by_label_contains("Open a module: what names the line is found in it");
+    h.get_by_label_contains("Open a module to find uses of this line");
     assert!(h.state().left_dock_rect().is_none(), "the Left Dock not drawn: no panel for it");
     // The game's table, and a module opened and closed beside it.
     h.state_mut().actions.push(mg_ui::Action::ShowGameTalk);

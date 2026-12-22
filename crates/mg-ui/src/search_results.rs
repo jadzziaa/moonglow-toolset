@@ -654,7 +654,7 @@ fn instances(app: &mut Moonglow, ui: &mut Ui) {
                 .on_hover_text("Search the module's areas for these objects")
                 .clicked();
             asked.clear |=
-                ui.button("Clear").on_hover_text("Clear the search and what it found").clicked();
+                ui.button("Clear").on_hover_text("Clear the search and its results").clicked();
             if f.searched {
                 let t = mg_uikit::tokens(ui.ctx());
                 // (Whole on the form's line, never wrapped under it.)

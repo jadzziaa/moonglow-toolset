@@ -31,7 +31,7 @@ use crate::{Action, Moonglow, Tab};
 
 /// What the panel says with nothing selected.
 pub const NOTHING_SELECTED: &str =
-    "Click an object to see its properties here, or drag a box over several of one type.";
+    "Select an object or drag a box around several of the same type.";
 /// Open in Tab's name and tip.
 pub const OPEN_IN_TAB: &str = "Open in Tab";
 const OPEN_IN_TAB_TIP: &str = "Open Properties separately with OK and Cancel";

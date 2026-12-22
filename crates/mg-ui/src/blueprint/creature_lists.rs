@@ -172,7 +172,7 @@ pub(super) fn described(
         }
         match text.filter(|t| !t.trim().is_empty()) {
             Some(text) => ui.label(text),
-            None => ui.weak("The game has no description of it."),
+            None => ui.weak("No description in the game"),
         };
     })
 }
@@ -421,7 +421,7 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
 
 /// The tip of Give to All, beside an entry some of the objects edited
 /// together have.
-pub(super) const GIVE_TIP: &str = "Add it to those of them that lack it";
+pub(super) const GIVE_TIP: &str = "Add only where missing";
 
 /// A spells.2da row's name: its talk-table string, else its label.
 const SPELL_NAMES: ChoiceColumns<'static> =
@@ -612,7 +612,7 @@ fn spell_list_header(ui: &mut Ui, prepares: bool, raised: usize) {
             egui::vec2(SPELL_CAST_COL_W, h),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.strong("Casting").on_hover_text("The spell level, raised by the metamagic");
+                ui.strong("Casting").on_hover_text("Spell level after metamagic");
             },
         );
     }
@@ -968,7 +968,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                 rows.sort_by_key(|(name, _)| name.to_lowercase());
                 for (name, g) in rows {
                     super::row(ui, |ui| {
-                        let tip = if prepares { "Prepare none of it" } else { "Forget it" };
+                        let tip = if prepares { "Remove all prepared copies" } else { "Forget it" };
                         let named = format!("Remove {name}");
                         if crate::widgets::icon_button(ui, mg_uikit::Icon::Close, &named, tip)
                             .clicked()
@@ -1315,7 +1315,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
             let (first_count, having) =
                 counts_map.get(&(cast.min(9), k)).copied().unwrap_or((0, 0));
             if prepares {
-                let tip = "Prepare one more, on each";
+                let tip = "Prepare one more copy for each creature";
                 let r = prepare_button(ui, name, first_count, having > 0, cast, tip);
                 if r.clicked() || (space == Some(pos) && cast <= 9) {
                     let mut out = lists::Outcome::default();
@@ -1402,9 +1402,9 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     let is = move |e: &Struct| spell_key(e) == k;
                     super::row(ui, |ui| {
                         let tip = if prepares {
-                            "Prepare none of it, on each"
+                            "Remove all prepared copies from each creature"
                         } else {
-                            "Forget it, on each"
+                            "Have each creature forget this spell"
                         };
                         let named = format!("Remove {name}");
                         if crate::widgets::icon_button(ui, mg_uikit::Icon::Close, &named, tip)
@@ -1671,7 +1671,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                 for (pos, &idx) in range.clone().zip(&shown[range]) {
                     let c = &names[idx];
                     let r = crate::list_keys::grid_row(ui, false, &c.text);
-                    let r = r.on_hover_text("Add a use of it");
+                    let r = r.on_hover_text("Add one use");
                     keys.row(ui, pos, &r);
                     let game = described_by.as_deref();
                     if described(r, game, "spells", "SpellDesc", c.row).clicked() {
@@ -2018,7 +2018,8 @@ fn item_options(
         ui.set_width(ui.available_width());
         crate::widgets::section_heading(ui, "Options");
         let what = match picked {
-            [] => "Selected item: none. Click an item. Ctrl+click adds one, Shift+click a range."
+            [] => "No item selected. Click an item, Ctrl+click to add one, or Shift+click for a \
+                   range."
                 .to_string(),
             [(_, _, e)] => format!("Selected item: {}", f.entry_name(e, names)),
             many => format!("Selected items: {}", many.len()),

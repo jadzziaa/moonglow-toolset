@@ -2844,6 +2844,144 @@ fn past_deleted_resource(was: &[ResKey], now: &[ResKey], gone: ResKey) -> Option
     next.or_else(|| was[..at].iter().rev().find(|k| still.contains(k))).copied()
 }
 
+/// Commands shared by the resource and group menus. Apply requests
+/// that need the whole window once the tree has finished drawing.
+struct TreeMenus<'a> {
+    ws: &'a Workspace,
+    viewer_found: bool,
+    commands: &'a [crate::plugins::PluginCommand],
+    open: Option<ResKey>,
+    make: Option<crate::commands::Id>,
+    areas: Option<ResRef>,
+    plugin: Option<(usize, Vec<ResKey>)>,
+}
+
+impl TreeMenus<'_> {
+    fn resource(
+        &mut self,
+        ui: &mut Ui,
+        key: ResKey,
+        unlisted: bool,
+        new: Option<crate::commands::Id>,
+        scratch: Option<&std::path::Path>,
+        actions: &mut Vec<Action>,
+    ) {
+        use crate::menu::{self, MenuGroup, labels, rulings};
+        let area = key.restype == ResType::ARE;
+        let renamable = mg_module::rename::renamable(key.restype);
+        menu::menu_groups(ui, |ui, group| {
+            if group == rulings::NEW_ON_A_ROW
+                && let Some(id) = new
+                && ui.button(new_label(&id.name())).clicked()
+            {
+                self.make = Some(id);
+            }
+            match group {
+                MenuGroup::Open => {
+                    if ui.button(labels::EDIT).clicked() {
+                        if area {
+                            actions.push(Action::OpenTab(Tab::Area(key.resref)));
+                        } else {
+                            self.open = Some(key);
+                        }
+                    }
+                    if area
+                        && ui
+                            .button("Edit Areas Together…")
+                            .on_hover_text("Choose more areas to edit together")
+                            .clicked()
+                    {
+                        self.areas = Some(key.resref);
+                    }
+                    let previewable = crate::model_view::previewable(key.restype);
+                    if menu::row_if(ui, previewable, labels::PREVIEW)
+                        .is_some_and(|r| r.on_hover_text(menu::PREVIEW_TIP).clicked())
+                    {
+                        actions.push(Action::OpenTab(Tab::Model(key)));
+                    }
+                    if crate::open_in_viewer::is_blueprint(key.restype)
+                        && crate::open_in_viewer::menu_row(
+                            ui,
+                            self.viewer_found,
+                            crate::open_in_viewer::reads(key.restype),
+                        )
+                    {
+                        actions
+                            .push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
+                    }
+                    if renamable && menu::find_references(ui).clicked() {
+                        actions.push(Action::FindReferences(key));
+                    }
+                    if area {
+                        mg_uikit::menu_button(ui, "Fields", |ui| {
+                            for ty in [ResType::ARE, ResType::GIT] {
+                                let file = ResKey::new(key.resref, ty);
+                                if ui.button(format!("Fields of {file}")).clicked() {
+                                    actions.push(Action::OpenTab(Tab::Gff(file)));
+                                }
+                            }
+                        });
+                    }
+                }
+                MenuGroup::Edit => {
+                    if unlisted
+                        && ui
+                            .button("Add to the Module's Area List")
+                            .on_hover_text("The game loads only listed areas")
+                            .clicked()
+                        && let Some(add) = list_area(self.ws, key.resref)
+                    {
+                        actions.push(Action::Apply(add));
+                    }
+                    if renamable || key.restype == ResType::JUI {
+                        let mut row = ui.button(labels::RENAME);
+                        if key.restype == ResType::JUI {
+                            row = row.on_hover_text("Also rename its settings and scripts and update scripts that open it");
+                        }
+                        if row.clicked() {
+                            actions.push(Action::RenameDialog(key));
+                        }
+                    }
+                }
+                MenuGroup::Kind if area => {
+                    crate::claims::menu_items(
+                        Some(&self.ws.module.project_file),
+                        actions,
+                        ui,
+                        key.resref,
+                    );
+                    placeables_menu(ui, &[key.resref], "in this area", actions);
+                }
+                MenuGroup::Clipboard => {
+                    if ui
+                        .button(labels::EDIT_COPY)
+                        .on_hover_text("Copy into the module under a new ResRef")
+                        .clicked()
+                    {
+                        actions.push(Action::CopyDialog(key));
+                    }
+                }
+                MenuGroup::Export => export_menu(ui, &[key], scratch, actions),
+                MenuGroup::Plugins => {
+                    if let Some(t) =
+                        crate::plugins::selected_at(key, &mg_edit::GffPath::root()).target()
+                        && let Some(i) = crate::plugins::menu_commands(ui, self.commands, &[t])
+                    {
+                        self.plugin = Some((i, vec![key]));
+                    }
+                }
+                MenuGroup::Delete if ui.button(labels::DELETE_ASKS).clicked() => {
+                    actions.push(Action::DeleteDialog(key));
+                }
+                MenuGroup::Properties if area && ui.button(labels::PROPERTIES).clicked() => {
+                    actions.push(Action::OpenTab(Tab::AreaProperties(key.resref)));
+                }
+                _ => {}
+            }
+        });
+    }
+}
+
 fn tree_rows(
     app: &mut Moonglow,
     ui: &mut Ui,
@@ -2868,14 +3006,7 @@ fn tree_rows(
     // The resource row under the pointer, and the placed object's.
     let mut pointed = None;
     let mut pointed_object = None;
-    // The plugins' commands for right-click menus, and one chosen on a
-    // resource's row.
     let menu_commands = app.plugin_menu_commands_cached();
-    let mut plugin_on: Option<(usize, ResKey)> = None;
-    // One chosen on a row among several chosen: on them all.
-    let mut plugin_several: Option<usize> = None;
-    // (A group's: the command, and the group's resources.)
-    let mut plugin_group: Option<(usize, Vec<ResKey>)> = None;
     // The area the module starts in (its Start Location row), and what
     // that row asked.
     let start_area = crate::area_view::start_area(app);
@@ -2912,8 +3043,15 @@ fn tree_rows(
     // once every row is laid out.
     let mut picked: Option<(TreeAt, bool, bool)> = None;
     let mut together = false;
-    let mut open = None;
-    let mut make = None;
+    let mut menus = TreeMenus {
+        ws,
+        viewer_found,
+        commands: &menu_commands,
+        open: None,
+        make: None,
+        areas: None,
+        plugin: None,
+    };
     let mut listed = 0;
     let mut unlisted_mark_w: Option<f32> = None;
     // What the groups list: kept incrementally across edits and rebuilt
@@ -3051,16 +3189,10 @@ fn tree_rows(
             if left_out(all) || (alone && *name != "Areas") {
                 continue;
             }
-            let listed_keys: std::borrow::Cow<'_, [ResKey]> = if filter.is_empty() {
-                std::borrow::Cow::Borrowed(all)
-            } else {
-                std::borrow::Cow::Borrowed(found_rows[group].as_slice())
-            };
-            let keys: &[ResKey] = &listed_keys;
+            let keys = if filter.is_empty() { all } else { &found_rows[group] };
             // What makes a new resource of the group (its wizard, or the New
             // window): on the group's and its resources' right-click menus.
             let new = new_command(types);
-            let new_label = new.map(|id| new_label(&id.name()));
             let at_group = cursor == Some(TreeAt::Group(name));
             // (The group's row: its kind's icon, its name and its count.)
             let header = mg_uikit::TreeGroup::new(name, *name)
@@ -3239,9 +3371,8 @@ fn tree_rows(
                                         use mg_uikit::TokensExt as _;
                                         button = button.fill(ui.tokens().accent_fill);
                                     }
-                                    let toggle = on
-                                        .add(button)
-                                        .on_hover_text("What is placed in the area, by kind");
+                                    let toggle =
+                                        on.add(button).on_hover_text("Placed objects by type");
                                     if toggle.clicked() {
                                         out = !out;
                                         set_out(ui, out);
@@ -3465,7 +3596,7 @@ fn tree_rows(
                                     r.dnd_set_drag_payload(crate::palette_view::Dragged(k));
                                 }
                                 if r.double_clicked() {
-                                    open = Some(k);
+                                    menus.open = Some(k);
                                 }
                                 // Delete on the row under the pointer asks, as its
                                 // menu's Delete… does (not while text is typed): of
@@ -3489,195 +3620,29 @@ fn tree_rows(
                                     at,
                                 );
                                 mg_uikit::context_menu_keyed(&r, keyed, |ui| {
-                                    use crate::menu::{self, MenuGroup, labels, rulings};
+                                    let scratch = app.settings.scratch_dir.as_deref();
                                     if chosen {
-                                        let keys: Vec<ResKey> =
+                                        let selected: Vec<_> =
                                             app.tree_selected.iter().copied().collect();
-                                        let scratch = app.settings.scratch_dir.as_deref();
-                                        let asked = several_menu(
+                                        if let Some(i) = several_menu(
                                             ui,
-                                            &keys,
+                                            &selected,
                                             &menu_commands,
                                             scratch,
                                             &mut app.actions,
+                                        ) {
+                                            menus.plugin = Some((i, selected));
+                                        }
+                                    } else {
+                                        menus.resource(
+                                            ui,
+                                            k,
+                                            is_unlisted,
+                                            new,
+                                            scratch,
+                                            &mut app.actions,
                                         );
-                                        plugin_several = asked.or(plugin_several);
-                                        return;
                                     }
-                                    let is_area = k.restype == ResType::ARE;
-                                    menu::menu_groups(ui, |ui, group| {
-                                        // New X… of the row's group.
-                                        if group == rulings::NEW_ON_A_ROW
-                                            && let (Some(id), Some(label)) = (new, &new_label)
-                                            && ui.button(label).clicked()
-                                        {
-                                            make = Some(id);
-                                        }
-                                        match group {
-                                            MenuGroup::Open => {
-                                                // (An area's opens its view.)
-                                                if ui.button(labels::EDIT).clicked() {
-                                                    match is_area {
-                                                        true => app.actions.push(Action::OpenTab(
-                                                            Tab::Area(k.resref),
-                                                        )),
-                                                        false => open = Some(k),
-                                                    }
-                                                }
-                                                if is_area
-                                        && ui
-                                            .button("Edit Areas Together…")
-                                            .on_hover_text(
-                                                "Choose more areas to edit together",
-                                            )
-                                            .clicked()
-                                    {
-                                        app.area_chooser =
-                                            Some(crate::area_props::AreaChooser::of([k.resref]));
-                                        // (Shown with its keys, open or not: M4's U29.)
-                                        app.tools.bring = Some(crate::shell::Panel::AreasTogether);
-                                    }
-                                                let previewable =
-                                                    crate::model_view::previewable(k.restype);
-                                                let preview =
-                                                    menu::row_if(ui, previewable, labels::PREVIEW);
-                                                let tip = menu::PREVIEW_TIP;
-                                                if preview
-                                                    .is_some_and(|r| r.on_hover_text(tip).clicked())
-                                                {
-                                                    app.actions
-                                                        .push(Action::OpenTab(Tab::Model(k)));
-                                                }
-                                                if crate::open_in_viewer::is_blueprint(k.restype)
-                                                    && crate::open_in_viewer::menu_row(
-                                                        ui,
-                                                        viewer_found,
-                                                        crate::open_in_viewer::reads(k.restype),
-                                                    )
-                                                {
-                                                    let source =
-                                                        crate::model_view::Source::Resource(k);
-                                                    app.actions.push(Action::OpenInViewer(source));
-                                                }
-                                                if mg_module::rename::renamable(k.restype)
-                                                    && menu::find_references(ui).clicked()
-                                                {
-                                                    app.actions.push(Action::FindReferences(k));
-                                                }
-                                                // An area's two files' fields, as the
-                                                // game reads them.
-                                                if is_area {
-                                                    mg_uikit::menu_button(ui, "Fields", |ui| {
-                                                        for t in [ResType::ARE, ResType::GIT] {
-                                                            let g = ResKey::new(k.resref, t);
-                                                            if ui
-                                                                .button(format!("Fields of {g}"))
-                                                                .clicked()
-                                                            {
-                                                                app.actions.push(Action::OpenTab(
-                                                                    Tab::Gff(g),
-                                                                ));
-                                                            }
-                                                        }
-                                                    });
-                                                }
-                                            }
-                                            MenuGroup::Edit => {
-                                                if is_area
-                                        && unlisted.contains(&k.resref)
-                                        && ui
-                                            .button("Add to the Module's Area List")
-                                            .on_hover_text(
-                                                "The game loads only the areas the module's list \
-                                                 names",
-                                            )
-                                            .clicked()
-                                        && let Some(add) =
-                                            app.ws.as_ref().and_then(|w| list_area(w, k.resref))
-                                    {
-                                        app.actions.push(Action::Apply(add));
-                                    }
-                                                if mg_module::rename::renamable(k.restype) {
-                                        if ui.button(labels::RENAME).clicked() {
-                                            app.actions.push(Action::RenameDialog(k));
-                                        }
-                                    } else if k.restype == ResType::JUI
-                                        && ui
-                                            .button(labels::RENAME)
-                                            .on_hover_text(
-                                                "With its settings and its scripts, and the \
-                                                 scripts that open it",
-                                            )
-                                            .clicked()
-                                    {
-                                        app.actions.push(Action::RenameDialog(k));
-                                    }
-                                            }
-                                            MenuGroup::Kind if is_area => {
-                                                let p = crate::claims::of(&app.ws);
-                                                crate::claims::menu_items(
-                                                    p,
-                                                    &mut app.actions,
-                                                    ui,
-                                                    k.resref,
-                                                );
-                                                let areas = [k.resref];
-                                                placeables_menu(
-                                                    ui,
-                                                    &areas,
-                                                    "of the area",
-                                                    &mut app.actions,
-                                                );
-                                            }
-                                            MenuGroup::Clipboard => {
-                                                let tip =
-                                                    "Copy into the module under a ResRef you choose";
-                                                if ui
-                                                    .button(labels::EDIT_COPY)
-                                                    .on_hover_text(tip)
-                                                    .clicked()
-                                                {
-                                                    app.actions.push(Action::CopyDialog(k));
-                                                }
-                                            }
-                                            MenuGroup::Export => {
-                                                let scratch = app.settings.scratch_dir.as_deref();
-                                                export_menu(ui, &[k], scratch, &mut app.actions);
-                                            }
-                                            MenuGroup::Plugins => {
-                                                // (For an area, a blueprint.)
-                                                let target = crate::plugins::selected_at(
-                                                    k,
-                                                    &mg_edit::GffPath::root(),
-                                                )
-                                                .target();
-                                                if let Some(t) = target
-                                                    && let Some(i) = crate::plugins::menu_commands(
-                                                        ui,
-                                                        &menu_commands,
-                                                        &[t],
-                                                    )
-                                                {
-                                                    plugin_on = Some((i, k));
-                                                }
-                                            }
-                                            MenuGroup::Delete => {
-                                                if ui.button(labels::DELETE_ASKS).clicked() {
-                                                    app.actions.push(Action::DeleteDialog(k));
-                                                }
-                                            }
-                                            // An area's Properties last, as in Aurora.
-                                            MenuGroup::Properties
-                                                if is_area
-                                                    && ui.button(labels::PROPERTIES).clicked() =>
-                                            {
-                                                app.actions.push(Action::OpenTab(
-                                                    Tab::AreaProperties(k.resref),
-                                                ));
-                                            }
-                                            _ => {}
-                                        }
-                                    });
                                 });
                             }
                         },
@@ -3716,15 +3681,15 @@ fn tree_rows(
             // (The plugins' commands for every one of the group, where they are
             // all of one kind.)
             let group_kind: Option<mg_plugin::Target> =
-                if menu_commands.is_empty() || listed_keys.is_empty() {
+                if menu_commands.is_empty() || keys.is_empty() {
                     None
                 } else if types.len() == 1 {
-                    crate::plugins::selected_at(listed_keys[0], &mg_edit::GffPath::root()).target()
+                    crate::plugins::selected_at(keys[0], &mg_edit::GffPath::root()).target()
                 } else {
                     let root = mg_edit::GffPath::root();
-                    let mut first = crate::plugins::selected_at(listed_keys[0], &root).target();
+                    let mut first = crate::plugins::selected_at(keys[0], &root).target();
                     if let Some(target) = first {
-                        for k in &listed_keys[1..] {
+                        for k in &keys[1..] {
                             if crate::plugins::selected_at(*k, &root).target() != Some(target) {
                                 first = None;
                                 break;
@@ -3750,10 +3715,10 @@ fn tree_rows(
                 mg_uikit::context_menu_keyed(&header.header_response, keyed, |ui| {
                     menu::menu_groups(ui, |ui, group| {
                         if group == rulings::NEW_IN_A_CONTAINER
-                            && let (Some(id), Some(label)) = (new, &new_label)
-                            && ui.button(label).clicked()
+                            && let Some(id) = new
+                            && ui.button(new_label(&id.name())).clicked()
                         {
-                            make = Some(id);
+                            menus.make = Some(id);
                         }
                         match group {
                             MenuGroup::Kind if areas => {
@@ -3768,7 +3733,7 @@ fn tree_rows(
                                 }
                                 if ui
                                     .button("Make Placeables Dynamic in Every Area")
-                                    .on_hover_text("Clears Static on every placeable of the module")
+                                    .on_hover_text("Clear Static on all placeables in this module")
                                     .clicked()
                                 {
                                     let areas =
@@ -3781,7 +3746,7 @@ fn tree_rows(
                                 if let Some(i) =
                                     crate::plugins::menu_commands(ui, &menu_commands, group_kinds)
                                 {
-                                    plugin_group = Some((i, listed_keys.to_vec()));
+                                    menus.plugin = Some((i, keys.to_vec()));
                                 }
                             }
                             _ => {}
@@ -3789,7 +3754,7 @@ fn tree_rows(
                     });
                 });
             }
-            shown.push((*name, !header.fully_closed(), listed_keys.clone()));
+            shown.push((*name, !header.fully_closed(), keys.into()));
             // (All of the areas' rows, for the well's height while filtered.)
             if *name == "Areas"
                 && filter.is_empty()
@@ -3812,6 +3777,11 @@ fn tree_rows(
         });
     } else {
         groups_of(ui, 0, GROUPS.len());
+    }
+    let TreeMenus { mut open, make, plugin, areas, .. } = menus;
+    if let Some(area) = areas {
+        app.area_chooser = Some(crate::area_props::AreaChooser::of([area]));
+        app.tools.bring = Some(crate::shell::Panel::AreasTogether);
     }
     // (Brought into view, or not among the rows shown: done.)
     if !opening {
@@ -4019,21 +3989,9 @@ fn tree_rows(
         }
         ui.ctx().request_repaint();
     }
-    // A plugin's command chosen on a row among several chosen: on each.
-    let root = mg_edit::GffPath::root();
-    if let Some(i) = plugin_several {
-        let on =
-            (app.tree_selected.iter()).map(|k| crate::plugins::selected_at(*k, &root)).collect();
-        app.actions.push(crate::plugins::run_on(&menu_commands[i], on));
-    }
-    // A plugin's command on a resource's row: on the area, blueprint or
-    // resource.
-    if let Some((i, k)) = plugin_on {
-        let on = crate::plugins::selected_at(k, &root);
-        app.actions.push(crate::plugins::run_on(&menu_commands[i], vec![on]));
-    }
-    // A plugin's command on a group's row: on every one of the group.
-    if let Some((i, keys)) = plugin_group {
+    // A resource, the current selection, or all visible resources in a group.
+    if let Some((i, keys)) = plugin {
+        let root = mg_edit::GffPath::root();
         let on = keys.iter().map(|k| crate::plugins::selected_at(*k, &root)).collect();
         app.actions.push(crate::plugins::run_on(&menu_commands[i], on));
     }
@@ -4426,13 +4384,13 @@ fn story_items(ui: &mut Ui, keys: &[ResKey], actions: &mut Vec<Action>) {
 /// marked as the game's map marks them.
 fn minimap_items(ui: &mut Ui, areas: &[ResRef], actions: &mut Vec<Action>) {
     let (what, tip) = match areas {
-        [_] => ("Minimap", "The area's map as the game shows it, as a PNG"),
+        [_] => ("Minimap", "Export the in-game area map as a PNG"),
         _ => ("Minimaps", "Export each area's map as NAME.png in a folder"),
     };
-    let notes = " with its map notes' pins";
+    let notes = " with map note pins";
     for (label, tip, notes) in [
         (format!("Export {what}…"), tip.to_string(), false),
-        (format!("Export {what} with Map Notes…"), format!("{tip},{notes}"), true),
+        (format!("Export {what} with Map Notes…"), format!("{tip}{notes}"), true),
     ] {
         if ui.button(label).on_hover_text(tip).clicked() {
             actions.push(Action::ExportMinimaps { areas: areas.to_vec(), notes });
@@ -4529,7 +4487,7 @@ fn several_menu(
             mg_uikit::menu_note(ui, format!("{n} resources chosen"));
         }
         MenuGroup::Open if are || blueprints => {
-            let together = "One editor: what you change is set on each";
+            let together = menu::EDIT_TOGETHER_TIP;
             if ui.button(format!("Edit {n} Together")).on_hover_text(together).clicked() {
                 actions.push(Action::OpenTab(match are {
                     true => Tab::AreasProperties(areas.clone()),
@@ -4538,13 +4496,13 @@ fn several_menu(
                 ui.close();
             }
         }
-        MenuGroup::Kind if are => placeables_menu(ui, &areas, "of the areas", actions),
+        MenuGroup::Kind if are => placeables_menu(ui, &areas, "in these areas", actions),
         MenuGroup::Export => export_menu(ui, keys, scratch, actions),
         MenuGroup::Plugins => {
             chosen = target.and_then(|t| crate::plugins::menu_commands(ui, commands, &[t]));
         }
         MenuGroup::Delete => {
-            let delete = "Delete them from the module in one step, asked first";
+            let delete = "Confirm before deleting the selection in one step";
             if ui.button(labels::DELETE_ASKS).on_hover_text(delete).clicked() {
                 actions.push(Action::DeleteChosenDialog(keys.to_vec()));
                 ui.close();
@@ -4567,7 +4525,7 @@ fn placeables_menu(ui: &mut Ui, areas: &[ResRef], whose: &str, actions: &mut Vec
         }
         if ui
             .button("Make Placeables Dynamic")
-            .on_hover_text(format!("Clears Static on every placeable {whose}"))
+            .on_hover_text(format!("Clear Static on all placeables {whose}"))
             .clicked()
         {
             actions.push(Action::DynamicPlaceables(areas.to_vec()));

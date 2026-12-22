@@ -99,7 +99,7 @@ struct SkyPick {
 pub(crate) fn gallery(f: &mut Form<'_>, ui: &mut Ui, choices: &[Choice]) {
     let pick_id = f.id("sky-pick");
     let current = usize::try_from(f.int("SkyBox")).ok();
-    if ui.button("Gallery…").on_hover_text("Every sky box as a picture").clicked() {
+    if ui.button("Gallery…").on_hover_text("Preview all sky boxes").clicked() {
         let state = SkyPick { open: true, chosen: current, placed: false };
         ui.data_mut(|d| d.insert_temp(pick_id, state));
     }

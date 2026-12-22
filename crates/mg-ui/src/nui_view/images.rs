@@ -516,7 +516,7 @@ pub(super) fn page(
         });
         if ui
             .button("Add Images from Disk…")
-            .on_hover_text("Into the module, named as their files")
+            .on_hover_text("Import pictures under their file names")
             .clicked()
         {
             for path in app.dialogs.open_files(FileKind::Images, None) {

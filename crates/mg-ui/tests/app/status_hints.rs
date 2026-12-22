@@ -542,7 +542,7 @@ fn the_other_area_states_show_their_hints() {
     h.hover_at(on_waypoint);
     h.step();
     until(&mut h, "the object's note", |h| {
-        said(h).iter().any(|s| s.contains("goes to the object"))
+        said(h).iter().any(|s| s.contains("the object without painting"))
     });
     h.state_mut().palette.tile_brush = None;
     // Select Tiles: its notice first; copied and pasted, pasting tiles.

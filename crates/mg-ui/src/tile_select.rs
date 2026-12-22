@@ -1214,7 +1214,7 @@ pub(crate) fn detail(app: &Moonglow, editor: Option<&crate::Tab>) -> String {
 }
 
 /// What the panel says with no tile selected.
-pub const NO_TILES: &str = "Click a tile to see its properties here, or drag a box over several.";
+pub const NO_TILES: &str = "Click a tile to see its properties or drag a box around several.";
 
 /// Tile Properties of the tiles selected in `area`, as the panel is to
 /// show them: those it has (with what was changed in it), or read again
@@ -1355,7 +1355,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                         dragging = height_row(ui, &mut props);
                         replacement_row(app, ui, &mut props);
                         ui.label("");
-                        let tip = "The lighting scheme's first colors, and the loops";
+                        let tip = "Restore the lighting scheme's default colors and loops";
                         let r = ui.button("Defaults");
                         first.get_or_insert(r.id);
                         if r.on_hover_text(tip).clicked() {

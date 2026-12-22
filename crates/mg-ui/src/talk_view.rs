@@ -726,7 +726,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     }
     let outside = app.talk_view.outside && app.talk.is_some();
     if app.ws.is_none() && !outside {
-        ui.label("Open a module to edit its talk table, or a talk table file on its own.");
+        ui.label("Open a module or a .tlk file to edit its talk table.");
         ui.horizontal_wrapped(|ui| files(&mut app.actions, ui));
         return;
     }
@@ -980,9 +980,9 @@ fn header(app: &mut Moonglow, ui: &mut Ui, which: Which, s: &HeaderState) -> Ask
     if let Some(back) = s.back {
         h = h.right(Item::button(Icon::TalkTable, MODULE_S_TABLE).in_more().enabled(back).tip(
             if s.back_to_file {
-                "Back to the file's table, which has unsaved changes"
+                "Return to the file's table with its unsaved changes"
             } else {
-                "Back to the talk table the module names"
+                "Return to the module's talk table"
             },
         ));
     }

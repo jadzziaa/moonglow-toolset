@@ -51,7 +51,7 @@ pub(crate) fn code_button(ui: &mut egui::Ui, typed: &mut String, naming: &Naming
 /// A wizard's ResRef field's tip: where the ResRef left empty comes from.
 pub(crate) fn made_from_the_name(naming: &Naming) -> String {
     if naming.is_plain() {
-        "Left empty: made from the name".to_string()
+        "Leave blank to generate it from the name".to_string()
     } else {
         format!(
             "Left empty: made from the name, after your builder code ({}…{}; Edit › Builder \
@@ -492,7 +492,7 @@ fn magic_ui(ui: &mut Ui, w: &mut BlueprintWizard, game: &GameData) {
     ui.add_enabled_ui(w.magical, |ui| {
         egui::Grid::new("item-wizard-magic").num_columns(2).spacing([40.0, 2.0]).show(ui, |ui| {
             crate::widgets::field_label(ui, "Item Level")
-                .on_hover_text("The player level to make the item for");
+                .on_hover_text("Target player level for the item");
             crate::widgets::field_label(ui, "Item Quality")
                 .on_hover_text("How powerful the item is");
             ui.end_row();
@@ -802,7 +802,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                             .char_limit(mg_module::tags::MAX_TAG)
                             .desired_width(180.0),
                     )
-                    .on_hover_text("Left empty: made from the name");
+                    .on_hover_text("Leave blank to generate it from the name");
                     ui.end_row();
                 });
                 let typed = w.resref.trim();

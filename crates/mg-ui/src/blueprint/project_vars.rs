@@ -397,7 +397,7 @@ impl Form<'_> {
                         .map(|(row, t)| mg_rules::Choice { row, text: t.clone() })
                         .collect();
                     let at = tags.iter().position(|t| Some(t) == value.as_ref());
-                    let tip = format!("The tags of the module's {}s", kind.name());
+                    let tip = format!("Choose a {} tag from this module", kind.name());
                     let picked = crate::widgets::row_choice(list_id, &rows, at.map(|a| a as i64))
                         .shown("")
                         .width(24.0)

@@ -469,10 +469,10 @@ impl Id {
             Id::ImportFiles => (
                 "import-files",
                 "Import Files…",
-                "Loose files (name.ext), as Export as Files writes them",
+                "Import loose files (name.ext) from Export as Files",
             ),
             Id::ImportFolder => {
-                ("import-folder", "Import Folder…", "Every file in a folder and its subfolders")
+                ("import-folder", "Import Folder…", "Import files from a folder and its subfolders")
             }
             Id::Export => ("export", "Export…", ""),
             Id::ExportChanged => (
@@ -691,7 +691,7 @@ impl Id {
                 "Preview the selected palette blueprint in the Right Dock",
             ),
             Id::FullScreen => ("full-screen", "Full Screen", ""),
-            Id::CloseTab => ("close-tab", "Close Tab", "The tab in front"),
+            Id::CloseTab => ("close-tab", "Close Tab", "Close the active tab"),
             Id::MaximizeWindow => {
                 ("maximize-window", "Maximize Window", "Maximize or restore the active tab")
             }
@@ -701,7 +701,7 @@ impl Id {
             }
             Id::NextTab => ("next-tab", "Next Tab", ""),
             Id::PreviousTab => ("previous-tab", "Previous Tab", ""),
-            Id::ReopenTab => ("reopen-tab", "Reopen Closed Tab", "The tab closed last"),
+            Id::ReopenTab => ("reopen-tab", "Reopen Closed Tab", "Reopen the last closed tab"),
             Id::NextPane => (
                 "next-pane",
                 "Next Pane",
@@ -727,7 +727,7 @@ impl Id {
             }
             Id::ViewLog => ("view-log", "Log", "Show or hide the log"),
             Id::CopyLog => ("copy-log", "Copy Log", "Copy the entire log with timestamps"),
-            Id::SaveLog => ("save-log", "Save Log…", "The whole log into a text file"),
+            Id::SaveLog => ("save-log", "Save Log…", "Save the complete log as a text file"),
             Id::ClearLog => ("clear-log", "Clear Log", "Empty the log"),
             Id::CloseReport => ("close-report", "Close Report", "Close the report tab in front"),
             Id::HidePanels => (
@@ -748,7 +748,7 @@ impl Id {
             Id::ZoomIn => ("zoom-in", "Zoom In", "Make the whole interface one size larger"),
             Id::ZoomOut => ("zoom-out", "Zoom Out", "Make the whole interface one size smaller"),
             Id::ResetZoom => {
-                ("reset-zoom", "Reset Zoom", "Bring the whole interface back to its usual size")
+                ("reset-zoom", "Reset Zoom", "Reset the interface to its default size")
             }
         };
         (id.into(), label.into(), hint)
@@ -1017,14 +1017,14 @@ impl Id {
             Id::ReopenTab => "No tab was closed",
             Id::InstallPlugin => "Moonglow has no plugin folder",
             Id::BuilderCode => "Open a module folder or nasher project first",
-            Id::ClaimsTable => "The project keeps no claims table",
+            Id::ClaimsTable => "This project has no claims table",
             Id::TakeInLeftOut => "nasher.cfg's targets leave no files out",
             Id::StopTestServer => "No local test server is running",
             Id::ExportChanged if open && !app.unsaved_module_editors().is_empty() => {
                 "Save pending editor changes before exporting them"
             }
             Id::ExportChanged if open => "No resource has changed since the module was opened",
-            Id::ViewTree | Id::ViewPalettes => "The dock holds no panel now",
+            Id::ViewTree | Id::ViewPalettes => "This dock is empty",
             Id::ViewProperties if open => "Switch to an area first",
             Id::ViewReference => "No script is open",
             Id::WrapLines => "Switch to a script or NUI source first",
@@ -2554,10 +2554,7 @@ fn plugin_entries(
             let at = app.menu_keys.at(level, app.menu_row[level] - 1);
             paint_tick(ui, &r, tick, on, at, &e.title);
         }
-        let tip = match e.hint.as_str() {
-            "" => format!("Of the plugin {}", e.plugin_name),
-            hint => format!("{hint}\nOf the plugin {}", e.plugin_name),
-        };
+        let tip = crate::plugins::menu_tip(&e.plugin_name, &e.hint);
         r = r.on_hover_text(tip);
         if r.clicked() || chosen {
             app.actions.push(Action::RunPluginEntry {

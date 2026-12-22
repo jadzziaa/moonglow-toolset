@@ -930,10 +930,10 @@ fn condition_ui(ui: &mut Ui, c: &mut Condition, game: Option<&GameData>, salt: &
                 ui.horizontal(|ui| {
                     let (from, to) = &mut c.levels;
                     ui.add(egui::DragValue::new(from).range(1..=TOP_LEVEL))
-                        .on_hover_text("The fewest levels in the class");
+                        .on_hover_text("Minimum levels in this class");
                     ui.label("to");
                     ui.add(egui::DragValue::new(to).range(1..=TOP_LEVEL))
-                        .on_hover_text("The most levels in the class");
+                        .on_hover_text("Maximum levels in this class");
                     *to = (*to).max(*from);
                 });
                 ui.end_row();
@@ -991,7 +991,7 @@ fn search_ui(ui: &mut Ui, d: &mut AdvancedSearch, game: Option<&GameData>) -> bo
                     "Exclude objects matching this filter, including matches in containers or contents",
                 ),
                 (false, true) => {
-                    ("Or", "Objects that hold this instead (each found where it is found)")
+                    ("Or", "Also include objects that match this condition")
                 }
                 (false, false) => {
                     ("And", "Also require this match on the object, its container, or its contents")
@@ -1261,7 +1261,7 @@ fn act_ui(ui: &mut Ui, d: &mut AdvancedSearch, n: usize, game: Option<&GameData>
         let button = egui::Button::new(format!("Change {n} Found"));
         go = ui
             .add_enabled(ok.is_ok() && n > 0, button)
-            .on_hover_text("In one step, undone as one")
+            .on_hover_text("Undo all changes in one step")
             .clicked();
         if let Err(why) = &ok {
             ui.weak(why);
@@ -1334,9 +1334,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     let (mut find, mut go, mut change) = (false, None, false);
     let game = app.game.clone();
     ui.weak(
-        "The module's blueprints, placed objects (and the items they hold), areas and \
-         conversations, by what they hold; and, checked below, the haks' and the game's \
-         blueprints.",
+        "Search blueprints, placed objects, their inventories, areas, and conversations. You can \
+         include blueprints from haks and the game.",
     );
     if game.is_none() {
         ui.weak("The game's data isn't loaded: choose rows by number.");
@@ -1531,7 +1530,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                             });
                             if h.layer.is_some() {
                                 tick.on_disabled_hover_text(
-                                    "Read-only: the module has no copy of it",
+                                    "Read-only because the module has no copy",
                                 );
                             }
                             if r.clicked() {

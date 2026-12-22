@@ -1702,7 +1702,7 @@ fn header(
     };
     let build_tip = match checked.errors {
         0 => "Build & Compile: check the opener include and compile the event script".to_string(),
-        n => format!("Fix the {} first: Checks shows them", count(n, "error")),
+        n => format!("Fix the {} shown in Checks first", count(n, "error")),
     };
     let mut interact = state.preview_interactive;
     // The View popover: how the canvas shows the window, each as its old
@@ -1746,10 +1746,7 @@ fn header(
             PopCheck::new(&mut resources, "Resources")
                 .tip("Show sources and missing files for pictures and fonts"),
         )
-        .check(
-            PopCheck::new(&mut clean, "Clean view")
-                .tip("The window alone, without the editor's guides"),
-        )
+        .check(PopCheck::new(&mut clean, "Clean view").tip("Show the window without editor guides"))
         .separator()
         .check(
             PopCheck::new(&mut on_screen, "Preview on screen")

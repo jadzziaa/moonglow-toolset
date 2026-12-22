@@ -1872,7 +1872,7 @@ fn var_body(
         if edit.set_name.is_none()
             && ui
                 .add_enabled(dir.is_some() && !edit.rows.is_empty(), egui::Button::new("Save Set…"))
-                .on_hover_text("Keep these variables under a name, to add elsewhere")
+                .on_hover_text("Save these variables as a named set for reuse")
                 .clicked()
         {
             edit.set_name = Some(String::new());
@@ -1912,7 +1912,7 @@ fn var_body(
         }
         save_file = ui
             .add_enabled(!edit.rows.is_empty(), egui::Button::new("Save to File…"))
-            .on_hover_text("Save these variables as a .vars.json file, to share")
+            .on_hover_text("Save these variables in a .vars.json file to share")
             .clicked();
     });
     // (Several at once, in the order chosen: a later file's

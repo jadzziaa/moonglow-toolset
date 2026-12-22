@@ -618,7 +618,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             if shown(name) {
                 let row = PopCheck::new(on, kind.label()).name(name.as_str());
                 let row = row.icon(crate::icons::object(kind));
-                pop = pop.check(row.tip(keyed(Toggle::Show(kind), "Show or hide them")));
+                pop = pop.check(row.tip(keyed(Toggle::Show(kind), "Toggle this object type")));
                 any = true;
             }
         }
@@ -996,7 +996,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // (the palette's Prefabs has them).
     if let Some(prefab) = &prefab {
         let item = Item::button(crate::icons::PREFABS, prefab.as_str())
-            .tip("Keep the selected objects as a group, to place again in any module");
+            .tip("Save the selection as a group for use in any module");
         h = h.right(item.in_more());
     }
     h = h.right(Item::button(Icon::Settings, header_menu::CUSTOMIZE).in_more());
@@ -1757,7 +1757,7 @@ fn shadows_popover<'a>(
 }
 
 const SUBDIVIDE_TIP: &str = "Divide each tile of the grid into smaller squares";
-const SUBDIVIDE_OFF_TIP: &str = "Check Grid first: Subdivide divides its tiles";
+const SUBDIVIDE_OFF_TIP: &str = "Turn on Grid to subdivide tiles";
 
 /// A Subdivide choice's words: the side of its squares.
 fn squares_text(squares: u8) -> String {

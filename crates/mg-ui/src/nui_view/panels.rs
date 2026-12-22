@@ -770,7 +770,7 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                     mg_uikit::IconButton::new(mg_uikit::Icon::CollapseAll, "Collapse All")
                         .icon_only(true),
                 )
-                .on_hover_text("Fold every control that holds others")
+                .on_hover_text("Collapse all containers")
                 .clicked();
             if let Some(work) = &state.work {
                 let more = widgets::icon_only(mg_uikit::Icon::MoreHorizontal, OUTLINER_ACTIONS);

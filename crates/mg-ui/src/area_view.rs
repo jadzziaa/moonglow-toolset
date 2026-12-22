@@ -8198,7 +8198,7 @@ fn drop_blueprint(app: &mut Moonglow, view: &mut AreaView, response: &egui::Resp
     if kind.has_outline() {
         app.palette.selected = Some(key);
         view.outline = vec![at];
-        app.log.info("Click the outline's corners; double-click to close it");
+        app.log.info("Click each corner and double-click to close the outline");
         return;
     } else if kind == ObjectKind::Door {
         let off = hooks_off(&response.ctx);

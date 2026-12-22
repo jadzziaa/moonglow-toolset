@@ -287,7 +287,7 @@ fn combat_section(f: &Form<'_>, ui: &mut Ui) {
     });
     if !c.taken_off.is_empty() {
         ui.label(format!("Taken off in the game: {}", c.taken_off.join(", ")))
-            .on_hover_text("The creature may not wear them, so the numbers leave them out.");
+            .on_hover_text("Combat statistics exclude items the creature cannot wear");
     }
     ui.weak(
         "Calculated from the creature and its items. A server's scripts, hooks and NWNX may \
@@ -319,8 +319,7 @@ fn calculated_label(f: &Form<'_>, ui: &mut Ui) {
         ui.label("");
         return;
     };
-    ui.label(c.calculated_text())
-        .on_hover_text("The rating before it is rounded and the adjustment is added.");
+    ui.label(c.calculated_text()).on_hover_text("Challenge rating before rounding and adjustment");
 }
 
 /// The Basic page's sections, in order (the Creature board's): down the
@@ -1000,7 +999,7 @@ fn classes(f: &mut Form<'_>, ui: &mut Ui) {
         }
         if ui
             .add_enabled(!f.several(), egui::Button::new("Levelup Wizard…"))
-            .on_hover_text("Level the creature up by its classes' packages")
+            .on_hover_text("Level up using the packages for this creature's classes")
             .on_disabled_hover_text("It levels one creature up at a time")
             .clicked()
         {

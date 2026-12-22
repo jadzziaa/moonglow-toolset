@@ -640,11 +640,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 let foot = crate::widgets::Foot::new()
                     .check("Always do this", on, Some(tip))
                     .main(format!("Use Line {}", ask.row), true)
-                    .tip("The field names the line the table has")
+                    .tip("The field uses a talk table reference")
                     .button("Add a Line", true)
                     .tip("A new line with the same text")
                     .leave("Keep in the File")
-                    .tip("The text is the field's own, as Aurora writes it");
+                    .tip("The field stores the text directly, as in Aurora");
                 ((), foot)
             })
             .1

@@ -408,7 +408,8 @@ pub(crate) fn panel(
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let copy =
                             mg_uikit::IconButton::new(mg_uikit::Icon::Copy, "Copy").icon_only(true);
-                        let r = ui.add(copy).on_hover_text(format!("Copy {}: its name", row.name));
+                        let r =
+                            ui.add(copy).on_hover_text(format!("Copy the name of {}", row.name));
                         if std::mem::take(&mut first) {
                             r.request_focus();
                         }

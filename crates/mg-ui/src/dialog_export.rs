@@ -188,7 +188,7 @@ pub(crate) fn ask_window(app: &mut Moonglow, ctx: &egui::Context) {
     let files: Vec<_> = ask.existing.iter().map(|name| (name.clone(), None)).collect();
     let tips = [
         "Write all the files: these take the place of the folder's",
-        "Write the other files and leave the folder's as they are",
+        "Skip existing files and write the rest",
     ];
     let there = &mut app.settings.files_there;
     let Some(answer) = crate::widgets::files_already(ctx, there, "Folder", &said, &files, tips)

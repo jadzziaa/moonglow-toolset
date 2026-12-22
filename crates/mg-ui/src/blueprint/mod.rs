@@ -411,10 +411,8 @@ pub(crate) fn ok_cancel(ui: &mut Ui, first: &(ResKey, GffPath), viewed: bool) ->
 }
 
 /// [`ok_cancel`]'s tips: OK's and Cancel's.
-pub(crate) const OK_CANCEL_TIPS: [&str; 2] = [
-    "Close the window: its changes are kept",
-    "Close the window and set back its changes, as one Undo step",
-];
+pub(crate) const OK_CANCEL_TIPS: [&str; 2] =
+    ["Keep changes and close the window", "Undo the window's changes in one step and close it"];
 
 /// [`ok_cancel`] for a window that says what its two buttons do itself
 /// (`tips`: OK's and Cancel's).
@@ -2359,7 +2357,7 @@ impl Form<'_> {
             let button = egui::Button::new(OUTLINE_COLOR_DEFAULT).small();
             reset = ui
                 .add_enabled(set, button)
-                .on_hover_text("Draws the outline in its usual color again")
+                .on_hover_text("Restore the default outline color")
                 .clicked();
             picked
         })
@@ -2765,7 +2763,7 @@ impl Form<'_> {
                 .clicked();
             save = ui
                 .button("Save Script Set")
-                .on_hover_text("Save these scripts as a script set file (.ini)")
+                .on_hover_text("Save these scripts as a script set (.ini)")
                 .clicked();
         });
         if load {
@@ -3013,7 +3011,7 @@ impl Form<'_> {
             let field = BlueprintKind::from_restype(self.restype())
                 .map_or("TemplateResRef", |k| k.resref_field());
             let template = self.root.resref(field).map(|r| r.to_string()).unwrap_or_default();
-            ui.label(template).on_hover_text("The blueprint it was placed from");
+            ui.label(template).on_hover_text("Original blueprint");
             return;
         }
         let current = self.key.resref;
@@ -3648,8 +3646,7 @@ pub const WINDOW_GROUP: &str = "Properties window";
 pub const OUTLINE_COLOR_LABEL: &str = "Outline color";
 
 /// The Outline color button's tip.
-pub const OUTLINE_COLOR_TIP: &str =
-    "Moonglow's own color for this outline, which Aurora drops when it saves";
+pub const OUTLINE_COLOR_TIP: &str = "Aurora discards this custom outline color on save";
 
 /// The Outline color row's button that takes the color off.
 pub const OUTLINE_COLOR_DEFAULT: &str = "Default";

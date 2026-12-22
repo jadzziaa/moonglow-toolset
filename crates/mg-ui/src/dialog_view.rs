@@ -2181,7 +2181,7 @@ pub(crate) enum NodeTool {
 }
 
 /// The Node section's Bookmark's tip.
-pub(crate) const BOOKMARK_TIP: &str = "Bookmark the line chosen, or take its bookmark off";
+pub(crate) const BOOKMARK_TIP: &str = "Add or remove a bookmark on this line";
 
 /// [`BOOKMARK_TIP`] with Toggle Bookmark's key after it (Options ›
 /// Keyboard), where it has one.
@@ -3857,8 +3857,8 @@ fn script_with_params(
                 let save = !naming && dir.is_some() && something;
                 if ui
                     .add_enabled(save, egui::Button::new("Save Set…"))
-                    .on_hover_text("Keep the script and these parameters under a name")
-                    .on_disabled_hover_text("Keep the script and these parameters under a name")
+                    .on_hover_text("Save the script and parameters as a named set")
+                    .on_disabled_hover_text("Save the script and parameters as a named set")
                     .clicked()
                 {
                     view.param_set_name = Some((place.clone(), String::new()));

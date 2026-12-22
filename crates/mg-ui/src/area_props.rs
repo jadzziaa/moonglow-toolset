@@ -2408,7 +2408,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
                 c.sets = None;
             }
             if sets.iter().any(|s| s.eq_ignore_ascii_case(c.set_name.trim()))
-                && ui.button("Delete Set").on_hover_text("Deletes the set of this name").clicked()
+                && ui.button("Delete Set").on_hover_text("Delete the named set").clicked()
             {
                 let name = c.set_name.trim().to_string();
                 match crate::area_sets::delete(app.area_set_dir.as_deref(), &name) {

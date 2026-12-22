@@ -537,7 +537,7 @@ pub(crate) fn references(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
             };
             let strref = which.strref(row);
             if !has_module {
-                note(ui, "Open a module: what names the line is found in it and its haks.");
+                note(ui, "Open a module to find uses of this line in the module and its haks.");
                 return;
             }
             let looking = v.looking.as_ref().is_some_and(|l| l.row == row);
@@ -739,9 +739,9 @@ fn module_s_table(app: &mut Moonglow, ui: &mut Ui, name: Option<String>, focus: 
         None => {
             note(
                 ui,
-                "This module has no talk table of its own. A talk table holds text that 2DAs, \
-                 conversations and scripts name by StrRef: needed for new classes, feats, spells \
-                 or items in haks.",
+                "This module has no talk table. Talk tables store text that 2DAs, conversations, \
+                 and scripts reference by StrRef. Use one for new classes, feats, spells, or \
+                 items in haks.",
             );
         }
         Some(n) => {
@@ -802,7 +802,7 @@ fn module_s_table(app: &mut Moonglow, ui: &mut Ui, name: Option<String>, focus: 
     });
     form_row(ui, "", false, |ui| {
         ui.add(egui::Checkbox::new(&mut v.new_feminine, "With a feminine table"))
-            .on_hover_text("For languages whose text differs for female characters");
+            .on_hover_text("Provide alternate text for female characters");
     });
     let exists_id = egui::Id::unique("talk-new-file-exists");
     let made_exists = made_in.as_ref().is_some_and(|f| {

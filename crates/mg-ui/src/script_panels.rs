@@ -147,7 +147,7 @@ pub(crate) fn compiler(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                 }
             }
             if !any {
-                ui.weak("Compile saves the script and says here what the compiler found.");
+                ui.weak("Compile saves the script and shows the results here.");
             }
         });
     });
@@ -249,8 +249,8 @@ pub(crate) fn bookmarks(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
             let key_of = app.keymap.label(crate::keys::Cmd::Bookmark, ui.ctx());
             let key_of = if key_of.is_empty() { String::new() } else { format!(" ({key_of})") };
             ui.weak(format!(
-                "No bookmarks. Bookmark{key_of} marks the cursor's line, Ctrl+Shift and a digit \
-                 a numbered one."
+                "No bookmarks. Use Bookmark{key_of} for the current line or Ctrl+Shift and a \
+                 digit for a numbered bookmark."
             ));
         }
     });

@@ -1126,7 +1126,7 @@ fn output_window(app: &mut Moonglow, ctx: &egui::Context) {
             });
             let foot = crate::widgets::Foot::new()
                 .main("Copy", true)
-                .tip("Copies the output, a line each")
+                .tip("Copy the command output as text")
                 .leave("Close");
             ((), foot)
         });

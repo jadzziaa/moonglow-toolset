@@ -531,8 +531,8 @@ fn cell_body(
     let Some((row, column)) = app.tables[at].selected else {
         note(
             ui,
-            "Click a cell to select it; double click, Enter or F2 to type in it; Delete \
-             empties it.",
+            "Click a cell to select it. Double-click or press Enter or F2 to edit. Delete clears \
+             the cell.",
         );
         return;
     };

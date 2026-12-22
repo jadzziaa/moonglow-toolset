@@ -325,7 +325,7 @@ fn talk_table_made_edited_saved_and_used_by_strings() {
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::TalkTable));
     settle(&mut h);
     // (Made in the Talk Table panel's Module's Table, M4's U17.)
-    h.get_by_label_contains("This module has no talk table of its own. A talk table holds");
+    h.get_by_label_contains("This module has no talk table. Talk tables store text");
     type_into_hint(&mut h, "name", "mg_talk");
     h.get_by_label("With a feminine table").scroll_to_me();
     settle(&mut h);

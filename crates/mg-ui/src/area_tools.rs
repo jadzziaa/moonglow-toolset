@@ -1077,8 +1077,10 @@ pub(crate) fn own_preview_body(
             .inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 4 })
             .show(ui, |ui| {
                 ui.weak(POPPED_OUT);
-                let bring =
-                    ui.button("Bring Back").on_hover_text("Close its window and show it here");
+                let bring = ui.button("Bring Back").on_hover_text(
+                    "Move the preview back here and close \
+                                                           its window",
+                );
                 if bring.clicked() {
                     app.actions.push(crate::Action::CloseTab(tab));
                 }

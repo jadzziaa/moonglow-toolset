@@ -446,7 +446,7 @@ const CHOOSE_UNUSED: &str = "Choose an Unused result in Problems first";
 /// Why Mark as Used can't be: the module has no folder.
 pub(crate) const NO_PLACE: &str = "Save the module first: the project file is kept beside it";
 
-pub(crate) const MARK_HOVER: &str = "Count as used in the project file's [used] section";
+pub(crate) const MARK_HOVER: &str = "Mark as used in the project file's [used] section";
 
 /// The `[used]` keys, and what Counted as Used calls each.
 const USED_KINDS: [(&str, &str); 3] =
@@ -484,7 +484,7 @@ fn marks(
                 any = true;
                 ui.horizontal(|ui| {
                     ui.label(format!("{label}: {glob}"));
-                    let tip = "No longer count it as used";
+                    let tip = "Remove the mark that counts this resource as used";
                     if ui.small_button("Remove").on_hover_text(tip).clicked() {
                         change = Some((key, glob.clone(), false));
                     }

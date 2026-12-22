@@ -612,48 +612,50 @@ impl Panel {
             Panel::Resources => "Resources: the resource browser",
             Panel::Palette => "Palette: the blueprint and tile palettes",
             Panel::Preview => "Preview: show the open or selected blueprint's model",
-            Panel::Outliner => "Outliner: what the editor in front holds",
-            Panel::Log => "Log: what Moonglow reports",
-            Panel::TileProperties => "Tile Properties: the tiles selected",
-            Panel::Properties => "Properties: what is selected",
+            Panel::Outliner => "Outliner: contents of the active editor",
+            Panel::Log => "Log: messages from Moonglow",
+            Panel::TileProperties => "Tile Properties: settings for the selected tiles",
+            Panel::Properties => "Properties: settings for the selection",
             Panel::Reference => {
                 "Reference: browse script functions, variables, constants, and templates"
             }
             Panel::Help => {
                 "Help: explain the selected function or constant, or one under the cursor"
             }
-            Panel::Compiler => "Compiler: what the script's latest compile said",
+            Panel::Compiler => "Compiler: results of the last compile",
             Panel::Bookmarks => "Bookmarks: the script's bookmarked lines",
-            Panel::SearchResults => "Search Results: what the last search found",
-            Panel::NodeData => "Data: the conversation's line chosen",
+            Panel::SearchResults => "Search Results: matches from the last search",
+            Panel::NodeData => "Data: details of the selected conversation line",
             Panel::NodeSearch => "Search: find and replace in the conversation",
-            Panel::Conversation => "Conversation: the conversation's own settings",
-            Panel::Cell => "Cell: the table's cell chosen",
-            Panel::References => "References: what names the table's row or line chosen",
-            Panel::String => "String: the talk table's line chosen",
+            Panel::Conversation => "Conversation: settings for this conversation",
+            Panel::Cell => "Cell: details of the selected cell",
+            Panel::References => "References: uses of the selected row or line",
+            Panel::String => "String: selected talk table line",
             Panel::TalkFile => "Talk Table: the talk table's lines, language and file",
-            Panel::Components => "Components: the controls to add to the NUI window",
+            Panel::Components => "Components: controls for the NUI window",
             Panel::Bindings => "Bindings: the NUI window's binds",
-            Panel::Checks => "Checks: what the checks of the NUI window found",
-            Panel::Problems => "Problems: what the checks found",
-            Panel::Textures => "Textures: the textures the chosen tile's model draws",
+            Panel::Checks => "Checks: results for this NUI window",
+            Panel::Problems => "Problems: issues found by the checks",
+            Panel::Textures => "Textures: images used by the selected tile",
             Panel::Details => "Details: the hak's file, contents, folder and description",
             Panel::Entry => "Entry: the selected journal entry",
             Panel::Category => "Category: the selected journal category or the entry's category",
-            Panel::Faction => "Faction: the faction chosen, its parent and Global effect",
-            Panel::Reaction => "Reaction: how the chosen faction regards the one chosen",
-            Panel::Reactions => "Reactions: how the chosen faction regards the others",
+            Panel::Faction => "Faction: selected faction, parent and Global setting",
+            Panel::Reaction => "Reaction: the selected faction's attitude toward the target",
+            Panel::Reactions => "Reactions: the selected faction's attitude toward other factions",
             Panel::Appearance => "Appearance: show details for the selected gallery appearance",
             Panel::HakConflicts => {
                 "Hak Pak Conflict Analysis: compare shared and overridden hak resources"
             }
-            Panel::ResourcesUsed => "Resources Used: what the area's view has loaded",
-            Panel::ClaimsTable => "Claims Table: whose each area is",
-            Panel::AreasTogether => "Edit Areas Together: several areas' shared pages",
+            Panel::ResourcesUsed => "Resources Used: resources loaded by the area view",
+            Panel::ClaimsTable => "Claims Table: who has claimed each area",
+            Panel::AreasTogether => "Edit Areas Together: change settings across several areas",
             Panel::LightMaker => {
                 "Custom Light: create a light with custom color and reach in a hak"
             }
-            Panel::Bake => "Bake Walkmesh to Transform: what the selected placeables block",
+            Panel::Bake => {
+                "Bake Walkmesh to Transform: movement blocked by the selected placeables"
+            }
             #[cfg(test)]
             Panel::Sample(_) => "A test's panel",
         }

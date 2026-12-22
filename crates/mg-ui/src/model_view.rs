@@ -1034,7 +1034,7 @@ pub(crate) fn export_window(app: &mut Moonglow, ctx: &egui::Context) {
     let files: Vec<_> = export.existing.iter().map(|k| (k.to_string(), None)).collect();
     let tips = [
         "Write all the files: these take the place of the folder's",
-        "Write the other files and leave the folder's as they are",
+        "Skip existing files and write the rest",
     ];
     use crate::widgets::Already;
     let there = &mut app.settings.files_there;

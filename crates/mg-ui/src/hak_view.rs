@@ -1154,7 +1154,7 @@ fn extracting_window(app: &mut Moonglow, ctx: &egui::Context) {
     let files: Vec<_> = extracting.there.iter().map(|k| (k.to_string(), None)).collect();
     let tips = [
         "Write all the files: the hak's take the place of the folder's",
-        "Write the other files and leave the folder's as they are",
+        "Skip existing files and write the rest",
     ];
     use crate::widgets::Already;
     let there = &mut app.settings.files_there;
@@ -1376,7 +1376,7 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
             Item::button(Icon::Update, UPDATE_SOURCE)
                 .in_more()
                 .enabled(source.linked.is_some() && (d.source_pending.is_some() || d.source_whole))
-                .tip("Update Source: unpack the saved hak into its source again"),
+                .tip("Update Source: unpack the saved hak into its source folder"),
         )
         .right(
             Item::button(Icon::Rename, RENAME)
@@ -1640,7 +1640,7 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
         };
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
         let r = r.on_hover_text(match on {
-            true => format!("Sort by {} the other way", words.to_lowercase()),
+            true => format!("Reverse the sort order for {}", words.to_lowercase()),
             false => format!("Sort by {}", words.to_lowercase()),
         });
         if r.clicked() {
@@ -2456,7 +2456,7 @@ pub(crate) fn adding_window(app: &mut Moonglow, ctx: &egui::Context) {
         .collect();
     let tips = [
         "Add all the files: these take the place of the hak's",
-        "Add the other files and leave the hak's as they are",
+        "Skip existing hak resources and add the rest",
     ];
     use crate::widgets::Already;
     let there = &mut app.settings.files_there;

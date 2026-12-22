@@ -5711,7 +5711,7 @@ fn status_line(h: &Harness<'_, Moonglow>, part: &str) -> Option<String> {
 }
 
 /// The status line's words over an object a press would pick.
-const GOES_TO_OBJECT: &str = "goes to the object";
+const GOES_TO_OBJECT: &str = "the object without painting";
 
 /// A press at `from` led to `to` in ten steps, a frame each, and let go
 /// there, `modifiers` held; then a few frames.

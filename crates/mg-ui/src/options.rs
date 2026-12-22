@@ -1276,9 +1276,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     }
                 };
                 ui.weak(
-                    "Open in Moonglow Viewer, on the right-click menus, shows a model, \
-                     texture, or blueprint in Moonglow Viewer with the module's haks. Empty: \
-                     looked for where the Viewer installs.",
+                    "Right-click a model, texture, or blueprint to open it in Moonglow Viewer \
+                     with the module's haks. Leave blank to use the default installation.",
                 );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Sending Files");
@@ -1406,8 +1405,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     heading.scroll_to_me(Some(egui::Align::TOP));
                 }
                 ui.weak(
-                    "The controls the area's header, tool shelf, and compass show, in the \
-                     row's order. Right-click a control to hide it.",
+                    "Controls appear in header, shelf, and compass order. Right-click a control \
+                     to hide it.",
                 );
                 crate::area_view::header_menu::header_list(ui, &mut draft.hidden_area_tools);
             }
@@ -1552,7 +1551,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     &mut draft.debug_info,
                     "Generate Debug Information When Compiling Scripts",
                 )
-                .on_hover_text("Store a .ndb with each compiled script, for debuggers");
+                .on_hover_text("Save a .ndb debug file with each compiled script");
                 ui.check_box(&mut draft.live_check, "Check for errors as you type").on_hover_text(
                     "Show the first compiler error in the Status Bar as you type",
                 );
@@ -1584,7 +1583,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                             .desired_width(460.0),
                     )
                     .on_hover_ui(|ui| {
-                        ui.label(format!("Empty, the usual for this program:\n{usual}"));
+                        ui.label(format!("Leave blank to use the default:\n{usual}"));
                         ui.add_space(4.0);
                         for (place, what) in PLACES {
                             ui.label(format!("{place}  {what}"));
@@ -2098,9 +2097,9 @@ fn verify(ui: &mut Ui, draft: &mut OptionsDraft) {
                 Group::References => {
                     "Find resources missing from the module, its haks, and the game".to_string()
                 }
-                Group::Plugins => "The checks of the enabled plugins".to_string(),
+                Group::Plugins => "Checks from enabled plugins".to_string(),
                 _ => {
-                    format!("{} checks, listed under its arrow", checks.len())
+                    format!("Expand to see all {} checks", checks.len())
                 }
             };
             let id = ui.make_persistent_id(("verify-group", group.id()));
@@ -2219,7 +2218,7 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
             }
         }
     }
-    ui.label("Click the plus and press the keys to add them. A key's cross takes it away.");
+    ui.label("Click the plus button and press the keys to add a shortcut. Click a shortcut to remove it.");
     // (As Apply will have it: Quick Open without a key another command
     // was given, no conflict over it.)
     draft.keymap.give_way();
@@ -2309,7 +2308,7 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
                         let named = format!("Remove {key} from {name}");
                         let close = mg_uikit::Icon::Close;
                         if crate::widgets::text_then_icon(ui, &key, close, &named)
-                            .on_hover_text("Take this key away")
+                            .on_hover_text("Remove this shortcut")
                             .clicked()
                         {
                             remove = Some(i);
@@ -2327,7 +2326,7 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
                             ui.add(crate::widgets::icon_only(mg_uikit::Icon::Plus, &add))
                         }
                     };
-                    let add = add.on_hover_text("Add a key (Escape: none)");
+                    let add = add.on_hover_text("Press the new shortcut or Esc to cancel");
                     add.widget_info(|| {
                         egui::WidgetInfo::labeled(
                             egui::Role::Button,
@@ -2785,7 +2784,7 @@ fn general_section(
         }
         "Opening Modules" => {
             ui.check_box(&mut draft.last_area, "Open a module on the area opened last")
-                .on_hover_text("The first time, on the first area the module tree lists");
+                .on_hover_text("The first time, open the first area in the module tree");
             ui.check_box(
                 &mut draft.reopen_tabs,
                 "Open a module with the tabs it had when it was closed",

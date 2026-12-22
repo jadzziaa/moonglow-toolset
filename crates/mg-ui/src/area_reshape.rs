@@ -608,7 +608,7 @@ fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
             let blocked = keeping && d.preview.as_ref().is_some_and(|p| p.why.is_some());
             let mut foot = crate::widgets::Foot::new()
                 .main("OK", d.by != 0 && !blocked)
-                .tip("Raise or lower the tiles and what stands on them")
+                .tip("Raise or lower tiles and the objects on them")
                 .cancel_discard();
             if let Some(why) = &d.refused {
                 foot = foot.error_note(why.clone());

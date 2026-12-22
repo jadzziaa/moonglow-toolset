@@ -280,7 +280,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, settings: &mut Settings, s
                         }
                         let foot = widgets::Foot::new()
                             .main("Create", error.is_none())
-                            .tip("Makes the bind and binds the property to it")
+                            .tip("Create a bind for this property")
                             .cancel();
                         (name.to_string(), foot)
                     });

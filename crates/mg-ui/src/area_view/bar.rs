@@ -128,8 +128,7 @@ fn hints(
         if leaves {
             let exact = if b.exact { "Exact Tile: " } else { "" };
             out.push(Hint::note(format!(
-                "{exact}A click or drag here goes to the object (select, move or turn it) and \
-                 places nothing"
+                "{exact}Click or drag to select, move, or turn the object without painting"
             )));
         } else {
             let hints: Vec<Hint> = match b.brush {
@@ -143,10 +142,10 @@ fn hints(
                     tile_menu(),
                 ],
                 Brush::Appearance { back: false } => {
-                    vec![Hint::keys(["Click"], "Another of its kind"), tile_menu()]
+                    vec![Hint::keys(["Click"], "Next matching appearance"), tile_menu()]
                 }
                 Brush::Appearance { back: true } => {
-                    vec![Hint::keys(["Click"], "The one before of its kind"), tile_menu()]
+                    vec![Hint::keys(["Click"], "Previous matching appearance"), tile_menu()]
                 }
                 Brush::Rotate => vec![
                     Hint::keys(["Click"], "Turn a quarter"),
@@ -154,17 +153,17 @@ fn hints(
                     tile_menu(),
                 ],
                 Brush::Refine if b.target.is_some() => {
-                    vec![Hint::either(["Click", "Drag"], "Make them the tile chosen")]
+                    vec![Hint::either(["Click", "Drag"], "Apply the chosen tile")]
                 }
                 Brush::Refine => vec![
                     Hint::keys(["Click"], "Next that fits"),
-                    Hint::keys(["Drag"], "The first's, in each tile of its kind passed"),
+                    Hint::keys(["Drag"], "Apply the first tile's change to matching tiles"),
                 ],
                 Brush::Group(_) => {
                     vec![Hint::keys(["Click"], "Place"), Hint::keys(["Right Click"], "Turn")]
                 }
                 Brush::Tile(_) if b.exact => vec![
-                    Hint::note("Exact Tile: its neighbors are left as they are"),
+                    Hint::note("Exact Tile: keep neighboring tiles unchanged"),
                     Hint::either(["Click", "Drag"], "Place this tile alone"),
                     Hint::keys(["Right Click"], "Turn"),
                 ],

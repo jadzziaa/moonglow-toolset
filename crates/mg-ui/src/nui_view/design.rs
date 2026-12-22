@@ -802,7 +802,7 @@ pub(super) fn bindings_table(
         }
     }
     if names.is_empty() && used.is_empty() {
-        ui.weak("No binds yet: the plus makes one.");
+        ui.weak("Click + to add the first bind.");
     }
     window_settings(ui, s);
     // The bind chosen: its form (on the Bindings page, the page's).
@@ -878,7 +878,7 @@ fn bind(
         let label = widgets::field_label(ui, "Name");
         ui.add(mg_uikit::text_field(&mut to).desired_width(160.0))
             .labelled_by(label.id)
-            .on_hover_text("A new name for this bind");
+            .on_hover_text("New bind name");
         let taken = to != name && s.bindings.contains_key(&to);
         // (A new bind's name, by the rule the windows that make one have;
         // typed here with no spaces at either end, as the tooltip says.)

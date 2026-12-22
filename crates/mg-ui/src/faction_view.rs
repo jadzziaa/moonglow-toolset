@@ -414,14 +414,14 @@ fn header(ui: &mut Ui, advanced: &mut bool, custom: bool) -> Asked {
         .left(Item::separator())
         .left(
             Item::button(Icon::Plus, "Add Faction…")
-                .tip("Add a faction that starts with its parent's reputations"),
+                .tip("Add a faction with its parent's initial reputations"),
         )
         .left(Item::button(Icon::Delete, "Remove Faction").enabled(custom).tip(match custom {
             true => "Remove the selected faction (not a standard one)",
             false => not_standard,
         }))
         .left(Item::button(Icon::Rename, "Change Name…").enabled(custom).tip(match custom {
-            true => "Change the selected faction's name (not a standard one)",
+            true => "Rename the selected custom faction",
             false => not_standard,
         }));
     let out =

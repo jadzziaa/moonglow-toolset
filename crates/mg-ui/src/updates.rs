@@ -1176,7 +1176,7 @@ pub(crate) fn options_page(ui: &mut egui::Ui, o: UpdateOptions, here: &UpdatesHe
             ui.label(format!("Moonglow {version}"));
             if ui
                 .button("Remind Me Again")
-                .on_hover_text("The notice tells of this version again")
+                .on_hover_text("Show update reminders for this version again")
                 .clicked()
             {
                 *o.skipped = None;

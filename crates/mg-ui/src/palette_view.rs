@@ -2142,8 +2142,8 @@ fn start_ui(app: &mut Moonglow, ui: &mut egui::Ui, view: &mut PaletteView) {
     }
     ui.add_space(4.0);
     ui.weak(
-        "In the view, select its marker by a click: drag its ring to move it, its arrow's tip to \
-         turn it; Q and E turn it, and its menu's Adjust Location sets it exactly.",
+        "Select the marker and drag its ring to move it. Turn it with the arrow tip, Q, or E. \
+         Right-click for Adjust Location.",
     );
 }
 
@@ -2207,8 +2207,8 @@ fn lights_ui(app: &mut Moonglow, ui: &mut egui::Ui, view: &mut PaletteView) {
     }
     ui.add_space(4.0);
     ui.weak(
-        "Placed, a light is a placeable: move and raise it as any. Light Color on its \
-         right-click menu gives it another color; selected, a ring shows where its light ends.",
+        "Move and raise lights like other placeables. Right-click for Light Color or select a \
+         light to see its range.",
     );
 }
 
@@ -2944,7 +2944,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let pictures = pictured(view.kind);
         let shown = app.settings.palette_gallery && pictures;
         let list = mg_uikit::IconButton::new(crate::icons::LIST, "List").icon_only(true);
-        if ui.add(list.selected(!shown)).on_hover_text("Show the blueprints by name").clicked() {
+        if ui.add(list.selected(!shown)).on_hover_text("List blueprints by name").clicked() {
             app.settings.palette_gallery = false;
         }
         ui.add_enabled_ui(pictures, |ui| {
@@ -2952,7 +2952,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 mg_uikit::IconButton::new(crate::icons::GALLERY, "Gallery").icon_only(true);
             if ui
                 .add(gallery.selected(shown))
-                .on_hover_text("Show the blueprints as pictures, to choose by eye")
+                .on_hover_text("Choose a blueprint by picture")
                 .on_disabled_hover_text(
                     "Only creatures, doors, items, placeables and waypoints have pictures",
                 )
@@ -3080,7 +3080,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                     .show(ui, &mut pick, &options, |o| text(o).to_string());
             })
             .response
-            .on_disabled_hover_text("No other grouping is offered here");
+            .on_disabled_hover_text("Only this grouping is available");
             if pick != by {
                 match pick {
                     Some(i) => {
@@ -3121,7 +3121,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     // blueprints out, with where they are shown again.)
     if hides && !view.show_stock {
         ui.weak("The game's blueprints are hidden")
-            .on_hover_text("The project file hides them, More shows them again");
+            .on_hover_text("Use More to show the game blueprints hidden by this project");
     }
     if !offered.is_empty() {
         let asked = filter_row(app, ui, ext, &offered, filter.as_deref(), &chosen);
@@ -4447,7 +4447,7 @@ impl Tree<'_> {
                         let together =
                             menu::row_if(ui, mine && n > 1, &format!("Edit {n} Together"));
                         if together.is_some_and(|r| {
-                            r.on_hover_text("One editor: what you change is set on each").clicked()
+                            r.on_hover_text(crate::menu::EDIT_TOGETHER_TIP).clicked()
                         }) {
                             picks.push(Pick::EditTogether(keys.clone()));
                             ui.close();

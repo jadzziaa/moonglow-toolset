@@ -64,7 +64,7 @@ pub(crate) fn body_lists(
     }
     let phenotypes = game.body_phenotypes(now.appearance, female);
     if phenotypes.len() > 1 {
-        let hover = "The phenotype of that body";
+        let hover = "Body phenotype";
         if let Some(row) = list(ui, "Phenotype", &phenotypes, i64::from(now.phenotype), hover) {
             *phenotype = u8::try_from(row).unwrap_or(0);
         }

@@ -815,7 +815,7 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
             let keep = wide.size().x
                 + 2.0 * strip.spacing().button_padding.x
                 + strip.spacing().item_spacing.x;
-            say(&mut strip, format!("A click gives {what} the appearance"), false, keep);
+            say(&mut strip, format!("Click to apply this appearance to {what}"), false, keep);
             used = strip
                 .small_button(button)
                 .on_hover_text("Apply appearances to the area selection instead")
@@ -1381,7 +1381,7 @@ fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>, viewer_found: bool) -
                     // (The image the game draws for the name; grayed where none.)
                     let key = tex.image.as_ref().zip(mg_core::ResRef::cut(&tex.name));
                     let key = key.map(|((restype, _), r)| ResKey::new(r, *restype));
-                    let why_not = key.is_none().then_some("No picture of this name is found");
+                    let why_not = key.is_none().then_some("No image with this name");
                     if crate::open_in_viewer::menu_row_unless(ui, viewer_found, why_not) {
                         opened = key;
                     }

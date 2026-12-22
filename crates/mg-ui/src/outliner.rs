@@ -2043,7 +2043,7 @@ pub(crate) fn strip(app: &mut Moonglow, ui: &mut Ui, owner: Owner) {
         (false, Owner::Table(_)) => "Show the Outliner: the table's columns",
         (false, Owner::Nui(_)) => "Show the Outliner: the window's layers",
         (false, Owner::Tileset(_)) => "Show the Outliner: the tileset's parts",
-        (false, Owner::Hak(_)) => "Show the Outliner: the hak's contents by type",
+        (false, Owner::Hak(_)) => "Show the hak's contents by type in the Outliner",
         (false, Owner::Factions) => "Show the Outliner: the factions",
     };
     let shown = egui::Panel::left(egui::Id::unique(("outliner-strip", owner)))

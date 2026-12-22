@@ -1070,10 +1070,7 @@ fn ask_ui(app: &mut Moonglow, ctx: &egui::Context) {
             ui.label(format!("{name} is there already."))
                 .on_hover_text(ask.path.display().to_string());
             ui.add_space(6.0);
-            ui.label(
-                "Append adds the resources to it: those it has of the same names are \
-             replaced, the rest it holds stay.",
-            );
+            ui.label("Append adds new resources, replaces matching names, and keeps the rest.");
             ui.label("Overwrite replaces it with an archive of these resources alone.");
             let foot = crate::widgets::Foot::new()
                 .check(
@@ -1581,7 +1578,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         draft.overwrites.iter_mut().for_each(|(_, on)| *on = true);
                     }
                     let any = draft.overwrites.iter().any(|(_, on)| *on);
-                    let tip = "Overwrite none of them: the module keeps its own";
+                    let tip = "Keep all existing module resources";
                     if ui
                         .add_enabled(any, egui::Button::new("Select None"))
                         .on_hover_text(tip)

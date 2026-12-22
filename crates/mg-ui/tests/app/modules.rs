@@ -700,7 +700,7 @@ fn export_to_an_archive_that_is_there_asks_to_append_overwrite_or_cancel() {
                 // Asked first: nothing written yet.
                 assert_eq!(held(&erf), [keep], "asked before anything is written");
                 h.get_by_label("kept.erf is there already.");
-                h.get_by_label_contains("Append adds the resources to it");
+                h.get_by_label_contains("Append adds new resources, replaces matching names");
                 h.get_by_label_contains("Overwrite replaces it");
                 if always {
                     h.get_by_label("Always do this").click();

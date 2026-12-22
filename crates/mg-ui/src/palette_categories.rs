@@ -456,17 +456,14 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         let mut result: Option<Result<Option<NodePath>, String>> = None;
         ui.horizontal_wrapped(|ui| {
             let where_ = if parent.is_empty() { "at the top" } else { "in the group chosen" };
-            if ui
-                .button("Add Category")
-                .on_hover_text(format!("A new category of that name, {where_}"))
-                .clicked()
+            if ui.button("Add Category").on_hover_text(format!("Add a category {where_}")).clicked()
             {
                 let added = palette::add_category(&mut w.skeleton, &parent, &w.name, codepage);
                 result = Some(added.map(|(path, _)| Some(path)));
             }
             if ui
                 .button("Add Group")
-                .on_hover_text(format!("A new group to hold categories, {where_}"))
+                .on_hover_text(format!("Add a group for categories {where_}"))
                 .clicked()
             {
                 let added = palette::add_group(&mut w.skeleton, &parent, &w.name, codepage);
@@ -590,7 +587,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(r.to.is_some(), egui::Button::new("Move and Remove"))
-                        .on_hover_text("Moves them there, and removes it, as OK keeps the list")
+                        .on_hover_text("Move the blueprints and remove the category on OK")
                         .clicked()
                     {
                         asked = Some(true);
@@ -999,7 +996,7 @@ pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
                         .clicked();
                     choose_folder = ui
                         .button("Choose Module Folder…")
-                        .on_hover_text("A module kept as a folder of files")
+                        .on_hover_text("A module stored as loose files")
                         .clicked();
                 });
                 match &w.file {

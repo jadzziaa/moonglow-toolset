@@ -377,7 +377,7 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
                 let give = ui
                     .add_enabled(some.is_some(), egui::Button::new("Give to All"))
                     .on_hover_text(super::creature_lists::GIVE_TIP)
-                    .on_disabled_hover_text("Choose a creature some of them lack");
+                    .on_disabled_hover_text("Choose a creature missing from some encounters");
                 if give.clicked()
                     && let Some(m) = some
                 {

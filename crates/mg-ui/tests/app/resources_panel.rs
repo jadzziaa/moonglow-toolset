@@ -1002,11 +1002,11 @@ fn export_s_tip_says_how_many_it_writes() {
     let name = export(&h).accesskit_node().label().unwrap();
     let n: usize = name.split(' ').nth(1).unwrap().parse().unwrap();
     assert!(n > 1, "{name}");
-    assert_eq!(tip(&mut h), format!("Export the {n} listed resources as files in a folder"));
+    assert_eq!(tip(&mut h), format!("Export {n} listed resources to a folder"));
     h.state_mut().browser.filter = "nw_it_torch001".into();
     settle(&mut h);
     assert_eq!(export(&h).accesskit_node().label().as_deref(), Some("Export 1 as Files…"));
-    assert_eq!(tip(&mut h), "Export the 1 listed resource as a file in a folder");
+    assert_eq!(tip(&mut h), "Export 1 resource to a folder");
     h.state_mut().browser.filter = "zzzqqqxxx".into();
     settle(&mut h);
     assert!(export(&h).accesskit_node().is_disabled());

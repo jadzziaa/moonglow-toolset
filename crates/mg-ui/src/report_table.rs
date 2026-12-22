@@ -391,7 +391,7 @@ fn show_in(
             };
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &said));
             let r = r.on_hover_text(match on {
-                true => format!("Sort by {} the other way", col.name.to_lowercase()),
+                true => format!("Reverse the sort order for {}", col.name.to_lowercase()),
                 false => format!("Sort by {}", col.name.to_lowercase()),
             });
             if r.clicked() {

@@ -692,7 +692,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                         remove = ui
                             .add_enabled(!c.running(), egui::Button::new("Remove"))
                             .on_hover_text(
-                                "Remove from Moonglow's cache what no kept manifest needs",
+                                "Remove cached resources unused by the manifests you keep",
                             )
                             .clicked();
                         unprune = ui.button("Keep Everything").clicked();

@@ -2749,59 +2749,60 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
     // (Reference and Help shown or hidden, for every script: View ›
     // Reference Pane too.)
     let mut reference = !app.settings.hide_script_reference;
-    let header = EditorHeader::new(SCRIPT_HEADER)
-        .left(
-            Item::button(icon::SAVE, "Save")
-                .primary()
-                .enabled(dirty)
-                .tip("Save the script into the module"),
-        )
-        .left(Item::button(icon::COMPILE, "Compile").primary().tip(compile_tip))
-        .left(Item::icon(icon::SAVE_AS, "Save As…").tip("Save the script under another name"))
-        .left(Item::icon(icon::PRINT, "Print…").tip("Print the script through the web browser"))
-        .left(Item::icon(icon::OPEN, "Open…").tip("Open a module, hak, or game script by name"))
-        .left(
-            Item::icon(icon::EXTERNAL, "External Editor")
-                .enabled(external.is_some())
-                .tip(external_tip),
-        )
-        .left(Item::separator())
-        .left(Item::icon(icon::FIND, "Find…").tip(find_tip))
-        .left(
-            Item::icon(icon::REPLACE, "Replace…")
-                .tip(tip("Replace text in the script", Cmd::Replace)),
-        )
-        .left(Item::separator())
-        .left(
-            Item::icon(icon::BOOKMARK, "Bookmark")
-                .tip(tip("Toggle a bookmark on the cursor's line", Cmd::Bookmark)),
-        )
-        .left(Item::separator())
-        .left(Item::icon(icon::DEFINITION, "Definition").tip(format!(
-            "{}, or Ctrl+click",
-            tip("Go to the definition under the cursor", Cmd::Definition)
-        )))
-        .left(
-            Item::icon(icon::REFERENCES, "References")
-                .tip(tip("Find uses of this name in module scripts", Cmd::References)),
-        )
-        .left(
-            Item::icon(icon::RENAME, "Rename Symbol…")
-                .tip(tip("Rename the name at the cursor everywhere it's used", Cmd::RenameSymbol)),
-        )
-        .left(
-            Item::icon(icon::USED_BY, "Used By")
-                .tip("Where the module runs or includes this script"),
-        )
-        .left(Item::icon(crate::icons::TO_SCRATCH, "To Scratch").tip(scratch).in_more())
-        .right(
-            Item::toggle(Some(crate::icons::POP_IN), "Reference Pane", &mut reference)
-                .icon_only()
-                .tip("Show or hide the Reference beside the script"),
-        )
-        .right(Item::separator())
-        .right(Item::custom(name, width, shown).more(width, shown_more))
-        .right(Item::separator());
+    let header =
+        EditorHeader::new(SCRIPT_HEADER)
+            .left(
+                Item::button(icon::SAVE, "Save")
+                    .primary()
+                    .enabled(dirty)
+                    .tip("Save the script into the module"),
+            )
+            .left(Item::button(icon::COMPILE, "Compile").primary().tip(compile_tip))
+            .left(Item::icon(icon::SAVE_AS, "Save As…").tip("Save the script under another name"))
+            .left(Item::icon(icon::PRINT, "Print…").tip("Print the script through the web browser"))
+            .left(Item::icon(icon::OPEN, "Open…").tip("Open a module, hak, or game script by name"))
+            .left(
+                Item::icon(icon::EXTERNAL, "External Editor")
+                    .enabled(external.is_some())
+                    .tip(external_tip),
+            )
+            .left(Item::separator())
+            .left(Item::icon(icon::FIND, "Find…").tip(find_tip))
+            .left(
+                Item::icon(icon::REPLACE, "Replace…")
+                    .tip(tip("Replace text in the script", Cmd::Replace)),
+            )
+            .left(Item::separator())
+            .left(
+                Item::icon(icon::BOOKMARK, "Bookmark")
+                    .tip(tip("Toggle a bookmark on the cursor's line", Cmd::Bookmark)),
+            )
+            .left(Item::separator())
+            .left(Item::icon(icon::DEFINITION, "Definition").tip(format!(
+                "{}, or Ctrl+click",
+                tip("Go to the definition under the cursor", Cmd::Definition)
+            )))
+            .left(
+                Item::icon(icon::REFERENCES, "References")
+                    .tip(tip("Find uses of this name in module scripts", Cmd::References)),
+            )
+            .left(Item::icon(icon::RENAME, "Rename Symbol…").tip(tip(
+                "Rename the symbol at the cursor everywhere it appears",
+                Cmd::RenameSymbol,
+            )))
+            .left(
+                Item::icon(icon::USED_BY, "Used By")
+                    .tip("Where the module runs or includes this script"),
+            )
+            .left(Item::icon(crate::icons::TO_SCRATCH, "To Scratch").tip(scratch).in_more())
+            .right(
+                Item::toggle(Some(crate::icons::POP_IN), "Reference Pane", &mut reference)
+                    .icon_only()
+                    .tip("Show or hide the script reference"),
+            )
+            .right(Item::separator())
+            .right(Item::custom(name, width, shown).more(width, shown_more))
+            .right(Item::separator());
     let out =
         crate::widgets::header_with_ok_cancel(ui, header, None, crate::side_doc::OK_CANCEL_TIPS);
     app.settings.hide_script_reference = !reference;
@@ -4317,7 +4318,7 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
                 crate::widgets::Foot::new()
                     .note(note)
                     .main(words, picked_count > 0)
-                    .tip("Open the scripts selected, each in its tab (Enter)")
+                    .tip("Open each selected script in a tab (Enter)")
                     .cancel(),
             )
         });

@@ -441,7 +441,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &
     if !ty.is_empty() && (ty != "group" || !is_swap(s, node)) {
         if ui
             .button("Convert to Swap Layout")
-            .on_hover_text("Wrap in a borderless Group whose contents a handler can replace")
+            .on_hover_text("Wrap in a borderless Group so a handler can replace its contents")
             .clicked()
             && let Some(id) = make_group(doc, s, &path)
         {
@@ -452,7 +452,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &
     if ty == "group" {
         let contents = node["children"].get(0).cloned();
         let mut group = node["id"].as_str().unwrap_or_default().to_owned();
-        let tip = "One area with several contents: its position and size stay the same";
+        let tip = "Switch layouts without changing the position or size";
         form::section(ui, "nui-variants", "Variants", true, None, Some(tip), |ui| {
             {
                 if group.is_empty() {

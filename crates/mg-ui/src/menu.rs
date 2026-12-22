@@ -100,9 +100,10 @@ pub(crate) mod labels {
 /// The tooltip of Preview wherever it is.
 pub(crate) const PREVIEW_TIP: &str = "See it in the 3D viewer";
 /// The tooltip of Find in Palette on something placed.
-pub(crate) const FIND_IN_PALETTE_TIP: &str = "Show the blueprint it was made from in the palette";
+pub(crate) const FIND_IN_PALETTE_TIP: &str = "Find the original blueprint in the palette";
+pub(crate) const EDIT_TOGETHER_TIP: &str = "Apply each edit to all selected resources";
 /// The tooltip of Find References wherever it is.
-pub(crate) const FIND_REFERENCES_TIP: &str = "Where the module places or names it";
+pub(crate) const FIND_REFERENCES_TIP: &str = "Find references and placements in this module";
 
 /// The label of the row that opens a thing: [`labels::EDIT`] where it can
 /// be changed there, [`labels::VIEW`] where it can only be looked at.

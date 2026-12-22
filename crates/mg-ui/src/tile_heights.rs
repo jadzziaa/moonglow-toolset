@@ -190,7 +190,7 @@ pub(crate) fn flatten_window(app: &mut Moonglow, ctx: &egui::Context) {
             let can = d.preview.as_ref().is_some_and(|p| p.done > 0 && !p.changed.is_empty());
             let mut foot = crate::widgets::Foot::new()
                 .main("OK", can)
-                .tip("Flatten the tiles, with what stands on them")
+                .tip("Flatten the tiles and adjust the objects on them")
                 .cancel_discard();
             if let Some(why) = &d.refused {
                 foot = foot.error_note(why.clone());
