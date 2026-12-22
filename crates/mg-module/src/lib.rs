@@ -1206,22 +1206,60 @@ pub(crate) fn left_writing(path: &Path) -> bool {
 pub(crate) fn keep_previous(path: &Path) -> std::io::Result<PathBuf> {
     let backup = sibling(path, ".bak");
     let tmp = sibling(&backup, WRITING);
-    let _ = std::fs::remove_file(&tmp);
-    let made = match std::fs::hard_link(path, &tmp) {
-        Ok(()) => Ok(()),
-        Err(_) => std::fs::copy(path, &tmp).map(|_| ()),
-    };
-    let kept = made.and_then(|()| std::fs::rename(&tmp, &backup));
-    // (Gone already, moved; still there after a failure, and where it
-    // and the backup are two names of one file, which a move leaves.)
-    let _ = std::fs::remove_file(&tmp);
-    kept.map(|()| backup)
+    if std::fs::hard_link(path, &tmp).is_ok() {
+        let kept = std::fs::rename(&tmp, &backup);
+        // Renaming one hard link over another of the same file does nothing.
+        if kept.is_err() || same_file::is_same_file(&tmp, &backup).unwrap_or(false) {
+            let _ = std::fs::remove_file(tmp);
+        }
+        kept?;
+    } else {
+        let mut source = std::fs::File::open(path)?;
+        write_replacing_with(&backup, |out| {
+            std::io::copy(&mut source, out)?;
+            out.get_ref().set_permissions(source.metadata()?.permissions())
+        })?;
+    }
+    Ok(backup)
 }
 
 pub(crate) fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     path.with_file_name(name)
+}
+
+/// Own the temporary name until the file is closed and moved into place.
+/// Sharing a file would let either writer write through the other's
+/// rename, even after that save reported success.
+struct Writing(PathBuf);
+
+impl Writing {
+    fn start(path: &Path) -> std::io::Result<(Self, std::fs::File)> {
+        let mut tmp = sibling(path, WRITING);
+        let file = match std::fs::File::create_new(&tmp) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                tmp = sibling(path, &format!(".{:x}{WRITING}", fastrand::u64(..)));
+                std::fs::File::create_new(&tmp)
+            }
+            result => result,
+        }?;
+        Ok((Self(tmp), file))
+    }
+
+    fn place(mut self, path: &Path) -> std::io::Result<()> {
+        std::fs::rename(&self.0, path)?;
+        self.0.clear();
+        Ok(())
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
 }
 
 /// Writes `bytes` to `path` whole or not at all: into a file beside it
@@ -1270,47 +1308,25 @@ fn replace(
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let mut tmp = sibling(path, WRITING);
-    // Two hak writers sharing a staging file would still write to the same
-    // handle after one of them renamed it over the destination.
-    let f = if check.is_some() {
-        match std::fs::File::create_new(&tmp) {
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                tmp = sibling(path, &format!(".{:x}{WRITING}", fastrand::u64(..)));
-                std::fs::File::create_new(&tmp)
-            }
-            result => result,
-        }
-    } else {
-        std::fs::File::create(&tmp)
-    }?;
-    // Written and flushed through one handle: flushing needs write access
-    // on Windows.
-    let placed = (|| {
-        let mut out = std::io::BufWriter::new(f);
-        write(&mut out)?;
-        let file = out.into_inner().map_err(|e| e.into_error())?;
-        if flush {
-            file.sync_all()?;
-        }
-        drop(file);
-        if let Some(check) = check {
-            check()?;
-        }
-        if keep && path.exists() {
-            keep_previous(path).map_err(|e| {
-                let backup = sibling(path, ".bak");
-                std::io::Error::new(e.kind(), format!("{}: {e}", backup.display()))
-            })?;
-        }
-        std::fs::rename(&tmp, path)
-    })();
-    // (The new file does not stay behind, holding the room, when it could
-    // not be written, the old one kept or the move made.)
-    if placed.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    let (tmp, f) = Writing::start(path)?;
+    // Flushing needs write access on Windows.
+    let mut out = std::io::BufWriter::new(f);
+    write(&mut out)?;
+    let file = out.into_inner().map_err(|e| e.into_error())?;
+    if flush {
+        file.sync_all()?;
     }
-    placed
+    drop(file);
+    if let Some(check) = check {
+        check()?;
+    }
+    if keep && path.exists() {
+        keep_previous(path).map_err(|e| {
+            let backup = sibling(path, ".bak");
+            std::io::Error::new(e.kind(), format!("{}: {e}", backup.display()))
+        })?;
+    }
+    tmp.place(path)
 }
 
 /// The areas a `module.ifo`'s root lists (`Mod_Area_list`), in its order:
@@ -1620,6 +1636,15 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         write_replacing_with(&path, |out| std::io::Write::write_all(out, b"three")).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"three");
+        // The first writer still has buffered bytes when the second
+        // finishes. A failure must leave the second file intact.
+        write_replacing_with(&path, |out| {
+            std::io::Write::write_all(out, b"one")?;
+            write_replacing(&path, b"second")?;
+            Err(std::io::Error::other("stopped"))
+        })
+        .unwrap_err();
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
         // (Where the file cannot be put: a folder is in its place.)
         std::fs::create_dir_all(dir.join("taken/in")).unwrap();
         assert!(write_replacing(&dir.join("taken"), b"x").is_err());

@@ -263,12 +263,10 @@ fn copy_files(
             There::Same => false,
         })
         .collect();
-    // Changing just the extension would make x.hak and x.erf share x.part.
-    let part = |p: &Placement| crate::sibling(&p.to, crate::WRITING);
-    let mut archives: BTreeMap<&Path, BTreeMap<String, PathBuf>> = BTreeMap::new();
-    for p in &go {
+    let mut archives: BTreeMap<&Path, BTreeMap<String, usize>> = BTreeMap::new();
+    for (i, p) in go.iter().enumerate() {
         if let Some(entry) = &p.entry {
-            archives.entry(&p.from).or_default().insert(entry.clone(), part(p));
+            archives.entry(&p.from).or_default().insert(entry.clone(), i);
         }
     }
     // Only a metered copy needs to list each archive before extracting it.
@@ -300,14 +298,18 @@ fn copy_files(
         let dir = p.to.parent().expect("in a folder");
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    let mut staged: Vec<_> = go.iter().map(|_| None).collect();
+    let mut start = |i: usize| {
+        let path = &go[i].to;
+        let (tmp, file) =
+            crate::Writing::start(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        staged[i] = Some(tmp);
+        Ok::<_, String>(file)
+    };
     let written = (|| {
-        for p in go.iter().filter(|p| p.entry.is_none()) {
-            let to = part(p);
-            match &meter {
-                Some(m) => copy_metered(&p.from, &to, m),
-                None => std::fs::copy(&p.from, to).map(|_| ()),
-            }
-            .map_err(|e| format!("{}: {e}", p.to.display()))?;
+        for (i, p) in go.iter().enumerate().filter(|(_, p)| p.entry.is_none()) {
+            copy_file(&p.from, start(i)?, meter.as_ref())
+                .map_err(|e| format!("{}: {e}", p.to.display()))?;
         }
         for (from, parts) in archives {
             let Some(kind) = archive::Kind::of(from) else {
@@ -319,9 +321,7 @@ fn copy_files(
                 from,
                 &wanted,
                 &mut |name| {
-                    let to = &parts[name];
-                    let f =
-                        std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
+                    let f = start(parts[name])?;
                     Ok(match &meter {
                         Some(m) => Box::new(Metered { to: Some(f), meter: m.clone() }),
                         None => Box::new(f),
@@ -340,19 +340,13 @@ fn copy_files(
         let mut m = m.borrow_mut();
         m.stopped || (written.is_ok() && !m.last())
     });
-    if stopped || written.is_err() {
-        for p in &go {
-            let _ = std::fs::remove_file(part(p));
-        }
-        return if stopped { Ok(None) } else { written.map(|()| None) };
+    if stopped {
+        return Ok(None);
     }
-    for (i, p) in go.iter().enumerate() {
-        if let Err(e) = std::fs::rename(part(p), &p.to) {
-            for q in &go[i..] {
-                let _ = std::fs::remove_file(part(q));
-            }
-            return Err(format!("{}: {e}", p.to.display()));
-        }
+    written?;
+    let staged: Option<Vec<_>> = staged.into_iter().collect();
+    for (tmp, p) in staged.ok_or("An archive entry is missing")?.into_iter().zip(&go) {
+        tmp.place(&p.to).map_err(|e| format!("{}: {e}", p.to.display()))?;
     }
     Ok(Some(go.len()))
 }
@@ -418,30 +412,20 @@ impl<W: std::io::Write> std::io::Write for Metered<W> {
     }
 }
 
-/// Copies the file `from` to `to` through a [`Meter`], a megabyte at a
-/// time, with `from`'s permissions (as `std::fs::copy` gives them).
-fn copy_metered(
+/// Copy a loose file with its permissions. Only the metered copy needs
+/// to pass through the progress callback.
+fn copy_file(
     from: &Path,
-    to: &Path,
-    meter: &std::rc::Rc<std::cell::RefCell<Meter>>,
+    mut to: std::fs::File,
+    meter: Option<&std::rc::Rc<std::cell::RefCell<Meter>>>,
 ) -> std::io::Result<()> {
-    use std::io::Write as _;
     let mut source = std::fs::File::open(from)?;
-    let permissions = source.metadata()?.permissions();
-    let mut out = Metered { to: Some(std::fs::File::create(to)?), meter: meter.clone() };
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = match source.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        };
-        out.write_all(&buf[..n])?;
+    if let Some(meter) = meter {
+        std::io::copy(&mut source, &mut Metered { to: Some(&mut to), meter: meter.clone() })?;
+    } else {
+        std::io::copy(&mut source, &mut to)?;
     }
-    out.flush()?;
-    drop(out);
-    std::fs::set_permissions(to, permissions)
+    to.set_permissions(source.metadata()?.permissions())
 }
 
 /// The module's hak list with `haks` at the top, in order (one already
@@ -795,6 +779,8 @@ mod tests {
         };
         let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(u64, u64)>::new()));
         let noted = told.clone();
+        let other = user.join("hak/big.hak.moonglow-tmp");
+        std::fs::write(&other, b"another copy in progress").unwrap();
         let copied = copy_with(&place(), false, move |done, total| {
             noted.borrow_mut().push((done, total));
             true
@@ -802,6 +788,8 @@ mod tests {
         .unwrap();
         // big.hak and the archive's three; not the same one, nor the other.
         assert_eq!(copied, Some(4));
+        assert_eq!(std::fs::read(&other).unwrap(), b"another copy in progress");
+        std::fs::remove_file(other).unwrap();
         let told = told.borrow();
         let total = big.len() as u64 + archived;
         assert!(told.iter().all(|(_, t)| *t == total), "{told:?}");
