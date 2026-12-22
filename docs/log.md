@@ -2,6 +2,9 @@
 
 ## 2026-12-22
 
+* Expanded the [review of 5.34.0](adversarial-review-5-34.md) with
+  Verify descriptions, shortcut checks in both header layouts, and the
+  30,000-row Appearance Gallery comparison.
 * Recorded the [review of 5.34.0](adversarial-review-5-34.md), including
   save conflicts, export races, editor timings, and test consolidation.
   The paint screenshots now repeat the same brush strokes.

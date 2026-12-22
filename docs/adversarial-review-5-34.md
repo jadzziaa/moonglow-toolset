@@ -3,10 +3,10 @@ type: Report
 title: Adversarial review of Moonglow 5.34.0
 description: 'Reproduced failures in saves, exports, and previews, measured editor costs, and checks retained after test consolidation.'
 tags: [review, data-loss, performance, testing, manual]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T12:40:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T14:22:24Z }
 sources:
   - id: code
-    resource: git log c9912ba2a..2d6d50d3a
+    resource: git log c9912ba2a..0b45320bb
     title: 'Review changes since 5.34.0, including the examples, manual, and regression tests'
   - id: cases
     resource: 'git:crates/mg-module/src, crates/mg-ui/tests/app, crates/mg-render/src, and crates/mg-corpus-tests/tests'
@@ -84,8 +84,18 @@ check and the rename. A group of files does not commit as one transaction.
 - **Editor text.** We reviewed ordinary, custom, and disabled tooltips,
   command hints, remapped shortcuts, and accessible descriptions. A source
   scan counted 13,837 words in multiword hints and related strings before
-  the pass and 11,774 after it. Shared strings can serve several
+  the pass and 11,756 after it. Shared strings can serve several
   controls. File names and other variable text come from the open project.
+- **Shared descriptions.** The 61 built-in checks in **Options › Verify**
+  get their descriptions from `mg-module`, outside the UI scan. We cut
+  the descriptions from 1,372 words to 558. We hovered over each box
+  and compared its tip with `mg checks`. The command kept the same
+  IDs, groups, order, and JSON fields.
+- **Command hints.** Both focus events in NUI Creator used to say
+  that the field could gain or lose focus. Each now explains when it
+  runs. Disabled tile commands say what to do first. We compared
+  12 command states in the toolbar and its compact menu, including
+  shortcuts we reassigned or removed.
 - **Manual.** The [manual](manual/README.md) went from 262,651 to
   211,178 words across the contents and all 18 chapters. We kept the
   original heading anchors, link targets, image, and all 121 fenced
@@ -127,6 +137,13 @@ from 0.83 to 1.68 ms. Once the layout settled it fell from 0.62 to
 and widths. Unicode text still uses full layout where the faster width
 calculation cannot reproduce it.
 
+The Appearance Gallery test used 17,100 rows when run alone and
+30,000 after the table tests. The two runs now share the setup.
+At 3440 × 1400 both scrolled through 30,000 rows in 58 frames.
+With that setup, six paired runs gave median frame times of 1.50 ms
+on 5.34.0 and 1.46 ms after review. Individual frames sometimes took
+more than the 6.94 ms budget on both builds.
+
 ## Which tests changed
 
 We combined checks that shared setup. We removed waits and duplicate cases.
@@ -158,18 +175,24 @@ We combined checks that shared setup. We removed waits and duplicate cases.
   times exclude compilation. Hosted runners use different hardware
   and run tests in parallel.
 
-In `apps` and `crates` we added 12,489 lines and removed 13,101.
-That leaves 612 fewer lines. Test directories shrank by 1,374 lines.
+In `apps` and `crates` we added 12,669 lines and removed 13,474.
+That leaves 805 fewer lines. Test directories shrank by 1,369 lines.
 Source files also contain unit tests. New checks cover data loss,
 recovery, malformed inputs, and visible regressions.
 
+We looked for pairs of matching Rust blocks of at least 145 characters.
+The scan skipped blank lines and line comments. At eight lines or more
+in source directories, the count fell from 131 pairs to 90. At 20 lines
+or more in test directories, it fell from 38 to 10.
+
 ## Checks
 
-On `81ec16360`, 7,048 workspace tests, 299 full corpus tests, and
+On `b04878ae2`, 7,048 workspace tests, 299 full corpus tests, and
 28 documentation tests passed. The same 90, eight, and two tests
 remained ignored. All 108 shader programs in the game and hak check
 compiled. We also checked five Clippy configurations, formatting,
 documentation links, and both application builds.
 
-The final change in the range shares test setup. It leaves the
-application and test list unchanged.
+The last pass covered descriptions that come from helpers, the tile
+commands, and the gallery benchmark. We moved the capitalization test
+with its shared helper and kept its checks for empty and Unicode text.
