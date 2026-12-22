@@ -236,10 +236,7 @@ fn file_or_folder(s: &Section, key: &str, value: &str) -> Result<bool, String> {
 /// A `[layer]` section read.
 fn layer(s: &Section, layers: &[LayerDecl]) -> Result<LayerDecl, String> {
     let get = keys(s, &["id", "title", "hint", "refresh"])?;
-    let id = id_of(s, get("id"))?;
-    if layers.iter().any(|l| l.id == id) {
-        return Err(format!("line {}: a second layer {id:?}", s.line));
-    }
+    let id = declaration_id(s, get("id"), layers.iter().map(|l| &l.id))?;
     let on_edits = match list_of(get("refresh")).as_slice() {
         [] => false,
         [when] if when == "edits" => true,
@@ -251,18 +248,10 @@ fn layer(s: &Section, layers: &[LayerDecl]) -> Result<LayerDecl, String> {
 
 /// An `[exporter]`, `[importer]`, `[wizard]` or `[panel]` section read.
 fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
-    let seen = |ids: Vec<&str>, id: &str| {
-        if ids.contains(&id) {
-            Err(format!("line {}: a second {} {id:?}", s.line, s.name))
-        } else {
-            Ok(())
-        }
-    };
     match s.name.as_str() {
         "exporter" => {
             let get = keys(s, &["id", "title", "hint", "to", "extension", "for"])?;
-            let id = id_of(s, get("id"))?;
-            seen(m.ids("exporter"), &id)?;
+            let id = declaration_id(s, get("id"), m.exporters.iter().map(|d| &d.id))?;
             let folder = file_or_folder(s, "to", get("to"))?;
             let extension = extension_of(s, get("extension"))?;
             if folder && !extension.is_empty() {
@@ -291,8 +280,7 @@ fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
         }
         "importer" => {
             let get = keys(s, &["id", "title", "hint", "from", "extensions"])?;
-            let id = id_of(s, get("id"))?;
-            seen(m.ids("importer"), &id)?;
+            let id = declaration_id(s, get("id"), m.importers.iter().map(|d| &d.id))?;
             let folder = file_or_folder(s, "from", get("from"))?;
             let extensions = (list_of(get("extensions")).iter())
                 .map(|e| extension_of(s, e))
@@ -314,8 +302,7 @@ fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
         }
         "wizard" => {
             let get = keys(s, &["id", "title", "hint"])?;
-            let id = id_of(s, get("id"))?;
-            seen(m.ids("wizard"), &id)?;
+            let id = declaration_id(s, get("id"), m.wizards.iter().map(|d| &d.id))?;
             m.wizards.push(WizardDecl {
                 id,
                 title: required(s, "title", get("title"))?.to_string(),
@@ -324,8 +311,7 @@ fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
         }
         _ => {
             let get = keys(s, &["id", "title", "hint", "refresh", "place", "for"])?;
-            let id = id_of(s, get("id"))?;
-            seen(m.ids("panel"), &id)?;
+            let id = declaration_id(s, get("id"), m.panels.iter().map(|d| &d.id))?;
             let place = match get("place") {
                 "" | "dock" => PanelPlace::Dock,
                 "properties" => PanelPlace::Properties,
@@ -1199,6 +1185,18 @@ fn required<'a>(s: &Section, key: &str, value: &'a str) -> Result<&'a str, Strin
     Ok(value)
 }
 
+fn declaration_id<'a>(
+    s: &Section,
+    value: &str,
+    mut previous: impl Iterator<Item = &'a String>,
+) -> Result<String, String> {
+    let id = id_of(s, value)?;
+    if previous.any(|seen| *seen == id) {
+        return Err(format!("line {}: a second {} {id:?}", s.line, s.name));
+    }
+    Ok(id)
+}
+
 fn id_of(s: &Section, value: &str) -> Result<String, String> {
     let value = required(s, "id", value)?;
     if !is_id(value) {
@@ -1386,20 +1384,13 @@ impl Manifest {
     /// does not know: a fault names the line.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let all = sections(text)?;
-        let mut plugin: Option<Manifest> = None;
-        let (mut commands, mut checks) = (Vec::<CommandDecl>::new(), Vec::<CheckDecl>::new());
-        let mut events = Vec::<EventDecl>::new();
-        let mut settings = Vec::<SettingDecl>::new();
-        // (What API 0.6 added, read into a manifest of its own, and the
-        // first section of it, for the error of an earlier `api`.)
-        let mut of_0_6 = Manifest::default();
-        let mut since_0_6: Option<(usize, String)> = None;
-        let mut layers = Vec::<LayerDecl>::new();
-        let mut provider = None;
+        // Declarations may precede [plugin]. Keep them when reading its header.
+        let mut plugin = Manifest::default();
+        let mut since_0_6 = None;
         for s in &all {
             match s.name.as_str() {
                 "plugin" => {
-                    if plugin.is_some() {
+                    if !plugin.id.is_empty() {
                         return Err(format!("line {}: a second [plugin] section", s.line));
                     }
                     let get = keys(
@@ -1440,7 +1431,7 @@ impl Manifest {
                             s.line
                         ));
                     }
-                    plugin = Some(Manifest {
+                    plugin = Manifest {
                         id: id_of(s, get("id"))?,
                         name: required(s, "name", get("name"))?.to_string(),
                         version: required(s, "version", get("version"))?.to_string(),
@@ -1455,26 +1446,14 @@ impl Manifest {
                             .collect(),
                         entry: entry.to_string(),
                         runtime,
-                        commands: Vec::new(),
-                        checks: Vec::new(),
-                        events: Vec::new(),
-                        settings: Vec::new(),
-                        exporters: Vec::new(),
-                        importers: Vec::new(),
-                        wizards: Vec::new(),
-                        panels: Vec::new(),
-                        layers: Vec::new(),
-                        preview: None,
-                    });
+                        ..plugin
+                    };
                 }
                 "command" => {
                     let get = keys(s, &["id", "title", "hint", "key", "for", "menu"])?;
-                    let id = id_of(s, get("id"))?;
-                    if commands.iter().any(|c| c.id == id) {
-                        return Err(format!("line {}: a second command {id:?}", s.line));
-                    }
+                    let id = declaration_id(s, get("id"), plugin.commands.iter().map(|d| &d.id))?;
                     let targets = targets_of(s)?;
-                    commands.push(CommandDecl {
+                    plugin.commands.push(CommandDecl {
                         id,
                         title: required(s, "title", get("title"))?.to_string(),
                         hint: get("hint").to_string(),
@@ -1485,10 +1464,7 @@ impl Manifest {
                 }
                 "check" => {
                     let get = keys(s, &["id", "title", "severity"])?;
-                    let id = id_of(s, get("id"))?;
-                    if checks.iter().any(|c| c.id == id) {
-                        return Err(format!("line {}: a second check {id:?}", s.line));
-                    }
+                    let id = declaration_id(s, get("id"), plugin.checks.iter().map(|d| &d.id))?;
                     let severity = match get("severity") {
                         "" | "warning" => Severity::Warning,
                         "error" => Severity::Error,
@@ -1499,7 +1475,7 @@ impl Manifest {
                             ));
                         }
                     };
-                    checks.push(CheckDecl {
+                    plugin.checks.push(CheckDecl {
                         id,
                         title: required(s, "title", get("title"))?.to_string(),
                         severity,
@@ -1507,10 +1483,7 @@ impl Manifest {
                 }
                 "event" => {
                     let get = keys(s, &["id", "on", "types", "for"])?;
-                    let id = id_of(s, get("id"))?;
-                    if events.iter().any(|e: &EventDecl| e.id == id) {
-                        return Err(format!("line {}: a second event {id:?}", s.line));
-                    }
+                    let id = declaration_id(s, get("id"), plugin.events.iter().map(|d| &d.id))?;
                     let Some(on) = EventKind::named(required(s, "on", get("on"))?) else {
                         let names: Vec<String> =
                             EventKind::ALL.iter().map(|k| format!("{:?}", k.name())).collect();
@@ -1548,25 +1521,25 @@ impl Manifest {
                             t.name()
                         ));
                     }
-                    events.push(EventDecl { id, on, types, targets });
+                    plugin.events.push(EventDecl { id, on, types, targets });
                 }
                 "setting" => {
                     let decl = setting_of(s)?;
-                    if settings.iter().any(|d| d.id == decl.id) {
+                    if plugin.settings.iter().any(|d| d.id == decl.id) {
                         return Err(format!("line {}: a second setting {:?}", s.line, decl.id));
                     }
-                    settings.push(decl);
+                    plugin.settings.push(decl);
                 }
                 "exporter" | "importer" | "wizard" | "panel" => {
-                    since_0_6.get_or_insert((s.line, s.name.clone()));
-                    kind_0_6(s, &mut of_0_6)?;
+                    since_0_6.get_or_insert((s.line, s.name.as_str()));
+                    kind_0_6(s, &mut plugin)?;
                 }
-                "layer" => layers.push(layer(s, &layers)?),
+                "layer" => plugin.layers.push(layer(s, &plugin.layers)?),
                 "preview" => {
-                    if provider.is_some() {
+                    if plugin.preview.is_some() {
                         return Err(format!("line {}: a second [preview] section", s.line));
                     }
-                    provider = Some(preview(s)?);
+                    plugin.preview = Some(preview(s)?);
                 }
                 other => {
                     return Err(format!(
@@ -1577,7 +1550,10 @@ impl Manifest {
                 }
             }
         }
-        let mut plugin = plugin.ok_or("it has no [plugin] section")?;
+        if plugin.id.is_empty() {
+            return Err("it has no [plugin] section".into());
+        }
+        let Manifest { commands, events, settings, layers, preview, .. } = &plugin;
         // (A program of its own speaks the commands, checks, events and
         // settings of a script; what its code would have to draw or write
         // by its own hand is for Luau alone.)
@@ -1586,7 +1562,7 @@ impl Manifest {
                 .as_ref()
                 .map(|(line, name)| format!("line {line}: [{name}]"))
                 .or_else(|| layers.first().map(|l| format!("the layer {:?}: [layer]", l.id)))
-                .or_else(|| provider.as_ref().map(|_| "[preview]".to_string()));
+                .or_else(|| preview.as_ref().map(|_| "[preview]".to_string()));
             if let Some(what) = first {
                 return Err(format!(
                     "{what} is not for a plugin with runtime = \"external\" (a program has \
@@ -1668,10 +1644,7 @@ impl Manifest {
                 plugin.api
             ));
         }
-        plugin.exporters = of_0_6.exporters;
-        plugin.importers = of_0_6.importers;
-        plugin.wizards = of_0_6.wizards;
-        if let Some(p) = of_0_6.panels.iter().find(|p| p.place != PanelPlace::Dock)
+        if let Some(p) = plugin.panels.iter().find(|p| p.place != PanelPlace::Dock)
             && api_before(&plugin.api, "0.15")
         {
             return Err(format!(
@@ -1680,7 +1653,6 @@ impl Manifest {
                 p.id, plugin.api
             ));
         }
-        plugin.panels = of_0_6.panels;
         if let Some(l) = layers.first()
             && api_before(&plugin.api, "0.12")
         {
@@ -1689,18 +1661,12 @@ impl Manifest {
                 l.id, plugin.api
             ));
         }
-        if provider.is_some() && api_before(&plugin.api, "0.18") {
+        if preview.is_some() && api_before(&plugin.api, "0.18") {
             return Err(format!(
                 "[preview] is plugin API 0.18, the manifest says api = {:?}",
                 plugin.api
             ));
         }
-        plugin.preview = provider;
-        plugin.layers = layers;
-        plugin.commands = commands;
-        plugin.checks = checks;
-        plugin.events = events;
-        plugin.settings = settings;
         Ok(plugin)
     }
 }
@@ -1740,6 +1706,8 @@ severity = "error"
     #[test]
     fn a_manifest_says_what_a_plugin_adds() {
         let m = Manifest::parse(SAMPLE).unwrap();
+        let (header, rest) = SAMPLE.split_once("[command]").unwrap();
+        assert_eq!(Manifest::parse(&format!("[command]{rest}{header}")).unwrap(), m);
         assert_eq!((m.id.as_str(), m.entry.as_str()), ("example.tag-conventions", "main.luau"));
         assert_eq!(m.authors, ["A. Builder", "B. Builder"]);
         assert_eq!(m.commands.len(), 1);

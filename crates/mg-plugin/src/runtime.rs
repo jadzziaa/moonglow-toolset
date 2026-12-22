@@ -332,6 +332,20 @@ impl Shared {
         self.host.cancelled() || self.out_of_time()
     }
 
+    /// The outcome of a job that edits: its edits and what it wrote outside
+    /// the module.
+    pub(crate) fn outcome(&self, label: String) -> Outcome {
+        Outcome {
+            label,
+            edits: self.edits.take(),
+            haks: self.haks.take(),
+            folders: self.folders.take(),
+            settings: self.settings_set.take(),
+            claims: self.claims.take(),
+            said: Vec::new(),
+        }
+    }
+
     /// Applies an edit to the private copy and records it.
     pub(crate) fn apply(&self, edit: Edit) -> mlua::Result<()> {
         self.apply_all(vec![edit])
@@ -1846,9 +1860,9 @@ fn set_claim(
     let mut text = s.claims_text.borrow_mut();
     let first = text.is_none();
     let now = match text.as_deref() {
-        Some(now) => now.to_string(),
+        Some(now) => std::borrow::Cow::Borrowed(now),
         None => match std::fs::read(&path) {
-            Ok(bytes) => mg_module::claims::decode(&bytes).0.into_owned(),
+            Ok(bytes) => std::borrow::Cow::Owned(mg_module::claims::decode(&bytes).0.into_owned()),
             Err(e) => return refused(format!("{file}: {e}")),
         },
     };
@@ -2321,6 +2335,16 @@ fn job(
     }
 }
 
+/// What a handler returned to call its change by (`{ label = … }`, or the
+/// text alone).
+pub(crate) fn label_of(made: LuaValue) -> mlua::Result<Option<String>> {
+    Ok(match made {
+        LuaValue::Table(t) => t.get::<Option<String>>("label")?,
+        LuaValue::String(s) => Some(s.to_str()?.to_string()),
+        _ => None,
+    })
+}
+
 pub(crate) fn run_command(
     plugin: &Plugin,
     decl: &CommandDecl,
@@ -2333,27 +2357,14 @@ pub(crate) fn run_command(
     let run = || -> mlua::Result<String> {
         let (lua, f) = job(plugin, &sh, "mg.commands", "command", &decl.id)?;
         let made: LuaValue = f.call(context(&lua, &sh, about(plugin))?)?;
-        // What it calls the change: `return { label = … }`, or its title.
-        let label = match &made {
-            LuaValue::Table(t) => t.get::<Option<String>>("label")?,
-            LuaValue::String(s) => Some(s.to_str()?.to_string()),
-            _ => None,
-        };
+        let label = label_of(made)?;
         Ok(label.unwrap_or_else(|| decl.title.clone()))
     };
     let label = run().map_err(|e| failed(plugin, &sh, e))?;
     if host.cancelled() {
         return Err(PluginError::Canceled(plugin.manifest.name.clone()));
     }
-    Ok(Outcome {
-        label,
-        edits: sh.edits.take(),
-        haks: sh.haks.take(),
-        folders: sh.folders.take(),
-        settings: sh.settings_set.take(),
-        claims: sh.claims.take(),
-        said: Vec::new(),
-    })
+    Ok(sh.outcome(label))
 }
 
 /// The names of `ctx.event`, as the reference writes them.
@@ -2554,13 +2565,6 @@ pub(crate) fn run_event(
     }
     let records: Rc<RefCell<Fixes>> = Rc::default();
     let said: Rc<RefCell<Vec<crate::Said>>> = Rc::default();
-    let label_of = |made: LuaValue| -> mlua::Result<Option<String>> {
-        Ok(match made {
-            LuaValue::Table(t) => t.get::<Option<String>>("label")?,
-            LuaValue::String(s) => Some(s.to_str()?.to_string()),
-            _ => None,
-        })
-    };
     let run = || -> mlua::Result<Option<String>> {
         let (lua, f) = job(plugin, &sh, "mg.events", "event", &decl.id)?;
         let ctx = context(&lua, &sh, about(plugin))?;
@@ -2656,15 +2660,7 @@ pub(crate) fn run_event(
         ));
     }
     let label = label.unwrap_or_else(|| format!("{}: {}", plugin.manifest.name, decl.id));
-    Ok(Outcome {
-        label,
-        edits: sh.edits.take(),
-        haks: sh.haks.take(),
-        folders: sh.folders.take(),
-        settings: sh.settings_set.take(),
-        claims: sh.claims.take(),
-        said: said.take(),
-    })
+    Ok(Outcome { said: said.take(), ..sh.outcome(label) })
 }
 
 /// A fix a check records (`ctx.fix`): what its button says, and the edits
