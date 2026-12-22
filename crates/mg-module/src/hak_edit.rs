@@ -1197,6 +1197,16 @@ mod tests {
         assert!(hak.save(None).is_err());
         assert!(hak.save(Some(&copy)).is_err());
         assert!(!copy.exists());
+        // A truncated file may be in the middle of a write. Even when
+        // every item is new, recover to a different folder only.
+        hak.add_sources(vec![entry(b"rebuilt")]).unwrap();
+        let original = dir.join("rescued.hak");
+        std::fs::write(&original, []).unwrap();
+        assert!(hak.save(None).is_err());
+        assert!(hak.is_dirty());
+        hak.save(Some(&dir.join("elsewhere/rescued.hak"))).unwrap();
+        assert_eq!(hak.data(key("one")).unwrap(), b"rebuilt");
+        assert_eq!(original.metadata().unwrap().len(), 0);
     }
 
     #[test]
