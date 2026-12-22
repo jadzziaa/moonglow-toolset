@@ -30,13 +30,13 @@
 //!   (separated as `PATH` is).
 
 use super::batch5::base_game;
-use super::batch10::{CLIENT_GAP, DRAWN, MOONGLOW_GAP, drawn_from, mixed_from, reading};
+use super::batch10::DRAWN;
 use super::readings::{Reading, placeables_with};
 use super::see_through::*;
 use super::*;
 use std::collections::BTreeMap;
 
-/// How near the limit [`mixed_from`] counts by a middle pixel makes a pair
+/// How near the limit [`super::batch10::mixed_from`] counts by a middle pixel makes a pair
 /// that counts 0 one that can't be told (the orchestrator's number).
 const NEAR_THE_LIMIT: i32 = 5;
 const TABLE: &str = include_str!("see_through_mtr_table.txt");
@@ -390,227 +390,28 @@ fn see_through_mtr_files() {
     });
 }
 
-/// The meshes of one model that share a texture (an MTR's `texture0`) and
-/// differ in mesh alpha: none, or the client's buckets would put them
-/// otherwise than the rules say.
-fn shared_with_other_alpha(text: &str, files: &[(String, Vec<u8>)]) -> Vec<String> {
-    let mut seen: BTreeMap<String, (String, String)> = BTreeMap::new();
-    let mut out = Vec::new();
-    for mesh in text.split("node trimesh ").skip(1) {
-        let mesh = mesh.split("endnode").next().unwrap();
-        let name = mesh.split_whitespace().next().unwrap().to_owned();
-        let field = |key: &str| {
-            mesh.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(' ')).map(str::trim)
-        };
-        let alpha = field("alpha").unwrap_or("1").to_owned();
-        let bitmap = field("bitmap").unwrap().to_owned();
-        let mtr = files.iter().find(|(f, _)| *f == format!("{bitmap}.mtr"));
-        let named = mtr.and_then(|(_, d)| {
-            let text = String::from_utf8_lossy(d).into_owned();
-            text.lines().find_map(|l| l.strip_prefix("texture0 ")).map(str::to_owned)
-        });
-        let texture = named.unwrap_or(bitmap);
-        match seen.get(&texture) {
-            Some((other, a)) if *a != alpha => {
-                out.push(format!("{other} and {name} share {texture}, alpha {a} and {alpha}"));
-            }
-            _ => {
-                seen.insert(texture, (name, alpha));
-            }
-        }
-    }
-    out
-}
-
-/// What of a pair's model moves: an animation, a node that is no plain
-/// mesh, a controller's keys, or a texture that is animated or scrolls (a
-/// TXI, an MTR's parameter).
-fn moving(text: &str, files: &[(String, Vec<u8>)]) -> Vec<String> {
-    let mut out = Vec::new();
-    for l in text.lines().map(str::trim) {
-        let word = l.split_whitespace().next().unwrap_or("");
-        let node = l.strip_prefix("node ").and_then(|r| r.split_whitespace().next());
-        if ["newanim", "doneanim", "animtree"].contains(&word)
-            || word.ends_with("key")
-            || ["animateuv", "uvdirectionx", "uvdirectiony", "uvjitter", "rotatetexture"]
-                .contains(&word)
-            || node.is_some_and(|n| !["dummy", "trimesh"].contains(&n))
-        {
-            out.push(l.to_owned());
-        }
-        if let Some(bitmap) = l.strip_prefix("bitmap ") {
-            let of = |ext: &str| files.iter().find(|(f, _)| *f == format!("{bitmap}.{ext}"));
-            if of("txi").is_some() {
-                out.push(format!("{bitmap}.txi"));
-            }
-            if let Some((_, mtr)) = of("mtr") {
-                let mtr = String::from_utf8_lossy(mtr);
-                for l in mtr.lines() {
-                    if !(l.starts_with("texture0 ") || l == "transparency 1") {
-                        out.push(format!("{bitmap}.mtr: {l}"));
-                    }
-                }
-                let inner = mtr.lines().find_map(|l| l.strip_prefix("texture0 ")).unwrap_or("");
-                if files.iter().any(|(f, _)| *f == format!("{inner}.txi")) {
-                    out.push(format!("{inner}.txi"));
-                }
-            }
-            if of("dds").is_none() && of("mtr").is_none() {
-                out.push(format!("{bitmap} is no texture of ours"));
-            }
-        }
-    }
-    out
-}
-
-/// No model of the scene shares a texture between meshes of different
-/// alphas, and none of it moves; models made to break each are refused.
 #[test]
 fn see_through_mtr_scene() {
     let s = scene(Change::default());
     assert_eq!(s.models.len(), PAIRS * 2 + 3 * 2 + 2 + REFERENCES.len());
-    for m in &s.models {
-        let name = &m.name;
-        assert_eq!(shared_with_other_alpha(&m.text, &s.files), Vec::<String>::new(), "{name}");
-        assert_eq!(moving(&m.text, &s.files), Vec::<String>::new(), "{name}");
-    }
-    for (f, _) in &s.files {
-        assert!(f.len() <= 20, "{f}");
-        assert_eq!(s.files.iter().filter(|(g, _)| g == f).count(), 1, "{f} twice");
-    }
-    // Two meshes of one texture, their alphas apart: by a bitmap, by an MTR.
-    let made = |bitmaps: [&str; 2], alphas: [f32; 2]| {
-        let nodes: String = (0..2)
-            .map(|n| {
-                let c = Card { alpha: alphas[n], ..card('R', 128, 0.5, 1.0, 1) };
-                node_text("m", &(format!("n{n}"), [0.0; 3], bitmaps[n].into(), c))
-            })
-            .collect();
-        model_text("m", &nodes)
-    };
-    let files = vec![
-        ("t.dds".to_string(), dds(|_| 'R', 128, 0.5)),
-        ("u.dds".to_string(), dds(|_| 'R', 128, 0.5)),
-        ("tm.mtr".to_string(), b"texture0 t\ntransparency 1\n".to_vec()),
-    ];
-    assert!(shared_with_other_alpha(&made(["t", "t"], [0.5, 0.5]), &files).is_empty());
-    assert!(shared_with_other_alpha(&made(["t", "u"], [0.5, 1.0]), &files).is_empty());
-    assert_eq!(shared_with_other_alpha(&made(["t", "t"], [0.5, 1.0]), &files).len(), 1);
-    assert_eq!(shared_with_other_alpha(&made(["tm", "t"], [1.0, 0.5]), &files).len(), 1);
-    // What moves: an animation, a key, an emitter, a TXI, an MTR's parameter.
-    let still = made(["t", "u"], [1.0, 1.0]);
-    assert!(moving(&still, &files).is_empty());
-    let anim = "newanim default m\n  length 1\ndoneanim default m\ndonemodel m";
-    let broken = [
-        (still.replace("donemodel m", anim), files.clone()),
-        (
-            still.replace("  render 1\n", "  render 1\n  alphakey 2\n    0 1\n    1 0\n"),
-            files.clone(),
-        ),
-        (still.replace("  render 1\n", "  render 1\n  animateuv 1\n"), files.clone()),
-        (still.replace("node trimesh n0", "node danglymesh n0"), files.clone()),
-        (still.clone(), [files.clone(), vec![("t.txi".into(), Vec::new())]].concat()),
-        (
-            made(["tm", "u"], [1.0, 1.0]),
-            [files.clone(), vec![("t.txi".into(), Vec::new())]].concat(),
-        ),
-        (still.replace("bitmap t\n", "bitmap ttr01_tree01\n"), files.clone()),
-        (
-            made(["tm", "u"], [1.0, 1.0]),
-            vec![
-                files[0].clone(),
-                files[1].clone(),
-                ("tm.mtr".into(), b"texture0 t\nparameter float fScroll 1\n".to_vec()),
-            ],
-        ),
-    ];
-    for (n, (text, files)) in broken.iter().enumerate() {
-        assert!(!moving(text, files).is_empty(), "case {n}");
-    }
+    check_scene(&s, false);
 }
 
-/// Every card is well inside the picture, off the interface, and each
-/// reference off the pairs; from the toolset's scripted camera they are not.
 #[test]
 fn see_through_mtr_layout() {
-    // (The height the game's table gives: the sheet's is computed from it.)
-    let c = camera(1.25);
-    for i in (0..PAIRS + CONTROLS.len()).filter(|i| *i >= 32) {
-        eprintln!("pair {i}: {:.0?}", GRID.pair_box(&c, i));
-    }
-    assert_eq!(GRID.layout_faults(&c), Vec::<String>::new());
-    let near = Camera::game(PLAYER, 90.0, 11.0, 44.0, 1.25, FITTED_48_FOV);
-    assert!(GRID.layout_faults(&near).iter().any(|f| f.contains("px inside")));
+    GRID.check_view(judge);
 }
 
 // ---------------------------------------------------------------------------
 // The judge.
 
-/// A picture's words: why it is void, its readings, its tests.
-type Words<'a> = (Option<&'a str>, Vec<Option<Order>>, &'a [(u32, String)], &'a [String]);
-
-/// What a picture says: why it is void, its lines, and each pair's reading
-/// (the controls after the pairs; `Err` why it can't be told).
-struct Judged {
-    void: Option<String>,
-    lines: Vec<String>,
-    pairs: Vec<Result<Order, String>>,
-    /// Each test's answer, in words, and each of [`KINDS`]'.
-    tests: Vec<(u32, String)>,
-    kinds: Vec<String>,
+fn read_pair(side: Side, img: &Rgba, camera: &Camera, i: usize) -> PairReading {
+    measured(side, img, camera, i, middle(img, camera, i).1)
 }
 
-impl Judged {
-    /// All that is said but the counts, for comparing two pictures.
-    fn words(&self) -> Words<'_> {
-        let reads = self.pairs.iter().map(|p| p.as_ref().ok().copied()).collect();
-        (self.void.as_deref(), reads, &self.tests, &self.kinds)
-    }
-
-    fn verdict(&self) -> String {
-        match &self.void {
-            Some(v) => format!("VERDICT VOID: {v}"),
-            None => format!(
-                "VERDICT {}",
-                self.tests
-                    .iter()
-                    .map(|(t, s)| format!("{t} {s}"))
-                    .chain(self.kinds.iter().cloned())
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ),
-        }
-    }
-
-    fn said(&self) -> String {
-        format!("{}\n{}", self.lines.join("\n"), self.verdict())
-    }
-}
-
-/// One pair's reading by its own cards: both are seen first (`drawn`), then
-/// the mixed pixels.
-fn read_pair(
-    side: Side,
-    img: &Rgba,
-    camera: &Camera,
-    i: usize,
-) -> (Result<Order, String>, usize, (usize, usize)) {
-    let at = GRID.place(i);
-    let colors = pair_colors(i);
-    let far = GRID.far_place(i);
-    let each = drawn_from(camera, img, at, far, colors);
-    let mixed = mixed_from(camera, img, at, colors);
-    if each.0 < DRAWN || each.1 < DRAWN {
-        return (Err("?, a card is not drawn".into()), mixed, each);
-    }
-    let name = if side == Side::Client { "client" } else { "moonglow" };
-    let gap = if side == Side::Client { CLIENT_GAP } else { MOONGLOW_GAP };
-    let read = match reading(name, mixed, colors, each) {
-        '?' => Err(format!("can't tell ({mixed} mixed, in {gap:?})")),
-        c if c == colors.0 => Ok(Order::Near),
-        _ => Ok(Order::Far),
-    };
-    (told(read, mixed, middle(img, camera, i).1, may_be_mixed(i)), mixed, each)
+fn measured(side: Side, img: &Rgba, camera: &Camera, i: usize, margin: i32) -> PairReading {
+    let (read, mixed, each) = GRID.read_pair(side, img, camera, i, pair_colors(i));
+    (told(read, mixed, margin, may_be_mixed(i)), mixed, each)
 }
 
 /// Whether any rival (a control: its own order) has pair `i` mixed.
@@ -743,99 +544,12 @@ fn see_through_mtr_middle() {
 
 /// The judge: a picture against the table, from the client's camera.
 fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
-    let mut j = Judged {
-        void: None,
-        lines: Vec::new(),
-        pairs: Vec::new(),
-        tests: Vec::new(),
-        kinds: Vec::new(),
-    };
-    if (img.width, img.height) != SIZE {
-        j.void = Some(format!("the picture's size {} by {}", img.width, img.height));
-        return j;
-    }
-    // 1. The references, before any pair is read.
-    let mut off = Vec::new();
-    for (name, color, at) in REFERENCES {
-        let (want, area) = centroid(&reference(camera, at)[0]);
-        let (seen, n) = reference_seen(img, camera, color, at);
-        let d = (seen.0 - want.0).hypot(seen.1 - want.1);
-        let there = n as f32 >= 0.6 * area && n as f32 <= 1.5 * area;
-        let line = if !there {
-            format!("reference {name}: not seen whole ({n} of {area:.0} pixels)")
-        } else {
-            format!("reference {name}: {d:.2} px from ({:.1}, {:.1})", want.0, want.1)
-        };
-        if !there || d > LIMIT {
-            off.push(line.clone());
-        }
-        j.lines.push(line);
-    }
-    if !off.is_empty() {
-        j.void = Some(format!("the camera is not the order's: {}", off.join(", ")));
-        return j;
-    }
-    // (Antialiasing off, as the module's settings have it: before any pair.)
-    let mut soft = Vec::new();
-    for (name, _, at) in REFERENCES {
-        let (mixed, own, other) = edge_pixels(img, camera, at);
-        j.lines.push(format!(
-            "edges of {name}: {own} and {other} of the two colors, {mixed} of neither"
-        ));
-        if mixed > 0 {
-            soft.push(format!("{name} {mixed}"));
-        } else if own < DRAWN || other < DRAWN {
-            soft.push(format!("{name} not told ({own}, {other})"));
-        }
-    }
-    if !soft.is_empty() {
-        j.void = Some(format!(
-            "the antialiasing is not off, pixels of neither color along the references' edges: {}",
-            soft.join(", ")
-        ));
-        return j;
-    }
-    // 2. Every pair, the controls too.
-    for i in 0..PAIRS + CONTROLS.len() {
-        let (read, mixed, each) = read_pair(side, img, camera, i);
-        let what = if i < PAIRS {
-            let (test, k) = (TESTS[i / 4], i % 4);
-            let a = if a_near(k) { "A near" } else { "A far" };
-            format!("pair {i:2}, test {test:2}, {a}, {:?}", colors(k))
-        } else {
-            CONTROLS[i - PAIRS].0.to_string()
-        };
-        let said = match &read {
-            Ok(Order::Near) => "the nearer first".to_string(),
-            Ok(Order::Far) => "the farther first".to_string(),
-            Err(e) => e.clone(),
-        };
+    let mut j = GRID.inspect(img, camera, &TESTS, pair_colors, |i| {
         let (p, margin) = middle(img, camera, i);
-        j.lines.push(format!(
-            "{what}: {mixed} mixed, alone {each:?}, middle {:?} margin {margin}: {said}",
-            &p[..3]
-        ));
-        j.pairs.push(read);
-    }
-    // 3. The controls.
-    let mut wrong = Vec::new();
-    for (n, (name, order)) in CONTROLS.iter().enumerate() {
-        match &j.pairs[PAIRS + n] {
-            Err(e) => wrong.push(format!("control {name}: {e}")),
-            Ok(o) if o != order => wrong.push(format!("control {name}: the {o:?} card first")),
-            Ok(_) => {}
-        }
-    }
-    // (C4 and its twin against the orders they can't be: these must fail.)
-    for (n, other) in [(3, Order::Far), (4, Order::Near)] {
-        if holds(&j.pairs[PAIRS + n], other) {
-            wrong.push(format!("{} holds against the other order", CONTROLS[n].0));
-        } else {
-            j.lines.push(format!("{} against {other:?} first: fails, as it must", CONTROLS[n].0));
-        }
-    }
-    if !wrong.is_empty() {
-        j.void = Some(wrong.join(", "));
+        let extra = format!(", middle {:?} margin {margin}", &p[..3]);
+        (measured(side, img, camera, i, margin), extra)
+    });
+    if j.void.is_some() {
         return j;
     }
     // 4. The tests: each, what it says of the kind's rule, and the known ones.
@@ -896,17 +610,6 @@ fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
         j.void = Some(wrong.join(", "));
     }
     j
-}
-
-/// The judge's words on pictures of no scene: another size, an empty one.
-#[test]
-fn see_through_mtr_words() {
-    let gray = |w: u32, h: u32| Rgba { width: w, height: h, data: vec![90; (w * h * 4) as usize] };
-    let j = judge(Side::Client, &gray(640, 480), &camera(1.25));
-    assert!(j.verdict().contains("VOID: the picture's size"), "{}", j.said());
-    let j = judge(Side::Client, &gray(1024, 768), &camera(1.25));
-    assert!(j.verdict().contains("VOID: the camera"), "{}", j.said());
-    assert!(j.pairs.is_empty(), "no pair is read of a picture whose camera is not the order's");
 }
 
 // ---------------------------------------------------------------------------
@@ -973,29 +676,6 @@ fn draw_with(
         save_png(&img, &r.dir.join(format!("{name}{}.png", if on { "_on" } else { "" })));
         img
     })
-}
-
-/// What was shown of the judge, and what was to be and was not.
-#[derive(Default)]
-struct Proofs {
-    text: String,
-    failed: Vec<String>,
-}
-
-impl Proofs {
-    /// That a judgment's verdict has `words` (the camera's: with no pair read).
-    fn proof(&mut self, what: &str, j: &Judged, words: &str) {
-        let line = format!("{what}: {}\n", j.verdict());
-        eprint!("{line}");
-        self.text += &line;
-        if !j.verdict().contains(words) {
-            self.failed.push(format!("not shown ({words}): {line}"));
-        }
-        if ["the camera is not", "the antialiasing is not"].contains(&words) && !j.pairs.is_empty()
-        {
-            self.failed.push(format!("{what}: pairs were read"));
-        }
-    }
 }
 
 /// What the judge says of a test when its pairs read as a rule: every rule
