@@ -1173,29 +1173,50 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             // a click on a kind's arrow was undone the next frame, a
             // builder's report.)
             let typed = crate::widgets::text_changed(ui, search_id, &search) && !needle.is_empty();
-            // The kinds found, each with the choices shown under it.
-            let mut kinds = Vec::new();
-            for t in &*available {
-                // A kind's choices by name, as Aurora's tree has
-                // them (Specific Alignment's Chaotic Evil first,
-                // where its table begins with Lawful Good).
-                // (The list the game's data keeps, sorted once:
-                // not named and sorted again each frame.)
-                let mut subtypes = game.property_subtypes_by_name(t, base);
-                // (A kind found by its own name shows all of its
-                // choices; else those found.)
-                if !needle.is_empty() && !has(&t.name) {
-                    let found: Vec<mg_rules::Choice> = (subtypes.iter())
-                        .filter(|s| has(&format!("{} {}", t.name, s.text)))
-                        .cloned()
-                        .collect();
-                    if found.is_empty() {
-                        continue;
+            // The kinds found (by index in `available`), each with the
+            // choices shown under it, kept while the base item, game names
+            // and search are the same.
+            type ShownKinds = Vec<(usize, std::sync::Arc<Vec<mg_rules::Choice>>)>;
+            let kinds: std::sync::Arc<ShownKinds> = super::kept_for(
+                ui.ctx(),
+                search_id.with("kinds"),
+                &available,
+                &(base, f.app.game_names(), search.clone()),
+                || {
+                    let mut kinds = Vec::new();
+                    let mut scratch = String::new();
+                    for (idx, t) in available.iter().enumerate() {
+                        // A kind's choices by name, as Aurora's tree has
+                        // them (Specific Alignment's Chaotic Evil first,
+                        // where its table begins with Lawful Good).
+                        // (The list the game's data keeps, sorted once:
+                        // not named and sorted again each frame.)
+                        let mut subtypes = game.property_subtypes_by_name(t, base);
+                        // (A kind found by its own name shows all of its
+                        // choices; else those found.)
+                        if !needle.is_empty() && !has(&t.name) {
+                            scratch.clear();
+                            scratch.push_str(&t.name);
+                            scratch.push(' ');
+                            let prefix = scratch.len();
+                            let found: Vec<mg_rules::Choice> = (subtypes.iter())
+                                .filter(|s| {
+                                    scratch.truncate(prefix);
+                                    scratch.push_str(&s.text);
+                                    has(&scratch)
+                                })
+                                .cloned()
+                                .collect();
+                            if found.is_empty() {
+                                continue;
+                            }
+                            subtypes = std::sync::Arc::new(found);
+                        }
+                        kinds.push((idx, subtypes));
                     }
-                    subtypes = std::sync::Arc::new(found);
-                }
-                kinds.push((t, subtypes));
-            }
+                    std::sync::Arc::new(kinds)
+                },
+            );
             // (One Tab stop: the arrows go along the rows shown, Right
             // and Left open and fold a kind, Enter adds.)
             use crate::list_keys::TreeRow;
@@ -1206,32 +1227,34 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             let searching = !needle.is_empty();
             let fold_id = |path: &[usize]| tree_id.with(("branch", searching, path));
             let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
-            let mut rows: Vec<TreeRow<(u16, Option<u16>)>> = Vec::new();
-            let mut names: Vec<&str> = Vec::new();
-            for (t, subtypes) in &kinds {
-                // (A kind's path is its row, not its place among those
-                // found: a search's openings stay with their kinds.)
-                let i = usize::from(t.row);
-                names.push(&t.name);
-                if subtypes.is_empty() {
-                    rows.push(TreeRow::Leaf(Vec::new(), (t.row, None)));
-                    continue;
-                }
-                let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
-                    ui.ctx(),
-                    fold_id(&[i]),
-                    false,
-                );
-                // (A search opens out the kinds it finds.)
-                if typed && !state.is_open() {
-                    state.set_open(true);
-                    state.store(ui.ctx());
-                }
-                rows.push(TreeRow::Branch(vec![i], state.is_open()));
-                if state.is_open() {
-                    for s in subtypes.iter() {
-                        rows.push(TreeRow::Leaf(vec![i], (t.row, Some(s.row as u16))));
-                        names.push(&s.text);
+            let mut rows = Vec::new();
+            let mut names = Vec::new();
+            if typed || crate::list_keys::tree_input(ui, tree_id, None) {
+                for (idx, subtypes) in kinds.iter() {
+                    let kind = &available[*idx];
+                    names.push(kind.name.as_str());
+                    if subtypes.is_empty() {
+                        rows.push(TreeRow::Leaf(Vec::new(), (kind.row, None)));
+                        continue;
+                    }
+                    // Identify folds by the original kind, not its filtered position.
+                    let i = usize::from(kind.row);
+                    let mut state =
+                        egui::collapsing_header::CollapsingState::load_with_default_open(
+                            ui.ctx(),
+                            fold_id(&[i]),
+                            false,
+                        );
+                    if typed && !state.is_open() {
+                        state.set_open(true);
+                        state.store(ui.ctx());
+                    }
+                    rows.push(TreeRow::Branch(vec![i], state.is_open()));
+                    if state.is_open() {
+                        for s in subtypes.iter() {
+                            rows.push(TreeRow::Leaf(vec![i], (kind.row, Some(s.row as u16))));
+                            names.push(&s.text);
+                        }
                     }
                 }
             }
@@ -1247,9 +1270,9 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             )
             .tree(ui);
             let owns = keys.owns(ui);
-            match crate::list_keys::tree_keys(ui, &keys, &rows, at, fold_id)
-                .and_then(|i| rows.get(i))
-            {
+            let to = crate::list_keys::tree_keys(ui, &keys, &rows, at, fold_id);
+            let keyed = to.is_some();
+            match to.and_then(|i| rows.get(i)) {
                 Some(TreeRow::Branch(p, _)) => cursor = Some(p.clone()),
                 Some(TreeRow::Leaf(_, (t, s))) => {
                     (chosen, chosen_sub, cursor) = (Some(*t), *s, None);
@@ -1259,15 +1282,19 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             let enter = owns
                 && cursor.is_none()
                 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-            if enter && let Some(t) = chosen.and_then(|c| kinds.iter().find(|k| k.0.row == c)) {
-                add = Some((t.0.clone(), chosen_sub));
+            if enter
+                && let Some((idx, _)) =
+                    chosen.and_then(|c| kinds.iter().find(|(idx, _)| available[*idx].row == c))
+            {
+                add = Some((available[*idx].clone(), chosen_sub));
             }
             let out = egui::ScrollArea::vertical()
                 .id_salt(("uti-available", key))
                 .max_height(380.0)
                 .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
-                    for (t, subtypes) in &kinds {
+                    for (idx, subtypes) in kinds.iter() {
+                        let t = &available[*idx];
                         let i = usize::from(t.row);
                         if subtypes.is_empty() {
                             let on = chosen == Some(t.row) && chosen_sub.is_none();
@@ -1277,7 +1304,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                                 (chosen, chosen_sub, cursor) = (Some(t.row), None, None);
                             }
                             if r.double_clicked() {
-                                add = Some(((*t).clone(), None));
+                                add = Some((t.clone(), None));
                             }
                         } else {
                             let mut state =
@@ -1293,20 +1320,33 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                                 cursor = Some(vec![i]);
                             }
                             state.show_body_indented(&r, ui, |ui| {
-                                for s in subtypes.iter() {
-                                    let sub = s.row as u16;
-                                    let on = chosen == Some(t.row) && chosen_sub == Some(sub);
-                                    let on = on && !(owns && cursor.is_some());
-                                    let r = mg_uikit::list_row(ui, on, &s.text);
-                                    keys.row(ui, &r, on);
-                                    if r.clicked() {
-                                        (chosen, chosen_sub, cursor) =
-                                            (Some(t.row), Some(sub), None);
-                                    }
-                                    if r.double_clicked() {
-                                        add = Some(((*t).clone(), Some(sub)));
-                                    }
-                                }
+                                let keyed_sub =
+                                    (keyed && cursor.is_none() && chosen == Some(t.row))
+                                        .then_some(chosen_sub)
+                                        .flatten();
+                                let must_draw = keyed_sub.and_then(|target| {
+                                    subtypes.iter().position(|s| s.row as u16 == target)
+                                });
+                                crate::list_keys::virtual_rows(
+                                    ui,
+                                    subtypes.len(),
+                                    must_draw,
+                                    |ui, k| {
+                                        let s = &subtypes[k];
+                                        let sub = s.row as u16;
+                                        let on = chosen == Some(t.row) && chosen_sub == Some(sub);
+                                        let on = on && !(owns && cursor.is_some());
+                                        let r = mg_uikit::list_row(ui, on, &s.text);
+                                        keys.row(ui, &r, on);
+                                        if r.clicked() {
+                                            (chosen, chosen_sub, cursor) =
+                                                (Some(t.row), Some(sub), None);
+                                        }
+                                        if r.double_clicked() {
+                                            add = Some((t.clone(), Some(sub)));
+                                        }
+                                    },
+                                );
                             });
                         }
                     }

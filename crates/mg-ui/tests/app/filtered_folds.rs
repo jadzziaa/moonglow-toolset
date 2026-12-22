@@ -35,12 +35,18 @@ fn a_searched_property_kind_folds() {
         |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Search properties");
     h.get(egui_kittest::kittest::by().predicate(search)).scroll_to_me();
     h.run();
-    // (Cast Spell opened before the search.)
+    // (Cast Spell opened before the search; subtypes are virtualized, so
+    // check a top spell in sight while unfiltered.)
     h.get_by_label("Cast Spell").scroll_to_me();
     h.run();
     h.get_by_label("Cast Spell").click();
     frames(&mut h);
-    assert!(shows(&h, "Fireball (10)"));
+    assert!(shows(&h, "Acid Fog"));
+    // Type-ahead reaches an off-screen spell under open Cast Spell and scrolls
+    // it into sight.
+    h.event(egui::Event::Text("fireball".into()));
+    frames(&mut h);
+    assert!(shows(&h, "Fireball (10)"), "type-ahead scrolls off-screen spell into sight");
     h.get(egui_kittest::kittest::by().predicate(search)).scroll_to_me();
     h.run();
     type_into_hint(&mut h, "Search properties", "cast fireball");
@@ -71,7 +77,9 @@ fn a_searched_property_kind_folds() {
     // open (opened before it), Damage Bonus folded.
     in_page(&h, "Properties").get_by_label("Clear").click();
     frames(&mut h);
-    assert!(shows(&h, "Fireball (10)"), "Cast Spell open again, as it was");
+    h.get_by_label("Cast Spell").scroll_to_me();
+    frames(&mut h);
+    assert!(shows(&h, "Acid Fog"), "Cast Spell open again, as it was");
     assert!(!shows(&h, "Bludgeoning"), "Damage Bonus folded, as it was");
 }
 

@@ -7,14 +7,13 @@
 //! described type, and Clear removes it. Each is one step of Undo, named
 //! after the field. The Variables page lists every variable as before.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::Ui;
 use mg_core::{ResRef, ResType};
 use mg_edit::{Command, Edit, GffPath};
 use mg_gff::{Struct, Value};
-use mg_module::var_desc::{Choices, Described, ModuleLookup, Owner, Variables};
+use mg_module::var_desc::{Described, ModuleLookup, Owner, Source, Variables};
 use mg_module::vars::VarType;
 use mg_resman::ResKey;
 
@@ -128,38 +127,49 @@ pub(crate) fn with_variable(list: &[Struct], name: &str, value: Option<Value>) -
     out
 }
 
-/// The described variables' values, read once for the module, its load
-/// order and its descriptions (a table's rows, a script's constants), as
-/// the fields list them.
-#[derive(Default)]
-struct Lists {
-    of: Option<(u64, u64, Variables)>,
-    by_name: HashMap<String, (Choices, Offered)>,
+/// Keep the same rows while the field and the script or table it
+/// reads are unchanged. A source can change without a project reload.
+fn lists_of(app: &Moonglow, ctx: &egui::Context, d: &Described) -> Option<Arc<Offered>> {
+    let ws = app.ws.as_ref()?;
+    let source = match d.source.as_ref() {
+        Some(Source::Rows { table, .. }) => ResKey::parse(table, ResType::TWODA),
+        Some(Source::Constants { script, .. }) => ResKey::parse(script, ResType::NSS),
+        None => None,
+    };
+    let stamp = source.and_then(|k| Some(crate::tree::stored_stamp(ws, &k, ws.module.get(&k)?)));
+    let id = egui::Id::unique(("project-variable-list", &d.name));
+    let key = (ws.identity(), app.load_order, ws.module.project_reads(), stamp);
+    Some(super::kept_for_key(ctx, id, &key, || {
+        let rm = app.game.as_deref().map(|g| &g.resman);
+        Arc::new(Offered::of(d.choices(&ModuleLookup::new(&ws.module, rm))))
+    }))
 }
 
-/// The fields' values as kept in egui's memory ([`Lists`]).
-type KeptLists = Arc<std::sync::Mutex<Lists>>;
-
-/// The values of `d` ([`Lists`]).
-fn lists_of(app: &Moonglow, ui: &Ui, d: &Described) -> Option<(Choices, Offered)> {
-    let ws = app.ws.as_ref()?;
-    let id = egui::Id::unique("project-variables-lists");
-    let kept: KeptLists = ui.data_mut(|m| m.get_temp_mut_or_default::<KeptLists>(id).clone());
-    let mut lists = kept.lock().ok()?;
-    let variables = &ws.module.project_file.variables;
-    let now = (ws.identity(), app.load_order);
-    if lists.of.as_ref().is_none_or(|(a, b, v)| (*a, *b) != now || v != variables) {
-        lists.of = Some((now.0, now.1, variables.clone()));
-        lists.by_name.clear();
-    }
-    if let Some(found) = lists.by_name.get(&d.name) {
-        return Some(found.clone());
-    }
-    let rm = app.game.as_deref().map(|g| &g.resman);
-    let c = d.choices(&ModuleLookup::new(&ws.module, rm));
-    let found = (c.clone(), Offered::of(&c));
-    lists.by_name.insert(d.name.clone(), found.clone());
-    Some(found)
+/// The VarTable of `(key, path)` left by commands queued so far this frame
+/// (the Variables page's, set as its field is let go, is not lost to a
+/// field set here in the same frame), if any.
+fn pending_var_list<'a>(
+    actions: &'a [Action],
+    key: ResKey,
+    path: &GffPath,
+    label: &str,
+) -> Option<&'a [Struct]> {
+    actions.iter().rev().find_map(|a| match a {
+        Action::Apply(cmd) | Action::ApplyTyped(cmd) => {
+            cmd.edits.iter().rev().find_map(|e| match e {
+                Edit::SetField { key: k, path: p, label: l, value }
+                    if *k == key && p == path && l == label =>
+                {
+                    Some(match value {
+                        Some(Value::List(list)) => list.as_slice(),
+                        _ => &[][..],
+                    })
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    })
 }
 
 /// The tags of the module's objects of `kind` (its areas' own, for an
@@ -175,7 +185,7 @@ fn tags_of(app: &mut Moonglow, kind: Owner) -> Vec<String> {
 /// How a described variable is edited.
 enum Editor {
     Check,
-    Choice(Choices, Offered),
+    Choice(Arc<Offered>),
     Number { int: bool },
     Text,
     Tag(Owner),
@@ -189,82 +199,69 @@ impl Form<'_> {
     /// its other variables.
     pub(crate) fn project_variables(&mut self, ui: &mut Ui, target: FieldTarget, owner: Owner) {
         let Some(ws) = self.app.ws.as_ref() else { return };
-        let fields: Vec<Described> =
-            fields_for(&ws.module.project_file.variables, owner).cloned().collect();
+        let fields = super::kept_for_key(
+            ui.ctx(),
+            egui::Id::unique(("project-variable-fields", owner)),
+            &(ws.identity(), ws.module.project_reads()),
+            || {
+                Arc::new(
+                    fields_for(&ws.module.project_file.variables, owner)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )
+            },
+        );
         let file = ws.module.project_file.variables.file().to_string();
         let locked =
             crate::claims::area_of(&self.key).and_then(|a| crate::claims::read_only(self.app, a));
         if let Some(why) = &locked {
             ui.colored_label(ui.visuals().warn_fg_color, format!("{why}: read-only here"));
         }
-        let lists = self.var_lists(&target);
         ui.add_enabled_ui(locked.is_none(), |ui| {
             super::form_grid(ui, ("project-variables", self.key, &self.path))
                 .spacing([12.0, 6.0])
                 .show(ui, |ui| {
-                    for d in &fields {
-                        self.var_field(ui, d, &target, &lists, &file);
+                    for d in fields.iter() {
+                        self.var_field(ui, d, &target, &file);
                     }
                 });
         });
     }
 
-    /// The VarTable of each of `target`'s objects, as the commands asked
-    /// for so far this frame leave it (the Variables page's, set as its
-    /// field is let go, is not lost to a field set here in the same
-    /// frame), else as it is.
-    fn var_lists(&mut self, target: &FieldTarget) -> Vec<(ResKey, GffPath, Vec<Struct>)> {
-        let all: Vec<(ResKey, GffPath)> = std::iter::once((target.key, target.path.clone()))
-            .chain(target.also.iter().cloned())
-            .collect();
-        let mut out = Vec::with_capacity(all.len());
-        for (key, path) in all {
-            let pending = self.app.actions.iter().rev().find_map(|a| match a {
-                Action::Apply(cmd) | Action::ApplyTyped(cmd) => {
-                    cmd.edits.iter().rev().find_map(|e| match e {
-                        Edit::SetField { key: k, path: p, label, value }
-                            if *k == key && *p == path && label == &target.label =>
-                        {
-                            Some(match value {
-                                Some(Value::List(l)) => l.clone(),
-                                _ => Vec::new(),
-                            })
-                        }
-                        _ => None,
-                    })
-                }
-                _ => None,
-            });
-            let list = pending.or_else(|| {
-                let ws = self.app.ws.as_mut()?;
-                let doc = ws.doc(&key).ok()?;
-                Some(path.get(&doc.root)?.list(&target.label).unwrap_or(&[]).to_vec())
-            });
-            out.push((key, path, list.unwrap_or_default()));
+    /// The VarTable of `(key, path)` as pending commands this frame leave
+    /// it, else borrowed in place from the workspace document.
+    fn var_list_at(&mut self, key: ResKey, path: &GffPath, label: &str) -> &[Struct] {
+        let Moonglow { actions, ws, .. } = &mut *self.app;
+        if let Some(pending) = pending_var_list(actions, key, path, label) {
+            return pending;
         }
-        out
+        ws.as_mut()
+            .and_then(|ws| ws.doc(&key).ok())
+            .and_then(|doc| path.get(&doc.root))
+            .and_then(|s| s.list(label))
+            .unwrap_or(&[])
+    }
+
+    /// The variable named `name` in `(key, path)`'s VarTable (`label`).
+    fn held_at(&mut self, key: ResKey, path: &GffPath, label: &str, name: &str) -> Option<Held> {
+        held(self.var_list_at(key, path, label), name)
     }
 
     /// One variable's row: its name (the description's label, else its
     /// own) with its help, its field, and Clear (or Not set).
-    fn var_field(
-        &mut self,
-        ui: &mut Ui,
-        d: &Described,
-        target: &FieldTarget,
-        lists: &[(ResKey, GffPath, Vec<Struct>)],
-        file: &str,
-    ) {
+    fn var_field(&mut self, ui: &mut Ui, d: &Described, target: &FieldTarget, file: &str) {
         let Some(want) = d.var_type else { return };
-        let mine = lists.first().and_then(|(_, _, l)| held(l, &d.name));
+        let mine = self.held_at(target.key, &target.path, &target.label, &d.name);
         // (Of another type: the scripts read the described type's empty
         // value. Shown as not set, and set as the described type.)
         let typed = mine.as_ref().filter(|h| h.kind == want.code());
         let other = mine.as_ref().filter(|h| h.kind != want.code());
-        let differs =
-            lists.iter().skip(1).take(super::MIXED_LIMIT).any(|(_, _, l)| {
-                held(l, &d.name).filter(|h| h.kind == want.code()).as_ref() != typed
-            });
+        let differs = target.also.iter().take(super::MIXED_LIMIT).any(|(key, path)| {
+            self.held_at(*key, path, &target.label, &d.name)
+                .filter(|h| h.kind == want.code())
+                .as_ref()
+                != typed
+        });
         let tip = crate::widgets::description_tip(d);
         let shown = FieldShown {
             name: d.field_name().to_string(),
@@ -276,9 +273,9 @@ impl Form<'_> {
         let editor = if d.boolean {
             Editor::Check
         } else if d.has_list()
-            && let Some((c, o)) = lists_of(self.app, ui, d).filter(|(c, _)| !c.list.is_empty())
+            && let Some(list) = lists_of(self.app, ui.ctx(), d).filter(|l| !l.rows.is_empty())
         {
-            Editor::Choice(c, o)
+            Editor::Choice(list)
         } else if let Some(kind) = d.tag {
             Editor::Tag(kind)
         } else if let Some(t) = d.resref {
@@ -313,28 +310,29 @@ impl Form<'_> {
                         set = Some(Some(if on { "1" } else { "0" }.into()));
                     }
                 }
-                Editor::Choice(c, o) => {
-                    let at = value.as_deref().and_then(|v| o.at.get(v).copied());
+                Editor::Choice(list) => {
+                    let at = value.as_deref().and_then(|v| list.at.get(v).copied());
                     let text = match (&value, at) {
-                        (Some(_), Some(a)) => egui::RichText::new(&o.rows[a].text),
+                        (Some(_), Some(a)) => egui::RichText::new(&list.rows[a].text),
                         (Some(v), None) => {
                             egui::RichText::new(format!("{v} (not one of its values)"))
                                 .color(ui.visuals().warn_fg_color)
                         }
                         (None, _) => {
-                            let d = o.at.get(fallback.as_str()).map(|a| o.rows[*a].text.clone());
+                            let d =
+                                list.at.get(fallback.as_str()).map(|a| list.rows[*a].text.clone());
                             egui::RichText::new(d.unwrap_or(fallback.clone())).weak()
                         }
                     };
                     let width = room(ui, 240.0);
-                    let picked = crate::widgets::row_choice(id, &o.rows, at.map(|a| a as i64))
+                    let picked = crate::widgets::row_choice(id, &list.rows, at.map(|a| a as i64))
                         .shown(text)
                         .width(width)
                         .ordered()
                         .name(d.field_name())
                         .show(ui);
                     let picked = picked.and_then(|p| usize::try_from(p).ok());
-                    if let Some(x) = picked.and_then(|p| c.list.get(p)) {
+                    if let Some(x) = picked.and_then(|p| list.choices.list.get(p)) {
                         set = Some(Some(x.value.clone()));
                     }
                 }
@@ -453,7 +451,7 @@ impl Form<'_> {
             ui.end_row();
         }
         if let Some(value) = set {
-            self.set_variable(d, want, value, lists, target);
+            self.set_variable(d, want, value, target);
         }
     }
 
@@ -464,7 +462,6 @@ impl Form<'_> {
         d: &Described,
         want: VarType,
         value: Option<String>,
-        lists: &[(ResKey, GffPath, Vec<Struct>)],
         target: &FieldTarget,
     ) {
         let value = match value {
@@ -481,17 +478,21 @@ impl Form<'_> {
             Some(_) => d.field_name().to_string(),
             None => format!("Clear {}", d.field_name()),
         };
-        let edits: Vec<Edit> = (lists.iter())
-            .filter_map(|(key, path, list)| {
-                let new = with_variable(list, &d.name, value.clone());
-                (new != *list).then(|| Edit::SetField {
-                    key: *key,
+        let mut edits = Vec::new();
+        for (key, path) in std::iter::once((target.key, &target.path))
+            .chain(target.also.iter().map(|(k, p)| (*k, p)))
+        {
+            let list = self.var_list_at(key, path, &target.label);
+            let new = with_variable(list, &d.name, value.clone());
+            if new != list {
+                edits.push(Edit::SetField {
+                    key,
                     path: path.clone(),
                     label: target.label.clone(),
                     value: Some(Value::List(new)),
-                })
-            })
-            .collect();
+                });
+            }
+        }
         if edits.is_empty() {
             return;
         }
@@ -551,5 +552,37 @@ mod tests {
         assert_eq!(gone.len(), 2);
         assert_eq!(held(&gone, "breakable"), None);
         assert_eq!(with_variable(&list, "nothing", None), list);
+    }
+
+    #[test]
+    fn a_project_choice_tracks_its_module_table_and_undo() {
+        let mut app = crate::Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        let mut vars = Variables::default();
+        vars.apply(
+            "variables.toml",
+            r#"[material]
+type = "string"
+table = "stuff"
+form = true
+"#,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let key = ResKey::parse("stuff", ResType::TWODA).unwrap();
+        let data = |name| format!("2DA V2.0\n\n Label\n0 {name}\n").into_bytes();
+        let mut module = mg_module::Module::new();
+        module.set(key, data("wood"));
+        app.ws = Some(mg_edit::Workspace::new(module));
+        let ctx = egui::Context::default();
+        let rows = |a: &crate::Moonglow| lists_of(a, &ctx, &vars.described[0]).unwrap();
+        let before = rows(&app);
+        assert!(before.at.contains_key("wood"));
+        assert!(Arc::ptr_eq(&before, &rows(&app)));
+        let ws = app.ws.as_mut().unwrap();
+        ws.apply(Command::new("Edit", vec![Edit::SetResource { key, data: Some(data("iron")) }]))
+            .unwrap();
+        assert!(rows(&app).at.contains_key("iron"));
+        app.ws.as_mut().unwrap().undo().unwrap();
+        assert!(rows(&app).at.contains_key("wood"));
     }
 }

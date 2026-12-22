@@ -140,6 +140,28 @@ pub(crate) fn keep_page(ctx: &egui::Context, id: Id, seen: f32, pitch: f32) {
     ctx.data_mut(|d| d.insert_temp(id.with("page"), page_rows(seen, pitch)));
 }
 
+fn handoff(ui: &Ui, from: Option<&Response>) -> bool {
+    from.is_some_and(|f| f.has_focus())
+        && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)))
+}
+
+/// A tree needs its flat list of rows only for keyboard input. Even
+/// between repeats, held letters still belong to it rather than the camera.
+pub(crate) fn tree_input(ui: &Ui, id: Id, from: Option<&Response>) -> bool {
+    if ui.ctx().dragged_id().is_some() {
+        return false;
+    }
+    if !ui.memory(|m| m.has_focus(id)) {
+        return handoff(ui, from);
+    }
+    crate::palette_view::take_letters(ui.ctx());
+    ui.input(|i| {
+        i.events
+            .iter()
+            .any(|e| matches!(e, egui::Event::Text(_) | egui::Event::Key { pressed: true, .. }))
+    })
+}
+
 /// A list's keys for a frame.
 pub(crate) struct ListKeys {
     id: Id,
@@ -177,10 +199,11 @@ impl ListKeys {
         ui: &Ui,
         id: Id,
         name: &str,
-        names: &[&str],
+        names: impl IntoIterator<Item: AsRef<str>, IntoIter: ExactSizeIterator + Clone>,
         at: Option<usize>,
         from: Option<&Response>,
     ) -> ListKeys {
+        let names = names.into_iter();
         let mut keys = ListKeys {
             id,
             name: name.to_string(),
@@ -195,8 +218,7 @@ impl ListKeys {
             typing: false,
             menu: false,
         };
-        let handed = from.is_some_and(|f| f.has_focus())
-            && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
+        let handed = handoff(ui, from);
         if handed {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -217,12 +239,16 @@ impl ListKeys {
         if handed {
             return keys;
         }
+        // Only typing needs the names. An inventory can pass a lazy
+        // iterator, even when a held arrow key is moving through it.
+        let folded = std::cell::OnceCell::new();
         let seek = |from: Option<usize>, typed: &str| {
-            let texts: Vec<String> = names.iter().map(|n| mg_core::text::fold(n)).collect();
+            let texts: &Vec<String> = folded
+                .get_or_init(|| names.clone().map(|n| mg_core::text::fold(n.as_ref())).collect());
             let from = from.unwrap_or(texts.len().saturating_sub(1));
-            crate::dialog_view::type_ahead(&texts, from, &mg_core::text::fold(typed))
+            crate::dialog_view::type_ahead(texts, from, &mg_core::text::fold(typed))
         };
-        if !names.is_empty()
+        if names.len() != 0
             && let Some(row) = crate::tree::typed_row(ui, id.with("typed"), cursor, &seek)
         {
             keys.to = Some(row);
@@ -366,6 +392,37 @@ impl ListKeys {
             keep_page(ui.ctx(), self.id, shown.height(), self.pitch);
         }
     }
+}
+
+/// Draw just the visible rows of a fixed-height list and, if needed,
+/// one more to scroll to it. Leave the other rows' space and widget IDs.
+pub(crate) fn virtual_rows(
+    ui: &mut Ui,
+    count: usize,
+    reveal: Option<usize>,
+    mut draw: impl FnMut(&mut Ui, usize),
+) {
+    let top = ui.cursor().top();
+    let clip = ui.clip_rect();
+    let pitch = mg_uikit::row_pitch(ui).max(1.0);
+    let first = (((clip.top() - top) / pitch).floor() as usize).min(count);
+    let end =
+        (((clip.bottom() - top) / pitch).ceil() as usize).saturating_add(1).min(count).max(first);
+    let skip = |ui: &mut Ui, n: usize| {
+        if n > 0 {
+            ui.allocate_space(egui::vec2(1.0, n as f32 * pitch - ui.spacing().item_spacing.y));
+            ui.skip_ahead_auto_ids(n - 1);
+        }
+    };
+    let mut next = 0;
+    let before = reveal.filter(|&i| i < first);
+    let after = reveal.filter(|&i| (end..count).contains(&i));
+    for i in before.into_iter().chain(first..end).chain(after) {
+        skip(ui, i - next);
+        draw(ui, i);
+        next = i + 1;
+    }
+    skip(ui, count - next);
 }
 
 /// What a vertical scroll area that shrinks to its rows (egui's default

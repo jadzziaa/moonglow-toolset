@@ -2073,7 +2073,7 @@ fn item_options(
 pub(super) fn item_slots(f: &mut Form<'_>, resref: ResRef, item: Option<&Struct>) -> u32 {
     let base = match item.and_then(|s| s.integer("BaseItem")) {
         Some(b) => Some(b),
-        None => f.blueprint(BlueprintKind::Item, resref).and_then(|u| u.integer("BaseItem")),
+        None => f.kept_blueprint(BlueprintKind::Item, resref).and_then(|u| u.integer("BaseItem")),
     };
     let table = f.app.game.as_deref().and_then(|g| g.table("baseitems").ok());
     match (table, base) {
@@ -2519,6 +2519,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 let in_pack: Vec<usize> =
                     selected.items.iter().filter(|c| c.0 == "ItemList").map(|c| c.1).collect();
                 let copied = f.app.item_clip.len();
+                let game = f.app.game.clone();
                 let ctx = ui.ctx().clone();
                 let mut row = |_: usize, it: &Struct| {
                     (f.entry_icon_of(&ctx, it, female), f.entry_name(it, &names))
@@ -2531,6 +2532,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                     equip: true,
                     copied,
                     palette: &names,
+                    game: game.as_deref(),
                 };
                 let mut out = inventory::item_list(ui, key, &path, &backpack, look);
                 edits.extend(std::mem::take(&mut out.edits));
@@ -2798,12 +2800,12 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 .map(|v| v as u16)
                 .collect();
             // (A moved whole item's own properties, else its blueprint's.)
-            let item = match whole {
-                Some(s) => Some(s.clone()),
-                None => f.blueprint(BlueprintKind::Item, r),
+            let kept = match whole {
+                Some(_) => None,
+                None => f.kept_blueprint(BlueprintKind::Item, r),
             };
-            let missing = match (f.app.game.as_deref(), item) {
-                (Some(g), Some(item)) => g.missing_feats(&item, &feats),
+            let missing = match (f.app.game.as_deref(), whole.or(kept.as_deref())) {
+                (Some(g), Some(item)) => g.missing_feats(item, &feats),
                 _ => Vec::new(),
             };
             if missing.is_empty() {

@@ -95,12 +95,7 @@ impl Form<'_> {
 
     /// An entry's name: a whole item's own, else its blueprint's.
     pub(super) fn entry_name(&self, entry: &Struct, names: &HashMap<ResRef, String>) -> String {
-        let own = entry
-            .locstring("LocalizedName")
-            .and_then(|ls| self.app.game.as_deref().and_then(|g| g.locstring(ls)))
-            .filter(|n| !n.is_empty());
-        let r = entry_resref(entry);
-        own.or_else(|| names.get(&r).cloned()).unwrap_or_else(|| r.to_string())
+        entry_name_of(self.app.game.as_deref(), entry, names)
     }
 
     /// The item palette picker (see [`Form::palette_picker`]) with the chosen
@@ -131,7 +126,7 @@ impl Form<'_> {
     /// its icon, name, base item and statistics, and its properties.
     pub(super) fn chosen_item(&mut self, ui: &mut Ui) {
         let Some(resref) = self.palette_chosen(ui, BlueprintKind::Item) else { return };
-        let Some(item) = self.blueprint(BlueprintKind::Item, resref) else { return };
+        let Some(item) = self.kept_blueprint(BlueprintKind::Item, resref) else { return };
         let icon = self.app.item_icon(ui.ctx(), &item);
         let Some(game) = self.app.game.as_deref() else { return };
         let name = item
@@ -216,7 +211,7 @@ impl Form<'_> {
     /// The whole item a placed object holds for blueprint `resref` (`id`:
     /// its struct id), as Aurora expands it; `None` if not found.
     pub(super) fn held_item(&mut self, resref: ResRef, id: u32) -> Option<Struct> {
-        let bp = self.blueprint(BlueprintKind::Item, resref)?;
+        let bp = self.kept_blueprint(BlueprintKind::Item, resref)?;
         let game = self.app.game.as_deref()?;
         let module = self.app.ws.as_ref().map(|w| &w.module);
         let held = mg_module::instances::with_placing(game, module, |placing, _| {
@@ -295,6 +290,20 @@ impl Form<'_> {
         }
         s
     }
+}
+
+/// An entry's name: a whole item's own, else its blueprint's.
+pub(super) fn entry_name_of(
+    game: Option<&mg_rules::GameData>,
+    entry: &Struct,
+    names: &HashMap<ResRef, String>,
+) -> String {
+    let own = entry
+        .locstring("LocalizedName")
+        .and_then(|ls| game.and_then(|g| g.locstring(ls)))
+        .filter(|n| !n.is_empty());
+    let r = entry_resref(entry);
+    own.or_else(|| names.get(&r).cloned()).unwrap_or_else(|| r.to_string())
 }
 
 /// Whether an inventory's entry is a whole item (a placed object's), not
@@ -643,6 +652,9 @@ pub(super) struct ItemLook<'a> {
     /// The item blueprints in the palettes, keyed by resref. A row offers
     /// Find in Palette only if its blueprint is listed here.
     pub palette: &'a HashMap<ResRef, String>,
+    /// The game data, for type-ahead item names without decoding icons or
+    /// computing store prices on off-screen rows.
+    pub game: Option<&'a mg_rules::GameData>,
 }
 
 /// Properties' tip, in an item's menus.
@@ -832,7 +844,7 @@ pub(super) fn item_list(
     items: &[Struct],
     look: ItemLook<'_>,
 ) -> ListOut {
-    let ItemLook { row: make, infinite, selected, also, equip, copied, palette } = look;
+    let ItemLook { row: make, infinite, selected, also, equip, copied, palette, game } = look;
     show_count(ui.ctx());
     // Every item of the object selected, as a drag, Copy or Cut carries
     // them.
@@ -926,18 +938,15 @@ pub(super) fn item_list(
     // Shift the rows from the one chosen last, with Ctrl a row added or
     // taken away, as clicks do. Delete removes the rows selected, Space
     // turns a store's Infinite on or off, Shift+F10 opens the row's menu.
-    // (The rows' names only then: each is made with its icon.)
+    // (Row names only when type-ahead fires, without decoding icons or
+    // computing store prices for off-screen rows.)
     let keys_id = whose.with("keys");
     let cursor_id = keys_id.with("cursor");
     let mut cursor = ui.data(|d| d.get_temp::<usize>(cursor_id)).filter(|&c| c < items.len());
     let owns = ui.memory(|m| m.has_focus(keys_id));
-    let names: Vec<String> = match owns {
-        true => items.iter().enumerate().map(|(i, it)| make(i, it).1).collect(),
-        false => vec![String::new(); items.len()],
-    };
-    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names = items.iter().map(|item| entry_name_of(game, item, palette));
     let mut keys =
-        crate::list_keys::ListKeys::begin(ui, keys_id, "Items", &shown, cursor, None).many(ui);
+        crate::list_keys::ListKeys::begin(ui, keys_id, "Items", names, cursor, None).many(ui);
     let keyed = keys.to();
     if keyed.is_some() {
         (clicked, cursor) = (keyed, keyed);
@@ -1697,6 +1706,7 @@ mod tests {
                             equip: backpack,
                             copied: 0,
                             palette: &HashMap::new(),
+                            game: None,
                         };
                         item_list(ui, key, &GffPath::root(), &items, look);
                         let list = egui::Rect::from_min_max(start, ui.min_rect().max);

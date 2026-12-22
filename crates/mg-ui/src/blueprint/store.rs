@@ -222,6 +222,7 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
         // store's mark up and mark down, as Aurora shows them (a buyer's
         // Appraise is the game's to add).
         let copied = f.app.item_clip.len();
+        let game = f.app.game.clone();
         let ctx = ui.ctx().clone();
         let mut row = |_: usize, it: &Struct| {
             let icon = f.entry_icon(&ctx, it);
@@ -243,6 +244,7 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
             equip: false,
             copied,
             palette: &names,
+            game: game.as_deref(),
         };
         let mut out = inventory::item_list(ui, key, &path, items, look);
         // (A move within the page keeps its length: the places selected

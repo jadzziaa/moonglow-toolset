@@ -1075,7 +1075,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         // take one coalesced spacer.)
         // (A row each, 22 apart: a link or a label in a row as high as one.)
         mg_uikit::list_rows(ui);
-        let row = mg_uikit::row_pitch(ui);
+        use crate::list_keys::virtual_rows;
         // (Taken out while an area's name is looked up, which keeps it.)
         let usages = std::mem::take(&mut app.references.usages);
         if usages.is_empty() {
@@ -1085,7 +1085,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             let commands = app.plugin_menu_commands_cached();
             // (A row's menu's Copy or Copy All: the text made after the rows.)
             let mut copy = None;
-            virtual_rows(ui, usages.len(), row, |ui, i| {
+            virtual_rows(ui, usages.len(), None, |ui, i| {
                 let u = &usages[i];
                 let label = shown(app, u);
                 let r = ui.horizontal(|ui| ui.link(label)).inner;
@@ -1136,7 +1136,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             ui.add_space(8.0);
             ui.label(format!("Run by the game, from its 2DAs ({}):", refs.run.len()))
                 .on_hover_text("Find scripts the game runs from the module's resolved 2DA tables");
-            virtual_rows(ui, refs.run.len(), row, |ui, i| {
+            virtual_rows(ui, refs.run.len(), None, |ui, i| {
                 let r = &refs.run[i];
                 let own = app.ws.as_ref().is_some_and(|ws| ws.module.contains(&r.from));
                 let text = format!("{} › {}", r.from, r.path);
@@ -1155,7 +1155,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             ui.add_space(8.0);
             ui.label(format!("In the haks' 2DAs ({}):", refs.hak_cells.len()))
                 .on_hover_text("Search talk-table columns in hak 2DAs for this line");
-            virtual_rows(ui, refs.hak_cells.len(), row, |ui, i| {
+            virtual_rows(ui, refs.hak_cells.len(), None, |ui, i| {
                 ui.horizontal(|ui| ui.label(refs.hak_cells[i].place()));
             });
         }
@@ -1169,7 +1169,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             ui.label(format!("Spelled out in scripts ({}):", refs.mentions.len())).on_hover_text(
                 "Find matching strings in scripts, including possible false matches",
             );
-            virtual_rows(ui, refs.mentions.len(), row, |ui, i| {
+            virtual_rows(ui, refs.mentions.len(), None, |ui, i| {
                 let m = &refs.mentions[i];
                 let text = format!("{} line {}: {}", m.script, m.line, m.text);
                 if ui.horizontal(|ui| ui.link(text)).inner.clicked() {
@@ -1190,33 +1190,6 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     }
     if let Some(k) = rename_key {
         app.rename_dialog(k);
-    }
-}
-
-/// Draws only the slice of `count` fixed-`pitch` rows intersecting `ui.clip_rect()`,
-/// coalescing off-screen rows before and after into a single `ui.add_space`.
-fn virtual_rows(ui: &mut Ui, count: usize, pitch: f32, mut draw: impl FnMut(&mut Ui, usize)) {
-    if count == 0 {
-        return;
-    }
-    let top_y = ui.cursor().top();
-    let clip = ui.clip_rect();
-    let first = ((clip.top() - top_y) / pitch).floor().max(0.0) as usize;
-    let last = (((clip.bottom() - top_y) / pitch).ceil().max(0.0) as usize + 1).min(count);
-    let first = first.min(last);
-    if first == last {
-        ui.add_space(count as f32 * pitch);
-        return;
-    }
-    if first > 0 {
-        ui.add_space(first as f32 * pitch);
-    }
-    for i in first..last {
-        draw(ui, i);
-    }
-    let after = count - last;
-    if after > 0 {
-        ui.add_space(after as f32 * pitch);
     }
 }
 

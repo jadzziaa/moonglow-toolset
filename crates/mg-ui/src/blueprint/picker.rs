@@ -9,7 +9,7 @@ use egui::Ui;
 use egui::collapsing_header::CollapsingState;
 use mg_core::ResRef;
 use mg_gff::{Gff, Struct};
-use mg_module::palette::{BlueprintKind, Palette, PaletteNode};
+use mg_module::palette::{BlueprintKind, Palette, PaletteBlueprint, PaletteName, PaletteNode};
 use mg_resman::ResKey;
 
 use super::Form;
@@ -18,13 +18,8 @@ use crate::menu::{self, MenuGroup};
 use crate::palette_view;
 
 impl Form<'_> {
-    /// A blueprint's fields: the module's, else the game's.
-    pub(crate) fn blueprint(&mut self, kind: BlueprintKind, resref: ResRef) -> Option<Struct> {
-        blueprint(self.app, kind, resref)
-    }
-
-    /// A blueprint's fields, as [`blueprint`](Self::blueprint) reads
-    /// them, kept until the module changes ([`Kept`]).
+    /// A blueprint's fields, as [`blueprint`] reads them, kept until the
+    /// module changes ([`Kept`]).
     pub(crate) fn kept_blueprint(
         &mut self,
         kind: BlueprintKind,
@@ -215,7 +210,7 @@ pub(crate) fn palette_picker(
     if crate::widgets::text_changed(ui, state_id.with("find-typed"), &said)
         && let Some(f) = &found
     {
-        for path in &f.branches {
+        for path in f.branches.keys() {
             let mut state =
                 CollapsingState::load_with_default_open(ui.ctx(), branch_id(folds, path), false);
             state.set_open(true);
@@ -226,7 +221,7 @@ pub(crate) fn palette_picker(
     // The tree is one Tab stop: the arrows, Home and End and the letters
     // typed move along its rows (branches and blueprints) while it has
     // the keyboard (a click, or Down from Find), Right and Left open and
-    // fold. Its rows, as they show, are listed only then.
+    // fold. Its rows, as they show, are listed only when a key needs them.
     let tree_id = state_id.with("tree-keys");
     let cursor_id = tree_id.with("cursor");
     let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
@@ -235,21 +230,20 @@ pub(crate) fn palette_picker(
         cursor = None;
     }
     let owns = ui.memory(|m| m.has_focus(tree_id));
-    let rows: Vec<(TreeRow<ResRef>, String)> = match (&palette, game) {
-        (Some(p), Some(game)) if owns || find.response.has_focus() => {
-            let mut rows = Vec::new();
-            for (i, node) in p.nodes.iter().enumerate() {
-                flatten(ui, &mut rows, node, game, found.as_deref(), shows, folds, &[i]);
-            }
-            rows
+    let mut entries = Vec::new();
+    if crate::list_keys::tree_input(ui, tree_id, Some(&find.response))
+        && let Some(p) = &palette
+        && game.is_some()
+    {
+        for (i, node) in p.nodes.iter().enumerate() {
+            flatten(ui, &mut entries, node, found.as_deref(), shows, folds, &mut vec![i]);
         }
-        _ => Vec::new(),
-    };
-    let (rows, names): (Vec<TreeRow<ResRef>>, Vec<String>) = rows.into_iter().unzip();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    }
+    let (rows, names): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
     let at = tree_at(&rows, cursor.as_deref(), chosen.as_ref());
+    let labels = names.iter().map(|n| game.map(|g| n.text(g)).unwrap_or_default());
     let mut keys =
-        ListKeys::begin(ui, tree_id, "Palette", &names, at, Some(&find.response)).tree(ui);
+        ListKeys::begin(ui, tree_id, "Palette", labels, at, Some(&find.response)).tree(ui);
     let to = tree_keys(ui, &keys, &rows, at, |p| branch_id(folds, p));
     let keyed = to.is_some();
     match to.and_then(|i| rows.get(i)) {
@@ -278,8 +272,11 @@ pub(crate) fn palette_picker(
                 keyed,
                 keys: &mut keys,
             };
+            let mut path = Vec::new();
             for (i, node) in p.nodes.iter().enumerate() {
-                at.branch(ui, node, folds, &[i], (kind, add));
+                path.push(i);
+                at.branch(ui, node, folds, &mut path, (kind, add));
+                path.pop();
             }
         }
     });
@@ -387,11 +384,12 @@ pub(crate) fn equip_asked_id() -> egui::Id {
 }
 
 /// What a search finds in a palette: the blueprints, and the branches
-/// that hold one (by their places in the tree).
+/// that hold one (by their places in the tree, with each branch's own
+/// matching blueprint indices).
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     blueprints: HashSet<ResRef>,
-    branches: HashSet<Vec<usize>>,
+    branches: HashMap<Vec<usize>, Vec<usize>>,
 }
 
 impl Found {
@@ -405,20 +403,21 @@ impl Found {
             game: &mg_rules::GameData,
             out: &mut Found,
         ) -> bool {
-            let mut any = false;
-            for b in &n.blueprints {
+            let mut matched = Vec::new();
+            for (i, b) in n.blueprints.iter().enumerate() {
                 if finds(&b.name.text(game), b.resref) {
                     out.blueprints.insert(b.resref);
-                    any = true;
+                    matched.push(i);
                 }
             }
+            let mut any = !matched.is_empty();
             for (i, c) in n.children.iter().enumerate() {
                 path.push(i);
                 any |= walk(c, path, finds, game, out);
                 path.pop();
             }
             if any {
-                out.branches.insert(path.clone());
+                out.branches.insert(path.clone(), matched);
             }
             any
         }
@@ -463,40 +462,43 @@ fn branch_id(salt: egui::Id, path: &[usize]) -> egui::Id {
     salt.with(("branch", path))
 }
 
-/// A palette tree's rows as they show (the branches folded or open, the
-/// search's), each with its name, for its keys.
-#[allow(clippy::too_many_arguments)]
-fn flatten(
+/// The same filtered order for the keyboard and the visible rows.
+fn leaves<'a>(
+    node: &'a PaletteNode,
+    found: Option<&'a Found>,
+    path: &[usize],
+) -> Option<(usize, impl Fn(usize) -> &'a PaletteBlueprint + use<'a>)> {
+    let indices = match found {
+        Some(f) => Some(f.branches.get(path)?),
+        None => None,
+    };
+    let count = indices.map_or(node.blueprints.len(), Vec::len);
+    Some((count, move |i| &node.blueprints[indices.map_or(i, |v| v[i])]))
+}
+
+fn flatten<'a>(
     ui: &Ui,
-    rows: &mut Vec<(TreeRow<ResRef>, String)>,
-    node: &PaletteNode,
-    game: &mg_rules::GameData,
-    found: Option<&Found>,
+    rows: &mut Vec<(TreeRow<ResRef>, &'a PaletteName)>,
+    node: &'a PaletteNode,
+    found: Option<&'a Found>,
     reveal: Option<(&[usize], ResRef)>,
     salt: egui::Id,
-    path: &[usize],
+    path: &mut Vec<usize>,
 ) {
-    if found.is_some_and(|f| !f.branches.contains(path)) {
-        return;
-    }
-    let forced = reveal.is_some_and(|(at, _)| at.starts_with(path));
-    let open = forced
+    let Some((count, at)) = leaves(node, found, path) else { return };
+    let open = reveal.is_some_and(|(at, _)| at.starts_with(path))
         || CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false)
             .is_open();
-    rows.push((TreeRow::Branch(path.to_vec(), open), node.name.text(game)));
-    if !open {
-        return;
-    }
-    for (i, child) in node.children.iter().enumerate() {
-        let mut p = path.to_vec();
-        p.push(i);
-        flatten(ui, rows, child, game, found, reveal, salt, &p);
-    }
-    for b in &node.blueprints {
-        if found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-            continue;
+    rows.push((TreeRow::Branch(path.clone(), open), &node.name));
+    if open {
+        for (i, child) in node.children.iter().enumerate() {
+            path.push(i);
+            flatten(ui, rows, child, found, reveal, salt, path);
+            path.pop();
         }
-        rows.push((TreeRow::Leaf(path.to_vec(), b.resref), b.name.text(game)));
+        for b in (0..count).map(at) {
+            rows.push((TreeRow::Leaf(path.clone(), b.resref), &b.name));
+        }
     }
 }
 
@@ -507,12 +509,10 @@ impl Tree<'_> {
         ui: &mut Ui,
         node: &PaletteNode,
         salt: egui::Id,
-        path: &[usize],
+        path: &mut Vec<usize>,
         (kind, add): (BlueprintKind, &str),
     ) {
-        if self.found.is_some_and(|f| !f.branches.contains(path)) {
-            return;
-        }
+        let Some((total, bp_at)) = leaves(node, self.found, path) else { return };
         // Every branch on the way to the blueprint that Find in Palette is
         // showing is open. (A search opens those with a match once, as it
         // is typed: `palette_picker`.)
@@ -522,48 +522,44 @@ impl Tree<'_> {
         if revealing {
             state.set_open(true);
         }
-        let on = self.owns && self.cursor.as_deref() == Some(path);
+        let on = self.owns && self.cursor.as_deref() == Some(path.as_slice());
         let r = branch_row(ui, &mut state, on, &node.name.text(self.game));
         if r.clicked() {
-            *self.cursor = Some(path.to_vec());
+            *self.cursor = Some(path.clone());
         }
         self.keys.row(ui, &r, on);
         state.show_body_indented(&r, ui, |ui| {
             for (i, child) in node.children.iter().enumerate() {
-                let mut p = path.to_vec();
-                p.push(i);
-                self.branch(ui, child, salt, &p, (kind, add));
+                path.push(i);
+                self.branch(ui, child, salt, path, (kind, add));
+                path.pop();
             }
-            let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
-            for b in &node.blueprints {
-                if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-                    continue;
-                }
+            let shows = self.reveal.filter(|(at, _)| *at == path.as_slice()).map(|(_, r)| r);
+            let special = if (self.keyed && self.cursor.is_none()) || self.keys.menu() {
+                *self.chosen
+            } else {
+                None
+            };
+            let must_draw = shows
+                .or(special)
+                .and_then(|target| (0..total).position(|i| bp_at(i).resref == target));
+            crate::list_keys::virtual_rows(ui, total, must_draw, |ui, i| {
+                let b = bp_at(i);
                 self.row(ui, b, (kind, add), shows == Some(b.resref));
-            }
+            });
         });
     }
 
-    /// A blueprint's row: out of sight, its room only (a branch may hold
-    /// thousands). If `reveal` is set, the row is drawn even out of sight,
-    /// and the tree scrolls to it.
+    /// A blueprint's row (drawn when visible, or forced by `virtual_rows` for
+    /// reveal, keyboard navigation, or context-menu key).
     fn row(
         &mut self,
         ui: &mut Ui,
-        b: &mg_module::palette::PaletteBlueprint,
+        b: &PaletteBlueprint,
         (kind, add): (BlueprintKind, &str),
         reveal: bool,
     ) {
-        let height = ui.spacing().interact_size.y;
-        let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height));
-        let keyed = self.keyed && self.cursor.is_none() && *self.chosen == Some(b.resref);
-        // (The chosen row's menu asked for by the context menu's key: drawn
-        // and brought into sight.)
         let menu = self.keys.menu() && *self.chosen == Some(b.resref);
-        if !reveal && !keyed && !menu && !ui.is_rect_visible(room) {
-            ui.allocate_space(egui::vec2(1.0, height));
-            return;
-        }
         let name = b.name.text(self.game);
         let label = match b.cr {
             Some(cr) => format!("{name}  (CR {cr})"),

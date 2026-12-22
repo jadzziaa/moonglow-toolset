@@ -1680,23 +1680,39 @@ fn sound_set(f: &mut Form<'_>, ui: &mut Ui) {
 fn sound_set_choice(
     f: &mut Form<'_>,
     ui: &mut Ui,
-    sounds: &[Choice],
+    sounds: &std::sync::Arc<Vec<Choice>>,
     gender: Option<i64>,
     kind: Option<i64>,
 ) {
-    let current = f.root.integer("SoundSetFile").unwrap_or(-1);
-    let table = f.app.game.as_deref().and_then(|g| g.table("soundset").ok());
-    let shown: Vec<_> = sounds
-        .iter()
-        .filter(|c| {
-            let col = |l: &str| table.as_ref().and_then(|t| t.get_int(c.row, l)).map(i64::from);
-            c.row as i64 == current
-                || (gender.is_none_or(|g| col("GENDER") == Some(g))
-                    && kind.is_none_or(|k| col("TYPE") == Some(k)))
-        })
-        .cloned()
-        .collect();
-    f.choice(ui, "Sound set", "SoundSetFile", &shown, FieldType::Word);
+    if gender.is_none() && kind.is_none() {
+        f.choice(ui, "Sound set", "SoundSetFile", sounds, FieldType::Word);
+    } else {
+        let current = f.root.integer("SoundSetFile").unwrap_or(-1);
+        let shown: std::sync::Arc<Vec<Choice>> = super::kept_for(
+            ui.ctx(),
+            f.id("utc-soundset-shown"),
+            sounds,
+            &(f.app.load_order, gender, kind, current),
+            || {
+                let table = f.app.game.as_deref().and_then(|g| g.table("soundset").ok());
+                std::sync::Arc::new(
+                    sounds
+                        .iter()
+                        .filter(|c| {
+                            let col = |l: &str| {
+                                table.as_ref().and_then(|t| t.get_int(c.row, l)).map(i64::from)
+                            };
+                            c.row as i64 == current
+                                || (gender.is_none_or(|g| col("GENDER") == Some(g))
+                                    && kind.is_none_or(|k| col("TYPE") == Some(k)))
+                        })
+                        .cloned()
+                        .collect(),
+                )
+            },
+        );
+        f.choice(ui, "Sound set", "SoundSetFile", &shown, FieldType::Word);
+    }
     // Aurora's sound set list plays a sample when clicked.
     let set = f.root.integer("SoundSetFile").unwrap_or(-1);
     let tip = "Play a sample of the sound set";

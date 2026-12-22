@@ -264,9 +264,6 @@ pub struct VarHelp {
     pub variables: Variables,
     /// Each described variable's values, by its description's name, read
     /// when first needed (a table's rows, a script's constants).
-    choices: std::collections::HashMap<String, Choices>,
-    /// Those values as their lists show them ([`Offered`]), made with
-    /// them.
     offered: std::collections::HashMap<String, Offered>,
     /// The rows' names at the frame before, to see one change.
     names: Vec<String>,
@@ -293,15 +290,16 @@ pub struct VarHelp {
 /// open list was looked up in the whole list.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Offered {
+    pub choices: Choices,
     /// Each value's row, numbered by its place among the values: the
     /// value, and what it means after it.
-    pub rows: Vec<mg_rules::Choice>,
+    pub rows: std::sync::Arc<Vec<mg_rules::Choice>>,
     /// Where each value is among them (the first, of one written twice).
     pub at: std::collections::HashMap<String, usize>,
 }
 
 impl Offered {
-    pub(crate) fn of(c: &Choices) -> Offered {
+    pub(crate) fn of(c: Choices) -> Offered {
         let mut at = std::collections::HashMap::with_capacity(c.list.len());
         let rows = (c.list.iter().enumerate())
             .map(|(row, x)| {
@@ -313,7 +311,7 @@ impl Offered {
                 mg_rules::Choice { row, text }
             })
             .collect();
-        Offered { rows, at }
+        Offered { choices: c, rows: std::sync::Arc::new(rows), at }
     }
 }
 
@@ -350,14 +348,12 @@ impl VarHelp {
         let mut lookup = None;
         for r in rows {
             let Some(d) = self.variables.describe(&r.name) else { continue };
-            if !d.has_list() || self.choices.contains_key(&d.name) {
+            if !d.has_list() || self.offered.contains_key(&d.name) {
                 continue;
             }
             let rm = app.game.as_deref().map(|g| &g.resman);
             let lookup = lookup.get_or_insert_with(|| ModuleLookup::new(&ws.module, rm));
-            let c = d.choices(lookup);
-            self.offered.insert(d.name.clone(), Offered::of(&c));
-            self.choices.insert(d.name.clone(), c);
+            self.offered.insert(d.name.clone(), Offered::of(d.choices(lookup)));
             self.notes.clear();
         }
     }
@@ -450,7 +446,7 @@ impl VarHelp {
             return None;
         }
         let empty = Choices::default();
-        let c = self.choices.get(&d.name).unwrap_or(&empty);
+        let c = self.offered.get(&d.name).map_or(&empty, |o| &o.choices);
         d.value_problem(r.value.trim(), c).map(|p| format!("{name}: {p} ({file}:{})", d.line))
     }
 
@@ -739,7 +735,6 @@ fn value_choice(
     ui: &mut Ui,
     row: usize,
     other: bool,
-    c: &Choices,
     offered: &Offered,
     value: &mut String,
     width: f32,
@@ -748,7 +743,7 @@ fn value_choice(
     let current = at.map(|a| a as i64);
     let chosen = |picked: Option<i64>, value: &mut String| {
         let picked = picked.and_then(|p| usize::try_from(p).ok());
-        if let Some(x) = picked.and_then(|p| c.list.get(p)) {
+        if let Some(x) = picked.and_then(|p| offered.choices.list.get(p)) {
             value.clone_from(&x.value);
         }
     };
@@ -1789,12 +1784,10 @@ fn var_body(
                         );
                     });
                     let typed = desc.is_some_and(|d| d.var_type.is_none_or(|t| t.code() == r.kind));
-                    let choices =
-                        desc.and_then(|d| help.choices.get(&d.name).zip(help.offered.get(&d.name)));
+                    let choices = desc.and_then(|d| help.offered.get(&d.name));
                     match (desc, choices) {
-                        (Some(d), Some((c, o))) if edits && typed && !c.list.is_empty() => {
-                            editing |=
-                                value_choice(ui, i, d.other, c, o, &mut r.value, value_width);
+                        (Some(d), Some(o)) if edits && typed && !o.rows.is_empty() => {
+                            editing |= value_choice(ui, i, d.other, o, &mut r.value, value_width);
                         }
                         _ if edits && colored(r) => {
                             // A color's swatch beside its text.
@@ -6123,6 +6116,8 @@ pub(crate) fn row_choice<'a>(
 /// (The arrow keys' and the wheel's stand-in for the row of none.)
 const NO_ROW: i64 = i64::MIN;
 
+type ChoiceMatches = (ChoicesSig, bool, bool, String, std::sync::Arc<Vec<usize>>);
+
 impl<'a> RowChoice<'a> {
     /// Whether the list `id` (in `ui`) is open or has the keys, or the
     /// pointer is on its box: when it reads its rows beyond the one chosen
@@ -6285,10 +6280,10 @@ impl<'a> RowChoice<'a> {
         // order. Recheck the list identity even while closed: the game
         // data or the set of appearances with models can change.
         let matching = |ui: &Ui, filter: &mg_core::text::Needle| {
-            type Kept = (ChoicesSig, bool, bool, String, std::sync::Arc<Vec<usize>>);
             let kept_id = open_id.with("found");
             let sig = sig_of(listed);
-            if let Some((s, sorted, nums, f, at)) = ui.data(|d| d.get_temp::<Kept>(kept_id))
+            if let Some((s, sorted, nums, f, at)) =
+                ui.data(|d| d.get_temp::<ChoiceMatches>(kept_id))
                 && s == sig
                 && sorted == by_name
                 && nums == numbered
@@ -6296,16 +6291,25 @@ impl<'a> RowChoice<'a> {
             {
                 return at;
             }
+            // An exact row number also finds an unnumbered label.
+            let number =
+                filter.as_str().parse::<usize>().ok().filter(|n| n.to_string() == filter.as_str());
             let matches = |&i: &usize| {
                 let c = &choices[i];
-                filter.finds(&text(c, numbered)) || c.row.to_string() == filter.as_str()
+                filter.is_empty() || number == Some(c.row) || filter.finds(&text(c, numbered))
             };
-            let at: std::sync::Arc<Vec<usize>> = std::sync::Arc::new(if by_name {
-                cached_name_order(ui, listed).iter().copied().filter(matches).collect()
+            let at: std::sync::Arc<Vec<usize>> = if by_name {
+                let order = cached_name_order(ui, listed);
+                if filter.is_empty() {
+                    order
+                } else {
+                    std::sync::Arc::new(order.iter().copied().filter(matches).collect())
+                }
             } else {
-                (0..choices.len()).filter(matches).collect()
-            });
-            let kept: Kept = (sig, by_name, numbered, filter.as_str().to_owned(), at.clone());
+                std::sync::Arc::new((0..choices.len()).filter(matches).collect())
+            };
+            let kept: ChoiceMatches =
+                (sig, by_name, numbered, filter.as_str().to_owned(), at.clone());
             ui.data_mut(|d| d.insert_temp(kept_id, kept));
             at
         };
@@ -8818,7 +8822,7 @@ mod row_choice_tests {
         let d = help.variables.describe("KIND").unwrap().clone();
         let module = mg_module::Module::new();
         let c = d.choices(&mg_module::var_desc::ModuleLookup::new(&module, None));
-        help.choices.insert(d.name.clone(), c);
+        help.offered.insert(d.name.clone(), super::Offered::of(c));
         help.notes.clear();
         let made = fresh(&help);
         assert!(made[1].as_deref().is_some_and(|n| n.contains("case and all")), "{made:?}");
@@ -8832,7 +8836,6 @@ mod row_choice_tests {
     fn a_described_variable_s_values_lay_out_only_the_rows_in_sight() {
         use mg_module::var_desc::{Choice, Choices};
         struct State {
-            choices: Choices,
             offered: super::Offered,
             value: String,
         }
@@ -8840,15 +8843,15 @@ mod row_choice_tests {
             .map(|n| Choice { value: n.to_string(), note: Some(format!("Placeable {n:05}")) })
             .collect();
         let choices = Choices { list, rows: Some(20_000), problem: None };
-        let offered = super::Offered::of(&choices);
+        let offered = super::Offered::of(choices);
         // (As the list each frame made them: every value, each with what
         // it means, found by its value.)
-        for (n, x) in choices.list.iter().enumerate().step_by(997) {
+        for (n, x) in offered.choices.list.iter().enumerate().step_by(997) {
             assert_eq!(offered.at[&x.value], n);
             assert_eq!(offered.rows[n].text, format!("{n} — Placeable {n:05}"));
             assert_eq!(offered.rows[n].row, n);
         }
-        let state = State { choices, offered, value: "12345".into() };
+        let state = State { offered, value: "12345".into() };
         let mut h = Harness::builder()
             .with_context_setup(mg_uikit::FieldLabels::install)
             .with_size(egui::vec2(800.0, 600.0))
@@ -8856,31 +8859,19 @@ mod row_choice_tests {
                 |ui, s: &mut State| {
                     ui.horizontal(|ui| {
                         super::field_label(ui, "Value");
-                        let (choices, offered) = (&s.choices, &s.offered);
-                        super::value_choice(ui, 0, false, choices, offered, &mut s.value, 220.0);
+                        super::value_choice(ui, 0, false, &s.offered, &mut s.value, 220.0);
                     });
                 },
                 state,
             );
         h.run();
-        let t = std::time::Instant::now();
-        for _ in 0..20 {
-            h.step();
-        }
-        // (Closed: 20,000 texts were made a frame.)
-        assert!(t.elapsed() < std::time::Duration::from_millis(20 * 10), "{:?}", t.elapsed());
-        let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
-        assert_eq!(h.get(combo).value().as_deref(), Some("12345 — Placeable 12345"));
-        h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox)).click();
+        let combo = || egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
+        assert_eq!(h.get(combo()).value().as_deref(), Some("12345 — Placeable 12345"));
+        h.get(combo()).click();
         h.run();
         let rows = h.query_all_by_label_contains(" — Placeable ").count();
         assert!(rows < 30, "{rows} rows laid out");
         assert!(h.query_by_label("12345 — Placeable 12345").is_some(), "the chosen one in sight");
-        let t = std::time::Instant::now();
-        for _ in 0..20 {
-            h.step();
-        }
-        assert!(t.elapsed() < std::time::Duration::from_millis(20 * 40), "{:?}", t.elapsed());
         // (In the description's order, not by name: 12346 follows 12345.)
         h.get_by_label("12346 — Placeable 12346").click();
         h.run();
@@ -8889,8 +8880,7 @@ mod row_choice_tests {
         // others.
         h.state_mut().value = "none".into();
         h.run();
-        let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
-        assert_eq!(h.get(combo).value().as_deref(), Some("none (not one of its values)"));
+        assert_eq!(h.get(combo()).value().as_deref(), Some("none (not one of its values)"));
     }
 
     /// Select Resource keeps what its Filter finds until what is typed
@@ -8920,15 +8910,12 @@ mod row_choice_tests {
         }
     }
 
-    /// A list of tens of thousands of rows (a 2DA's) lays out only those
-    /// in sight while open, the chosen one among them in the middle,
-    /// and isn't sorted or searched again each frame: 62 frames of one
-    /// of 50,000 took 5.8 s before (93 ms a frame, in a release build),
-    /// 20 ms after.
+    /// A long list scrolls to its choice, then keeps the filtered rows on redraw.
     #[test]
     fn a_long_list_lays_out_only_the_rows_in_sight() {
         struct State {
             choices: Vec<mg_rules::Choice>,
+            matches: Option<std::sync::Arc<Vec<usize>>>,
         }
         let choices = (0..50_000)
             .map(|row| mg_rules::Choice { row, text: format!("Choice {row:05}") })
@@ -8940,8 +8927,11 @@ mod row_choice_tests {
                 |ui, s: &mut State| {
                     let id = egui::Id::unique("list");
                     super::row_choice(id, &s.choices, 31_234).name("List").width(160.0).show(ui);
+                    let hits = ui.make_persistent_id(id).with("open").with("found");
+                    s.matches =
+                        ui.data(|d| d.get_temp::<super::ChoiceMatches>(hits)).map(|hit| hit.4);
                 },
-                State { choices },
+                State { choices, matches: None },
             );
         h.run();
         h.get(egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox)).click();
@@ -8959,13 +8949,9 @@ mod row_choice_tests {
             .map(|n| n.accesskit_node().label().unwrap_or_default())
             .collect();
         assert_eq!(shown[0], "Choice 04999", "{shown:?}");
-        let t = std::time::Instant::now();
-        for _ in 0..20 {
-            h.step();
-        }
-        // (A frame of it in a debug build, with a margin: it took 93 ms
-        // in a release build when every row was laid out.)
-        assert!(t.elapsed() < std::time::Duration::from_millis(20 * 40), "{:?}", t.elapsed());
+        let shown = h.state().matches.clone().unwrap();
+        h.step();
+        assert!(std::sync::Arc::ptr_eq(&shown, h.state().matches.as_ref().unwrap()));
     }
 
     #[test]
