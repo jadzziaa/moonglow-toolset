@@ -104,13 +104,15 @@ pub(crate) fn script_field(
     let name =
         app.buffers.get(&id).and_then(|b| ResRef::from_str(b.trim()).ok()).unwrap_or(current);
     let key = ResKey::new(name, ResType::NSS);
-    let found = app.ws.as_ref().is_some_and(|w| w.module.contains(&key))
-        || app.game.as_deref().is_some_and(|g| g.resman.contains(&key));
+    let found = || {
+        app.ws.as_ref().is_some_and(|w| w.module.contains(&key))
+            || app.game.as_deref().is_some_and(|g| g.resman.contains(&key))
+    };
     let can = app.ws.is_some() && !mg_uikit::is_read_only(ui);
     let r = ui.add_enabled(can || !name.is_empty(), egui::Button::new("Edit").small());
     let r = if name.is_empty() {
         r.on_hover_text(EDIT_NEW_TIP)
-    } else if found {
+    } else if found() {
         r
     } else {
         r.on_hover_text(format!("Choose Edit to create the missing script '{name}' in this module"))

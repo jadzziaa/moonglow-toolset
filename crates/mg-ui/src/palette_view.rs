@@ -4188,14 +4188,14 @@ impl Tree<'_> {
         // (Not a project's grouping, which is no group of the palette.)
         let add = self.add && (node.id.is_some() || self.grouping.is_none());
         let (mut made, mut added) = (false, false);
-        // (Only a category the builder made can be deleted, as Edit and
-        // Delete are only for the module's blueprints.)
-        let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
-        let deletable =
-            add && node.id.is_some_and(|id| self.module.is_some_and(|m| theirs(m).contains(&id)));
-        let mut keys = Vec::new();
-        all_under(node, kind, &mut keys);
         mg_uikit::context_menu_keyed(&shown.header_response, keyed, |ui| {
+            // (Only a category the builder made can be deleted, as Edit and
+            // Delete are only for the module's blueprints.)
+            let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
+            let deletable = add
+                && node.id.is_some_and(|id| self.module.is_some_and(|m| theirs(m).contains(&id)));
+            let mut keys = Vec::new();
+            all_under(node, kind, &mut keys);
             menu::menu_groups(ui, |ui, group| {
                 if group == rulings::NEW_IN_A_CONTAINER {
                     if let Some(label) = new
@@ -4215,13 +4215,13 @@ impl Tree<'_> {
                             .on_hover_text("Every blueprint in this category")
                             .clicked()
                         {
-                            self.picks.push(Pick::UpdateInstances(keys.clone()));
+                            self.picks.push(Pick::UpdateInstances(std::mem::take(&mut keys)));
                             ui.close();
                         }
                     }
                     MenuGroup::Plugins if plugins => {
                         if let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
-                            self.picks.push(Pick::Plugin(i, keys.clone()));
+                            self.picks.push(Pick::Plugin(i, std::mem::take(&mut keys)));
                         }
                     }
                     MenuGroup::Delete if deletable => {

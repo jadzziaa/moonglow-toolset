@@ -5971,6 +5971,7 @@ impl Moonglow {
         // window of the same name is its own; Jasperre's report.)
         self.let_go_of_view_targets();
         self.area_views.clear();
+        self.panel_kept = None;
         self.area_contents.clear();
         self.dialog_views.clear();
         self.dialog_search_forward = None;
@@ -10019,7 +10020,7 @@ mod tests {
         app.ws = Some(mg_edit::Workspace::new(module));
         crate::table_view::open_table_window(&mut app);
         crate::palette_categories::open_new(&mut app, mg_rules::ObjectKind::Item);
-        app.open_script_picker(crate::script_field::Purpose::Select(egui::Id::new("field")), "");
+        app.open_script_picker(crate::script_field::Purpose::Select(egui::Id::unique("field")), "");
         app.game_script_ask = Some(key);
         assert!(
             app.open_table.is_some() && app.palette_new.is_some() && app.script_picker.is_some()

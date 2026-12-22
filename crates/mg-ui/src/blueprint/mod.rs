@@ -2693,7 +2693,10 @@ impl Form<'_> {
             let now = ui.ctx().cumulative_frame_nr();
             let mut query = ui
                 .data_mut(|d| d.remove_temp::<Filter>(state))
-                .filter(|(seen, also, _)| now.saturating_sub(*seen) <= 1 && *also == self.also)
+                .filter(|(seen, also, _)| {
+                    now.saturating_sub(*seen) <= 1
+                        && (Arc::ptr_eq(also, &self.also) || *also == self.also)
+                })
                 .map(|(_, _, q)| q)
                 .unwrap_or_default();
             let picked = list.show_retaining(ui, &mut query);
@@ -2847,8 +2850,9 @@ impl Form<'_> {
             self.hold_resref(ui, what, label, current);
             let key = ResKey::new(current, edit);
             let in_module = self.app.ws.as_ref().is_some_and(|w| w.module.contains(&key));
-            let in_game = self.app.game.as_deref().is_some_and(|g| g.resman.contains(&key));
-            if current.is_empty() || !(in_module || in_game) {
+            if current.is_empty()
+                || !(in_module || self.app.game.as_deref().is_some_and(|g| g.resman.contains(&key)))
+            {
                 // (Empty, or a name nothing has: New makes it, as File ›
                 // New Conversation does, and gives it to the object.)
                 let module = self.app.ws.is_some();
