@@ -628,24 +628,25 @@ impl Moonglow {
         close: bool,
     ) {
         let key = ResKey::new(name, ResType::NSS);
-        let Some(mut buffer) = self.scripts.remove(&untitled) else { return };
-        let info = self.untitled.remove(&untitled).unwrap_or_default();
-        buffer.untitled = false;
-        let data = buffer.mark_saved();
-        if let Some(w) = buffer.unwritable(key) {
-            self.log.warn(w);
-        }
+        let Some(buffer) = self.scripts.get(&untitled) else { return };
+        let (raw, data) = buffer.for_save();
         let cmd = Command::new(
             format!("New script {key}"),
             vec![Edit::SetResource { key, data: Some(data) }],
         );
+        if self.ws.is_none() {
+            return;
+        }
         if let Err(e) = self.apply(cmd) {
-            // (Not saved: it stays untitled, as it was.)
-            buffer.untitled = true;
-            self.scripts.insert(untitled, buffer);
-            self.untitled.insert(untitled, info);
             self.log.error(e.to_string());
             return;
+        }
+        let Some(mut buffer) = self.scripts.remove(&untitled) else { return };
+        let info = self.untitled.remove(&untitled).unwrap_or_default();
+        buffer.untitled = false;
+        buffer.mark_saved(raw);
+        if let Some(w) = buffer.unwritable(key) {
+            self.log.warn(w);
         }
         // (The script open in another editor gives way: one tab of it,
         // the one saved. Its unsaved changes were asked about.)
@@ -659,12 +660,11 @@ impl Moonglow {
                 *tab = Tab::Script(key);
             }
         }
-        match then {
-            ScriptSave::Save if !self.settings.auto_compile => {
-                self.script_tools.saved_not_compiled(key)
-            }
-            ScriptSave::ToScratch => crate::script_view::save_script(self, key, then),
-            _ => crate::script_view::save_script(self, key, ScriptSave::Compile),
+        if then == ScriptSave::Save && !self.settings.auto_compile {
+            self.script_tools.saved_not_compiled(key);
+        } else {
+            let how = if then == ScriptSave::ToScratch { then } else { ScriptSave::Compile };
+            crate::script_view::save_script(self, key, how);
         }
         if let Some(fill) = info.fill {
             if fill.holds(self) {

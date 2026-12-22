@@ -637,6 +637,7 @@ impl ScriptBuffer {
     ) -> Option<(egui::text::CCursorRange, usize, usize, usize)> {
         let before = line_count(&self.text);
         let stepped = self.undo.step(&mut self.text, redo)?;
+        self.invalidate_hash();
         self.follow_marks(stepped.1, stepped.3, before);
         Some(stepped)
     }
@@ -801,9 +802,7 @@ impl ScriptBuffer {
         // places stand. Clearing them took a Save's Ctrl+Z away: review
         // D2 of the adversarial branch.)
         if text == self.text {
-            self.saved = text;
-            self.raw = raw;
-            self.cached_dirty.set(None);
+            self.mark_saved(raw);
             return;
         }
         self.indent = tools::Indent::guess(&text);
@@ -870,14 +869,21 @@ impl ScriptBuffer {
         self.codepage.encode_lossy(&self.file_text())
     }
 
-    /// Marks the text saved: the bytes it is saved as.
-    pub(crate) fn mark_saved(&mut self) -> Vec<u8> {
+    /// Keep the exact line endings until the edit succeeds.
+    pub(crate) fn for_save(&self) -> (String, Vec<u8>) {
         let raw = self.file_text().into_owned();
         let bytes = self.codepage.encode_lossy(&raw);
+        (raw, bytes)
+    }
+
+    pub(crate) fn mark_saved(&mut self, raw: String) {
         self.raw = raw;
-        self.saved = self.text.clone();
+        self.saved.clone_from(&self.text);
         self.cached_dirty.set(None);
-        bytes
+    }
+
+    pub(crate) fn replacement(&self, text: &str) -> Vec<u8> {
+        self.codepage.encode_lossy(&crate::text::with_line_ends(text, &self.raw))
     }
 
     /// The warning for characters of the text its codepage cannot write.
@@ -1259,7 +1265,6 @@ fn step_history(
 ) {
     let was = buf.text_hash();
     let Some((range, at, old_end, new_end)) = buf.undo_step(redo) else { return };
-    buf.invalidate_hash();
     let h = buf.text_hash();
     buf.follow_conversion(h);
     if let Some(laid) = laid {
@@ -2859,63 +2864,81 @@ pub(crate) enum ScriptSave {
     ToScratch,
 }
 
-/// A script editor's Save, Compile or To Scratch: its text into the module
-/// (an Undo step; the module's file is written by File › Save), compiled as
-/// `how` and the options say. A Save with nothing unsaved does nothing (the
-/// header's is off then).
-pub(crate) fn save_script(app: &mut Moonglow, key: ResKey, how: ScriptSave) {
-    let (save, compile, to_scratch) =
-        (how == ScriptSave::Save, how == ScriptSave::Compile, how == ScriptSave::ToScratch);
-    let Some(buf) = app.scripts.get_mut(&key) else { return };
-    if save && !buf.is_dirty() {
-        return;
-    }
-    // (An untitled script's: Save Resource asks its name first.)
-    if buf.untitled {
-        let purpose = crate::script_field::Purpose::Save { untitled: key, then: how, close: false };
-        app.open_script_picker(purpose, "");
-        return;
-    }
-    {
-        let text = buf.text.clone();
-        // Saved alone (compiling on save is off): the Compiler tab says
-        // so, in place of what it said before, or a builder takes the last
-        // compile's "compiled" for this text's (Jasperre's report).
-        if save && !app.settings.auto_compile {
-            app.script_tools.saved_not_compiled(key);
+impl Moonglow {
+    /// Store the editors' unsaved text as one undoable edit. An action
+    /// later in this frame (especially Save Module) needs the new bytes
+    /// as soon as the editor counts the text as saved.
+    pub(crate) fn store_scripts(&mut self, keys: &[ResKey]) -> bool {
+        let mut pending = Vec::new();
+        let mut edits = Vec::new();
+        for &key in keys {
+            let Some(buf) = self.scripts.get(&key).filter(|b| b.module_dirty()) else { continue };
+            let (raw, data) = buf.for_save();
+            pending.push((key, raw));
+            edits.push(Edit::SetResource { key, data: Some(data) });
         }
-        if buf.is_dirty() {
-            let (data, warning) = (buf.mark_saved(), buf.unwritable(key));
-            app.actions.push(Action::Apply(Command::new(
-                format!("Edit {key}"),
-                vec![Edit::SetResource { key, data: Some(data) }],
-            )));
-            if let Some(w) = warning {
-                app.log.warn(w);
+        let label = match &pending[..] {
+            [] => return true,
+            [(key, _)] => format!("Edit {key}"),
+            _ => format!("Save {} scripts", pending.len()),
+        };
+        if self.ws.is_none() {
+            return false;
+        }
+        if let Err(e) = self.apply(Command::new(label, edits)) {
+            self.log.error(e.to_string());
+            return false;
+        }
+        for (key, raw) in pending {
+            if let Some(buf) = self.scripts.get_mut(&key) {
+                buf.mark_saved(raw);
+                if let Some(w) = buf.unwritable(key) {
+                    self.log.warn(w);
+                }
             }
         }
-        // Options > Script Editor: saving compiles too. (Whether it
-        // compiled, and made a debug file.)
-        let made = match compile || to_scratch || app.settings.auto_compile {
-            true => compile_one(app, key, &text),
-            false => None,
-        };
-        // (After the text is the module's: the scripts that include it.)
-        if compile || app.settings.auto_compile {
-            app.actions.push(Action::CompileIncluders(key));
-        }
-        // To Scratch: the source whatever the compiler said (an include
-        // file, one with an error, El Grillo's request), its compiled
-        // script only if it compiled just now (after the edits above).
-        if to_scratch {
-            let (compiled, debug) = (made.is_some(), made == Some(true));
-            app.actions.push(Action::ScriptToScratch { key, compiled, debug });
-        }
+        true
+    }
+
+    pub(crate) fn store_script_text(&mut self) -> Option<Vec<ResKey>> {
+        let keys: Vec<_> =
+            self.scripts.iter().filter_map(|(k, b)| b.module_dirty().then_some(*k)).collect();
+        self.store_scripts(&keys).then_some(keys)
     }
 }
 
+/// Store the text in the module before compiling it or its includers.
+/// File › Save writes the module itself.
+pub(crate) fn save_script(app: &mut Moonglow, key: ResKey, how: ScriptSave) -> bool {
+    let Some(buf) = app.scripts.get(&key) else { return false };
+    if how == ScriptSave::Save && !buf.is_dirty() {
+        return true;
+    }
+    if buf.untitled {
+        let purpose = crate::script_field::Purpose::Save { untitled: key, then: how, close: false };
+        app.open_script_picker(purpose, "");
+        return false;
+    }
+    if !app.store_scripts(&[key]) {
+        return false;
+    }
+    if how == ScriptSave::Save && !app.settings.auto_compile {
+        // Do not show a previous compile's result for the new text.
+        app.script_tools.saved_not_compiled(key);
+    } else {
+        let made = compile_one(app, key);
+        if how == ScriptSave::Compile || app.settings.auto_compile {
+            app.compile_includers(key);
+        }
+        if how == ScriptSave::ToScratch {
+            app.script_to_scratch(key, made.is_some(), made == Some(true));
+        }
+    }
+    true
+}
+
 impl Moonglow {
-    /// [`Action::ScriptToScratch`]: the script's source, as saved into the
+    /// The script's source, as saved into the
     /// module, copied into the scratch folder, and with it its compiled
     /// script and debug file if it `compiled` just now; else not (a
     /// compiled script the module has from before is older than the
@@ -3208,7 +3231,13 @@ fn compile_with_debug(
     debug: bool,
     external: Option<&mg_module::external_compiler::ExternalCompiler>,
 ) -> Result<Made, mg_script::compiler::CompileError> {
-    compile_reading(app, key, text, debug, external).0
+    // (An editor's text in the codepage it was read in; other text in the
+    // script codepage. A string's bytes go into the compiled script as
+    // they are.)
+    let codepage = (app.scripts.get(&key).filter(|b| b.text == text))
+        .map_or_else(script_codepage, |b| b.codepage);
+    let source = codepage.encode_lossy(text);
+    compile_reading(app, key, &source, debug, external).0
 }
 
 /// [`compile_with_debug`], and the module's other scripts the compile read
@@ -3216,16 +3245,10 @@ fn compile_with_debug(
 fn compile_reading(
     app: &Moonglow,
     key: ResKey,
-    text: &str,
+    source: &[u8],
     debug: bool,
     external: Option<&mg_module::external_compiler::ExternalCompiler>,
 ) -> (Result<Made, mg_script::compiler::CompileError>, Vec<ResKey>) {
-    // (An editor's text in the codepage it was read in; other text in the
-    // script codepage. A string's bytes go into the compiled script as
-    // they are.)
-    let codepage = (app.scripts.get(&key).filter(|b| b.text == text))
-        .map_or_else(script_codepage, |b| b.codepage);
-    let source = codepage.encode_lossy(text);
     let module = app.ws.as_ref().map(|w| &w.module);
     let resman = app.game.as_deref().map(|g| &g.resman);
     let name = key.resref.to_lowercase().to_string();
@@ -3236,8 +3259,7 @@ fn compile_reading(
         // (The game's includes are followed to the module's they include.)
         let no_game = mg_resman::ResMan::new();
         let game = resman.unwrap_or(&no_game);
-        let sources =
-            mg_module::build::external_sources(module, game, &[key], Some((key, &source)));
+        let sources = mg_module::build::external_sources(module, game, &[key], Some((key, source)));
         let read = (sources.iter())
             .filter_map(|(n, _)| ResKey::parse(n, ResType::NSS))
             .filter(|k| *k != key)
@@ -3257,7 +3279,7 @@ fn compile_reading(
         return (made, read);
     }
     let read = std::cell::RefCell::new(Vec::new());
-    let mut c = Compiler::new(sources(module, resman, &name, &source, Some(&read)));
+    let mut c = Compiler::new(sources(module, resman, &name, source, Some(&read)));
     c.set_debug_output(debug);
     let made = c.compile(&name).map(|out| (out.ncs, out.ndb, out.warnings));
     drop(c);
@@ -3524,14 +3546,16 @@ impl Moonglow {
 
 /// Compiles one script (its text as in the editor) into the module;
 /// whether it compiled (`Some`), and made a debug file (`Some(true)`).
-fn compile_one(app: &mut Moonglow, key: ResKey, text: &str) -> Option<bool> {
+fn compile_one(app: &mut Moonglow, key: ResKey) -> Option<bool> {
     app.ws.as_ref()?;
+    let buf = app.scripts.get(&key)?;
+    let source = buf.codepage.encode_lossy(&buf.text);
     app.script_tools.messages.retain(|m| m.script != key);
     app.script_tools.ask_forward(Some(key), InfoTab::Compiler, false);
     // An include file (no `main`, no `StartingConditional`) isn't compiled
     // on its own: it is compiled into the scripts that include it, and
     // may lean on what they bring. (Aurora's build compiles it too.)
-    if !mg_script::outline::has_entry_point(&encode(text)) {
+    if !mg_script::outline::has_entry_point(&source) {
         let said = format!("{key}: an include file (no main or StartingConditional), not compiled");
         app.log.info(said.clone());
         app.script_tools.messages.push(Message::new(key, said, None, false));
@@ -3539,7 +3563,7 @@ fn compile_one(app: &mut Moonglow, key: ResKey, text: &str) -> Option<bool> {
     }
     let external = app.external_compiler();
     let (result, read) =
-        compile_reading(app, key, text, app.settings.debug_info, external.as_ref());
+        compile_reading(app, key, &source, app.settings.debug_info, external.as_ref());
     // Its includes as the module has them: one open with changes not saved
     // is said, or the check as you type and Compile seem to disagree.
     let unsaved: Vec<String> = (read.iter())
@@ -3567,11 +3591,13 @@ fn compile_one(app: &mut Moonglow, key: ResKey, text: &str) -> Option<bool> {
                     data: Some(ndb),
                 });
             }
-            app.actions.push(Action::Apply(Command::new(format!("Compile {key}"), edits)));
-            // (Once its text and compiled script are the module's.)
-            app.actions.push(Action::NoteCompiled(made));
-            app.log.info(format!("{key}: compiled"));
+            if let Err(e) = app.apply(Command::new(format!("Compile {key}"), edits)) {
+                app.log.error(e.to_string());
+                return None;
+            }
+            app.note_compiled(&made);
             let said = format!("{key}: compiled");
+            app.log.info(said.clone());
             app.script_tools.messages.push(Message::new(key, said, None, false));
             for w in warnings {
                 app.log.warn(w.message.clone());
@@ -3742,6 +3768,13 @@ mod tests {
             assert_eq!(app.script_bookmarks(clean), [0]);
             assert!(app.scripts[&clean].external.is_some());
         }
+        // Another Save in the same action batch must already see the edit.
+        app.settings.auto_compile = false;
+        app.run(Action::SaveScript(dirty));
+        assert!(!app.scripts[&dirty].is_dirty());
+        assert_eq!(app.ws.as_ref().unwrap().module.get(&dirty), Some(&b"unsaved"[..]));
+        app.run(Action::Undo);
+        assert_eq!(app.script_text(dirty).as_deref(), Some("after"));
     }
 
     /// The keys left for a script's editor not drawn (Find went to it
@@ -3777,14 +3810,15 @@ mod tests {
         assert_eq!(buf.bytes(), file, "untouched: the file's bytes");
         buf.text = "void main()\n{\n    int n;\n}\n".into();
         assert!(buf.is_dirty());
-        let saved = buf.mark_saved();
+        let (raw, saved) = buf.for_save();
+        buf.mark_saved(raw);
         assert_eq!(saved, b"void main()\r\n{\r\n    int n;\r\n}\r\n");
         assert!(!buf.is_dirty());
         assert_eq!(buf.bytes(), saved);
         // A plain-newline script stays one.
         let mut lf = ScriptBuffer::read(b"void main()\n{\n}\n", (0, 0, 0));
         lf.text.insert_str(0, "// x\n");
-        assert_eq!(lf.mark_saved(), b"// x\nvoid main()\n{\n}\n");
+        assert_eq!(lf.for_save().1, b"// x\nvoid main()\n{\n}\n");
         // The templates have no trailing spaces either.
         for t in [NEW_SCRIPT, NEW_CONDITION] {
             assert!(t.split("\r\n").all(|l| l.trim_end() == l), "{t:?}");

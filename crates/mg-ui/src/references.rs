@@ -265,7 +265,9 @@ impl Moonglow {
         if from.restype == ResType::JUI {
             return self.rename_nui(from, to, literals);
         }
-        self.store_script_text();
+        if self.store_script_text().is_none() {
+            return;
+        }
         // (Compiled as the module's builds are: Options › Script Editor.)
         let (external, debug) = (self.external_compiler(), self.settings.debug_info);
         let Some(ws) = &mut self.ws else { return };
@@ -419,7 +421,9 @@ impl Moonglow {
     /// says why and asks for a Build. The tabs of the window and of its two
     /// scripts follow.
     fn rename_nui(&mut self, from: ResKey, to: ResRef, literals: bool) {
-        self.store_script_text();
+        if self.store_script_text().is_none() {
+            return;
+        }
         // (Built as the window's Build builds: Options › Script Editor's
         // compiler, the compile memory kept.)
         let external = self.external_compiler();
@@ -680,19 +684,8 @@ impl Moonglow {
         let mut unsaved: Vec<ResKey> = going.iter().flat_map(|k| self.unsaved_with(*k)).collect();
         unsaved.sort();
         unsaved.dedup();
-        if !unsaved.is_empty() {
-            let edits = unsaved
-                .iter()
-                .filter_map(|k| {
-                    let data = Some(self.scripts.get_mut(k)?.mark_saved());
-                    Some(Edit::SetResource { key: *k, data })
-                })
-                .collect();
-            match self.apply_or_ask(Command::new(format!("Edit {}", unsaved[0]), edits), None) {
-                Ok(true) => {}
-                Ok(false) => return,
-                Err(e) => return self.log.error(e.to_string()),
-            }
+        if !self.store_scripts(&unsaved) {
+            return;
         }
         let mut gone: Vec<ResKey> = going.iter().flat_map(|k| self.deleted_with(*k)).collect();
         gone.sort();

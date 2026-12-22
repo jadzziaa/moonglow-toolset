@@ -50,21 +50,15 @@ fn current_codepage(app: &Moonglow, key: &ResKey) -> mg_core::Codepage {
 /// takes back what the Creator wrote and leaves what was typed; the
 /// editor, saved, shows the script as the edit leaves it.
 fn write_script(app: &mut Moonglow, key: ResKey, text: String) -> Option<Edit> {
-    if let Some(buf) = app.scripts.get_mut(&key).filter(|b| b.is_dirty()) {
-        let typed = Some(buf.mark_saved());
-        // (In the file's line ends and codepage, as the editor saves it.)
-        // (Its history let go: its places are the text's before.)
-        buf.set_text(text);
-        let data = Some(buf.mark_saved());
-        let store =
-            Command::new(format!("Edit {key}"), vec![Edit::SetResource { key, data: typed }]);
-        if let Err(e) = app.apply(store) {
-            app.log.error(e.to_string());
+    let data = if app.scripts.get(&key).is_some_and(|b| b.is_dirty()) {
+        if !app.store_scripts(&[key]) {
             return None;
         }
-        return Some(Edit::SetResource { key, data });
-    }
-    Some(Edit::SetResource { key, data: Some(crate::text::encode_script(&text)) })
+        app.scripts.get(&key)?.replacement(&text)
+    } else {
+        crate::text::encode_script(&text)
+    };
+    Some(Edit::SetResource { key, data: Some(data) })
 }
 
 /// The script rebuilt around `settings`' handlers as Build would (`None`: a

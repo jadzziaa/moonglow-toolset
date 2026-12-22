@@ -593,26 +593,10 @@ pub enum Action {
     },
     /// Tools › Reload Resources: haks and folders that changed on disk.
     ReloadResources,
-    /// The scripts that include this one are compiled again (it was
-    /// saved, with Automatically Compile Scripts on Save).
-    CompileIncluders(ResKey),
-    /// Scripts compiled one by one (a script's Compile, a save), each
-    /// with the compiled script made: noted as compiled where the module
-    /// has it now, for Compile All to pass over.
-    NoteCompiled(Vec<(ResKey, Vec<u8>)>),
     /// A script editor's Save (its header's, or the Save key while its
     /// text has the keyboard): the text into the module, not the module
     /// to its file.
     SaveScript(ResKey),
-    /// A script editor's To Scratch, once the script is saved (and
-    /// compiled, if `compiled`): its source copied into the scratch
-    /// folder, and its compiled script only if it compiled just now.
-    ScriptToScratch {
-        key: ResKey,
-        compiled: bool,
-        /// And made a debug file, which goes with it.
-        debug: bool,
-    },
     /// Edit › Prefabs › a prefab: placed with a click in the area shown.
     PlacePrefab(String),
     /// Edit › Find References: where a resource is used.
@@ -6904,13 +6888,8 @@ impl Moonglow {
                 self.test_from_here(area, at, facing, choose)
             }
             Action::ReloadResources => self.reload_resources(true),
-            Action::CompileIncluders(key) => self.compile_includers(key),
-            Action::NoteCompiled(made) => self.note_compiled(&made),
             Action::SaveScript(key) => {
                 script_view::save_script(self, key, script_view::ScriptSave::Save);
-            }
-            Action::ScriptToScratch { key, compiled, debug } => {
-                self.script_to_scratch(key, compiled, debug)
             }
             Action::SaveTalkTable => {
                 talk_view::save(self);
@@ -7144,35 +7123,6 @@ impl Moonglow {
         Ok(())
     }
 
-    /// Puts the script editors' unsaved text into the module (one undoable
-    /// command): the scripts it stored.
-    pub(crate) fn store_script_text(&mut self) -> Vec<ResKey> {
-        if self.ws.is_none() {
-            return Vec::new();
-        }
-        let mut edits = Vec::new();
-        for (key, buf) in self.scripts.iter_mut().filter(|(_, b)| b.module_dirty()) {
-            edits.push(mg_edit::Edit::SetResource { key: *key, data: Some(buf.mark_saved()) });
-            if let Some(w) = buf.unwritable(*key) {
-                self.log.warn(w);
-            }
-        }
-        let stored: Vec<ResKey> = edits
-            .iter()
-            .filter_map(|e| match e {
-                mg_edit::Edit::SetResource { key, .. } => Some(*key),
-                _ => None,
-            })
-            .collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            if let Err(e) = self.apply(Command::new(format!("Save {n} script(s)"), edits)) {
-                self.log.error(e.to_string());
-            }
-        }
-        stored
-    }
-
     fn choose_save_location(&mut self) -> Option<ModuleLocation> {
         let suggested = self.module_path().or_else(|| {
             let name = self
@@ -7270,7 +7220,7 @@ impl Moonglow {
         }
         // Script editors' unsaved text goes into the module first, as saving
         // everything means; so does the talk table, a file of its own.
-        let stored = self.store_script_text();
+        let Some(stored) = self.store_script_text() else { return false };
         // (Compiling on save off: the Compiler tab says they weren't.)
         if !self.settings.auto_compile {
             stored.iter().for_each(|k| self.script_tools.saved_not_compiled(*k));
@@ -7698,7 +7648,7 @@ impl Moonglow {
         }
     }
 
-    /// [`Action::NoteCompiled`]: scripts compiled one by one, noted as
+    /// Scripts compiled one by one, noted as
     /// compiled (as Compile All notes those it compiles) where the module
     /// has the compiled script that was made of each, so that the next
     /// Compile All, here or `mg compile`, passes over them.
@@ -8078,7 +8028,7 @@ impl Moonglow {
         at: [f32; 3],
         facing: f32,
     ) -> Result<Vec<u8>, String> {
-        self.store_script_text();
+        self.store_script_text().ok_or("Could not store the edited scripts")?;
         self.compile_uncompiled();
         let ws = self.ws.as_mut().ok_or("no module")?;
         ws.flush().map_err(|e| e.to_string())?;

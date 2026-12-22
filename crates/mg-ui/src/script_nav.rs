@@ -337,7 +337,9 @@ impl Moonglow {
     /// as one undoable command (compiled scripts stay valid: names aren't
     /// in them).
     pub fn rename_symbol(&mut self, d: &Declaration, new: &str) {
-        self.store_script_text();
+        if self.store_script_text().is_none() {
+            return;
+        }
         self.sync_nav();
         let files = self.module_scripts();
         let places = {

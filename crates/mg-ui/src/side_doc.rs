@@ -356,8 +356,7 @@ impl Moonglow {
             }
             Tab::TalkTable => crate::talk_view::save(self),
             Tab::Script(key) => {
-                crate::script_view::save_script(self, key, crate::script_view::ScriptSave::Save);
-                true
+                crate::script_view::save_script(self, key, crate::script_view::ScriptSave::Save)
             }
             _ => false,
         }

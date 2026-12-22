@@ -687,15 +687,9 @@ fn build(app: &mut Moonglow, name: &str, export: bool) {
     // compiled in their older saved state.
     for suffix in ["_e", "_o"] {
         if let Some(key) = ResKey::parse(&format!("{name}{suffix}"), ResType::NSS)
-            && let Some(buf) = app.scripts.get_mut(&key).filter(|b| b.is_dirty())
+            && !app.store_scripts(&[key])
         {
-            let data = Some(buf.mark_saved());
-            if let Err(e) = app
-                .apply(Command::new(format!("Edit {key}"), vec![Edit::SetResource { key, data }]))
-            {
-                app.log.error(e.to_string());
-                return;
-            }
+            return;
         }
     }
     let unsaved: Vec<String> =
