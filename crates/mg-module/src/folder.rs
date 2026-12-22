@@ -18,6 +18,8 @@ use crate::outside::{Known, OutsideFound, OutsideScan, Stamp, stamp};
 pub struct FolderFiles {
     dir: PathBuf,
     files: HashMap<ResKey, (PathBuf, Arc<[u8]>)>,
+    /// Other spellings to consolidate on save, with their own bytes at open.
+    pub(crate) others: HashMap<PathBuf, Arc<[u8]>>,
     /// Each file's time, size, and observation wall time when last found as
     /// read: a settled file with matching time and size is not read again.
     stamps: HashMap<PathBuf, (Stamp, SystemTime)>,

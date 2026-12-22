@@ -326,11 +326,15 @@ impl Module {
                     None => twice.push((key, vec![other.clone(), name.to_string()])),
                 }
             }
+            let bytes: Arc<[u8]> = Arc::from(std::fs::read(f).map_err(io(f))?);
             if changed.get(&key).is_none_or(|(had, _)| at > *had) {
-                let bytes: Arc<[u8]> = Arc::from(std::fs::read(f).map_err(io(f))?);
-                read.note(key, f.clone(), bytes.clone());
-                m.resources.insert(key, bytes);
+                if let Some(old) = m.resources.insert(key, bytes.clone()) {
+                    read.others.insert(read.path(&key).unwrap().to_path_buf(), old);
+                }
+                read.note(key, f.clone(), bytes);
                 changed.insert(key, (at, name.to_string()));
+            } else {
+                read.others.insert(f.clone(), bytes);
             }
         }
         for (key, names) in twice {
@@ -537,7 +541,7 @@ impl Module {
 
     /// Saves to where the module was opened from.
     pub fn save(&mut self) -> Result<(), ModuleError> {
-        let location = self.location.clone().ok_or(ModuleError::Io {
+        let location = self.location.clone().ok_or_else(|| ModuleError::Io {
             path: PathBuf::new(),
             source: std::io::Error::other("the module has never been saved; use save_as"),
         })?;
@@ -781,14 +785,13 @@ impl Module {
     fn write_folder(&self, dir: &Path) -> Result<folder::FolderFiles, ModuleError> {
         std::fs::create_dir_all(dir).map_err(io(dir))?;
         let known = self.folder.as_deref().filter(|f| f.dir() == dir);
-        let disk = |p: &Path| std::fs::read(p).ok();
-        let listed = || -> Result<Vec<(String, ResKey)>, ModuleError> {
-            Ok((std::fs::read_dir(dir).map_err(io(dir))?.flatten())
-                .filter(|e| e.path().is_file())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter_map(|name| folder_key(&name).map(|key| (name, key)))
-                .collect())
-        };
+        let named: Vec<_> = std::fs::read_dir(dir)
+            .map_err(io(dir))?
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter_map(|name| folder_key(&name).map(|key| (name, key)))
+            .collect();
         // What can't be done without losing something, and what is left
         // as it is on disk.
         let mut conflicts: Vec<PathBuf> = Vec::new();
@@ -818,7 +821,7 @@ impl Module {
                             reuse_stamps.insert(*k, st);
                             continue;
                         }
-                        let now = disk(path);
+                        let now = disk(path)?;
                         if k.path_in(dir).is_ok_and(|own| own == path) {
                             on_disk.insert(*k, now.as_deref() == Some(&v[..]));
                         }
@@ -833,7 +836,7 @@ impl Module {
                         // (New in the module: a file of its name put there
                         // meanwhile is not written over.)
                         let own = k.path_in(dir).map_err(io(dir))?;
-                        let now = disk(&own);
+                        let now = disk(&own)?;
                         on_disk.insert(*k, now.as_deref() == Some(&v[..]));
                         if now.is_some_and(|now| now[..] != v[..]) {
                             conflicts.push(own);
@@ -848,15 +851,38 @@ impl Module {
         // (In a folder that isn't the module's, such files are another's:
         // not deleted, and the module is not saved in among them.)
         let mut foreign = Vec::new();
-        for (name, key) in listed()? {
-            if self.resources.contains_key(&key) {
+        let mut files = folder::FolderFiles::new(dir);
+        for (name, key) in &named {
+            if let Some(bytes) = self.resources.get(key) {
+                // The check above covered the file read, or the new resource's
+                // own name. A save may also replace or remove another spelling.
+                let Some(known) = known else { continue };
+                if known.path(key).map_or_else(
+                    || *name == key.to_string(),
+                    |p| p.file_name() == Some(name.as_ref()),
+                ) {
+                    continue;
+                }
+                let path = dir.join(name);
+                if left.contains(key) {
+                    if let Some(read) = known.others.get(&path) {
+                        files.others.insert(path, read.clone());
+                    }
+                    continue;
+                }
+                let now = disk(&path)?;
+                if now.as_deref() != Some(bytes)
+                    && now.as_deref() != known.others.get(&path).map(AsRef::as_ref)
+                {
+                    conflicts.push(path);
+                }
                 continue;
             }
-            let path = dir.join(&name);
+            let path = dir.join(name);
             match known {
-                None => foreign.push(name),
-                Some(known) if !known.knows(&key) => {}
-                Some(known) if disk(&path).as_deref() == known.as_read(&key) => remove.push(path),
+                None => foreign.push(name.as_str()),
+                Some(known) if !known.knows(key) => {}
+                Some(known) if disk(&path)?.as_deref() == known.as_read(key) => remove.push(path),
                 Some(_) => conflicts.push(path),
             }
         }
@@ -874,14 +900,10 @@ impl Module {
             conflicts.dedup();
             return Err(ModuleError::ChangedOnDisk(conflicts));
         }
-        for path in remove {
-            std::fs::remove_file(&path).map_err(io(&path))?;
-        }
         // A resource's file under another spelling (`x.UTI`, as Aurora
         // names a new one) takes the module's own (`x.uti`), so that a
         // resource is one file; where both are there (a folder that sets
         // capitals apart), the other spelling goes.
-        let named = listed()?;
         let names: std::collections::HashSet<&str> =
             named.iter().map(|(n, _)| n.as_str()).collect();
         for (name, key) in &named {
@@ -891,12 +913,12 @@ impl Module {
             }
             let (from, to) = (dir.join(name), dir.join(&own));
             if names.contains(own.as_str()) {
-                std::fs::remove_file(&from).map_err(io(&from))?;
+                // Keep the chosen file until its replacement has been written.
+                remove.push(from);
             } else {
                 std::fs::rename(&from, &to).map_err(io(&from))?;
             }
         }
-        let mut files = folder::FolderFiles::new(dir);
         for (k, v) in &self.resources {
             if left.contains(k) {
                 // (As it was read: still to be taken.)
@@ -912,7 +934,7 @@ impl Module {
             // name's file was renamed or removed since.)
             let same = match on_disk.get(k) {
                 Some(&same) => same,
-                None => disk(&p).as_deref() == Some(&v[..]),
+                None => disk(&p)?.as_deref() == Some(&v[..]),
             };
             if !same {
                 write_replacing_one_of_many(&p, &v[..]).map_err(io(&p))?;
@@ -922,6 +944,9 @@ impl Module {
             } else {
                 files.note(*k, p, v.clone());
             }
+        }
+        for path in remove {
+            std::fs::remove_file(&path).map_err(io(&path))?;
         }
         Ok(files)
     }
@@ -946,7 +971,7 @@ impl Module {
                 Some(p) => p.to_path_buf(),
                 None => key.path_in(&dir).map_err(io(&dir))?,
             };
-            let now = std::fs::read(&path).ok();
+            let now = disk(&path)?;
             if now.as_deref() == Some(&bytes[..]) {
                 folder.note(*key, path, bytes.clone());
                 continue;
@@ -1105,6 +1130,16 @@ impl Module {
             (None, Some(folder)) => folder.path(key),
             (None, None) => None,
         }
+    }
+}
+
+/// Only a missing file counts as absent when deciding whether a save
+/// can write or remove it. An unreadable one must stay in place.
+fn disk(path: &Path) -> Result<Option<Vec<u8>>, ModuleError> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io(path)(e)),
     }
 }
 
@@ -1761,6 +1796,35 @@ mod tests {
         let back = Module::open(&dir.join("mymod")).unwrap();
         assert_eq!(back.len(), m.len());
         assert_eq!(back.areas().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_folder_save_checks_every_spelling_before_writing() {
+        let dir = mg_testkit::scratch_dir("mg-module-folder-outside-spelling");
+        let mut m = sample();
+        m.save_as(&ModuleLocation::Folder(dir.clone())).unwrap();
+        let script = dir.join("script.nss");
+        let other = dir.join("SCRIPT.NSS");
+        if other.exists() {
+            return; // Both names reach the same file here.
+        }
+        let original = std::fs::read(&script).unwrap();
+        let new = key("fresh", ResType::NSS);
+        let check = |m: &mut Module, path: &Path| {
+            m.set(new, &b"new"[..]);
+            std::fs::write(path, b"external change").unwrap();
+            assert!(matches!(m.save(), Err(ModuleError::ChangedOnDisk(p)) if p == [path]));
+            assert_eq!(std::fs::read(path).unwrap(), b"external change");
+            assert!(!dir.join("fresh.nss").exists());
+        };
+        // A second spelling arrived after the folder was opened.
+        check(&mut m, &other);
+        assert_eq!(std::fs::read(&script).unwrap(), original);
+        // Both files existed on open. Even the older one must be checked.
+        std::fs::write(&other, b"chosen on open").unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(later).unwrap();
+        check(&mut Module::open(&dir).unwrap(), &script);
     }
 
     /// A builder's folder: Aurora named new items `x.UTI`, Moonglow
