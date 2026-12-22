@@ -1379,21 +1379,24 @@ impl AreaScene {
     /// What `sight` sees of the grass of `area` ([`crate::grass_chosen`]),
     /// cached across frames while both the grown grass generation and
     /// `sight` remain unchanged.
-    fn grass_in_sight(&self, area: &AreaModel, sight: &Sight) -> Vec<GrassDraw> {
-        let mut cache = self.grass_sight_cache.borrow_mut();
-        if let Some((cached_gen, cached_sight, draws)) = cache.as_ref()
-            && *cached_gen == self.grass_gen
-            && *cached_sight == *sight
-        {
-            return draws.clone();
+    fn grass_in_sight(&self, area: &AreaModel, sight: &Sight) -> std::cell::Ref<'_, [GrassDraw]> {
+        let current =
+            self.grass_sight_cache.borrow().as_ref().is_some_and(|(generation, seen, _)| {
+                *generation == self.grass_gen && *seen == *sight
+            });
+        if !current {
+            let draws = if area.tiles.len() == self.tile_grass.len() {
+                crate::grass_chosen(&self.grown_tiles, sight)
+            } else {
+                crate::grass_chosen(&grown(area, &self.tile_grass), sight)
+            };
+            self.grass_sight_cache.replace(Some((self.grass_gen, *sight, draws)));
         }
-        let draws = if area.tiles.len() == self.tile_grass.len() {
-            crate::grass_chosen(&self.grown_tiles, sight)
-        } else {
-            crate::grass_chosen(&grown(area, &self.tile_grass), sight)
-        };
-        *cache = Some((self.grass_gen, *sight, draws.clone()));
-        draws
+        // Both the worker and the scene read the list, including each
+        // chunk's tile indices. Neither needs its own copy.
+        std::cell::Ref::map(self.grass_sight_cache.borrow(), |cache| {
+            cache.as_ref().expect("filled above").2.as_slice()
+        })
     }
 
     /// What the grass of chunk `tiles` (by index) is made of now: each
@@ -1430,14 +1433,14 @@ impl AreaScene {
         self.chunk_grass.extend(worker.made());
         let mut wanted: Vec<(f32, (i32, i32), MadeOf)> = self
             .grass_in_sight(area, sight)
-            .into_iter()
+            .iter()
             .filter_map(|d| match d {
-                GrassDraw::Chunk(key, tiles) if self.chunk_made(area, key, &tiles).is_none() => {
+                GrassDraw::Chunk(key, tiles) if self.chunk_made(area, *key, tiles).is_none() => {
                     let at = area.tiles[tiles[0]].position;
-                    let made_of = (self.made_of(area, &tiles))
+                    let made_of = (self.made_of(area, tiles))
                         .filter_map(|(i, grass, transform)| Some((i, grass?.clone(), transform)))
                         .collect();
-                    Some((at.distance(sight.eye), key, made_of))
+                    Some((at.distance(sight.eye), *key, made_of))
                 }
                 _ => None,
             })
@@ -2186,16 +2189,20 @@ impl AreaScene {
             // (Holding still as it was, or out of sight: as it stood. Its
             // dangly meshes still swing on where it holds still; out of
             // sight they settle, to start again on their meshes once seen.)
-            let blending = e.player.blend_weight().is_some() && e.from.is_some();
             if let Some(d) = e.drawn.as_mut().filter(|d| d.look == look) {
-                let same = d.animation == animation && d.time.to_bits() == time.to_bits();
+                // Even a held animation needs its last sample after a blend
+                // or a step that advanced playback without posing the model.
+                let same = !d.stale
+                    && e.from.is_none()
+                    && d.animation == animation
+                    && d.time.to_bits() == time.to_bits();
                 if out_of(sight, o, shown) {
+                    d.stale = !same;
                     (d.animation, d.time) = (animation, time);
                     e.swing.settle();
                     continue;
                 }
-                if same && !blending {
-                    (d.animation, d.time) = (animation, time);
+                if same {
                     // (Its meshes swung: on to rest. Else what moved them
                     // stands still, and so do they.)
                     if e.swing.swung() {
@@ -2214,10 +2221,10 @@ impl AreaScene {
                 }
             };
             c.swing(&mut e.swing, &pose, dt, wind);
-            e.drawn = Some(Drawn { look, pose, animation, time });
+            e.drawn = Some(Drawn { look, pose, animation, time, stale: false });
         }
         // (The effects after their objects: hung where this step put them.)
-        posed += self.step_effects(area, live, dt, &mut notices);
+        posed += self.step_effects(area, &at, live, dt, &mut notices);
         self.posed.set((posed, self.posed.get().1));
         notices
     }
@@ -2373,13 +2380,13 @@ impl AreaScene {
                 let pose = (sway != Vec3::ZERO).then(|| swayed(&model, transform));
                 Some(Instance { grass: true, pose, ..Instance::new(model, transform) })
             };
-            for draw in self.grass_in_sight(area, sight) {
+            for draw in self.grass_in_sight(area, sight).iter() {
                 match draw {
-                    GrassDraw::Tile(i, level) => instances.extend(tile(i, level)),
+                    GrassDraw::Tile(i, level) => instances.extend(tile(*i, *level)),
                     // (Whole where it is made and none of it is hidden;
                     // else its tiles at the same level, the same tufts.)
                     GrassDraw::Chunk(key, tiles) => {
-                        let whole = self.chunk_made(area, key, &tiles);
+                        let whole = self.chunk_made(area, *key, tiles);
                         match whole.filter(|_| !tiles.iter().any(|&i| left_out(i))) {
                             Some(c) => instances.push(Instance {
                                 grass: true,
@@ -2762,8 +2769,9 @@ fn shown(
             // (A model of nothing drawn is the size of what it holds
             // undrawn, where that is something: the invisible
             // object's box, as Aurora outlines it.)
-            let hidden =
-                composed.hidden_bounds().filter(|_| !composed.has_meshes() || bare(bounds));
+            let hidden = (!composed.has_meshes() || bare(bounds))
+                .then(|| composed.hidden_bounds())
+                .flatten();
             let bounds = hidden.filter(|h| h.0.is_finite() && h.1.is_finite()).unwrap_or(bounds);
             Shown { composed, bounds, stance }
         });
