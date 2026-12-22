@@ -1091,11 +1091,9 @@ fn empty(ui: &mut Ui, t: &mg_uikit::Tokens, running: Option<&Source>) {
 /// the source (Check, Build, Verify again).
 fn again(source: &Source) -> &'static str {
     match source {
-        Source::Tileset(_) => "Results reflect the last check. Run Check again to refresh them.",
-        Source::Build => "Results reflect the last build. Run Build again to refresh them.",
-        Source::Verify => {
-            "Results reflect the last verification. Run Verify again to refresh them."
-        }
+        Source::Tileset(_) => "Run Check again to refresh these results",
+        Source::Build => "Run Build again to refresh these results",
+        Source::Verify => "Run Verify again to refresh these results",
         Source::Nasher => "Results reflect the last scan of the project sources",
     }
 }

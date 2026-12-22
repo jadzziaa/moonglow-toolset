@@ -3548,7 +3548,8 @@ pub(crate) fn settings_window(app: &mut Moonglow, ctx: &egui::Context) {
                             }
                         };
                         if usable {
-                            note.on_hover_text(mg_plugin::settings::scope_words(d.scope));
+                            let words = mg_plugin::settings::scope_words(d.scope);
+                            note.on_hover_text(crate::text::capitalized(words));
                         } else {
                             note.on_hover_text(
                                 "Open a project to save this setting",

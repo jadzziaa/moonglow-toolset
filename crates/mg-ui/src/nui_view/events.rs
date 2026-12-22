@@ -289,15 +289,14 @@ fn label(event: &str) -> &str {
 
 fn explanation(event: &str) -> &str {
     match event {
-        "click" => "Runs when the button is clicked.",
-        "open" => "Runs when the window opens.",
-        "close" => "Runs when the player clicks X, never when a script closes the window.",
-        "watch" => {
-            "Runs immediately on player or script changes, inside the calling script. sElement names the bind."
-        }
-        "focus" | "blur" => "Runs when the text input gains or loses the keyboard.",
-        "range" => "Runs when the window opens or scrolling changes the visible rows.",
-        _ => "Runs on mouse events. NuiGetEventPayload supplies the button and position.",
+        "click" => "Runs when the player clicks the button",
+        "open" => "Runs when the window opens",
+        "close" => "Runs only when the player closes the window with X",
+        "watch" => "Runs immediately when a player or script changes the bind named by sElement",
+        "focus" => "Runs when the text field gains keyboard focus",
+        "blur" => "Runs when the text field loses keyboard focus",
+        "range" => "Runs when the window opens or scrolling changes the visible rows",
+        _ => "Read the mouse button and position with NuiGetEventPayload",
     }
 }
 
@@ -719,6 +718,7 @@ mod tests {
         assert!(!of("c").contains(&"click"), "a check box sends no click");
         assert!(!of("fixed").contains(&"watch"), "nothing to watch without a bind");
         assert!(of("t").contains(&"focus") && of("t").contains(&"blur"));
+        assert_ne!(explanation("focus"), explanation("blur"));
         assert!(of("l").contains(&"range"));
         assert!(!of("b").contains(&"range"));
         assert_eq!(choices(&Target::Window, &doc, &s), ["open", "close"]);

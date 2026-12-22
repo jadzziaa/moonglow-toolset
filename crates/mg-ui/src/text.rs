@@ -186,11 +186,14 @@ pub(crate) fn codepage_name(codepage: Codepage) -> String {
     capitalized(debug.trim_start_matches("Codepage(").trim_end_matches(')'))
 }
 
-/// `text` with a capital first letter: what a tool says after `warning: `,
-/// as the window's log says it.
+/// Capitalize the first letter and keep the rest, including names and paths.
 pub(crate) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    let Some(first) = chars.next() else { return String::new() };
+    let mut out = String::with_capacity(text.len());
+    out.extend(first.to_uppercase());
+    out.push_str(chars.as_str());
+    out
 }
 
 /// Text for code that writes Windows-1252 whatever the module (a
@@ -488,6 +491,14 @@ pub(crate) fn with_edited_text(mut s: LocString, text: &str) -> LocString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capitalization_preserves_the_rest_of_the_text() {
+        assert_eq!(capitalized(""), "");
+        assert_eq!(capitalized("variable set"), "Variable set");
+        assert_eq!(capitalized("éclair"), "Éclair");
+        assert_eq!(capitalized("ß in SomeFile"), "SS in SomeFile");
+    }
 
     #[test]
     fn a_few_names_and_how_many_more() {

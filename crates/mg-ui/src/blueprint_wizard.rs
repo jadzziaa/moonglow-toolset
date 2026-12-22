@@ -54,8 +54,7 @@ pub(crate) fn made_from_the_name(naming: &Naming) -> String {
         "Leave blank to generate it from the name".to_string()
     } else {
         format!(
-            "Left empty: made from the name, after your builder code ({}…{}; Edit › Builder \
-             Code…)",
+            "Leave blank to use the name with your builder code ({}…{})",
             naming.before(),
             naming.after()
         )

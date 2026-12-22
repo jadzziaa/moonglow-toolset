@@ -375,7 +375,6 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // AreaTiles board.)
     let tiling = tool == AreaTool::Tiles;
     let mut tile_properties = !app.settings.hide_tile_properties;
-    let tile_tips = tiling.then(|| tiles_tips(app, ui.ctx()));
     let selected = view.selection.len();
     let prefab = (selected > 1).then(|| format!("Save {selected} as Prefab…"));
     let warning = warnings(view);
@@ -489,11 +488,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         };
         h = crate::paint_mode::header_items(h, ui, &paint, placing, layout.tool, layout.full);
     }
-    if let Some(tile_tips) = tile_tips.as_ref() {
-        let has = !view.tile_selection.is_empty();
-        let paste = app.tile_clip.as_ref().zip(view.terrain.as_ref());
-        let paste = paste.is_some_and(|(c, t)| c.tileset == t.tileset);
-        h = tiles_items(h, has, paste, tile_tips, &mut tile_properties, layout.tool, layout.full);
+    if tiling {
+        h = tiles_items(h, app, view, &ctx, &mut tile_properties, &layout);
     }
     if tool == AreaTool::Ruler {
         let copy = app.keymap.label_of("copy", &ctx);
@@ -1254,19 +1250,6 @@ pub(crate) const PASTE: &str = "Paste Tiles";
 pub(crate) const DELETE: &str = "Delete Tiles";
 pub(crate) const TILE_PROPERTIES: &str = "Tile Properties";
 
-/// Select Tiles' commands' tips, with their keys as bound (the AreaTiles
-/// board's words).
-struct TilesTips {
-    refine: String,
-    previous: String,
-    next: String,
-    rotate: String,
-    cut: String,
-    copy: String,
-    paste: String,
-    delete: String,
-}
-
 /// Delete Tiles' keys in its tip: Delete, and the Eraser's `eraser` where
 /// it is bound.
 fn delete_keys(eraser: String) -> String {
@@ -1276,90 +1259,95 @@ fn delete_keys(eraser: String) -> String {
     }
 }
 
-/// The tips of Select Tiles' commands, each with its keys as Options ›
-/// Keyboard has them.
-fn tiles_tips(app: &Moonglow, ctx: &egui::Context) -> TilesTips {
-    use crate::keys::Cmd;
-    let key = |cmd: Cmd| app.keymap.label(cmd, ctx);
-    let with = |words: &str, keys: String| match keys.is_empty() {
-        true => words.to_string(),
-        false => format!("{words} ({keys})"),
-    };
-    let rotate = rotate_keys(&key(Cmd::RotateTile), &key(Cmd::RotateTileClockwise));
-    let delete = crate::tile_select::delete_tip(app.settings.edit_group_tiles);
-    // (egui's own Copy, Cut and Paste, which Options › Keyboard doesn't
-    // bind.)
-    let ctrl = if ctx.os() == egui::os::OperatingSystem::Mac { "Cmd" } else { "Ctrl" };
-    let edit = |key: char| format!("{ctrl}+{key}");
-    TilesTips {
-        refine: with("Refine Tile: the next tile that fits here", key(Cmd::RefineTile)),
-        previous: with(
-            "Previous Tile Appearance: use the previous matching tile",
-            key(Cmd::PreviousTileAppearance),
-        ),
-        next: with("Next Tile Appearance: another tile of this kind", key(Cmd::NextTileAppearance)),
-        rotate: with("Rotate Tile: turn 90° counterclockwise where it fits", rotate),
-        cut: with("Cut Tiles", edit('X')),
-        copy: with("Copy Tiles", edit('C')),
-        paste: with("Paste Tiles: click to place the copies", edit('V')),
-        delete: with(&format!("Delete Tiles: {delete}"), delete_keys(key(Cmd::Eraser))),
+/// Keep the shortcut last, including when the command is disabled.
+fn tile_tip(name: &str, action: &str, keys: &str) -> String {
+    let mut tip = String::with_capacity(name.len() + action.len() + keys.len() + 5);
+    tip.push_str(name);
+    if !action.is_empty() {
+        tip.push_str(": ");
+        tip.push_str(action);
     }
+    if !keys.is_empty() {
+        tip.push_str(" (");
+        tip.push_str(keys);
+        tip.push(')');
+    }
+    tip
 }
 
-/// Select Tiles' commands in the header's left group, in place of the
-/// Select tool's options (the AreaTiles board): Refine Tile, the joined ‹
-/// Appearance ›, Rotate, a line, Cut, Copy and Paste joined, Delete and
-/// the Tile Properties toggle. What acts on the tiles selected is grayed
-/// with none (`has`); Paste where no tiles of the area's tileset are
-/// copied (`paste`).
+/// Select Tiles replaces the Select tool's options. Both widths use the same
+/// tips and shortcuts, including the reason a command is unavailable.
 fn tiles_items<'a>(
     h: EditorHeader<'a>,
-    has: bool,
-    paste: bool,
-    tips: &'a TilesTips,
+    app: &Moonglow,
+    view: &AreaView,
+    ctx: &egui::Context,
     tile_properties: &'a mut bool,
-    named: bool,
-    full: bool,
+    layout: &Layout,
 ) -> EditorHeader<'a> {
-    let none = "Select tiles first";
-    let tip = |t: &str| if has { t.to_string() } else { format!("{t}. {none}.") };
-    let refine = Item::button(crate::icons::REFINE, REFINE).icon_only().enabled(has);
-    let appearance = Item::joined(APPEARANCE, {
-        let mut parts = vec![
-            Joined::button(crate::icons::PREVIOUS_APPEARANCE, PREVIOUS).tip(tip(&tips.previous)),
-        ];
-        if named {
-            parts.push(Joined::words(APPEARANCE));
-        }
-        parts.push(Joined::button(crate::icons::NEXT_APPEARANCE, NEXT).tip(tip(&tips.next)));
-        parts
-    })
-    .enabled(has);
-    let rotate = Item::button(Icon::Rotate, ROTATE)
-        .shown_words("Rotate")
-        .enabled(has)
-        .tip(tip(&tips.rotate));
-    if !full {
+    use crate::keys::Cmd;
+    let has = !view.tile_selection.is_empty();
+    let paste = app.tile_clip.as_ref().zip(view.terrain.as_ref());
+    let paste = paste.is_some_and(|(c, t)| c.tileset == t.tileset);
+    let key = |cmd| app.keymap.label(cmd, ctx);
+    let tip = |name: &str, action: &str, keys: String| {
+        tile_tip(name, if has { action } else { "select tiles first" }, &keys)
+    };
+    let refine = Item::button(crate::icons::REFINE, REFINE).icon_only().enabled(has).tip(tip(
+        REFINE,
+        "use the next tile that fits here",
+        key(Cmd::RefineTile),
+    ));
+    let appearance =
+        Item::joined(APPEARANCE, {
+            let mut parts = vec![Joined::button(crate::icons::PREVIOUS_APPEARANCE, PREVIOUS).tip(
+                tip(PREVIOUS, "use the previous matching tile", key(Cmd::PreviousTileAppearance)),
+            )];
+            if layout.tool {
+                parts.push(Joined::words(APPEARANCE));
+            }
+            parts.push(Joined::button(crate::icons::NEXT_APPEARANCE, NEXT).tip(tip(
+                NEXT,
+                "use the next matching tile",
+                key(Cmd::NextTileAppearance),
+            )));
+            parts
+        })
+        .enabled(has);
+    let turns = rotate_keys(&key(Cmd::RotateTile), &key(Cmd::RotateTileClockwise));
+    let rotate = Item::button(Icon::Rotate, ROTATE).shown_words("Rotate").enabled(has).tip(tip(
+        ROTATE,
+        "turn 90° counterclockwise where it fits",
+        turns,
+    ));
+
+    // egui handles the clipboard keys independently of Options › Keyboard.
+    let ctrl = if ctx.os() == egui::os::OperatingSystem::Mac { "Cmd" } else { "Ctrl" };
+    let cut_tip = tip(CUT, "", format!("{ctrl}+X"));
+    let copy_tip = tip(COPY, "", format!("{ctrl}+C"));
+    let paste_tip = tile_tip(
+        PASTE,
+        if paste { "click to place the copies" } else { "copy tiles from this tileset first" },
+        &format!("{ctrl}+V"),
+    );
+    let delete_tip = tip(
+        DELETE,
+        crate::tile_select::delete_tip(app.settings.edit_group_tiles),
+        delete_keys(key(Cmd::Eraser)),
+    );
+    if !layout.full {
         let mut menu = Popover::new("Tiles").title(Some(Icon::Cut), "Tiles");
         for (name, enabled, why) in [
-            (CUT, has, tip(&tips.cut)),
-            (COPY, has, tip(&tips.copy)),
-            (
-                PASTE,
-                paste,
-                if paste {
-                    tips.paste.clone()
-                } else {
-                    format!("{}. Copy tiles of this tileset first.", tips.paste)
-                },
-            ),
-            (DELETE, has, tip(&tips.delete)),
+            (CUT, has, cut_tip),
+            (COPY, has, copy_tip),
+            (PASTE, paste, paste_tip),
+            (DELETE, has, delete_tip),
         ] {
             menu = menu.action(PopAction::new(name).enabled(enabled).tip(why));
         }
         menu = menu.check(PopCheck::new(tile_properties, TILE_PROPERTIES));
         return h
-            .left(refine.tip(tip(&tips.refine)))
+            .left(refine)
             .left(appearance)
             .left(rotate.icon_only())
             .left(Item::popover(Some(Icon::Cut), menu).tip("Tile commands and Tile Properties"));
@@ -1367,18 +1355,15 @@ fn tiles_items<'a>(
     let clipboard = Item::joined(
         TILE_CLIPBOARD,
         vec![
-            Joined::button(Icon::Cut, CUT).enabled(has).tip(tip(&tips.cut)),
-            Joined::button(Icon::Copy, COPY).enabled(has).tip(tip(&tips.copy)),
-            Joined::button(Icon::Paste, PASTE).enabled(paste).tip(match paste {
-                true => tips.paste.clone(),
-                false => format!("{}. Copy tiles of this tileset first.", tips.paste),
-            }),
+            Joined::button(Icon::Cut, CUT).enabled(has).tip(cut_tip),
+            Joined::button(Icon::Copy, COPY).enabled(has).tip(copy_tip),
+            Joined::button(Icon::Paste, PASTE).enabled(paste).tip(paste_tip),
         ],
     );
-    let delete = Item::button(Icon::Delete, DELETE).icon_only().enabled(has).tip(tip(&tips.delete));
+    let delete = Item::button(Icon::Delete, DELETE).icon_only().enabled(has).tip(delete_tip);
     let props = Item::toggle(None, TILE_PROPERTIES, tile_properties)
         .tip("Open Tile Properties for the selection in the Right Dock");
-    h.left(refine.tip(tip(&tips.refine)))
+    h.left(refine)
         .left(appearance)
         .left(rotate)
         .left(Item::separator())
@@ -1710,8 +1695,8 @@ fn quality_row(ui: &mut Ui, quality: &Cell<crate::settings::ShadowQuality>) {
     use crate::settings::ShadowQuality::{Fast, High};
     ui.label("Quality");
     let choices = [
-        (Fast, "Fast", "A shadow map: cheap in every area, its edges stepped up close"),
-        (High, "High", "Draw sharp stencil shadows. Large areas may draw more slowly."),
+        (Fast, "Fast", "Use faster shadow maps with stepped edges up close"),
+        (High, "High", "Draw sharp stencil shadows at a higher cost in large areas"),
     ];
     let width: f32 = (choices.iter())
         .map(|(_, w, _)| text_width(ui, w) + 2.0 * metrics::CONTROL_PADDING_X)
@@ -1879,5 +1864,7 @@ mod tests {
         assert_eq!(rotate_keys("", "Shift+R"), "Shift+R clockwise");
         assert_eq!(delete_keys(s("E")), "Delete, or Eraser (E)");
         assert_eq!(delete_keys(s("")), "Delete", "no empty parentheses when Eraser is unbound");
+        assert_eq!(tile_tip(CUT, "", "Ctrl+X"), "Cut Tiles (Ctrl+X)");
+        assert_eq!(tile_tip(PASTE, "copy tiles first", ""), "Paste Tiles: copy tiles first");
     }
 }

@@ -536,10 +536,7 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
     let mut change: Option<(&str, lists::Outcome, &str)> = None;
     super::row(ui, |ui| {
         if mixed {
-            super::mixed_mark(
-                ui,
-                "Store modes differ. The first appears here and changes apply to all.",
-            );
+            super::mixed_mark(ui, super::MIXED_TIP);
         }
         ui.vertical(|ui| {
             for (text, mode) in RESTRICT_MODES {

@@ -1384,7 +1384,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     if differ {
                         super::mixed_mark(
                             ui,
-                            "The creatures differ here. This shows the first one's.",
+                            "Values differ (showing the first creature's values)",
                         );
                     }
                 });
@@ -1418,10 +1418,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                                 class_targets.iter().map(|c| count(c, l, k)).collect();
                             let shown = counts[m.having[0]] as i64;
                             if counts.iter().any(|c| *c as i64 != shown) {
-                                super::mixed_mark(
-                                    ui,
-                                    "Counts differ. The first count appears here and edits apply to all.",
-                                );
+                                super::mixed_mark(ui, super::MIXED_TIP);
                             }
                             crate::widgets::name_number_field(ui, &format!("{name} prepared"));
                             if let Some(v) = spin_number(ui, shown, 1..=99) {

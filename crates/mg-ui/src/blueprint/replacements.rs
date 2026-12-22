@@ -116,7 +116,7 @@ impl Pairs {
 const CHEST_SLOT: u32 = 0x2;
 
 /// Why a PLT texture has no replacement to pick.
-const PLT_WHY: &str = "PLT uses object colors. The replacement keeps its own colors.";
+const PLT_WHY: &str = "The replacement keeps its own colors instead of the object's PLT colors";
 
 /// Why a texture with a name longer than a resref has no replacement.
 const TOO_LONG: &str = "The original name exceeds the 16-character replacement limit";

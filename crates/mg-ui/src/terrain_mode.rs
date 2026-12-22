@@ -74,6 +74,7 @@ use mg_tiles::{Placement, TileIndex};
 
 use crate::Moonglow;
 use crate::area_view::AreaView;
+use crate::area_view::tools::SELECT_TILES;
 use crate::tile_select::TileStep;
 
 /// The tileset brush chosen in the palette.
@@ -523,9 +524,6 @@ fn exactable(brush: Brush) -> bool {
 
 /// The tiles palette's Exact tile switch's name.
 pub(crate) const EXACT_TILE: &str = "Exact Tile";
-
-/// The tiles palette's Select Tiles row's name.
-const SELECT_TILES: &str = "Select Tiles";
 
 /// What a tile tool's click does (`shift`: held, Rotate Tile turning the
 /// other way); `None` for other brushes.
@@ -1933,7 +1931,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         // (Its key in its tip, as the tool shelf's has it: its words and
         // its name are "Select Tiles".)
         select_tiles: app.keymap.titled(
-            "Select tiles instead of objects. Right-click a tile for its menu",
+            "Click to select tiles or right-click a tile for its menu",
             crate::keys::Cmd::SelectTiles,
             ui.ctx(),
         ),

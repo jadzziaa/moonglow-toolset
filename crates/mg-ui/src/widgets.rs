@@ -14,7 +14,7 @@ use mg_module::vars::VarType;
 use mg_resman::ResKey;
 use mg_uikit::scrolling::NestedScroll as _;
 
-use crate::text::{decode, encode, to_editor, with_line_ends, with_loc_line_ends};
+use crate::text::{capitalized, decode, encode, to_editor, with_line_ends, with_loc_line_ends};
 use crate::{Action, FileKind, Moonglow};
 
 /// A field of a GFF resource that an editor window writes back to.
@@ -610,17 +610,9 @@ impl VarTableEdit {
     }
 }
 
-fn capitalize_first(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-    }
-}
-
 /// A described variable's tip: what it is, and its help.
 pub(crate) fn description_tip(d: &Described) -> String {
-    let what = capitalize_first(&d.words());
+    let what = capitalized(&d.words());
     match &d.help {
         Some(h) => format!("{what}.\n{h}"),
         None => format!("{what}."),
@@ -890,7 +882,7 @@ pub(crate) const PARAMETER_SETS: SetKind<crate::param_sets::ParamSet> = SetKind 
 impl<T: Clone + Send + Sync + 'static> SetKind<T> {
     /// What one is called at the beginning of a message ("Variable set").
     fn what(&self) -> String {
-        capitalize_first(self.shelf.what)
+        capitalized(self.shelf.what)
     }
 
     /// The sets saved in `dir`, each read ([`crate::saved::Shelf::read_all`],
@@ -8970,13 +8962,6 @@ mod row_choice_tests {
         let shown = h.state().matches.clone().unwrap();
         h.step();
         assert!(std::sync::Arc::ptr_eq(&shown, h.state().matches.as_ref().unwrap()));
-    }
-
-    #[test]
-    fn capitalize_first_handles_empty_ascii_and_multibyte_chars() {
-        assert_eq!(super::capitalize_first(""), "");
-        assert_eq!(super::capitalize_first("variable set"), "Variable set");
-        assert_eq!(super::capitalize_first("éclair"), "Éclair");
     }
 }
 
