@@ -156,14 +156,13 @@ pub(crate) fn upload(app: &mut Moonglow, folder: &Path, parts: &[Part]) {
             app.log.info(format!("Uploaded to NWSync: {} sent", names.join(", ")));
         } else if let Some(stopped) = names.get(step) {
             let sent = &names[..step];
+            let status = if sent.is_empty() {
+                "No part finished".to_string()
+            } else {
+                format!("Finished {}", sent.join(", "))
+            };
             app.log.warn(format!(
-                "NWSync upload: stopped sending {stopped}; {}: the web server serves what it did \
-                 before",
-                if sent.is_empty() {
-                    "nothing was sent".to_string()
-                } else {
-                    format!("{} sent before it, nothing after", sent.join(", "))
-                }
+                "NWSync upload: stopped sending {stopped}. {status}. Check the destination before retrying."
             ));
         }
     });
@@ -257,19 +256,20 @@ fn start(app: &mut Moonglow) {
     app.settings.nwsync_repository = Some(folder.clone());
     let at = folder.clone();
     let latest = o.latest;
-    app.start_job(
+    app.start_module_job_to_its_end(
         PUBLISHING,
         move |job| {
             let progress = &job.progress;
-            mg_module::nwsync::write_until(
+            let result = mg_module::nwsync::write_until(
                 &folder,
                 &contents,
                 &o,
                 &mut |d, t| progress.step(d, t),
                 &|| progress.cancelled(),
-            )
+            );
+            (result, progress.clone())
         },
-        move |app, r| {
+        move |app, (r, progress)| {
             let Some(p) = &mut app.publish else { return };
             match r {
                 Ok(w) => {
@@ -279,11 +279,14 @@ fn start(app: &mut Moonglow) {
                     ));
                     p.written = Some(w);
                     // (`latest` left as it was: not sent again.)
-                    if app.settings.nwsync_upload_after {
+                    if app.settings.nwsync_upload_after && !progress.cancelled() {
                         let parts =
                             if latest { &AFTER_PUBLISHING[..] } else { &AFTER_PUBLISHING[..2] };
                         upload(app, &at, parts);
                     }
+                }
+                Err(e) if e == mg_module::nwsync::CANCELED => {
+                    app.log.info(format!("{PUBLISHING}: canceled"))
                 }
                 Err(e) => p.error = Some(e),
             }
@@ -305,13 +308,15 @@ fn start_pruning(app: &mut Moonglow) {
     // (To its end: Cancel stops it before the next data file, and what
     // it had removed by then is said. It never looked at Cancel, so a
     // canceled one removed everything and the log said "canceled".)
-    app.start_job_to_its_end(
+    app.start_job_apart(
         PRUNING,
         move |cx| {
             let age = mg_module::nwsync::PRUNE_MIN_AGE;
-            mg_module::nwsync::prune_until(&folder, age, false, &|| cx.progress.cancelled())
+            let result =
+                mg_module::nwsync::prune_until(&folder, age, false, &|| cx.progress.cancelled());
+            (result, cx.progress.clone())
         },
-        move |app, r| {
+        move |app, (r, progress)| {
             let Some(p) = &mut app.publish else { return };
             match r {
                 Ok(pruned) => {
@@ -330,7 +335,7 @@ fn start_pruning(app: &mut Moonglow) {
                     for problem in &pruned.problems {
                         app.log.warn(format!("NWSync repository: {problem}"));
                     }
-                    let stopped = pruned.stopped;
+                    let stopped = pruned.stopped || progress.cancelled();
                     p.pruned = Some(pruned);
                     if app.settings.nwsync_upload_after && !stopped {
                         upload(app, &at, &AFTER_PRUNING);

@@ -1261,6 +1261,7 @@ pub(crate) fn exporting_window(app: &mut Moonglow, ctx: &egui::Context) {
 /// What an Export as Files wrote.
 #[derive(Debug, Default)]
 struct Exported {
+    stopped: bool,
     written: usize,
     as_text: usize,
     copies: usize,
@@ -1277,7 +1278,7 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
         app.log.error("The load order changed. Select the files again in Resources.");
         return;
     }
-    app.start_job_anywhere(
+    app.start_job_to_its_end(
         "Export as Files",
         move |cx| {
             let mut out = Exported::default();
@@ -1289,6 +1290,10 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
             // Starting a job refreshes the module layer. Never fall back
             // to a different copy if one of the listed sources went away.
             for f in &files {
+                if cx.progress.cancelled() {
+                    out.stopped = true;
+                    return out;
+                }
                 if skip && f.existed {
                     continue;
                 }
@@ -1316,6 +1321,7 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
             }
             for (at, f) in files.iter().enumerate() {
                 if cx.progress.cancelled() {
+                    out.stopped = true;
                     break;
                 }
                 cx.progress.step(at, files.len());
@@ -1352,7 +1358,8 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
                 n => format!(", {n} overridden copies in folders of their layers"),
             };
             let n = out.written;
-            app.log.info(format!("Exported {n} resources to {}{models}{copies}", to.display()));
+            let what = if out.stopped { "Export canceled after writing" } else { "Exported" };
+            app.log.info(format!("{what} {n} resources to {}{models}{copies}", to.display()));
             if let Some(e) = out.failed {
                 app.log.error(format!("{e} (the rest were not written)"));
             }

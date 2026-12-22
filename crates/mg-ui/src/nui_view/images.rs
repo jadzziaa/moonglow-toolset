@@ -379,7 +379,7 @@ fn use_hak(app: &mut Moonglow, path: PathBuf, then: Using) {
     }
     let tlk_dir = app.install.as_ref().and_then(|i| i.user_folder("tlk"));
     let tlk_dir = tlk_dir.unwrap_or_else(|| folder.with_file_name("tlk"));
-    app.start_job_anywhere(
+    app.start_module_job_to_its_end(
         "Copy Hak",
         move |cx| {
             let places =

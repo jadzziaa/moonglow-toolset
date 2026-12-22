@@ -1123,15 +1123,23 @@ fn extract_as_job(
     skip: Vec<ResKey>,
 ) {
     let total = plan.size();
-    let to = dir.clone();
-    app.start_job_anywhere(
+    app.start_job_apart(
         "Extract Files",
         move |cx| {
             let skip = skip.into_iter().collect();
-            plan.write(&dir, &skip, &mut |done| written(&cx.progress, done, total))
+            let mut stopped = false;
+            let result = plan.write(&dir, &skip, &mut |done| {
+                stopped = !written(&cx.progress, done, total);
+                !stopped
+            });
+            (result, dir, stopped)
         },
-        move |app, wrote| match wrote {
-            Ok(n) => app.log.info(format!("Extracted {n} files to {}", to.display())),
+        move |app, (result, dir, stopped)| match result {
+            Ok(n) if stopped => app.log.info(format!(
+                "Extract Files canceled after writing {n} files to {}",
+                dir.display()
+            )),
+            Ok(n) => app.log.info(format!("Extracted {n} files to {}", dir.display())),
             Err(e) => app.log.error(format!("Extract: {e}")),
         },
     );

@@ -359,6 +359,10 @@ pub fn write_until(
         json["uuid"] = uuid.into();
     }
     let containers = o.origins.then_some(origins.len());
+    // Honor Cancel during the last compression before writing the manifest.
+    if stop() {
+        return Err(CANCELED.into());
+    }
     if !o.dry_run {
         let manifests = root.join("manifests");
         write_atomic(&manifests.join(&digest), &bytes_of_manifest)?;
@@ -870,14 +874,13 @@ mod tests {
             (key("a", ResType::TXT), bytes(b"one")),
             (key("c", ResType::TXT), bytes(b"three")),
         ];
-        // Called off after the first resource: no manifest, no latest.
-        let calls = std::cell::Cell::new(0);
-        let stop = || {
-            calls.set(calls.get() + 1);
-            calls.get() > 1
-        };
-        let e = write_until(&dir, &first, &o, &mut |_, _| {}, &stop).unwrap_err();
-        assert_eq!(e, CANCELED);
+        // Stop after the first resource and again after the last.
+        for at in [1, first.len()] {
+            let done = std::cell::Cell::new(0);
+            let e = write_until(&dir, &first, &o, &mut |n, _| done.set(n), &|| done.get() == at)
+                .unwrap_err();
+            assert_eq!(e, CANCELED);
+        }
         assert!(!dir.join("latest").exists() && !dir.join("manifests").exists());
         assert!(data_path(&dir, b"one").is_file());
         let w1 = write(&dir, &first, &o, &mut |_, _| {}).unwrap();

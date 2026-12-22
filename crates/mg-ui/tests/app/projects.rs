@@ -3054,7 +3054,6 @@ fn a_project_s_command_shows_its_output_and_takes_what_is_typed() {
 /// A project's command canceled gives back what it let go: the project's
 /// files are looked at again (what it wrote before it was stopped comes
 /// into the module) and its haks opened again, as after one that ends.
-/// (A canceled job hands nothing over: they stayed let go.)
 #[cfg(unix)]
 #[test]
 fn a_project_s_command_canceled_reads_the_project_s_files_again() {
@@ -3233,10 +3232,7 @@ fn the_nwsync_repository_is_uploaded_part_by_part() {
         "latest never sent: {:?}",
         h.state().log.entries
     );
-    assert!(logged(
-        &h,
-        "NWSync upload: stopped sending manifests; data sent before it, nothing after"
-    ));
+    assert!(logged(&h, "NWSync upload: stopped sending manifests. Finished data."));
     assert!(h.get_all_by_label("Failed: it ended with exit code 1.").count() >= 1);
 
     // `latest` naming a manifest that isn't there: nothing is sent.
@@ -3322,6 +3318,7 @@ fn an_nwsync_upload_canceled_sends_nothing_more() {
     assert!(started.elapsed().as_secs() < 20, "stopped, not waited for");
     assert_eq!(sent_order(&dir), ["data"], "nothing after it");
     h.get_by_label("Canceled (stopped).");
+    assert!(logged(&h, "NWSync upload: stopped sending data. No part finished."));
 }
 
 /// Verify Module says what `mg_module::verify::run` finds: Verify is put

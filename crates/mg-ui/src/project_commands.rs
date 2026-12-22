@@ -108,12 +108,11 @@ pub(crate) struct CommandsState {
     last: Option<Last>,
     /// The running command's input, where it reads what is typed.
     input: Option<Input>,
-    /// Whether a command is running (the job's window shows its output),
-    /// whether the project's files were let go for it (a project's
-    /// command; not an upload), and the module's haks.
+    /// The job's window shows the running command's output.
     running: bool,
-    let_go: bool,
-    released: bool,
+    /// A project command pauses watching and may also release the haks.
+    /// An upload leaves both alone.
+    released: Option<bool>,
     /// The Command Output window is open.
     pub(crate) show: bool,
     /// Lines in the command's window not yet in the log (taken as an
@@ -797,21 +796,20 @@ pub(crate) fn run_steps(
     let state = &mut app.project_commands;
     state.last = Some(Last { label: label.clone(), ..Last::default() });
     state.running = true;
-    state.let_go = let_go.is_some();
-    state.released = released;
+    state.released = let_go.map(|_| released);
     let (send, typed) = std::sync::mpsc::channel::<Option<String>>();
     state.input = input.then(|| Input { text: String::new(), hidden: false, send, focused: false });
-    let title = label.clone();
-    let finished = std::rc::Rc::new(std::cell::Cell::new(false));
-    let done = finished.clone();
-    let let_go = let_go.is_some();
-    app.start_job_anywhere(
-        title,
+    app.start_job_apart(
+        label.clone(),
         move |cx| {
             let n = steps.len();
             // (End Input closes the input of what runs after too.)
             let mut closed = false;
             for (i, step) in steps.into_iter().enumerate() {
+                // A previous command can finish just as Cancel is pressed.
+                if cx.progress.cancelled() {
+                    return (Ended::Canceled, i);
+                }
                 if let Some(note) = step.note {
                     let mut o = output.lock().unwrap_or_else(|e| e.into_inner());
                     o.lines.push((Said::Note, note));
@@ -824,7 +822,6 @@ pub(crate) fn run_steps(
             (Ended::Exited(Some(0)), 0)
         },
         move |app, (ended, step): (Ended, usize)| {
-            done.set(true);
             take_output(app);
             let said = match &ended {
                 Ended::Exited(Some(0)) => {
@@ -851,20 +848,9 @@ pub(crate) fn run_steps(
                 }
             };
             ended_with(app, said);
-            if let_go {
-                reopened(app, released);
-            }
             then(app, &ended, step);
         },
     );
-    // (A job that could not start, or called off: the files are taken
-    // back at once.)
-    if !app.busy() && !finished.get() {
-        ended_with(app, "Canceled (stopped).".to_string());
-        if let_go {
-            reopened(app, released);
-        }
-    }
 }
 
 /// Runs one program to its end (or until the job is called off): its
@@ -955,11 +941,7 @@ fn ended_with(app: &mut Moonglow, said: String) {
     if let Some(last) = &mut state.last {
         last.ended = Some(said);
     }
-}
-
-/// After a command: the haks opened again, and the module's files read
-/// again (on a thread of their own, as the watch's are).
-fn reopened(app: &mut Moonglow, released: bool) {
+    let Some(released) = state.released.take() else { return };
     take_output(app);
     app.hold_areas_end();
     if released {
@@ -1193,15 +1175,9 @@ pub(crate) fn tip(c: &ProjectCommand) -> String {
 /// reads; and the running command's output, into the log.
 pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
     take_output(app);
-    // (A command canceled: its job hands nothing over, so what it let go
-    // is taken back here. The haks stayed closed and the project's files
-    // unwatched after a Cancel, before.)
+    // A failed spawn or panic has no completion callback.
     if app.project_commands.running && !app.busy() {
-        ended_with(app, "Canceled (stopped).".to_string());
-        let released = app.project_commands.released;
-        if app.project_commands.let_go {
-            reopened(app, released);
-        }
+        ended_with(app, "Stopped.".to_string());
     }
     output_window(app, ctx);
     let Some(ask) = app.project_commands.ask.clone() else { return };
