@@ -47,6 +47,12 @@ impl Progress {
         self.total.store(total, Ordering::Relaxed);
     }
 
+    /// Report one step and tell the worker whether to continue.
+    pub(crate) fn advance(&self, done: usize, total: usize) -> bool {
+        self.step(done, total);
+        !self.cancelled()
+    }
+
     /// What the job is doing now, in a few words.
     pub fn say(&self, note: impl Into<String>) {
         *self.note.lock().unwrap_or_else(|e| e.into_inner()) = note.into();

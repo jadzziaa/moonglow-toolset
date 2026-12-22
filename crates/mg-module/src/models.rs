@@ -62,7 +62,6 @@ pub fn compile_models_each(
     lookup: &(dyn Fn(&str, ResType) -> Option<Vec<u8>> + Sync),
     each: &(dyn Fn(usize, usize) -> bool + Sync),
 ) -> Vec<Compiled> {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     // The files' own models and materials by name (lower case; of two of
     // a name, the first), made once: each model asks for its supermodel
     // and its materials, and a hak folder holds tens of thousands.
@@ -78,7 +77,6 @@ pub fn compile_models_each(
     let texts: Vec<&(ResKey, &[u8])> = (files.iter())
         .filter(|(key, data)| key.restype == ResType::MDL && !mg_mdl::is_binary(data))
         .collect();
-    let (done, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
     let one = |key: &ResKey, data: &[u8]| -> Result<(Vec<u8>, Notes), String> {
         let name = key.resref.to_string();
         // (The reader takes nearly any text: what the game would refuse or
@@ -114,29 +112,9 @@ pub fn compile_models_each(
         notes.dedup();
         Ok((c.binary, notes))
     };
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(texts.len());
-    let mut out: Vec<Option<Compiled>> = vec![None; texts.len()];
-    if threads == 0 {
-        return Vec::new();
-    }
-    let chunk = texts.len().div_ceil(threads);
-    std::thread::scope(|s| {
-        for (part, into) in texts.chunks(chunk).zip(out.chunks_mut(chunk)) {
-            let (done, stop, one) = (&done, &stop, &one);
-            let total = texts.len();
-            s.spawn(move || {
-                for ((key, data), slot) in part.iter().zip(into) {
-                    if stop.load(Ordering::Relaxed) || !each(done.load(Ordering::Relaxed), total) {
-                        stop.store(true, Ordering::Relaxed);
-                        return;
-                    }
-                    *slot = Some(Compiled { model: *key, result: one(key, data) });
-                    done.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-        }
-    });
-    out.into_iter().flatten().collect()
+    crate::build::compile_each(&texts, each, || {
+        |(key, data)| Compiled { model: *key, result: one(key, data) }
+    })
 }
 
 #[cfg(test)]

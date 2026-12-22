@@ -345,7 +345,9 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         let unused = options.unused;
         app.start_job(
             "Build Module",
-            move |job| job.game.as_deref().map(|game| work(&job.module, game, &options)),
+            move |job| {
+                job.game.as_deref().map(|game| work(&job.module, game, &options, &job.progress))
+            },
             move |app, built| {
                 let results = match built {
                     Some(built) => finish(app, built),
@@ -581,14 +583,14 @@ fn run(app: &mut Moonglow, w: &BuildWindow) -> Vec<Finding> {
     let Some(game) = app.game.as_deref() else { return none(NO_GAME) };
     let Some(ws) = app.ws.as_mut() else { return none("No module open") };
     let built = match ws.snapshot() {
-        Ok(module) => work(&module, game, w),
+        Ok(module) => work(&module, game, w, &crate::jobs::Progress::default()),
         Err(e) => return none(&e.to_string()),
     };
     finish(app, built)
 }
 
 /// What a build made of a module.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Built {
     /// What the compile passes changed.
     edits: Vec<mg_edit::Edit>,
@@ -600,10 +602,21 @@ struct Built {
 
 /// The build's work, on the module as it is (a job's snapshot): the compile
 /// passes, then the checks on what they made.
-fn work(module: &mg_module::Module, game: &mg_rules::GameData, w: &BuildWindow) -> Built {
+fn work(
+    module: &mg_module::Module,
+    game: &mg_rules::GameData,
+    w: &BuildWindow,
+    progress: &crate::jobs::Progress,
+) -> Built {
     let (mut out, mut notes) = (Vec::new(), Vec::new());
-    let staged = compile(module, game, w, &mut out, &mut notes);
-    check(&staged, game, w, &mut out, &mut notes);
+    let staged = compile(module, game, w, &mut out, &mut notes, progress);
+    if progress.cancelled() {
+        return Built::default();
+    }
+    check(&staged, game, w, &mut out, &mut notes, progress);
+    if progress.cancelled() {
+        return Built::default();
+    }
     Built { edits: mg_edit::edits_between(module, &staged), out, notes }
 }
 
@@ -639,18 +652,24 @@ fn compile(
     w: &BuildWindow,
     out: &mut Vec<Finding>,
     notes: &mut Vec<String>,
+    progress: &crate::jobs::Progress,
 ) -> mg_module::Module {
     let line = Finding::error;
     let mut staged = module.clone();
     if w.compile {
         if w.compile_scripts {
-            let results = mg_module::build::compile_scripts_with(
+            let results = mg_module::build::compile_scripts_each(
                 &mut staged,
                 &game.resman,
                 mg_module::build::ScriptSelection::All,
                 w.external.as_ref(),
                 w.debug,
+                &|done, total| progress.advance(done, total),
             );
+            if progress.cancelled() {
+                return staged;
+            }
+            progress.step(0, 0);
             let failed = results.iter().filter(|r| r.result.is_err()).count();
             for r in &results {
                 if let Err(e) = &r.result {
@@ -662,13 +681,13 @@ fn compile(
             }
             notes.push(format!("Build: compiled {} scripts, {failed} with errors", results.len()));
         }
-        if w.compile_cr {
+        if w.compile_cr && !progress.cancelled() {
             let item =
                 |r: ResRef| mg_module::gff_root(Some(module), game, &ResKey::new(r, ResType::UTI));
             let n = mg_module::build::compile_creature_cr(&mut staged, game, &item);
             notes.push(format!("Build: {n} creature challenge ratings brought up to date"));
         }
-        if w.compile_encounters {
+        if w.compile_encounters && !progress.cancelled() {
             // The creatures as they are now, ratings included.
             let utcs: std::collections::HashMap<ResRef, std::sync::Arc<[u8]>> = staged
                 .keys_of(ResType::UTC)
@@ -683,7 +702,7 @@ fn compile(
             let n = mg_module::build::compile_encounters(&mut staged, &read);
             notes.push(format!("Build: {n} encounter creature entries brought up to date"));
         }
-        if w.compile_palettes {
+        if w.compile_palettes && !progress.cancelled() {
             match mg_module::palette::rebuild_custom_palettes(&mut staged, game) {
                 Ok(n) => notes.push(format!("Build: {n} custom palettes rebuilt")),
                 Err(e) => out.push(line(format!("Error: palettes: {e}"), None)),
@@ -701,6 +720,7 @@ fn check(
     w: &BuildWindow,
     out: &mut Vec<Finding>,
     notes: &mut Vec<String>,
+    progress: &crate::jobs::Progress,
 ) {
     // (Every GFF of the module read once for both checks.)
     let references = if w.missing || w.unused {
@@ -710,7 +730,13 @@ fn check(
     };
     // (The scripts the game's tables run, as the module sees them, count
     // as used, and what the module reaches in its haks and the game names.)
+    if progress.cancelled() {
+        return;
+    }
     let unused = w.unused.then(|| mg_module::verify::unused_in(module, &references, &game.resman));
+    if progress.cancelled() {
+        return;
+    }
     if w.missing {
         let missing = mg_module::verify::missing_of(module, &game.resman, references);
         let mut n = 0;

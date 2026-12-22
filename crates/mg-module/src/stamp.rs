@@ -198,7 +198,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     command.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
     command.args(["-c", &format!("core.hooksPath={}", NO_HOOKS)]);
     command.arg("-C").arg(dir).args(args);
-    let out = crate::process::output_within(&mut command, GIT_TIME_LIMIT).ok()?;
+    let out = mg_core::process::output_within(&mut command, GIT_TIME_LIMIT).ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 

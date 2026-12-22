@@ -167,6 +167,17 @@ impl ExternalCompiler {
         sources: &[(String, &[u8])],
         names: &[String],
     ) -> Result<Vec<Outcome>, String> {
+        self.compile_each(sources, names, &|_, _| true)
+    }
+
+    /// Check for cancellation while preparing sources, between batches,
+    /// and while waiting for the compiler.
+    pub(crate) fn compile_each(
+        &self,
+        sources: &[(String, &[u8])],
+        names: &[String],
+        each: &dyn Fn(usize, usize) -> bool,
+    ) -> Result<Vec<Outcome>, String> {
         let dir = Scratch::new()?;
         let (src, out) = (dir.0.join("src"), dir.0.join("out"));
         let io = |what: &Path, e: std::io::Error| format!("{}: {e}", what.display());
@@ -179,6 +190,9 @@ impl ExternalCompiler {
         // may name a folder (`../../x`): such a script is not written, and
         // is said below to be one no external compiler can be given.
         for (name, text) in sources {
+            if !each(0, names.len()) {
+                return Err("canceled".into());
+            }
             // On Windows these names cannot even be written to src. Report
             // them individually below so other scripts can still compile.
             if cfg!(windows) && nwnsc && name.contains(['*', '?']) {
@@ -222,7 +236,10 @@ impl ExternalCompiler {
             let mut command = Command::new(&self.program);
             command.args(self.arguments(&src, &out, &files[from..to])?).current_dir(&src);
             quiet(&mut command);
-            let run = crate::process::output_within(&mut command, TIME_LIMIT).map_err(|e| {
+            let run = mg_core::process::output_until(&mut command, TIME_LIMIT, &|| {
+                !each(from, names.len())
+            })
+            .map_err(|e| {
                 let program = self.program.display();
                 match e.kind() {
                     std::io::ErrorKind::TimedOut => format!("{program} {e}"),

@@ -48,7 +48,6 @@ pub mod palette_add;
 pub mod palette_groups;
 /// (Moved to mg-rules: `mg_rules::placement`.)
 pub use mg_rules::placement;
-mod process;
 pub mod project_file;
 pub mod project_plugins;
 pub mod query;

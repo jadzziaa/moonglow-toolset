@@ -1,7 +1,5 @@
 //! Building a module: compiling its scripts (Aurora's Build › Compile).
 
-use std::sync::Mutex;
-
 use mg_core::ResType;
 use mg_resman::{ResKey, ResMan};
 use mg_script::{CompileError, CompileWarning, Compiler};
@@ -74,20 +72,29 @@ pub fn compile_scripts_with(
     external: Option<&ExternalCompiler>,
     debug: bool,
 ) -> Vec<ScriptResult> {
-    // A nasher project's target may leave some scripts uncompiled.
-    let skipped = |k: &ResKey| {
-        module.project.as_ref().is_some_and(|p| p.target().skips_compiling(&k.to_string()))
-    };
+    compile_scripts_each(module, resman, selection, external, debug, &|_, _| true)
+}
+
+/// [`compile_scripts_with`] with a progress callback. Returning false stops
+/// new work. Only completed scripts can appear in the result.
+pub fn compile_scripts_each(
+    module: &mut Module,
+    resman: &ResMan,
+    selection: ScriptSelection,
+    external: Option<&ExternalCompiler>,
+    debug: bool,
+    each: &(dyn Fn(usize, usize) -> bool + Sync),
+) -> Vec<ScriptResult> {
     let names: Vec<ResKey> = module
         .keys_of(ResType::NSS)
         .filter(|k| match selection {
             ScriptSelection::All => true,
             ScriptSelection::Uncompiled => !module.contains(&ResKey::new(k.resref, ResType::NCS)),
         })
-        .filter(|k| !skipped(k))
+        .filter(|k| !skips_compiling(module, k))
         .copied()
         .collect();
-    compile_named_with(module, resman, &names, external, debug)
+    compile_named_each(module, resman, &names, external, debug, each)
 }
 
 /// What a script compiles from, as one number: its source and the sources
@@ -668,6 +675,19 @@ pub fn compile_changed(
     only: Option<Vec<ResKey>>,
     debug: bool,
 ) -> Pass {
+    compile_changed_each(module, resman, external, known, only, debug, &|_, _| true)
+}
+
+/// [`compile_changed`] with the same progress and stop signal as [`compile_scripts_each`].
+pub fn compile_changed_each(
+    module: &mut Module,
+    resman: &ResMan,
+    external: Option<&ExternalCompiler>,
+    known: &Remembered,
+    only: Option<Vec<ResKey>>,
+    debug: bool,
+    each: &(dyn Fn(usize, usize) -> bool + Sync),
+) -> Pass {
     let scripts = module.keys_of(ResType::NSS).filter(|k| !skips_compiling(module, k)).count();
     let (stamps, why) = match only {
         Some(names) => {
@@ -681,7 +701,7 @@ pub fn compile_changed(
     };
     let names: Vec<ResKey> = why.iter().map(|(k, _)| *k).collect();
     let why: std::collections::HashMap<ResKey, Why> = why.into_iter().collect();
-    let results = compile_named_with(module, resman, &names, external, debug);
+    let results = compile_named_each(module, resman, &names, external, debug, each);
     let mut now = known.clone();
     for r in &results {
         match r.result {
@@ -866,60 +886,86 @@ pub fn compile_named_with(
     external: Option<&ExternalCompiler>,
     debug: bool,
 ) -> Vec<ScriptResult> {
+    compile_named_each(module, resman, names, external, debug, &|_, _| true)
+}
+
+/// Run one compiler per chunk, keeping its cache. Each worker fills its
+/// own part of the output in input order, so no sort or lock is needed.
+pub(crate) fn compile_each<I: Sync, O: Send, F: FnMut(&I) -> O>(
+    inputs: &[I],
+    each: &(dyn Fn(usize, usize) -> bool + Sync),
+    compiler: impl Fn() -> F + Sync,
+) -> Vec<O> {
+    use rayon::prelude::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+    let total = inputs.len();
+    let (done, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let chunk = total.div_ceil(rayon::current_num_threads()).max(1);
+    inputs
+        .par_chunks(chunk)
+        .flat_map_iter(|part| {
+            let mut one = compiler();
+            let (stop, done) = (&stop, &done);
+            part.iter().map_while(move |item| {
+                if stop.load(Relaxed) || !each(done.load(Relaxed), total) {
+                    stop.store(true, Relaxed);
+                    return None;
+                }
+                let result = one(item);
+                done.fetch_add(1, Relaxed);
+                Some(result)
+            })
+        })
+        .collect()
+}
+
+fn compile_named_each(
+    module: &mut Module,
+    resman: &ResMan,
+    names: &[ResKey],
+    external: Option<&ExternalCompiler>,
+    debug: bool,
+    each: &(dyn Fn(usize, usize) -> bool + Sync),
+) -> Vec<ScriptResult> {
     if names.is_empty() {
         return Vec::new();
     }
     if let Some(external) = external {
-        return compile_externally(module, resman, external, names);
+        return compile_externally(module, resman, external, names, each);
     }
-    let outputs: Mutex<Vec<Compiled>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(names.len());
-    let chunk = names.len().div_ceil(threads);
     let snapshot: &Module = module;
-    std::thread::scope(|s| {
-        for part in names.chunks(chunk) {
-            let outputs = &outputs;
-            s.spawn(move || {
-                let resolve = |name: &str, t: ResType| {
-                    let k = ResKey::parse(name, t)?;
-                    snapshot
-                        .get(&k)
-                        .map(<[u8]>::to_vec)
-                        .or_else(|| resman.get(&k).ok().map(|d| d.into_owned()))
-                };
-                let mut c = Compiler::new(resolve);
-                c.set_debug_output(debug);
-                let mut local = Vec::new();
-                for k in part {
-                    let name = k.resref.to_lowercase().to_string();
-                    let result = match c.compile(&name) {
-                        Ok(out) => Ok((out.ncs, out.ndb, out.warnings)),
-                        // An include file (no `main`, no
-                        // `StartingConditional`): nothing to compile or to
-                        // store, as Aurora skips it. It is checked where it
-                        // is included: on its own it may lean on what its
-                        // includer brings. (Aurora compiles an include's
-                        // entry point as it: said.)
-                        Err(_)
-                            if snapshot
-                                .get(k)
-                                .is_some_and(|src| !mg_script::outline::has_entry_point(src)) =>
-                        {
-                            Ok((Vec::new(), None, c.passed_over(&name)))
-                        }
-                        Err(e) => Err(e),
-                    };
-                    local.push((*k, result));
+    let results: Vec<Compiled> = compile_each(names, each, || {
+        let resolve = |name: &str, t: ResType| {
+            let k = ResKey::parse(name, t)?;
+            snapshot
+                .get(&k)
+                .map(<[u8]>::to_vec)
+                .or_else(|| resman.get(&k).ok().map(|d| d.into_owned()))
+        };
+        let mut c = Compiler::new(resolve);
+        c.set_debug_output(debug);
+        move |k: &ResKey| {
+            let name = k.resref.to_lowercase().to_string();
+            let result = match c.compile(&name) {
+                Ok(out) => Ok((out.ncs, out.ndb, out.warnings)),
+                // An include file (no `main`, no
+                // `StartingConditional`): nothing to compile or to
+                // store, as Aurora skips it. It is checked where it
+                // is included: on its own it may lean on what its
+                // includer brings. (Aurora compiles an include's
+                // entry point as it: said.)
+                Err(_)
+                    if snapshot
+                        .get(k)
+                        .is_some_and(|src| !mg_script::outline::has_entry_point(src)) =>
+                {
+                    Ok((Vec::new(), None, c.passed_over(&name)))
                 }
-                outputs.lock().expect("no panics while holding the lock").extend(local);
-            });
+                Err(e) => Err(e),
+            };
+            (*k, result)
         }
     });
-    let mut results = outputs.into_inner().expect("threads joined");
-    // Report in module order.
-    let order: std::collections::HashMap<ResKey, usize> =
-        names.iter().enumerate().map(|(i, k)| (*k, i)).collect();
-    results.sort_by_key(|(k, _)| order[k]);
     results
         .into_iter()
         .map(|(k, r)| {
@@ -1021,11 +1067,12 @@ fn compile_externally(
     resman: &ResMan,
     external: &ExternalCompiler,
     names: &[ResKey],
+    each: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<ScriptResult> {
     let name = |k: &ResKey| k.resref.to_lowercase().to_string();
     let made = {
         let sources = external_sources(module, resman, names, None);
-        external.compile(&sources, &names.iter().map(name).collect::<Vec<_>>())
+        external.compile_each(&sources, &names.iter().map(name).collect::<Vec<_>>(), each)
     };
     let made = match made {
         Ok(made) => made,
@@ -1442,6 +1489,12 @@ mod tests {
             b"string Twice() { return Hi() + Hi(); }\n// void main() {}\n".to_vec(),
         );
 
+        let stopped =
+            compile_scripts_each(&mut m, &rm, ScriptSelection::All, None, false, &|done, total| {
+                assert_eq!((done, total), (0, 4));
+                false
+            });
+        assert!(stopped.is_empty() && m.keys_of(ResType::NCS).next().is_none());
         let results = compile_scripts(&mut m, &rm, ScriptSelection::All);
         let summary: Vec<(String, bool)> =
             results.iter().map(|r| (r.script.to_string(), r.result.is_ok())).collect();

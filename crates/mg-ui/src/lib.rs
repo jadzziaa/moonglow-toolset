@@ -5684,8 +5684,7 @@ impl Moonglow {
             // before the next.)
             let mut step = |n: usize, total: usize| {
                 c.progress.say(format!("Reading hak {} of {total}", (n + 1).min(total)));
-                c.progress.step(n, total);
-                !c.progress.cancelled()
+                c.progress.advance(n, total)
             };
             let report = mg_module::haks::hak_report_with(&install, &haks, &mut step);
             report.map_err(|e| e.to_string()).transpose()
@@ -7651,10 +7650,7 @@ impl Moonglow {
                 let lookup = |name: &str, t: ResType| {
                     game.resman.get_named(name, t).ok().map(|d| d.into_owned())
                 };
-                let each = |done: usize, total: usize| {
-                    job.progress.step(done, total);
-                    !job.progress.cancelled()
-                };
+                let each = |done: usize, total: usize| job.progress.advance(done, total);
                 Some(mg_module::models::compile_models_each(&files, &lookup, &each))
             },
             |app, made| {
@@ -7768,14 +7764,18 @@ impl Moonglow {
             move |job| {
                 let game = job.game.as_deref()?;
                 let mut staged = job.module.clone();
-                let pass = mg_module::build::compile_changed(
+                let pass = mg_module::build::compile_changed_each(
                     &mut staged,
                     &game.resman,
                     external.as_ref(),
                     &known,
                     only,
                     debug,
+                    &|done, total| job.progress.advance(done, total),
                 );
+                if job.progress.cancelled() {
+                    return None;
+                }
                 let edits: Vec<mg_edit::Edit> = staged
                     .keys()
                     .filter(|k| matches!(k.restype, ResType::NCS | ResType::NDB))
@@ -8914,10 +8914,7 @@ impl Moonglow {
             "Round-Trip Check",
             move |job| {
                 job.progress.say("Saving a copy and reading it back");
-                let progress = |done, total| {
-                    job.progress.step(done, total);
-                    !job.progress.cancelled()
-                };
+                let progress = |done, total| job.progress.advance(done, total);
                 mg_module::roundtrip::check(&job.module, &copy, false, &progress)
             },
             |app, report| match report {
