@@ -5,7 +5,7 @@
 //! so texture coordinate v = 0 is the image's first stored row, as in the
 //! game. Values stay in gamma space (the shader linearises with pow 2.2).
 
-use mg_image::{Format, Texture};
+use mg_image::{Format, Rgba, Texture};
 
 use crate::Gpu;
 
@@ -84,32 +84,17 @@ fn stored_level(tex: &Texture, level: usize) -> Option<Vec<u8>> {
     Some(rgba)
 }
 
-/// Halves an RGBA8 image (box filter; odd sizes clamp at the edge): each
-/// channel the plain mean of the four pixels, a transparent pixel's color
-/// counted as an opaque one's. The game client makes an uncompressed
-/// texture's levels so: what a TGA keeps under its transparent parts
-/// shows at a soft edge seen from afar, wider the smaller the level
-/// (`batch9_soft_edge_levels` in `mg-corpus-tests`' `client_render`).
-fn half(data: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = vec![0u8; nw as usize * nh as usize * 4];
-    for y in 0..nh {
-        for x in 0..nw {
-            let mut sum = [0u32; 4];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
-                let i = (sy as usize * w as usize + sx as usize) * 4;
-                for (c, v) in sum.iter_mut().zip(&data[i..i + 4]) {
-                    *c += u32::from(*v);
-                }
-            }
-            let o = (y as usize * nw as usize + x as usize) * 4;
-            for (d, c) in out[o..o + 4].iter_mut().zip(sum) {
-                *d = ((c + 2) / 4) as u8;
-            }
-        }
+/// Prefer the stored levels of a cube face or one-bit DXT1. Otherwise
+/// take plain means, including transparent texels' colors, as the client
+/// does for a TGA (`batch9_soft_edge_levels` in the client tests).
+fn next_level(stored: Option<&Texture>, mip: usize, last: &Rgba) -> Rgba {
+    if let Some(tex) = stored
+        && let Some(data) = stored_level(tex, mip)
+    {
+        let (width, height) = tex.level_dims(mip);
+        return Rgba { width, height, data };
     }
-    (out, nw, nh)
+    mg_image::encode::halve(last, false)
 }
 
 /// The smaller side, pixels, from which a texture read as RGBA is
@@ -141,25 +126,21 @@ pub(crate) fn compress_read(tex: &Texture, mipmaps: bool, limit: Option<u32>) ->
     if tex.format != Format::Rgba8 {
         return None;
     }
+    // Check the eventual dimensions before copying or reducing any pixels.
     let (mut w, mut h) = (tex.width, tex.height);
-    let first = tex.mips.first().filter(|l| l.len() == w as usize * h as usize * 4)?;
-    let mut data = first.clone();
+    tex.mips.first().filter(|l| l.len() == w as usize * h as usize * 4)?;
     while limit.is_some_and(|l| w.max(h) > l) && (w > 1 || h > 1) {
-        (data, w, h) = half(&data, w, h);
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
     }
     if w.min(h) < COMPRESSED_FROM || !w.is_multiple_of(4) || !h.is_multiple_of(4) {
         return None;
     }
-    if !tex.has_alpha {
-        for px in data.as_chunks_mut::<4>().0 {
-            px[3] = 255;
-        }
+    let mut image = tex.to_rgba();
+    while (image.width, image.height) != (w, h) {
+        image = mg_image::encode::halve(&image, false);
     }
-    let alpha = data.as_chunks::<4>().0.iter().any(|p| p[3] < 255);
-    let format = if alpha { Format::Bc3 } else { Format::Bc1 };
-    let image = mg_image::Rgba { width: w, height: h, data };
+    let format = if tex.has_alpha && image.alpha_used() { Format::Bc3 } else { Format::Bc1 };
     let quick = mg_image::encode::Effort::Quick;
-    // (Its levels plain means, as the client makes a TGA's: `half`.)
     Some(mg_image::encode::compress_plain_levels(&image, format, mipmaps, false, quick))
 }
 
@@ -219,63 +200,60 @@ impl GpuTexture {
             && tex.width.is_multiple_of(4)
             && tex.height.is_multiple_of(4)
             && tex.level_dims(skip).0.max(tex.level_dims(skip).1) <= most;
-        let (format, levels): (Format, Vec<(Vec<u8>, u32, u32)>) = if bc_ok {
-            let n = if mipmaps { tex.mips.len() } else { skip + 1 };
-            let levels = tex.mips[skip..n]
-                .iter()
-                .enumerate()
-                .map(|(i, m)| {
-                    let (w, h) = tex.level_dims(skip + i);
-                    (m.clone(), w, h)
-                })
-                .collect();
-            (tex.format, levels)
+        let (format, first, count) = if bc_ok {
+            (tex.format, skip, if mipmaps { tex.mips.len() - skip } else { 1 })
         } else {
-            let over = |w: u32, h: u32| w.max(h) > limit;
-            // (A DXT1 with one-bit texels: its stored levels decoded, as
-            // far as they go whole, the texels opaque.)
-            let mut levels: Vec<(Vec<u8>, u32, u32)> = match one_bit {
-                true => (0..tex.mips.len())
-                    .map_while(|i| {
-                        let (w, h) = tex.level_dims(i);
-                        stored_level(tex, i).map(|d| (d, w, h))
-                    })
-                    .collect(),
-                false => Vec::new(),
-            };
-            if levels.is_empty() {
-                let rgba = tex.to_rgba();
-                levels.push((rgba.data, rgba.width, rgba.height));
-            }
-            while let Some((d, w, h)) =
-                levels.last().filter(|(_, w, h)| (mipmaps || over(*w, *h)) && (*w > 1 || *h > 1))
-            {
-                let next = half(d, *w, *h);
-                levels.push(next);
-            }
-            // (Those over the limit left out: the first within it is the
-            // largest.)
-            let skip = levels.iter().take_while(|(_, w, h)| over(*w, *h)).count();
-            levels.drain(..skip.min(levels.len() - 1));
-            if !mipmaps {
-                levels.truncate(1);
-            }
-            (Format::Rgba8, levels)
+            let levels = 1 + tex.width.max(tex.height).max(1).ilog2() as usize;
+            let first = (0..levels - 1)
+                .take_while(|&i| {
+                    let (w, h) = tex.level_dims(i);
+                    w.max(h) > limit
+                })
+                .count();
+            (Format::Rgba8, first, if mipmaps { levels - first } else { 1 })
         };
-        let (width, height) = (levels[0].1, levels[0].2);
+        let (width, height) = tex.level_dims(first);
         let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size,
-            mip_level_count: levels.len() as u32,
+            mip_level_count: count as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu_format(format),
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        for (level, (data, w, h)) in levels.iter().enumerate() {
-            write_level(gpu, &texture, (level as u32, 0), format, data, (*w, *h));
+        // Queue writes copy the bytes. Borrow the BC data directly, and
+        // keep only the current decoded image between uploads.
+        if bc_ok {
+            for i in first..first + count {
+                write_level(
+                    gpu,
+                    &texture,
+                    ((i - first) as u32, 0),
+                    format,
+                    &tex.mips[i],
+                    tex.level_dims(i),
+                );
+            }
+        } else {
+            let mut image = tex.to_rgba();
+            for i in 0..first + count {
+                if i > 0 {
+                    image = next_level(one_bit.then_some(tex), i, &image);
+                }
+                if i >= first {
+                    write_level(
+                        gpu,
+                        &texture,
+                        ((i - first) as u32, 0),
+                        format,
+                        &image.data,
+                        (image.width, image.height),
+                    );
+                }
+            }
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         GpuTexture { texture, view, has_alpha: tex.has_alpha }
@@ -291,8 +269,7 @@ impl GpuTexture {
         if let Some(cube) = upload_cube_as_stored(gpu, label, faces) {
             return cube;
         }
-        let first = faces[0].to_rgba();
-        let (w, h) = (first.width.max(1), first.height.max(1));
+        let (w, h) = faces[0].level_dims(0);
         let count = 1 + w.max(h).ilog2();
         // (The levels over the limit left out: the first within it is the
         // largest.)
@@ -315,7 +292,7 @@ impl GpuTexture {
             view_formats: &[],
         });
         for (layer, face) in faces.iter().enumerate() {
-            let rgba = if layer == 0 { first.clone() } else { face.to_rgba() };
+            let rgba = face.to_rgba();
             let same = (rgba.width, rgba.height) == (w, h);
             let data = if same {
                 rgba.data
@@ -328,21 +305,22 @@ impl GpuTexture {
                     })
                     .collect()
             };
-            let mut level = (data, w, h);
+            let mut image = Rgba { width: w, height: h, data };
             for mip in 0..count {
                 if mip > 0 {
-                    let (lw, lh) = ((w >> mip).max(1), (h >> mip).max(1));
-                    level = match stored_level(face, mip as usize).filter(|_| same) {
-                        Some(data) => (data, lw, lh),
-                        None => half(&level.0, level.1, level.2),
-                    };
+                    image = next_level(same.then_some(face), mip as usize, &image);
                 }
-                if mip < skip {
-                    continue;
+                if mip >= skip {
+                    let at = (mip - skip, layer as u32);
+                    write_level(
+                        gpu,
+                        &texture,
+                        at,
+                        Format::Rgba8,
+                        &image.data,
+                        (image.width, image.height),
+                    );
                 }
-                let (data, lw, lh) = &level;
-                let at = (mip - skip, layer as u32);
-                write_level(gpu, &texture, at, Format::Rgba8, data, (*lw, *lh));
             }
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -692,27 +670,18 @@ mod tests {
     }
 
     #[test]
-    fn halving_averages_and_clamps() {
-        let data = [0, 0, 0, 0, 255, 255, 255, 255, 100, 100, 100, 100];
-        let (out, w, h) = half(&data, 3, 1);
-        assert_eq!((w, h), (1, 1));
-        // (Each channel the plain mean of the four, clamped: two of each.)
-        assert_eq!((out[0], out[3]), (128, 128));
-    }
-
-    #[test]
-    fn halving_counts_transparent_pixels_colors_as_the_client() {
-        // A green leaf beside a transparent pale background: the
-        // background's color shows, as in the client's levels of a TGA.
-        let data = [20, 200, 20, 255, 230, 240, 255, 0];
-        let (out, ..) = half(&data, 2, 1);
-        assert_eq!(out, [125, 220, 138, 128]);
-        // Nothing drawn at all: the colors as they are.
-        let (out, ..) = half(&[10, 20, 30, 0, 30, 40, 50, 0], 2, 1);
-        assert_eq!(out, [20, 30, 40, 0]);
-        // Opaque pixels average as before.
-        let (out, ..) = half(&[0, 0, 0, 255, 100, 200, 50, 255], 2, 1);
-        assert_eq!(out, [50, 100, 25, 255]);
+    fn generated_levels_count_transparent_colors_and_clamp_at_the_edge() {
+        let half = |data: &[u8]| {
+            let last = Rgba { width: data.len() as u32 / 4, height: 1, data: data.to_vec() };
+            let next = next_level(None, 1, &last);
+            assert_eq!((next.width, next.height), (1, 1));
+            next.data
+        };
+        assert_eq!(half(&[0, 0, 0, 0, 255, 255, 255, 255, 100, 100, 100, 100]), [128; 4]);
+        // A leaf beside a transparent pale background, two hidden pixels, two opaque.
+        assert_eq!(half(&[20, 200, 20, 255, 230, 240, 255, 0]), [125, 220, 138, 128]);
+        assert_eq!(half(&[10, 20, 30, 0, 30, 40, 50, 0]), [20, 30, 40, 0]);
+        assert_eq!(half(&[0, 0, 0, 255, 100, 200, 50, 255]), [50, 100, 25, 255]);
     }
 
     /// A texture read uncompressed, of a field of opaque white and
@@ -730,14 +699,10 @@ mod tests {
                 .collect();
             mg_image::Rgba { width: side, height: side, data }.into_texture(true)
         };
-        let small = field(16);
-        let mut levels = vec![(small.mips[0].clone(), 16, 16)];
-        while levels.last().unwrap().1 > 1 {
-            let (d, w, h) = levels.last().unwrap();
-            levels.push(half(d, *w, *h));
-        }
-        for (d, w, _) in &levels[1..] {
-            assert_eq!(&d[..4], &[128, 255, 128, 128], "{w} a side");
+        let mut small = field(16).to_rgba();
+        while small.width > 1 {
+            small = next_level(None, 1, &small);
+            assert_eq!(small.pixel(0, 0), [128, 255, 128, 128], "{} a side", small.width);
         }
         let large = compress_read(&field(64), true, None).expect("compressed as it is read");
         assert_eq!(large.mips.len(), 7);

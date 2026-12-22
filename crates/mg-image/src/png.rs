@@ -25,16 +25,19 @@ pub fn read_picture(data: &[u8], max_pixels: u64) -> Result<Rgba, ImageError> {
     let size = reader.output_buffer_size().ok_or(ImageError::BadSize(width, height))?;
     let mut buffer = vec![0; size];
     let info = reader.next_frame(&mut buffer).map_err(|e| fail(&e))?;
-    let data = buffer.get(..info.buffer_size()).ok_or_else(|| fail(&"cut short"))?;
+    if info.buffer_size() > buffer.len() {
+        return Err(fail(&"cut short"));
+    }
+    buffer.truncate(info.buffer_size());
     // The samples of a pixel, each as 8 bits.
     let samples: Vec<u8> = match info.bit_depth {
-        ::png::BitDepth::Sixteen => data
+        ::png::BitDepth::Sixteen => buffer
             .as_chunks::<2>()
             .0
             .iter()
             .map(|s| ((u32::from(u16::from_be_bytes(*s)) + 128) / 257) as u8)
             .collect(),
-        _ => data.to_vec(),
+        _ => buffer,
     };
     let rgba: Vec<u8> = match info.color_type {
         ::png::ColorType::Grayscale => samples.iter().flat_map(|&g| [g, g, g, 255]).collect(),

@@ -99,10 +99,12 @@ fn encode_chain(
     assert!(matches!(format, Format::Bc1 | Format::Bc3), "only BC1 and BC3 are encoded");
     let mut levels = vec![encode_level(image, format, punch_through, effort)];
     if mipmaps {
-        let mut level = image.clone();
-        while level.width > 1 || level.height > 1 {
-            level = halve(&level, weighted);
-            levels.push(encode_level(&level, format, punch_through, effort));
+        let mut current = image;
+        let mut next;
+        while current.width > 1 || current.height > 1 {
+            next = halve(current, weighted);
+            current = &next;
+            levels.push(encode_level(current, format, punch_through, effort));
         }
     }
     let alpha_mean = match format {
