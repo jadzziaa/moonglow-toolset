@@ -419,9 +419,14 @@ impl Moonglow {
         };
         crate::trace::note(format!("job starts: {title}"));
         let progress = Arc::new(Progress::default());
-        let game = self.game.clone().filter(|_| reads_game);
-        let nwsync = self.plugin_nwsync().filter(|_| needs_module);
-        let haks = self.plugin_haks(nwsync.as_ref()).filter(|_| needs_module);
+        let game = self.game.as_ref().filter(|_| reads_game).cloned();
+        let (nwsync, haks) = if needs_module {
+            let nwsync = self.plugin_nwsync();
+            let haks = self.plugin_haks(nwsync.as_ref());
+            (nwsync, haks)
+        } else {
+            (None, None)
+        };
         let statuses = self.plugins.statuses.clone();
         let context = Context { module, game, progress: progress.clone(), nwsync, haks, statuses };
         // (The context, and its share of the game data, is dropped when
@@ -776,11 +781,16 @@ mod tests {
 
     /// A job apart (a hak's save) is given neither the module nor the game
     /// data, and the module's layer is not made again for it: the lists
-    /// made from the game data are kept. Another job has the layer made
-    /// again, as the module is now, and the game data with it.
+    /// made from the game data are kept. A job that uses the game data
+    /// refreshes it only when the module's resources changed.
     #[test]
     fn a_job_apart_leaves_the_game_data_as_it_is() {
         let mut app = app("ui-job-apart");
+        // A module with its palettes, so saving a script need not build them.
+        let empty = mg_gff::Gff::new(*b"ITP ").to_bytes().unwrap();
+        for kind in mg_module::palette::BlueprintKind::ALL {
+            app.ws.as_mut().unwrap().module.set(kind.custom_key(), empty.clone());
+        }
         let game =
             GameData::new(mg_resman::ResMan::new(), mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
         app.game = Some(Arc::new(game));
@@ -798,17 +808,27 @@ mod tests {
         until_done(&mut app);
         assert!(logged(&app, Level::Info, "written"));
         assert_eq!(generation(&app), before, "the game data as it was");
-        app.start_job_anywhere(
-            "Find",
-            |job| job.game.is_some(),
-            |app, game| {
-                assert!(game, "given the game data");
-                app.log.info("found");
-            },
-        );
-        until_done(&mut app);
-        assert!(logged(&app, Level::Info, "found"));
-        assert_ne!(generation(&app), before, "the module's layer made again");
+        let find = |app: &mut Moonglow| {
+            app.start_job_anywhere("Find", |job| job.game.is_some(), |_, game| assert!(game));
+            until_done(app);
+        };
+        let order = app.load_orders();
+        find(&mut app);
+        assert_eq!(generation(&app), before, "no changes");
+        assert_eq!(app.load_orders(), order, "keep previews on an unchanged layer");
+
+        let key = mg_resman::ResKey::parse("hello", mg_core::ResType::NSS).unwrap();
+        let ws = app.ws.as_mut().unwrap();
+        let revision = ws.revision();
+        ws.module.set(key, b"// changed".to_vec());
+        find(&mut app);
+        assert_ne!(generation(&app), before);
+        assert_ne!(app.load_orders(), order);
+        assert_eq!(app.game.as_ref().unwrap().resman.get(&key).unwrap().as_ref(), b"// changed");
+        let order = app.load_orders();
+        assert!(app.save(None));
+        assert_eq!(app.ws.as_ref().unwrap().revision(), revision, "no palette changed");
+        assert_eq!(app.load_orders(), order);
     }
 
     #[test]

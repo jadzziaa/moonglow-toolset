@@ -522,6 +522,17 @@ impl Module {
         Stacked { missing, wrong, nwsync }
     }
 
+    /// Whether this layer still holds all the same resources. A direct
+    /// resource replacement can leave both the names and Undo unchanged.
+    pub fn matches_container(&self, layer: &MemContainer) -> bool {
+        use mg_resman::Container;
+        layer.len() == self.len()
+            && self
+                .resources
+                .iter()
+                .all(|(key, bytes)| layer.shared(key).is_some_and(|old| Arc::ptr_eq(old, bytes)))
+    }
+
     /// A snapshot of the resources as a resman container (cheap: the data
     /// is shared).
     pub fn container(&self) -> MemContainer {

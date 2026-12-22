@@ -441,6 +441,9 @@ pub enum Action {
     /// Saves the module to another place (Save As's), once the plugins'
     /// `resource-saving` handlers have had their say.
     SaveAt(ModuleLocation),
+    /// The first save, with the destination and follow-up kept together
+    /// across a plugin question.
+    SaveAtThen(ModuleLocation, Box<Action>),
     /// File › Save As nasher Project…: the module into a nasher project
     /// (made in the folder chosen if it has none).
     SaveAsProjectDialog,
@@ -5755,8 +5758,7 @@ impl Moonglow {
     /// unsaved, `next`; with only an editor beside it unsaved (a hak whose
     /// write failed, was canceled, or the module's Save does not write),
     /// that editor's question, then `next`.
-    fn saved_then(&mut self, next: Action, logged: usize) {
-        let module_unsaved = self.has_unsaved_work() && !self.only_side_unsaved();
+    fn saved_then(&mut self, next: Action, logged: usize, written: bool) {
         // (The module's save failed, said in the log: its question
         // again, saying why, rather than nothing and the Exit
         // dropped. Not where nothing failed: Save As's dialog
@@ -5765,12 +5767,14 @@ impl Moonglow {
             .rev()
             .find(|(level, _)| *level == Level::Error)
             .map(|(_, m)| m.clone());
-        if module_unsaved && let Some(why) = failed {
-            self.module_failed = Some(why);
-            self.confirm_discard = Some(next);
-        } else if !self.has_unsaved_work() {
+        if !written || self.module_unsaved() {
+            if let Some(why) = failed {
+                self.module_failed = Some(why);
+                self.confirm_discard = Some(next);
+            }
+        } else if !self.side_unsaved() {
             self.run_now(next);
-        } else if self.only_side_unsaved() {
+        } else {
             // (Saved, but for an editor beside it that the module's
             // Save does not save, a new hak say, or a hak that could not
             // be written: its question (why, for that one), then what
@@ -6112,13 +6116,24 @@ impl Moonglow {
 
     /// Refreshes the module layer of the game data after edits.
     pub(crate) fn refresh_module_layer(&mut self) {
-        if self.ws.is_none() || !self.game_free_for(|w| w.layers = true) {
-            return;
-        }
-        let (Some(game), Some(ws)) = (exclusive(&mut self.game), &mut self.ws) else { return };
+        let (Some(game), Some(ws)) = (self.game.as_deref(), self.ws.as_mut()) else { return };
         if ws.flush().is_err() {
             return;
         }
+        // An unchanged module needs no exclusive access. Replacing it
+        // here also dropped game tables and shader previews on every Find.
+        let current = game.resman.layers().iter().find(|l| l.label == mg_resman::MODULE_LABEL);
+        if !self.game_waits.any()
+            && current
+                .and_then(|l| l.container.as_mem())
+                .is_some_and(|layer| ws.module.matches_container(layer))
+        {
+            return;
+        }
+        if !self.game_free_for(|w| w.layers = true) {
+            return;
+        }
+        let (Some(game), Some(ws)) = (exclusive(&mut self.game), &self.ws) else { return };
         // (A texture of the module's own replaced, added or removed since
         // the layer was made, through Import or a plugin: the views draw
         // with it as it is now. Only then: this runs after every build
@@ -6352,34 +6367,8 @@ impl Moonglow {
                 self.wizard = Some(Wizard::NewArea(wizard));
             }
             Action::NewArea(spec) => self.new_area(&spec),
-            Action::SaveThen(next) => {
-                // (Not while a hak is being written: what follows would run
-                // on the file half-written.)
-                if self.refuse_save_under_hak() {
-                    return;
-                }
-                // (Areas not this builder's: asked first.)
-                if claims::hold_save(self, Action::SaveThen(next.clone())) {
-                    return;
-                }
-                // (And what the plugins say of what it writes.)
-                if plugin_events::hold_save(self, Action::SaveThen(next.clone())) {
-                    return;
-                }
-                // (And baked models no placeable uses any longer.)
-                if bake_view::hold_save(self, Action::SaveThen(next.clone())) {
-                    return;
-                }
-                self.module_failed = None;
-                let logged = self.log.entries.len();
-                self.save(None);
-                // (Once its haks are written, as jobs: what follows reads
-                // them, and looks at what is unsaved then.)
-                self.when_saved(move |app, _| app.saved_then(*next, logged));
-            }
-            // (The module's Don't Save: an editor beside it with unsaved
-            // changes is asked of by its name first, not dropped with the
-            // module's.)
+            Action::SaveThen(next) => self.request_save(None, Some(next)),
+            Action::SaveAtThen(loc, next) => self.request_save(Some(loc), Some(next)),
             Action::Proceed(next) if self.side_unsaved() => {
                 self.ask_side_docs(Action::Proceed(next));
             }
@@ -6400,20 +6389,13 @@ impl Moonglow {
                 }
             }
             Action::SaveAsProjectDialog => {
-                if let Some(root) = self
-                    .dialogs
-                    .pick_folder("Save As nasher Project", self.module_path().as_deref())
+                if self.ws.is_some()
+                    && !self.refuse_save_under_hak()
+                    && let Some(root) = self
+                        .dialogs
+                        .pick_folder("Save As nasher Project", self.module_path().as_deref())
                 {
-                    let target = match &self.ws {
-                        Some(ws) => match &ws.module.location {
-                            Some(ModuleLocation::Project { root: r, target }) if *r == root => {
-                                target.clone()
-                            }
-                            _ => "default".into(),
-                        },
-                        None => return,
-                    };
-                    self.save(Some(ModuleLocation::Project { root, target }));
+                    self.save_as_chosen(ModuleLocation::Project { root, target: "default".into() });
                 }
             }
             Action::FoldPalettes => self.show_panel(commands::Id::ViewPalettes, false),
@@ -6590,15 +6572,7 @@ impl Moonglow {
                 // (The Viewer looked for again, with the path OK set.)
                 self.find_viewer();
             }
-            Action::Save => {
-                if !self.refuse_save_under_hak()
-                    && !claims::hold_save(self, Action::Save)
-                    && !plugin_events::hold_save(self, Action::Save)
-                    && !bake_view::hold_save(self, Action::Save)
-                {
-                    self.save(None)
-                }
-            }
+            Action::Save => self.request_save(None, None),
             Action::Claim(area) => claims::claim(self, area, false),
             Action::ReleaseClaim(area) => claims::claim(self, area, true),
             Action::ProjectCommand(name) => project_commands::run(self, &name),
@@ -6611,68 +6585,17 @@ impl Moonglow {
                     .and_then(|p| p.parent().map(PathBuf::from))
                     .or_else(|| self.install.as_ref()?.user_folder("modules"));
                 if let Some(dir) = self.dialogs.pick_folder("Save As Folder", start.as_deref()) {
-                    let location = ModuleLocation::Folder(dir);
-                    // Saving in place must still ask about other builders' claims.
-                    if self.ws.as_ref().and_then(|ws| ws.module.location.as_ref())
-                        == Some(&location)
-                    {
-                        self.run_now(Action::Save);
-                    } else {
-                        self.run_now(Action::SaveAt(location));
-                    }
+                    self.save_as_chosen(ModuleLocation::Folder(dir));
                 }
             }
             Action::SaveAsDialog => {
-                // A new module is offered as <name>.mod in the modules folder.
-                let suggested = self.module_path().or_else(|| {
-                    let ws = self.ws.as_ref()?;
-                    let name = ws
-                        .module
-                        .info()
-                        .ok()?
-                        .root
-                        .locstring("Mod_Name")?
-                        .text_in(
-                            mg_core::Language::ENGLISH,
-                            mg_core::Gender::Male,
-                            text::game_codepage(),
-                        )?
-                        .into_owned();
-                    let dir = self.install.as_ref()?.user_folder("modules")?;
-                    Some(dir.join(format!("{name}.mod")))
-                });
-                if let Some(p) = self.dialogs.save_file(FileKind::Module, suggested.as_deref()) {
-                    let loc = if p.extension().is_some() {
-                        ModuleLocation::Archive(p)
-                    } else {
-                        ModuleLocation::Folder(p)
-                    };
-                    self.run_now(Action::SaveAt(loc));
-                }
-            }
-            Action::SaveAt(loc) => {
-                // (What the plugins say of what it writes, as for Save.)
                 if !self.refuse_save_under_hak()
-                    && !plugin_events::hold_save(self, Action::SaveAt(loc.clone()))
+                    && let Some(loc) = self.choose_save_location()
                 {
-                    // Check after a plugin's Save Anyway, before committing any
-                    // pending edits or writing side files. A folder picker has
-                    // no overwrite prompt, even for the companion archive.
-                    if let ModuleLocation::Folder(dir) = &loc
-                        && let Some(ws) = &self.ws
-                        && ws.module.location.as_ref() != Some(&loc)
-                        && let Err(e) = mg_module::folder::check_new_destination(
-                            dir,
-                            !self.settings.no_mod_beside_folder,
-                            !self.settings.no_backups,
-                        )
-                    {
-                        self.log.error(format!("Cannot save to {}: {e}", dir.display()));
-                        return;
-                    }
-                    self.save(Some(loc));
+                    self.save_as_chosen(loc);
                 }
             }
+            Action::SaveAt(loc) => self.request_save(Some(loc), None),
             Action::Close => self.close(),
             Action::Undo | Action::Redo => {
                 // (Over a hak's, a 2DA's, a tileset's or the talk table's
@@ -7224,15 +7147,90 @@ impl Moonglow {
         stored
     }
 
-    fn save(&mut self, to: Option<ModuleLocation>) {
+    fn choose_save_location(&mut self) -> Option<ModuleLocation> {
+        let suggested = self.module_path().or_else(|| {
+            let name = self
+                .ws
+                .as_ref()?
+                .module
+                .info()
+                .ok()?
+                .root
+                .locstring("Mod_Name")?
+                .text_in(mg_core::Language::ENGLISH, mg_core::Gender::Male, text::game_codepage())?
+                .into_owned();
+            let dir = self.install.as_ref()?.user_folder("modules")?;
+            Some(dir.join(format!("{name}.mod")))
+        });
+        let path = self.dialogs.save_file(FileKind::Module, suggested.as_deref())?;
+        Some(if path.extension().is_some() {
+            ModuleLocation::Archive(path)
+        } else {
+            ModuleLocation::Folder(path)
+        })
+    }
+
+    /// A Save As dialog can point back to this module, including through a
+    /// link. Keep the current nasher target and ask the usual save questions.
+    fn save_as_chosen(&mut self, loc: ModuleLocation) {
+        let same = self.ws.as_ref().and_then(|w| w.module.location.as_ref()).is_some_and(|old| {
+            std::mem::discriminant(old) == std::mem::discriminant(&loc)
+                && same_path(old.path(), loc.path())
+        });
+        self.request_save((!same).then_some(loc), None);
+    }
+
+    fn request_save(&mut self, to: Option<ModuleLocation>, next: Option<Box<Action>>) {
         if self.refuse_save_under_hak() {
             return;
         }
-        // A module never saved is asked a place first: Save As comes back
-        // here with it, and a save called off there does nothing.
-        if to.is_none() && self.ws.as_ref().is_some_and(|ws| ws.module.location.is_none()) {
-            self.run_now(Action::SaveAsDialog);
+        // Choose a new module's location before asking a plugin. A held
+        // save must resume with both the same destination and the same
+        // action to run after the haks finish.
+        let to = if to.is_none() && self.ws.as_ref().is_some_and(|ws| ws.module.location.is_none())
+        {
+            let Some(loc) = self.choose_save_location() else { return };
+            Some(loc)
+        } else {
+            to
+        };
+        let resume = || match (&to, &next) {
+            (None, None) => Action::Save,
+            (None, Some(next)) => Action::SaveThen(next.clone()),
+            (Some(loc), None) => Action::SaveAt(loc.clone()),
+            (Some(loc), Some(next)) => Action::SaveAtThen(loc.clone(), next.clone()),
+        };
+        if (to.is_none() && claims::hold_save(self, resume()))
+            || plugin_events::hold_save(self, resume())
+            || (to.is_none() && bake_view::hold_save(self, resume()))
+        {
             return;
+        }
+        self.module_failed = None;
+        let logged = self.log.entries.len();
+        // Recheck after Save Anyway and before any side files are written.
+        let written = if let Some(ModuleLocation::Folder(dir)) = &to
+            && let Some(ws) = &self.ws
+            && ws.module.location.as_ref() != to.as_ref()
+            && let Err(e) = mg_module::folder::check_new_destination(
+                dir,
+                !self.settings.no_mod_beside_folder,
+                !self.settings.no_backups,
+            ) {
+            self.log.error(format!("Cannot save to {}: {e}", dir.display()));
+            false
+        } else {
+            self.save(to)
+        };
+        if let Some(next) = next {
+            self.when_saved(move |app, _| app.saved_then(*next, logged, written));
+        }
+    }
+
+    /// Whether the module write succeeded. Hak writes can still be in progress.
+    fn save(&mut self, to: Option<ModuleLocation>) -> bool {
+        if self.refuse_save_under_hak() {
+            return false;
         }
         // (A Ctrl + wheel scaling still under way is part of what is saved,
         // and so is Q and E's turning.)
@@ -7296,7 +7294,7 @@ impl Moonglow {
             self.log.error(
                 "The module was not saved: its talk table, which has lines typed for its fields, could not be (see above)",
             );
-            return;
+            return false;
         }
         // (Tables first: one of a hak's is saved into the hak, which is
         // then written; one of the module's is a step saved below. The
@@ -7305,42 +7303,33 @@ impl Moonglow {
         // (The recovery copy of where it is saved from: named by that
         // place, which Save As leaves.)
         let copy_before = self.recovery_archive();
-        let Some(ws) = &mut self.ws else { return self.save_haks(haks, false) };
+        let Some(ws) = &mut self.ws else {
+            self.save_haks(haks, false);
+            return true;
+        };
         // The custom palettes, as Aurora keeps them: the entries of the
         // blueprints added, changed or deleted since the module was opened
         // or saved are brought up to date, and nothing else is touched
         // (Build's Palettes makes them anew).
-        if let Some(game) = &self.game {
-            let saved = ws.saved().clone();
-            let rebuilt = ws
-                .derive(|module| mg_module::palette::update_custom_palettes(module, &saved, game))
-                .map_err(|e| e.to_string())
-                .and_then(|made| made);
-            if let Err(e) = rebuilt {
-                self.log.error(format!("Custom palettes: {e}"));
-            }
+        if let Some(game) = &self.game
+            && let Err(e) = ws.update_custom_palettes(game)
+        {
+            self.log.error(format!("Custom palettes: {e}"));
         }
         // Options › General: the module as it was, kept as
         // `<name>.BackupMod` (Aurora's name) before it is overwritten.
-        let target = match &to {
-            Some(ModuleLocation::Archive(p)) => Some(p.clone()),
-            Some(_) => None,
-            None => match &ws.module.location {
-                Some(ModuleLocation::Archive(p)) => Some(p.clone()),
-                _ => None,
-            },
-        };
         if !self.settings.no_backups
-            && let Some(p) = target.filter(|p| p.is_file())
+            && let Some(ModuleLocation::Archive(p)) = to.as_ref().or(ws.module.location.as_ref())
+            && p.is_file()
         {
             let backup = p.with_extension("BackupMod");
-            if let Err(e) = std::fs::copy(&p, &backup) {
+            if let Err(e) = std::fs::copy(p, &backup) {
                 self.log.warn(format!("{}: {e}", backup.display()));
             }
         }
         let result = match to {
-            Some(loc) => ws.save_as(&loc).map_err(|e| e.to_string()),
-            None => ws.save().map_err(|e| e.to_string()),
+            Some(loc) => ws.save_as(&loc),
+            None => ws.save(),
         };
         let module_saved = result.is_ok();
         match result {
@@ -7361,10 +7350,11 @@ impl Moonglow {
             }
             Err(e) => {
                 self.log.error(format!("Save failed: {e}"));
-                if e.contains("changed on disk") {
+                if matches!(e, mg_edit::EditError::Module(mg_module::ModuleError::ChangedOnDisk(_)))
+                {
                     self.log.warn(
-                        "Nothing was written. Reopen the project to load those files, \
-                         or save into another folder",
+                        "The module was not written. Review the outside changes, reopen the module, \
+                         or save a copy elsewhere.",
                     );
                 }
             }
@@ -7376,6 +7366,7 @@ impl Moonglow {
         // the save once they are written, and what the save was for goes
         // on then: `when_saved`.)
         self.save_haks(haks, module_saved);
+        module_saved
     }
 
     /// The file that keeps the locks of the open project, if it is one.
@@ -7916,15 +7907,17 @@ impl Moonglow {
             nui_view::generate(self, name, false);
         }
         if !stale.is_empty() {
-            self.save(None);
-            // (The game reads the haks written with it: started once they
-            // are, as jobs, and not where one could not be.)
-            self.when_saved(move |app, saved| match saved {
-                true => app.test_saved_module(choose),
-                false => app.log.error(
-                    "Test Module: the game was not started, as a hak could not be saved (see above)",
-                ),
-            });
+            if self.save(None) {
+                self.when_saved(move |app, saved| {
+                    if saved && !app.module_unsaved() {
+                        app.test_saved_module(choose);
+                    } else {
+                        app.log.error(
+                            "Test Module: save the module and its haks before starting the game.",
+                        );
+                    }
+                });
+            }
             return;
         }
         self.test_saved_module(choose);

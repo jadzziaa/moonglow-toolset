@@ -1038,14 +1038,18 @@ impl Workspace {
         self.edited.len()
     }
 
-    /// Flushes and saves the module to where it was opened from.
-    pub fn save(&mut self) -> Result<(), EditError> {
-        self.flush()?;
-        self.module.save()?;
+    fn mark_saved(&mut self) {
         self.saved_at = self.top_step();
         self.unsaved = false;
         self.saved = resources_of(&self.module);
         self.forget_saved_copies(|_| false);
+    }
+
+    /// Flushes and saves the module to where it was opened from.
+    pub fn save(&mut self) -> Result<(), EditError> {
+        self.flush()?;
+        self.module.save()?;
+        self.mark_saved();
         Ok(())
     }
 
@@ -1054,10 +1058,7 @@ impl Workspace {
     pub fn save_as(&mut self, location: &mg_module::ModuleLocation) -> Result<(), EditError> {
         self.flush()?;
         self.module.save_as(location)?;
-        self.saved_at = self.top_step();
-        self.unsaved = false;
-        self.saved = resources_of(&self.module);
-        self.forget_saved_copies(|_| false);
+        self.mark_saved();
         Ok(())
     }
 
@@ -1083,11 +1084,26 @@ impl Workspace {
     pub fn derive<R>(&mut self, make: impl FnOnce(&mut Module) -> R) -> Result<R, EditError> {
         self.flush()?;
         let made = make(&mut self.module);
-        // (They are read again from what `make` left.)
+        self.derived();
+        Ok(made)
+    }
+
+    /// Bring custom palettes up to date on save. Keep parsed documents
+    /// and the edit history's change list when no palette was written.
+    pub fn update_custom_palettes(&mut self, game: &mg_rules::GameData) -> Result<usize, String> {
+        self.flush().map_err(|e| e.to_string())?;
+        let made = mg_module::palette::update_custom_palettes(&mut self.module, &self.saved, game);
+        // An error can come after a previous palette was updated.
+        if !matches!(made, Ok(0)) {
+            self.derived();
+        }
+        made
+    }
+
+    fn derived(&mut self) {
         self.docs.clear();
         self.edited.clear();
         self.moved(false);
-        Ok(made)
     }
 
     /// Replaces resources (`None`: removes them) outside the edit history:

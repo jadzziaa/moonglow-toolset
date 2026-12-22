@@ -2340,6 +2340,15 @@ fn a_plugin_refuses_a_save_and_says_why() {
     h.get_by_label("Refused");
     assert!(!folder.exists());
     assert!(h.state().has_unsaved_work());
+    h.get_by_label("Close").click();
+    settle(&mut h);
+    let project = elsewhere.with_extension("project");
+    h.state_mut().dialogs =
+        Box::new(NoDialogs { folders: vec![project.clone()], ..Default::default() });
+    h.state_mut().actions.push(mg_ui::Action::SaveAsProjectDialog);
+    settle(&mut h);
+    h.get_by_label("Refused");
+    assert!(!project.exists());
     // The time what plugins do at once may take: 5 s, or as Manage
     // Plugins sets it.
     assert_eq!(h.state().plugin_event_budget(), std::time::Duration::from_secs(5));
@@ -2374,11 +2383,20 @@ fn a_plugin_warns_before_a_save() {
     h.run_steps(2);
     assert!(!saved(&h), "canceled");
     assert!(h.state().plugins.save.held.is_none());
-    // Asked again; Save Anyway writes it as it is.
-    h.state_mut().actions.push(mg_ui::Action::Save);
-    h.run_steps(3);
+    // A first save must keep its destination and follow-up through the
+    // warning. A second question used to lose the follow-up entirely.
+    let path = mg_testkit::scratch_dir("ui-plugin-save-first").join("first.mod");
+    h.state_mut().ws.as_mut().unwrap().module.location = None;
+    h.state_mut().dialogs = Box::new(NoDialogs { save: vec![path.clone()], ..Default::default() });
+    h.state_mut()
+        .actions
+        .push(mg_ui::Action::SaveThen(Box::new(mg_ui::Action::OpenTab(Tab::Plugins))));
+    settle(&mut h);
     h.get_by_label("Save Anyway").click();
-    h.run_steps(3);
+    settle(&mut h);
+    assert_eq!(h.state().module_path(), Some(path.clone()));
+    assert!(path.is_file());
+    assert!(h.state().dock.find_tab(&Tab::Plugins).is_some());
     assert!(saved(&h), "saved anyway");
     assert_eq!(area_tag(&mut h, "cellar"), "Cellar");
     // Nothing more to say: the next save is not held.
@@ -2386,9 +2404,7 @@ fn a_plugin_warns_before_a_save() {
     h.state_mut().actions.push(mg_ui::Action::Save);
     h.run_steps(3);
     assert!(h.state().plugins.save.held.is_none());
-    // And the Plugins tab says what the plugin does by itself.
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Plugins));
-    settle(&mut h);
+    // The Plugins tab says what the plugin does by itself.
     h.get_by_label_contains("before a save, reads each resource it writes (are)");
     h.get_by_label_contains("when objects (waypoint) are pasted: may change them");
 }
