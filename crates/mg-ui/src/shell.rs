@@ -365,11 +365,9 @@ impl Panel {
     pub(crate) const LEFT: [Panel; 2] = [Panel::Module, Panel::Resources];
     /// The Left Dock's panel under its tabs, split from them.
     pub(crate) const OUTLINER: Panel = Panel::Outliner;
-    /// Every panel of the docks that takes the arrow keys, each with its
-    /// own (`Panel::keys`): where they are while it is not drawn, they
-    /// leave it ([`keys_leave_panels_not_drawn`]). A new panel with keys
-    /// of its own is named here.
-    pub(crate) const KEYED: [Panel; 38] = [
+    /// All dock panels. Restore saved layouts by name and release arrow
+    /// keys from panels that disappear ([`keys_leave_panels_not_drawn`]).
+    pub(crate) const ALL: [Panel; 38] = [
         Panel::Module,
         Panel::Resources,
         Panel::Outliner,
@@ -528,51 +526,11 @@ impl Panel {
     /// keep it (`Settings::dock_layouts`): `None` for a name this version
     /// does not know (a newer one's panel).
     pub(crate) fn named(name: &str) -> Option<Panel> {
-        let known = [
-            Panel::Module,
-            Panel::Resources,
-            Panel::Palette,
-            Panel::Preview,
-            Panel::Outliner,
-            Panel::Log,
-            Panel::TileProperties,
-            Panel::Properties,
-            Panel::Reference,
-            Panel::Help,
-            Panel::Compiler,
-            Panel::Bookmarks,
-            Panel::SearchResults,
-            Panel::NodeData,
-            Panel::NodeSearch,
-            Panel::Conversation,
-            Panel::Cell,
-            Panel::References,
-            Panel::String,
-            Panel::TalkFile,
-            Panel::Components,
-            Panel::Bindings,
-            Panel::Checks,
-            Panel::Problems,
-            Panel::Textures,
-            Panel::Details,
-            Panel::Entry,
-            Panel::Category,
-            Panel::Faction,
-            Panel::Reaction,
-            Panel::Reactions,
-            Panel::Appearance,
-            Panel::HakConflicts,
-            Panel::ResourcesUsed,
-            Panel::ClaimsTable,
-            Panel::AreasTogether,
-            Panel::LightMaker,
-            Panel::Bake,
-        ];
         #[cfg(test)]
         if let Some(n) = SAMPLE_NAMES.iter().position(|s| *s == name) {
             return Some(Panel::Sample(n as u8));
         }
-        known.into_iter().find(|p| p.name() == name)
+        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 
     /// Its icon on its dock's strip, folded (`Narrow.html`'s rail), on
@@ -2768,7 +2726,7 @@ pub(crate) fn keys_leave_panels_not_drawn(app: &mut Moonglow, ctx: &egui::Contex
         }
         return;
     }
-    let Some(owner) = Panel::KEYED.into_iter().find(|p| keys_are(ctx, p.keys())) else { return };
+    let Some(owner) = Panel::ALL.into_iter().find(|p| keys_are(ctx, p.keys())) else { return };
     let held = owner.keys();
     let (front, drawn) = match owner.dock() {
         // (Drawn on its other tab, the Left Dock's tab bar hands them to
@@ -6674,45 +6632,19 @@ mod tests {
         assert_eq!(chip_fold(&[], &[], more, 0.0), Some((ChipFold::Words, 0.0)));
     }
 
-    /// Each tool section's tab icon is no other panel's, and Custom
-    /// Light's and Bake's are their own (M4's U29 review: under 1400 the
-    /// Right Dock's tabs may be icons alone, and Custom Light's was the
-    /// header's Lighting, Bake's the walkmesh overlay's), named in the
-    /// window's code by their panels alone. (Edit Areas Together's is also
-    /// the header's Together: the review named the other two, whose tabs
-    /// were the icons alone at 1280.)
+    /// At narrow widths only the icons identify the tool tabs. Custom Light
+    /// and Bake used to share their icons with the area header.
     #[test]
     fn the_tools_tabs_have_icons_of_their_own() {
         use super::Panel;
-        let tools = crate::tool_sections::TOOLS;
-        for (i, t) in tools.iter().enumerate() {
-            for u in &tools[i + 1..] {
-                assert_ne!(t.icon(), u.icon(), "{t:?} and {u:?}");
-            }
-            for p in Panel::KEYED.iter().filter(|p| !tools.contains(p)) {
+        for t in crate::tool_sections::TOOLS {
+            for p in Panel::ALL.into_iter().filter(|&p| p != t) {
                 assert_ne!(t.icon(), p.icon(), "{t:?}'s icon is {p:?}'s");
             }
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = vec![src];
-        let mut uses = std::collections::HashMap::<String, usize>::new();
-        while let Some(f) = files.pop() {
-            if f.is_dir() {
-                files.extend(std::fs::read_dir(&f).unwrap().map(|e| e.unwrap().path()));
-            } else if f.extension().is_some_and(|e| e == "rs") {
-                let text = std::fs::read_to_string(&f).unwrap();
-                for t in [Panel::LightMaker, Panel::Bake] {
-                    // (The panel's arm of `Panel::icon`, or a name in the window's
-                    // own table of icons.)
-                    let name = format!("Icon::{:?}", t.icon());
-                    let table = format!("= {:?};", t.icon());
-                    let n = text.matches(&name).count() + text.matches(&table).count();
-                    *uses.entry(name).or_default() += n;
-                }
-            }
-        }
-        for (name, n) in uses {
-            assert_eq!(n, 1, "{name} named {n} times in mg-ui's code");
+        let other = crate::icons::Tools::icons();
+        for panel in [Panel::LightMaker, Panel::Bake] {
+            assert!(!other.contains(&panel.icon()), "{panel:?} shares an icon with a tool");
         }
     }
 
