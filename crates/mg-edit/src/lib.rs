@@ -475,12 +475,15 @@ impl Workspace {
     }
 
     fn doc_mut(&mut self, key: &ResKey) -> Result<&mut Gff, EditError> {
-        if !self.docs.contains_key(key) {
-            let bytes = self.module.get(key).ok_or(EditError::NoResource(*key))?;
-            let gff = Gff::read(bytes).map_err(|e| EditError::NotGff(*key, e.to_string()))?;
-            self.docs.insert(*key, gff);
+        use std::collections::hash_map::Entry;
+        match self.docs.entry(*key) {
+            Entry::Occupied(e) => Ok(e.into_mut()),
+            Entry::Vacant(e) => {
+                let bytes = self.module.get(key).ok_or(EditError::NoResource(*key))?;
+                let gff = Gff::read(bytes).map_err(|e| EditError::NotGff(*key, e.to_string()))?;
+                Ok(e.insert(gff))
+            }
         }
-        Ok(self.docs.get_mut(key).expect("just inserted"))
     }
 
     /// Whether there are changes since opening or the last save.
@@ -661,49 +664,48 @@ impl Workspace {
         let saved_rewrites = self.rewrites.clone();
         let saved_touching_len = self.touching.len();
         self.replaced = Some(HashMap::new());
-        let mut inverses: Vec<Vec<Edit>> = Vec::with_capacity(cmd.edits.len());
+        let mut inverses = Vec::with_capacity(cmd.edits.len());
         for e in &cmd.edits {
-            match self.run_edit(e) {
-                Ok(inv) => inverses.push(inv),
-                Err(err) => {
-                    for inv in inverses.into_iter().rev().flatten() {
-                        let _ = self.run_edit(&inv);
+            if let Err(err) = self.run_edit(e, &mut inverses) {
+                let mut discard = Vec::new();
+                for inv in inverses.into_iter().rev() {
+                    let _ = self.run_edit(&inv, &mut discard);
+                    discard.clear();
+                }
+                // (The inverses bring the documents back, but a
+                // document written back into the module on the way
+                // left the module holding part of the command: its
+                // data goes back as it was, the very bytes, and a
+                // document that was not edited before is read from
+                // them again.)
+                for (key, data) in self.replaced.take().unwrap_or_default() {
+                    if saved_edited.contains(&key) {
+                        // (Its edits not yet flushed are in the data
+                        // the inverses gave back, where the document
+                        // was replaced: read before it goes.)
+                        let _ = self.doc_mut(&key);
                     }
-                    // (The inverses bring the documents back, but a
-                    // document written back into the module on the way
-                    // left the module holding part of the command: its
-                    // data goes back as it was, the very bytes, and a
-                    // document that was not edited before is read from
-                    // them again.)
-                    for (key, data) in self.replaced.take().unwrap_or_default() {
-                        if saved_edited.contains(&key) {
-                            // (Its edits not yet flushed are in the data
-                            // the inverses gave back, where the document
-                            // was replaced: read before it goes.)
-                            let _ = self.doc_mut(&key);
-                        }
-                        let same = match (self.module.shared(&key), &data) {
-                            (Some(cur), Some(old)) => std::sync::Arc::ptr_eq(cur, old),
-                            (None, None) => true,
-                            _ => false,
-                        };
-                        if !same {
-                            match data {
-                                Some(old) => self.module.set(key, old),
-                                None => {
-                                    self.module.remove(&key);
-                                }
+                    let same = match (self.module.shared(&key), &data) {
+                        (Some(cur), Some(old)) => std::sync::Arc::ptr_eq(cur, old),
+                        (None, None) => true,
+                        _ => false,
+                    };
+                    if !same {
+                        match data {
+                            Some(old) => self.module.set(key, old),
+                            None => {
+                                self.module.remove(&key);
                             }
                         }
-                        if !saved_edited.contains(&key) {
-                            self.docs.remove(&key);
-                        }
                     }
-                    self.edited = saved_edited;
-                    self.rewrites = saved_rewrites;
-                    self.touching.truncate(saved_touching_len);
-                    return Err(err);
+                    if !saved_edited.contains(&key) {
+                        self.docs.remove(&key);
+                    }
                 }
+                self.edited = saved_edited;
+                self.rewrites = saved_rewrites;
+                self.touching.truncate(saved_touching_len);
+                return Err(err);
             }
         }
         self.replaced = None;
@@ -712,14 +714,14 @@ impl Workspace {
                 self.forget_saved_copies(|k| k != key);
             }
         }
-        let edits = inverses.into_iter().rev().flatten().collect();
-        Ok(Command { label: cmd.label.clone(), edits })
+        inverses.reverse();
+        Ok(Command { label: cmd.label.clone(), edits: inverses })
     }
 
-    /// Runs one edit; returns the edits that take it back, in the order
-    /// they run (most often one).
-    fn run_edit(&mut self, e: &Edit) -> Result<Vec<Edit>, EditError> {
-        match e {
+    /// Append the inverse to the command's undo stack. Only a completed
+    /// edit contributes to rollback, in reverse order even within one edit.
+    fn run_edit(&mut self, e: &Edit, inverses: &mut Vec<Edit>) -> Result<(), EditError> {
+        let inverse = match e {
             Edit::SetResource { key, data } => {
                 // The cached document may hold edits not yet in the module;
                 // the undo copy must include them.
@@ -729,7 +731,7 @@ impl Workspace {
                 let old = self.module.get(key).map(<[u8]>::to_vec);
                 self.replace(key, data.as_ref().map(|d| d[..].into()));
                 self.rewritten(key);
-                Ok(vec![Edit::SetResource { key: *key, data: old }])
+                Edit::SetResource { key: *key, data: old }
             }
             Edit::SetField { key, path, label, value: None }
                 if let Some(back) = self.removed_in_place(key, path, label)? =>
@@ -740,15 +742,13 @@ impl Workspace {
                 if path.0.is_empty() && matches!(old, Some(Value::List(_))) {
                     self.rewritten(key);
                 }
-                Ok(back)
+                inverses.extend(back.into_iter().rev());
+                return Ok(());
             }
             Edit::SetField { key, path, label, value } => {
                 self.touch(key, path, label, false);
                 let s = self.struct_at(key, path)?;
-                let old = s.get(label).cloned();
-                let list = |v: &Option<Value>| matches!(v, Some(Value::List(_)));
-                let rewrites = path.0.is_empty() && (list(&old) || list(value));
-                match value {
+                let old = match value {
                     Some(v) => {
                         if Label::new(label).is_err() {
                             return Err(EditError::Invalid {
@@ -756,21 +756,21 @@ impl Workspace {
                                 message: format!("label {label:?} is too long"),
                             });
                         }
-                        s.set(label, v.clone())
+                        if let Some(slot) = s.get_mut(label) {
+                            Some(std::mem::replace(slot, v.clone()))
+                        } else {
+                            s.set(label, v.clone());
+                            None
+                        }
                     }
-                    None => {
-                        s.remove(label);
-                    }
-                }
+                    None => s.remove(label),
+                };
+                let list = |v: &Option<Value>| matches!(v, Some(Value::List(_)));
+                let rewrites = path.0.is_empty() && (list(&old) || list(value));
                 if rewrites {
                     self.rewritten(key);
                 }
-                Ok(vec![Edit::SetField {
-                    key: *key,
-                    path: path.clone(),
-                    label: label.clone(),
-                    value: old,
-                }])
+                Edit::SetField { key: *key, path: path.clone(), label: label.clone(), value: old }
             }
             Edit::InsertItem { key, path, list, index, item } => {
                 self.touch(key, path, list, false);
@@ -779,10 +779,9 @@ impl Workspace {
                 // (A list made for the item goes again with it. Nothing is
                 // made before the edit is known to go through: a refused
                 // one leaves the struct as it was.)
-                let made = s.get(list).is_none();
-                let len = match s.get(list) {
-                    None => 0,
-                    Some(Value::List(items)) => items.len(),
+                let (made, len) = match s.get(list) {
+                    None => (true, 0),
+                    Some(Value::List(items)) => (false, items.len()),
                     Some(_) => return Err(invalid(format!("{path}/{list} is not a list"))),
                 };
                 if *index > len {
@@ -801,14 +800,10 @@ impl Workspace {
                 }
                 if made {
                     let (path, label) = (path.clone(), list.clone());
-                    return Ok(vec![Edit::SetField { key: *key, path, label, value: None }]);
+                    Edit::SetField { key: *key, path, label, value: None }
+                } else {
+                    Edit::remove_item(*key, path.clone(), list.clone(), *index)
                 }
-                Ok(vec![Edit::RemoveItem {
-                    key: *key,
-                    path: path.clone(),
-                    list: list.clone(),
-                    index: *index,
-                }])
             }
             Edit::RemoveItem { key, path, list, index } => {
                 self.touch(key, path, list, false);
@@ -823,15 +818,17 @@ impl Workspace {
                 if path.0.is_empty() {
                     self.rewritten(key);
                 }
-                Ok(vec![Edit::InsertItem {
+                Edit::InsertItem {
                     key: *key,
                     path: path.clone(),
                     list: list.clone(),
                     index: *index,
                     item,
-                }])
+                }
             }
-        }
+        };
+        inverses.push(inverse);
+        Ok(())
     }
 
     /// What takes back the removal of field `label` from the struct at
@@ -852,7 +849,6 @@ impl Workspace {
         if s.fields.iter().filter(same).count() == usize::from(last) {
             return Ok(None);
         }
-        let old = s.clone();
         let Some((step, parent)) = path.0.split_last() else {
             // (The resource as the module holds the document, written
             // back as any edited one is: a file still as it was saved
@@ -862,6 +858,7 @@ impl Workspace {
             let data = self.module.get(key).map(<[u8]>::to_vec);
             return Ok(Some(vec![Edit::SetResource { key: *key, data }]));
         };
+        let old = s.clone();
         let parent = GffPath(parent.to_vec());
         Ok(Some(match step {
             Step::Field(l) => vec![Edit::SetField {
@@ -880,13 +877,11 @@ impl Workspace {
     /// The struct at `path` of document `key`, to change: the document
     /// counts as edited ([`Workspace::flush`] writes it back).
     fn struct_at(&mut self, key: &ResKey, path: &GffPath) -> Result<&mut Struct, EditError> {
-        let doc = self.doc_mut(key)?;
-        if path.get(&doc.root).is_none() {
-            return Err(EditError::BadPath { key: *key, path: path.clone() });
-        }
+        // A failed command restores the edited set even if the path is invalid.
         self.edited.insert(*key);
-        let doc = self.docs.get_mut(key).expect("just loaded");
-        Ok(path.get_mut(&mut doc.root).expect("path validated"))
+        let doc = self.doc_mut(key)?;
+        path.get_mut(&mut doc.root)
+            .ok_or_else(|| EditError::BadPath { key: *key, path: path.clone() })
     }
 
     /// Writes the documents edited since the last flush back into the
@@ -930,8 +925,7 @@ impl Workspace {
             let saved = saved.expect("matched above");
             let current = self.module.shared(key);
             if !current.is_some_and(|c| std::sync::Arc::ptr_eq(c, saved) || c[..] == saved[..]) {
-                let saved = saved.to_vec();
-                self.replace(key, Some(saved.into()));
+                self.replace(key, Some(saved.clone()));
             }
         } else {
             match self.module.shared(key) {
