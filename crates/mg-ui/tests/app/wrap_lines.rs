@@ -579,3 +579,56 @@ fn a_command_s_key_types_nothing_into_the_editors() {
     press_typing(&mut h, alt_gr, egui::Key::Q, "@");
     assert_eq!(source(&h).matches('@').count(), was.matches('@').count() + 1, "AltGr's @");
 }
+
+/// Resizing the NUI source pane across sub-pixel widths, narrower/wider
+/// integer widths, and toggling Wrap Lines off and on keeps wrapped geometry,
+/// line numbers and the cursor band exact.
+#[test]
+fn a_nui_source_handles_subpixel_jitter_resize_and_toggle() {
+    let mut app = app_with(Vec::new());
+    put_in(&mut app, Mode::Tabs);
+    app.settings.wrap_nui_source_lines = true;
+    app.ws = Some(mg_edit::Workspace::new(mg_module::Module::new()));
+    app.run(mg_ui::Action::NewNui("nui_test".into()));
+    let nui = ResKey::parse("nui_test", ResType::JUI).unwrap();
+    let mut window = mg_nui::window();
+    window["title"] = long().into();
+    app.ws.as_mut().unwrap().module.set(nui, serde_json::to_vec_pretty(&window).unwrap());
+    app.actions.push(mg_ui::Action::NuiSource(nui, true));
+    let mut h = harness(app, 1400.0, 800.0);
+    settle(&mut h);
+
+    let title_rows = |h: &Harness<'_, Moonglow>| {
+        let rect = h.get_by_label(mg_ui::nui_names::SOURCE_TEXT).rect();
+        let numbers: Vec<(usize, f32)> = painted_texts(h)
+            .into_iter()
+            .filter(|(_, r)| r.right() <= rect.left() + 1.0 && r.top() >= rect.top() - 1.0)
+            .filter_map(|(t, r)| Some((t.parse::<usize>().ok()?, r.top())))
+            .collect();
+        let y = |n: usize| numbers.iter().find(|(m, _)| *m == n).map(|(_, y)| *y).unwrap();
+        ((y(4) - y(3)) / ROW).round() as usize
+    };
+
+    let wide_rows = title_rows(&h);
+    assert!(wide_rows >= 2, "wrapped at 1400: {wide_rows}");
+    // Sub-pixel width jitter keeps the exact same row layout.
+    for delta in [0.25_f32, 0.5, 0.75, 0.0] {
+        h.set_size(egui::vec2(1400.0 + delta, 800.0));
+        settle(&mut h);
+        assert_eq!(title_rows(&h), wide_rows, "sub-pixel delta {delta}");
+    }
+    // Narrower wraps into more rows; wider returns to `wide_rows`; off is 1 row.
+    h.set_size(egui::vec2(760.0, 800.0));
+    settle(&mut h);
+    let narrow_rows = title_rows(&h);
+    assert!(narrow_rows > wide_rows, "narrower wraps more: {narrow_rows} vs {wide_rows}");
+    h.set_size(egui::vec2(1400.0, 800.0));
+    settle(&mut h);
+    assert_eq!(title_rows(&h), wide_rows, "back to wide");
+    h.state_mut().settings.wrap_nui_source_lines = false;
+    settle(&mut h);
+    assert_eq!(title_rows(&h), 1, "unwrapped: 1 row");
+    h.state_mut().settings.wrap_nui_source_lines = true;
+    settle(&mut h);
+    assert_eq!(title_rows(&h), wide_rows, "re-wrapped");
+}

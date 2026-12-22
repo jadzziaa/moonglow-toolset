@@ -372,8 +372,12 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
     laid.set_wrap(wrap);
     // (Not typed in, the galley laid out for this text: the text is not
     // compared again. Typed in, `LaidOut` finds what changed.)
-    let made_with =
-        (draft.made, crate::script_layout::fonts_made(&ctx), ctx.pixels_per_point(), wrap);
+    let made_with = (
+        draft.made,
+        crate::script_layout::fonts_made(&ctx),
+        ctx.pixels_per_point(),
+        laid.wrap_width(),
+    );
     let kept = (state.source_galley.clone())
         .filter(|(with, look, _)| !focused && *with == made_with && *look == palette)
         .map(|(_, _, galley)| galley);

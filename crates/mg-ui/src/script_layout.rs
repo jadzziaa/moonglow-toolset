@@ -89,6 +89,9 @@ pub(crate) struct LaidOut {
     max_width: f32,
     /// Measured monospace column advance (`"M"`).
     char_advance: f32,
+    /// Measured printable-ASCII and tab advances for `made_with`, computed lazily
+    /// when wrap is enabled to skip shaping short ASCII lines without approximation.
+    ascii: AsciiMetrics,
     /// Pixel-snapped line height for `made_with`.
     row_height: f32,
     /// Active IME preedit character range and sub-range inside it.
@@ -99,11 +102,61 @@ pub(crate) struct LaidOut {
     /// it goes on in a row under it (`None`: lines are not wrapped, a row
     /// each). See [`LaidOut::set_wrap`].
     wrap: Option<f32>,
+    /// With [`Self::wrap`], cached exact row count and minimum valid wrap width
+    /// per line (`rows == 0` means unmeasured); empty when unwrapped. Lets edits
+    /// and resize drags preserve untouched or invariant lines without retaining
+    /// off-screen wrapped galleys.
+    row_info: Vec<RowInfo>,
     /// With [`Self::wrap`], the rows before each line (and, last, the
     /// rows of all of them): a line's place is its first row's. `None`
-    /// until every line is laid out ([`LaidOut::ensure_rows`]), and
-    /// always without wrap (a line a row).
+    /// until [`LaidOut::ensure_rows`] runs, and always without wrap (a line
+    /// a row).
     row_starts: Option<Vec<usize>>,
+}
+
+/// Cached wrapped row count for one line and the tightest wrap width at which
+/// narrowing cannot change its breaks (`rows == 0` means unmeasured).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct RowInfo {
+    rows: u32,
+    min_width: f32,
+}
+
+impl RowInfo {
+    fn from_wrapped(rows: usize, max_right: f32, indent: f32) -> Self {
+        let indent_min = if indent > 0.0 { indent * 2.0 + 1.0 } else { 0.0 };
+        Self { rows: rows.max(1) as u32, min_width: (max_right + 1.0).max(indent_min) }
+    }
+
+    fn of_galley(g: &Galley) -> Self {
+        if g.rows.len() <= 1 {
+            Self { rows: 1, min_width: g.intrinsic_size().x + 1.0 }
+        } else {
+            let max_right = g.rows.iter().map(|r| r.pos.x + r.size.x).fold(0.0_f32, f32::max);
+            let indent = g.rows.get(1).map_or(0.0, |r| r.pos.x);
+            Self::from_wrapped(g.rows.len(), max_right, indent)
+        }
+    }
+}
+
+/// Measured printable-ASCII (`0x20..=0x7E`) and `\t` glyph advances in points
+/// for the active `MadeWith` font/size/DPI. Zero until measured.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct AsciiMetrics {
+    min: f32,
+    max: f32,
+    tab: f32,
+}
+
+impl AsciiMetrics {
+    fn ready(self) -> bool {
+        self.max > 0.0 && self.min > 0.0 && self.tab > 0.0
+    }
+
+    /// True when every printable ASCII character has identical advance width.
+    fn is_monospace(self) -> bool {
+        self.ready() && (self.max - self.min).abs() <= 1e-4
+    }
 }
 
 /// Output returned by [`code_edit`] for one frame.
@@ -133,9 +186,42 @@ fn count_chars(s: &str) -> usize {
     if s.is_ascii() { s.len() } else { s.chars().count() }
 }
 
-fn est_line_cols(s: &str, char_len: usize) -> usize {
-    let tabs = s.bytes().filter(|&b| b == b'\t').count();
-    char_len + tabs * 3
+/// Computes `(char_len, est_cols, plain_ascii)` in one byte scan for ASCII lines.
+/// `plain_ascii` is true iff every byte is printable ASCII (`0x20..=0x7E`) or `\t`.
+fn line_metrics(s: &str) -> (usize, usize, bool) {
+    let mut tabs = 0usize;
+    let mut plain_ascii = true;
+    let mut non_ascii = false;
+    for &b in s.as_bytes() {
+        if b == b'\t' {
+            tabs += 1;
+        } else if !(0x20..=0x7E).contains(&b) {
+            plain_ascii = false;
+            if b >= 0x80 {
+                non_ascii = true;
+            }
+        }
+    }
+    let char_len = if non_ascii { s.chars().count() } else { s.len() };
+    (char_len, char_len + tabs * 3, plain_ascii)
+}
+
+/// Conservative prefix byte length guaranteed to overflow `width` for a
+/// `plain_ascii` line, so `max_rows = 1` first-row breaking does not shape
+/// the entire tail of long indented lines.
+fn first_row_prefix_end(slice: &str, width: f32, min_ascii: f32, tab_adv: f32) -> usize {
+    if min_ascii <= 0.0 || tab_adv <= 0.0 {
+        return slice.len();
+    }
+    let need = width + 2.0;
+    let mut w = 0.0_f32;
+    for (i, &b) in slice.as_bytes().iter().enumerate() {
+        w += if b == b'\t' { tab_adv } else { min_ascii };
+        if w > need {
+            return (i + 3).min(slice.len());
+        }
+    }
+    slice.len()
 }
 
 impl LaidOut {
@@ -217,35 +303,224 @@ impl LaidOut {
         self.wrap.is_some()
     }
 
+    /// The normalized wrap width in points (`None`: unwrapped), matching what
+    /// [`Self::set_wrap`] applies (floored and clamped to [`LEAST_WRAP`]).
+    pub(crate) fn wrap_width(&self) -> Option<f32> {
+        self.wrap
+    }
+
+    /// Ensures printable-ASCII and tab advances are measured for the active font.
+    fn ensure_ascii_with_fonts(
+        &mut self,
+        fonts: &mut egui::epaint::FontsView<'_>,
+        palette: &Palette,
+    ) {
+        if self.ascii.ready() {
+            return;
+        }
+        let mut probe = String::with_capacity(96);
+        probe.push('\t');
+        for b in 0x20u8..=0x7Eu8 {
+            probe.push(char::from(b));
+        }
+        let g = fonts.layout_no_wrap(probe, palette.font(), Color32::WHITE);
+        let Some(row) = g.rows.first() else { return };
+        if row.glyphs.len() != 96 {
+            return;
+        }
+        let tab = row.glyphs[0].advance_width;
+        let mut min = f32::INFINITY;
+        let mut max = 0.0_f32;
+        for gl in &row.glyphs[1..] {
+            min = min.min(gl.advance_width);
+            max = max.max(gl.advance_width);
+        }
+        if max > 0.0 && min > 0.0 && tab > 0.0 {
+            self.ascii = AsciiMetrics { min, max, tab };
+        }
+    }
+
+    /// Conservative upper bound on `line`'s unwrapped width (including 1 pt
+    /// rounding margin), if every byte is printable ASCII or `\t`.
+    fn ascii_upper_width(&self, line: &Line) -> Option<f32> {
+        if line.start == line.end {
+            return Some(0.0);
+        }
+        if !line.plain_ascii || !self.ascii.ready() {
+            return None;
+        }
+        let tabs = (line.cols - line.char_len) / 3;
+        let non_tabs = line.char_len - tabs;
+        Some(non_tabs as f32 * self.ascii.max + tabs as f32 * self.ascii.tab + 1.0)
+    }
+
+    /// True when `line` is provably `<= width` (exact 1 row, no wrapping).
+    fn fits_one_row(&self, line: &Line, width: f32) -> bool {
+        self.ascii_upper_width(line).is_some_and(|u| u <= width)
+    }
+
+    /// Returns line `i`'s exact row count without acquiring fonts if already
+    /// cached in `row_info` / `galleys` or provably 1 row at `width`.
+    fn known_row_count(&mut self, i: usize, width: f32) -> Option<usize> {
+        let info = self.row_info[i];
+        if info.rows > 0 {
+            return Some(info.rows as usize);
+        }
+        if let Some(g) = &self.galleys[i] {
+            let info = RowInfo::of_galley(g);
+            self.row_info[i] = info;
+            return Some(info.rows as usize);
+        }
+        if let Some(upper) = self.ascii_upper_width(&self.lines[i]).filter(|&u| u <= width) {
+            self.row_info[i] = RowInfo { rows: 1, min_width: upper };
+            return Some(1);
+        }
+        None
+    }
+
     /// Wraps the lines at `width` points of text (`None`: unwrapped).
-    /// A change lays every line out again ([`LaidOut::ensure_rows`]). The
-    /// width is taken in whole points, so that a view a fraction wider
-    /// does not lay its text out again, and is never less than
-    /// [`LEAST_WRAP`]: a view dragged nearly shut scrolls sideways rather
-    /// than break every line into rows of a character or two.
+    /// Keeps cached 1-row unwrapped galleys that still fit the new width, and
+    /// on narrowing keeps wrapped galleys and row counts whose rows all stay
+    /// strictly inside `width` with unchanged indent. The width is taken in
+    /// whole points, so that a view a fraction wider does not lay its text out
+    /// again, and is never less than [`LEAST_WRAP`]: a view dragged nearly shut
+    /// scrolls sideways rather than break every line into rows of a character
+    /// or two.
     pub(crate) fn set_wrap(&mut self, width: Option<f32>) {
         let width = width.map(|w| w.floor().max(LEAST_WRAP));
         if self.wrap == width {
             return;
         }
+        let old_wrap = self.wrap;
         self.wrap = width;
-        self.galleys.iter_mut().for_each(|g| *g = None);
+        let narrowing = matches!((old_wrap, width), (Some(old_w), Some(new_w)) if new_w < old_w);
+        let widening = matches!((old_wrap, width), (Some(old_w), Some(new_w)) if new_w > old_w);
+        let mut max_width: f32 = 0.0;
+        for slot in &mut self.galleys {
+            let keep = slot.as_ref().is_some_and(|g| {
+                if g.rows.len() <= 1 {
+                    !g.elided
+                        && g.intrinsic_size().x <= g.job.wrap.max_width
+                        && width.is_none_or(|w| g.intrinsic_size().x <= w)
+                } else {
+                    narrowing && width.is_some_and(|w| RowInfo::of_galley(g).min_width <= w)
+                }
+            });
+            if keep {
+                if let Some(g) = slot {
+                    max_width = max_width.max(g.size().x);
+                }
+            } else {
+                *slot = None;
+            }
+        }
+        self.max_width = max_width;
         self.galley = None;
-        self.max_width = 0.0;
         self.row_starts = None;
+        match width {
+            None => self.row_info.clear(),
+            Some(new_w) => {
+                if self.row_info.len() == self.lines.len() {
+                    for (info, slot) in self.row_info.iter_mut().zip(&self.galleys) {
+                        if let Some(g) = slot {
+                            *info = RowInfo::of_galley(g);
+                        } else if (widening && info.rows == 1)
+                            || (narrowing && info.rows > 0 && new_w >= info.min_width)
+                        {
+                            // Exact row count is mathematically invariant at `new_w`.
+                        } else {
+                            *info = RowInfo::default();
+                        }
+                    }
+                } else {
+                    self.row_info.clear();
+                }
+            }
+        }
     }
 
-    /// With wrap, every line laid out and the rows before each counted
-    /// (what a line's place is found from); nothing without it.
+    /// With wrap, ensures every line's exact row count and prefix sums
+    /// (`row_starts`) are computed; nothing without wrap. Short ASCII lines and
+    /// repeated lines avoid redundant shaping, and off-screen plain-ASCII lines
+    /// count rows without retaining colored meshes.
     pub(crate) fn ensure_rows(&mut self, ui: &Ui, text: &str, palette: &Palette) {
-        if self.wrap.is_none() || self.row_starts.is_some() || self.lines.is_empty() {
+        let Some(width) = self.wrap else { return };
+        if self.row_starts.is_some() || self.lines.is_empty() {
             return;
         }
-        let mut starts = Vec::with_capacity(self.lines.len() + 1);
-        let mut row = 0;
-        for i in 0..self.lines.len() {
-            starts.push(row);
-            row += self.ensure_line(ui, text, i, palette).rows.len().max(1);
+        let line_count = self.lines.len();
+        if self.row_info.len() != line_count {
+            self.row_info.clear();
+            self.row_info.resize(line_count, RowInfo::default());
+        }
+        let ppp = ui.ctx().pixels_per_point();
+        let font = palette.font();
+        if !self.ascii.ready() {
+            ui.fonts_mut(|f| self.ensure_ascii_with_fonts(f, palette));
+        }
+        let mono_ascii = self.ascii.is_monospace();
+        let ascii = self.ascii;
+        let mut starts = Vec::with_capacity(line_count + 1);
+        let mut row = 0usize;
+        // Fast scan: avoid acquiring `ui.fonts_mut` when every line is already known.
+        let mut first_unknown = None;
+        for i in 0..line_count {
+            if let Some(count) = self.known_row_count(i, width) {
+                starts.push(row);
+                row += count;
+            } else {
+                first_unknown = Some(i);
+                break;
+            }
+        }
+        if let Some(start_i) = first_unknown {
+            let mut tokens = Vec::new();
+            let mut counted_ascii: std::collections::HashMap<&str, RowInfo> =
+                std::collections::HashMap::new();
+            let mut shaped_full: std::collections::HashMap<u64, usize> =
+                std::collections::HashMap::new();
+            ui.fonts_mut(|fonts| {
+                for i in start_i..line_count {
+                    starts.push(row);
+                    let count = if let Some(c) = self.known_row_count(i, width) {
+                        c
+                    } else {
+                        let line = self.lines[i];
+                        let slice = &text[line.start..line.end];
+                        if line.plain_ascii && mono_ascii {
+                            let info = *counted_ascii.entry(slice).or_insert_with(|| {
+                                count_wrapped_rows(fonts, slice, &font, width, ascii)
+                            });
+                            self.row_info[i] = info;
+                            info.rows as usize
+                        } else if let Some(&prev_idx) = shaped_full.get(&line.print)
+                            && self.lines[prev_idx].within == line.within
+                            && &text[self.lines[prev_idx].start..self.lines[prev_idx].end] == slice
+                        {
+                            let g = self.galleys[prev_idx]
+                                .as_ref()
+                                .expect("recorded shaped line")
+                                .clone();
+                            let info = RowInfo::of_galley(&g);
+                            self.row_info[i] = info;
+                            self.galleys[i] = Some(g);
+                            info.rows as usize
+                        } else {
+                            let g = self.shape_line_with_fonts(
+                                fonts,
+                                ppp,
+                                text,
+                                i,
+                                palette,
+                                &mut tokens,
+                            );
+                            shaped_full.entry(line.print).or_insert(i);
+                            g.rows.len().max(1)
+                        }
+                    };
+                    row += count;
+                }
+            });
         }
         starts.push(row);
         self.row_starts = Some(starts);
@@ -345,10 +620,9 @@ impl LaidOut {
             let next = lex_line(text, start, end, within, &mut tokens);
             let print = fingerprint(text, start, end, &tokens);
             let slice = &text[start..end];
-            let char_len = count_chars(slice);
-            let cols = est_line_cols(slice, char_len);
+            let (char_len, cols, plain_ascii) = line_metrics(slice);
             max_cols = max_cols.max(cols);
-            let galley = was.get(&print).cloned();
+            let galley = was.get(&print).filter(|g| g.text() == slice).cloned();
             if let Some(g) = &galley {
                 max_width = max_width.max(g.size().x);
             }
@@ -359,6 +633,7 @@ impl LaidOut {
                 char_len,
                 cols,
                 within,
+                plain_ascii,
                 print,
             });
             self.galleys.push(galley);
@@ -373,6 +648,7 @@ impl LaidOut {
         self.max_cols = max_cols;
         self.max_width = max_width;
         self.galley = None;
+        self.row_info.clear();
         self.row_starts = None;
         self.synced_hash = Some(h);
     }
@@ -436,6 +712,8 @@ impl LaidOut {
             || new_end < edit_start
         {
             self.synced_hash = None;
+            self.row_info.clear();
+            self.row_starts = None;
             return;
         }
         let delta = new_end as isize - old_end as isize;
@@ -468,11 +746,19 @@ impl LaidOut {
             let next = lex_line(text, start, end, within, &mut tokens);
             let print = fingerprint(text, start, end, &tokens);
             let slice = &text[start..end];
-            let char_len = count_chars(slice);
-            let cols = est_line_cols(slice, char_len);
+            let (char_len, cols, plain_ascii) = line_metrics(slice);
             fresh_max_cols = fresh_max_cols.max(cols);
-            fresh.push(Line { start, end, char_start: char_pos, char_len, cols, within, print });
-            fresh_galleys.push(was.get(&print).cloned());
+            fresh.push(Line {
+                start,
+                end,
+                char_start: char_pos,
+                char_len,
+                cols,
+                within,
+                plain_ascii,
+                print,
+            });
+            fresh_galleys.push(was.get(&print).filter(|g| g.text() == slice).cloned());
             char_pos += char_len;
             if end == text.len() {
                 break;
@@ -481,12 +767,31 @@ impl LaidOut {
             (start, within) = (end + 1, next);
         }
         drop(was);
+        let old_lines_len = self.lines.len();
         let shrank_max = self.lines[first..tail].iter().any(|l| l.cols >= self.max_cols);
         // (And the widest shaped line, which the horizontal scroll goes by.)
         let shrank_width =
             self.galleys[first..tail].iter().flatten().any(|g| g.size().x >= self.max_width);
+        let fresh_row_info: Option<Vec<RowInfo>> =
+            self.wrap.filter(|_| self.row_info.len() == old_lines_len).map(|width| {
+                fresh
+                    .iter()
+                    .zip(&fresh_galleys)
+                    .map(|(l, g)| {
+                        if let Some(g) = g {
+                            RowInfo::of_galley(g)
+                        } else if let Some(upper) =
+                            self.ascii_upper_width(l).filter(|&u| u <= width)
+                        {
+                            RowInfo { rows: 1, min_width: upper }
+                        } else {
+                            RowInfo::default()
+                        }
+                    })
+                    .collect()
+            });
         let kept = first + fresh.len();
-        if tail < self.lines.len() {
+        if tail < old_lines_len {
             let char_delta = char_pos as isize - self.lines[tail].char_start as isize;
             self.lines.splice(first..tail, fresh);
             self.galleys.splice(first..tail, fresh_galleys);
@@ -510,8 +815,88 @@ impl LaidOut {
             self.max_width = self.galleys.iter().flatten().map(|g| g.size().x).fold(0.0, f32::max);
         }
         self.galley = None;
-        self.row_starts = None;
+        if let Some(infos) = fresh_row_info {
+            self.row_info.splice(first..tail, infos.iter().copied());
+            if let Some(starts) = &mut self.row_starts {
+                if infos.iter().all(|i| i.rows > 0) {
+                    let base = starts[first];
+                    let old_rows = starts[tail] - base;
+                    if tail == first + 1 && infos.len() == 1 {
+                        let new_rows = infos[0].rows as usize;
+                        if new_rows != old_rows {
+                            let row_delta = new_rows as isize - old_rows as isize;
+                            for s in &mut starts[tail..] {
+                                *s = (*s as isize + row_delta) as usize;
+                            }
+                        }
+                    } else {
+                        let mut acc = base;
+                        let mut fresh_starts = Vec::with_capacity(infos.len());
+                        for info in &infos {
+                            fresh_starts.push(acc);
+                            acc += info.rows as usize;
+                        }
+                        let new_rows = acc - base;
+                        let row_delta = new_rows as isize - old_rows as isize;
+                        starts.splice(first..tail, fresh_starts);
+                        if row_delta != 0 {
+                            for s in &mut starts[kept..] {
+                                *s = (*s as isize + row_delta) as usize;
+                            }
+                        }
+                    }
+                    debug_assert_eq!(starts.len(), self.lines.len() + 1);
+                } else {
+                    self.row_starts = None;
+                }
+            }
+        } else {
+            self.row_info.clear();
+            self.row_starts = None;
+        }
         self.synced_hash = Some(new_hash);
+    }
+
+    /// Shapes line `i` using an already-borrowed `FontsView` and reusable token buffer.
+    fn shape_line_with_fonts(
+        &mut self,
+        fonts: &mut egui::epaint::FontsView<'_>,
+        ppp: f32,
+        text: &str,
+        i: usize,
+        palette: &Palette,
+        tokens: &mut Vec<Token>,
+    ) -> Arc<Galley> {
+        if let Some(g) = &self.galleys[i] {
+            return g.clone();
+        }
+        if self.wrap.is_some() {
+            self.ensure_ascii_with_fonts(fonts, palette);
+        }
+        let line = self.lines[i];
+        lex_line(text, line.start, line.end, line.within, tokens);
+        let g = match self.wrap {
+            Some(width) if !self.fits_one_row(&line, width) => layout_wrapped_or_single(
+                fonts, ppp, text, &line, tokens, palette, width, self.ascii,
+            ),
+            _ => {
+                let job = line_job(text, line.start, line.end, tokens, palette);
+                fonts.layout_job(job)
+            }
+        };
+        self.max_width = self.max_width.max(g.size().x);
+        if i < self.row_info.len() {
+            let info = RowInfo::of_galley(&g);
+            debug_assert!(
+                self.row_info[i].rows == 0 || self.row_info[i].rows == info.rows,
+                "row count mismatch on line {i}: cached {}, shaped {}",
+                self.row_info[i].rows,
+                info.rows
+            );
+            self.row_info[i] = info;
+        }
+        self.galleys[i] = Some(g.clone());
+        g
     }
 
     /// Shapes line `i` on demand if `None`, returning its cached galley.
@@ -525,17 +910,9 @@ impl LaidOut {
         if let Some(g) = &self.galleys[i] {
             return g.clone();
         }
-        let line = self.lines[i];
+        let ppp = ui.ctx().pixels_per_point();
         let mut tokens = Vec::new();
-        lex_line(text, line.start, line.end, line.within, &mut tokens);
-        let job = line_job(text, line.start, line.end, &tokens, palette);
-        let mut g = ui.fonts_mut(|f| f.layout_job(job));
-        if let Some(width) = self.wrap.filter(|w| g.size().x > *w) {
-            g = wrapped(ui, text, (line.start, line.end), &tokens, palette, &g, width);
-        }
-        self.max_width = self.max_width.max(g.size().x);
-        self.galleys[i] = Some(g.clone());
-        g
+        ui.fonts_mut(|f| self.shape_line_with_fonts(f, ppp, text, i, palette, &mut tokens))
     }
 
     fn ensure_number(&mut self, ui: &Ui, i: usize, palette: &Palette) -> Arc<Galley> {
@@ -710,8 +1087,8 @@ impl LaidOut {
         self.total_chars
     }
 
-    /// The text laid out whole (concatenated across all lines): used by tests
-    /// and when AccessKit is enabled.
+    /// The text laid out whole (concatenated across all lines): used by tests,
+    /// the NUI source viewer, and when AccessKit is enabled.
     pub(crate) fn text(&mut self, ui: &Ui, text: &str, palette: &Palette) -> Arc<Galley> {
         let h = crate::script_tools::hash(text);
         self.sync_full(ui, text, h, palette);
@@ -720,19 +1097,34 @@ impl LaidOut {
         {
             return g.clone();
         }
-        if self.wrap.is_some() {
-            for i in 0..self.lines.len() {
-                self.ensure_line(ui, text, i, palette);
-            }
-        }
+        let ppp = ui.ctx().pixels_per_point();
+        let line_count = self.lines.len();
         let mut tokens = Vec::new();
-        ui.fonts_mut(|f| {
-            for (i, line) in self.lines.iter().enumerate() {
-                if self.galleys[i].is_none() {
-                    lex_line(text, line.start, line.end, line.within, &mut tokens);
-                    let job = line_job(text, line.start, line.end, &tokens, palette);
-                    self.galleys[i] = Some(f.layout_job(job));
+        let mut shaped: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
+        ui.fonts_mut(|fonts| {
+            if self.wrap.is_some() {
+                self.ensure_ascii_with_fonts(fonts, palette);
+            }
+            for i in 0..line_count {
+                if self.galleys[i].is_some() {
+                    shaped.entry(self.lines[i].print).or_insert(i);
+                    continue;
                 }
+                let line = self.lines[i];
+                let slice = &text[line.start..line.end];
+                if let Some(&prev_idx) = shaped.get(&line.print)
+                    && self.lines[prev_idx].within == line.within
+                    && &text[self.lines[prev_idx].start..self.lines[prev_idx].end] == slice
+                {
+                    let g = self.galleys[prev_idx].as_ref().expect("recorded shaped line").clone();
+                    if i < self.row_info.len() {
+                        self.row_info[i] = RowInfo::of_galley(&g);
+                    }
+                    self.galleys[i] = Some(g);
+                    continue;
+                }
+                self.shape_line_with_fonts(fonts, ppp, text, i, palette, &mut tokens);
+                shaped.entry(line.print).or_insert(i);
             }
         });
         let slices: Vec<Arc<Galley>> =
@@ -742,7 +1134,6 @@ impl LaidOut {
             TextFormat::simple(palette.font(), palette.colors[0]),
         );
         job.wrap.max_width = f32::INFINITY;
-        let ppp = ui.ctx().pixels_per_point();
         let galley = Arc::new(Galley::concat(Arc::new(job), &slices, ppp));
         self.max_width = galley.size().x;
         self.galley = Some(galley.clone());
@@ -1004,6 +1395,8 @@ struct Line {
     /// Estimated display columns (tabs counted as 4).
     cols: usize,
     within: Within,
+    /// True when every byte is printable ASCII (`0x20..=0x7E`) or `\t`.
+    plain_ascii: bool,
     /// Its text and its tokens' colors (each one's element and place in
     /// the line): two lines alike in these are laid out alike.
     print: u64,
@@ -1080,20 +1473,47 @@ fn fingerprint(text: &str, start: usize, end: usize, tokens: &[Token]) -> u64 {
     egui::epaint::util::hash((&text[start..end], colors))
 }
 
+/// Appends tokens intersecting `from..to` to `job`, merging contiguous tokens
+/// with the same color into one section to reduce shaper calls.
+fn append_colored(
+    job: &mut LayoutJob,
+    text: &str,
+    (from, to): (usize, usize),
+    tokens: &[Token],
+    palette: &Palette,
+) {
+    let mut run: Option<(usize, usize, Color32)> = None;
+    for t in tokens {
+        let (a, b) = (t.span.start.max(from), t.span.end.min(to));
+        if a >= b {
+            continue;
+        }
+        let color = palette.colors[element(text, t)];
+        match &mut run {
+            Some((_, end, c)) if *c == color && *end == a => *end = b,
+            Some((rs, re, c)) => {
+                job.append(&text[*rs..*re], 0.0, palette.format(*c));
+                run = Some((a, b, color));
+            }
+            None => run = Some((a, b, color)),
+        }
+    }
+    if let Some((rs, re, c)) = run {
+        job.append(&text[rs..re], 0.0, palette.format(c));
+    }
+}
+
 /// A line's layout: its tokens' pieces in their colors, the line
 /// [`Palette::pitch`] high.
 fn line_job(
     text: &str,
-    _line_start: usize,
-    _line_end: usize,
+    line_start: usize,
+    line_end: usize,
     tokens: &[Token],
     palette: &Palette,
 ) -> LayoutJob {
     let mut job = LayoutJob::default();
-    for t in tokens.iter().filter(|t| t.span.end > t.span.start) {
-        let color = palette.colors[element(text, t)];
-        job.append(&text[t.span.clone()], 0.0, palette.format(color));
-    }
+    append_colored(&mut job, text, (line_start, line_end), tokens, palette);
     // (An empty line: the height of its font. An empty text has no
     // sections, as it had laid out whole.)
     if job.sections.is_empty() && !text.is_empty() {
@@ -1104,62 +1524,151 @@ fn line_job(
 
 /// The characters `from..to` of a line whose tokens are `tokens`, colored
 /// as [`line_job`] colors the whole line, unwrapped.
-fn piece_job(
-    text: &str,
-    (from, to): (usize, usize),
-    tokens: &[Token],
-    palette: &Palette,
-) -> LayoutJob {
+fn piece_job(text: &str, range: (usize, usize), tokens: &[Token], palette: &Palette) -> LayoutJob {
     let mut job = LayoutJob::default();
-    for t in tokens {
-        let (a, b) = (t.span.start.max(from), t.span.end.min(to));
-        if a < b {
-            job.append(&text[a..b], 0.0, palette.format(palette.colors[element(text, t)]));
-        }
-    }
+    append_colored(&mut job, text, range, tokens, palette);
     palette.pitched(job)
 }
 
-/// Line `start..end` (its tokens `tokens`, laid out unwrapped `whole`)
-/// wrapped at `width` (View › Wrap Lines, BR98): its first row as egui
-/// breaks it at that width (after a space, or inside a word longer than a
-/// row), and the rest wrapped `indent` narrower and moved in by `indent`,
-/// the room before the line's first character that is not a space or tab
-/// (at most half the width). The rows are put together as one galley of
-/// the line's text, a row each [`Palette::pitch`] high, so that the line
-/// is drawn, and the cursor finds its place in it, as an unwrapped line is.
-fn wrapped(
-    ui: &Ui,
+/// Hanging indentation for wrapped continuation rows (capped at half `width`).
+fn wrap_indent(
+    fonts: &mut egui::epaint::FontsView<'_>,
+    first: &Galley,
+    slice: &str,
+    first_non_ws: usize,
+    cut_rel: usize,
+    font: &egui::FontId,
+    width: f32,
+) -> f32 {
+    if first_non_ws < cut_rel {
+        first
+            .rows
+            .first()
+            .and_then(|r| r.glyphs.iter().find(|g| !g.chr.is_whitespace()).map(|g| g.pos.x))
+            .unwrap_or(0.0)
+            .min(width / 2.0)
+    } else {
+        fonts
+            .layout_no_wrap(slice[..first_non_ws].to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+            .min(width / 2.0)
+    }
+}
+
+/// Counts how many visual rows a `plain_ascii` line wraps into at `width` (and
+/// its narrowing-invariant `min_width`) using `epaint`'s exact line breaking
+/// without lexing, coloring, `Galley::concat`, or retaining an off-screen `Galley`.
+fn count_wrapped_rows(
+    fonts: &mut egui::epaint::FontsView<'_>,
+    slice: &str,
+    font: &egui::FontId,
+    width: f32,
+    ascii: AsciiMetrics,
+) -> RowInfo {
+    let first_non_ws = slice.bytes().position(|b| b != b' ' && b != b'\t');
+    let Some(first_non_ws) = first_non_ws.filter(|&b| b > 0) else {
+        let g = fonts.layout(slice.to_owned(), font.clone(), Color32::WHITE, width);
+        return RowInfo::of_galley(&g);
+    };
+    let make_first = |sub: &str| {
+        let mut job = LayoutJob::simple(sub.to_owned(), font.clone(), Color32::WHITE, width);
+        job.wrap.max_rows = 1;
+        job.wrap.overflow_character = None;
+        job
+    };
+    let prefix_end = first_row_prefix_end(slice, width, ascii.min, ascii.tab);
+    let mut first = fonts.layout_job(make_first(&slice[..prefix_end]));
+    if !first.elided {
+        if prefix_end == slice.len() {
+            return RowInfo::of_galley(&first);
+        }
+        first = fonts.layout_job(make_first(slice));
+        if !first.elided {
+            return RowInfo::of_galley(&first);
+        }
+    }
+    let cut = first
+        .rows
+        .first()
+        .map_or(1, |r| usize::from(r.char_count_excluding_newline()))
+        .max(1)
+        .min(slice.len());
+    if cut >= slice.len() {
+        return RowInfo::of_galley(&first);
+    }
+    let indent = wrap_indent(fonts, &first, slice, first_non_ws, cut, font, width);
+    let rest = fonts.layout(slice[cut..].to_owned(), font.clone(), Color32::WHITE, width - indent);
+    let row0_right = first.rows.first().map_or(0.0, |r| r.pos.x + r.size.x);
+    let rest_right = rest.rows.iter().map(|r| indent + r.pos.x + r.size.x).fold(0.0_f32, f32::max);
+    RowInfo::from_wrapped(1 + rest.rows.len().max(1), row0_right.max(rest_right), indent)
+}
+
+/// Lays out `line` wrapped at `width` (View › Wrap Lines, BR98): its first row
+/// as egui breaks it at that width (after a space, or inside a word longer than
+/// a row), and the rest wrapped `indent` narrower and moved in by `indent`, the
+/// room before the line's first character that is not whitespace (at most half
+/// the width). Unindented lines (and lines that fit on one row) take a single
+/// `layout_job` call; indented wrapped lines take two (`max_rows = 1` for the
+/// first row plus the wrapped continuation).
+#[allow(clippy::too_many_arguments)]
+fn layout_wrapped_or_single(
+    fonts: &mut egui::epaint::FontsView<'_>,
+    ppp: f32,
     text: &str,
-    (start, end): (usize, usize),
+    line: &Line,
     tokens: &[Token],
     palette: &Palette,
-    whole: &Arc<Galley>,
     width: f32,
+    ascii: AsciiMetrics,
 ) -> Arc<Galley> {
-    let indent = (whole.rows.first())
-        .and_then(|r| r.glyphs.iter().find(|g| !g.chr.is_whitespace()).map(|g| g.pos.x))
-        .unwrap_or(0.0)
-        .min(width / 2.0);
-    let wrap_at = |mut job: LayoutJob, width: f32| {
-        job.wrap.max_width = width;
+    let (start, end) = (line.start, line.end);
+    let slice = &text[start..end];
+    let wrap_job = |range: (usize, usize), max_width: f32, max_rows: usize| {
+        let mut job = piece_job(text, range, tokens, palette);
+        job.wrap.max_width = max_width;
+        job.wrap.max_rows = max_rows;
+        job.wrap.overflow_character = None;
         for s in &mut job.sections {
             s.format.line_height = Some(palette.pitch());
         }
-        ui.fonts_mut(|f| f.layout_job(job))
+        job
     };
-    let first = wrap_at(piece_job(text, (start, end), tokens, palette), width);
+    let first_non_ws = slice.char_indices().find(|(_, c)| !c.is_whitespace()).map(|(b, _)| b);
+    let Some(first_non_ws) = first_non_ws.filter(|&b| b > 0) else {
+        // No leading whitespace (or whitespace-only): indent is 0, one job does it all.
+        return fonts.layout_job(wrap_job((start, end), width, usize::MAX));
+    };
+    let prefix_end = if line.plain_ascii {
+        start + first_row_prefix_end(slice, width, ascii.min, ascii.tab)
+    } else {
+        end
+    };
+    let mut first = fonts.layout_job(wrap_job((start, prefix_end), width, 1));
+    if !first.elided {
+        if prefix_end == end {
+            return first;
+        }
+        first = fonts.layout_job(wrap_job((start, end), width, 1));
+        if !first.elided {
+            return first;
+        }
+    }
     let chars =
         first.rows.first().map_or(1, |r| usize::from(r.char_count_excluding_newline())).max(1);
-    let line = &text[start..end];
-    let cut = start + line.char_indices().nth(chars).map_or(line.len(), |(b, _)| b);
+    let cut_rel = slice.char_indices().nth(chars).map_or(slice.len(), |(b, _)| b);
+    let cut = start + cut_rel;
     if cut >= end {
-        return whole.clone();
+        return first;
     }
-    let head = ui.fonts_mut(|f| f.layout_job(piece_job(text, (start, cut), tokens, palette)));
-    let rest = wrap_at(piece_job(text, (cut, end), tokens, palette), width - indent);
-    let ppp = ui.ctx().pixels_per_point();
-    let mut merged = Galley::concat(whole.job.clone(), &[head, rest], ppp);
+    let font = palette.font();
+    let indent = wrap_indent(fonts, &first, slice, first_non_ws, cut_rel, &font, width);
+    let rest = fonts.layout_job(wrap_job((cut, end), width - indent, usize::MAX));
+    let mut base_job =
+        LayoutJob::single_section(slice.to_owned(), palette.format(palette.colors[0]));
+    base_job.wrap.max_width = f32::INFINITY;
+    let mut merged = Galley::concat(Arc::new(base_job), &[first, rest], ppp);
+    merged.elided = false;
     let (mut rect, mut mesh) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
     for (k, row) in merged.rows.iter_mut().enumerate() {
         // (A row a wrap ends holds no line end: its last character is
@@ -2836,5 +3345,280 @@ mod tests {
         let again = frame(&two);
         assert_ne!(fonts_made(&one), fonts_made(&two), "each context's atlas its own number");
         assert!(!Arc::ptr_eq(&first, &again), "laid out again in the other");
+    }
+
+    /// Wrapped row counts computed lazily in [`LaidOut::ensure_rows`] match
+    /// shaping every line directly across ASCII boundary lengths, tabs,
+    /// control characters, non-ASCII text, whitespace-only lines, over-indented
+    /// lines, unbreakable long words, repeated lines in code vs comments,
+    /// font sizes and UI scales.
+    #[test]
+    fn wrapped_row_counts_match_full_shaping_across_widths_scales_and_chars() {
+        let mut text = String::new();
+        text.push_str("\n");
+        text.push_str("    \n");
+        text.push_str(&format!("{}\n", " ".repeat(120)));
+        // Boundary lengths around typical widths.
+        for len in 1..=130 {
+            if len % 7 == 0 {
+                text.push_str(&format!("\t{}\n", "a".repeat(len)));
+            } else {
+                text.push_str(&format!("{}\n", "x".repeat(len)));
+            }
+        }
+        // Indented, tab-indented, unindented long lines, whitespace-only first row, deep indent.
+        let words = (1..=35).map(|i| format!("tok{i}")).collect::<Vec<_>>().join(" ");
+        text.push_str(&format!("// {words}\n"));
+        text.push_str(&format!("    // {words}\n"));
+        text.push_str(&format!("\t\tSendMessageToPC(oPC, \"{words}\");\n"));
+        text.push_str(&format!("    {}\n", "z".repeat(260)));
+        text.push_str(&format!("{}int nDeep = 1; // {words}\n", " ".repeat(80)));
+        // Control chars and non-ASCII UTF-8.
+        text.push_str("int nCr = 1;\r\n");
+        text.push_str(&format!("    // café naïve résumé — {words} ü€\n"));
+        text.push_str("int nCtrl = 1; \x07\x7F\n");
+        // Identical long line text in code vs inside a block comment: distinct colors.
+        let dup = format!("    int nDup = TRUE + FALSE; // {words}");
+        let dup_code_line = text.lines().count();
+        text.push_str(&dup);
+        text.push('\n');
+        text.push_str("/*\n");
+        let dup_comment_line = text.lines().count();
+        text.push_str(&dup);
+        text.push('\n');
+        text.push_str("*/\n");
+
+        let h = crate::script_tools::hash(&text);
+        for size in [8u8, 13, 24] {
+            let style = ScriptStyle { font_size: size, ..ScriptStyle::default() };
+            let palette = Palette::new(&style, true, mg_uikit::Tokens::DARK.syn_text);
+            for scale in [100u16, 125, 150, 200] {
+                let ppp = f32::from(scale) / 100.0;
+                let ctx = egui::Context::default();
+                ctx.set_pixels_per_point(ppp);
+                run(&ctx, |ui| {
+                    for width in [LEAST_WRAP, 220.0, 400.0, 800.0] {
+                        let mut laid = LaidOut::default();
+                        laid.sync_full(ui, &text, h, &palette);
+                        laid.set_wrap(Some(width));
+                        laid.ensure_rows(ui, &text, &palette);
+                        // Plain-ASCII lines should not have retained off-screen galleys.
+                        assert!(
+                            laid.lines
+                                .iter()
+                                .zip(&laid.galleys)
+                                .all(|(l, g)| !l.plain_ascii || g.is_none()),
+                            "size {size} ppp {ppp} w {width}: plain-ASCII lines retained galleys"
+                        );
+                        let row_h = palette.row_height(ppp);
+                        let mut expected_start = 0usize;
+                        for i in 0..laid.lines.len() {
+                            assert_eq!(laid.first_row(i), expected_start);
+                            let expected_rows = laid.line_rows(i);
+                            let g = laid.ensure_line(ui, &text, i, &palette);
+                            let at = format!("size {size} ppp {ppp} w {width} line {i}");
+                            assert!(!g.elided, "{at}: elided");
+                            assert_eq!(g.rows.len().max(1), expected_rows, "{at}: row count");
+                            let line = laid.lines[i];
+                            assert_eq!(g.text(), &text[line.start..line.end], "{at}: text");
+                            let chars: usize = g
+                                .rows
+                                .iter()
+                                .map(|r| usize::from(r.char_count_excluding_newline()))
+                                .sum();
+                            assert_eq!(chars, line.char_len, "{at}: char count");
+                            for (k, r) in g.rows.iter().enumerate() {
+                                assert!(!r.ends_with_newline, "{at} row {k}: newline flag");
+                                assert!(
+                                    (r.size.y - row_h).abs() <= 1.0 / 32.0,
+                                    "{at} row {k}: height {} vs {row_h}",
+                                    r.size.y
+                                );
+                                assert!(
+                                    (r.pos.y - k as f32 * row_h).abs() <= 1.0 / 32.0,
+                                    "{at} row {k}: pos.y {} vs {}",
+                                    r.pos.y,
+                                    k as f32 * row_h
+                                );
+                            }
+                            expected_start += expected_rows;
+                        }
+                        assert_eq!(laid.total_rows(), expected_start);
+                        // Identical line text in code vs block comment must keep its own colors.
+                        let code_g = laid.galleys[dup_code_line].as_ref().unwrap();
+                        let comm_g = laid.galleys[dup_comment_line].as_ref().unwrap();
+                        assert!(!Arc::ptr_eq(code_g, comm_g), "distinct within -> distinct galley");
+                        let code_colors: Vec<Color32> =
+                            code_g.rows[0].visuals.mesh.vertices.iter().map(|v| v.color).collect();
+                        let comm_colors: Vec<Color32> =
+                            comm_g.rows[0].visuals.mesh.vertices.iter().map(|v| v.color).collect();
+                        assert_ne!(code_colors, comm_colors, "comment vs code colors");
+                    }
+                });
+            }
+        }
+    }
+
+    /// Stock `nwscript.nss` (if installed): lazy wrapped row counts match
+    /// shaping every single line at multiple widths without retaining off-screen
+    /// plain-ASCII galleys.
+    #[test]
+    fn wrapped_nwscript_row_counts_match_full_shaping() {
+        let Some(root) = mg_testkit::nwn_root() else { return };
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let data = rm.get_named("nwscript", mg_core::ResType::NSS).unwrap();
+        let text = crate::text::to_editor(&String::from_utf8_lossy(&data)).0;
+        let h = crate::script_tools::hash(&text);
+        let ctx = egui::Context::default();
+        let palette = Palette::new(&ScriptStyle::default(), true, mg_uikit::Tokens::DARK.syn_text);
+        run(&ctx, |ui| {
+            for width in [300.0, 500.0, 1200.0] {
+                let mut laid = LaidOut::default();
+                laid.sync_full(ui, &text, h, &palette);
+                laid.set_wrap(Some(width));
+                laid.ensure_rows(ui, &text, &palette);
+                let retained = laid.galleys.iter().flatten().count();
+                assert!(
+                    retained < 100,
+                    "w {width}: expected almost no retained off-screen galleys, got {retained}"
+                );
+                if (width - 500.0).abs() < 1.0 {
+                    for i in 0..laid.lines.len() {
+                        let expected = laid.line_rows(i);
+                        let g = laid.ensure_line(ui, &text, i, &palette);
+                        assert_eq!(g.rows.len().max(1), expected, "nwscript line {i} at w {width}");
+                    }
+                }
+            }
+        });
+    }
+
+    /// Resizing narrower/wider, toggling Wrap Lines off/on, and applying
+    /// incremental edits keep eligible 1-row galleys and preserve exact
+    /// `row_starts` matching a fresh layout.
+    #[test]
+    fn wrapped_resize_toggle_and_incremental_edits_preserve_row_starts() {
+        let words = (1..=30).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
+        let long_dup = format!("    // dup {words}");
+        let mut text = format!(
+            "void main()\n{{\n\tint nShort = 1;\n    // café short\n{long_dup}\n{long_dup}\n    int nLong = Foo(\"{words}\");\n}}\n"
+        );
+        let ctx = egui::Context::default();
+        let palette = Palette::new(&ScriptStyle::default(), true, mg_uikit::Tokens::DARK.syn_text);
+        let hash = crate::script_tools::hash;
+        let assert_matches_fresh = |ui: &Ui, laid: &LaidOut, text: &str, width: f32, tag: &str| {
+            let mut fresh = LaidOut::default();
+            fresh.sync_full(ui, text, hash(text), &palette);
+            fresh.set_wrap(Some(width));
+            fresh.ensure_rows(ui, text, &palette);
+            assert_eq!(laid.row_starts, fresh.row_starts, "{tag}: row_starts mismatch");
+            assert_eq!(laid.total_rows(), fresh.total_rows(), "{tag}: total_rows mismatch");
+        };
+        run(&ctx, |ui| {
+            let mut laid = LaidOut::default();
+            laid.sync_full(ui, &text, hash(&text), &palette);
+            // Shape a short line and a non-ASCII short line while unwrapped.
+            let short_g = laid.ensure_line(ui, &text, 2, &palette);
+            let utf8_g = laid.ensure_line(ui, &text, 3, &palette);
+            // Toggle ON and resize narrower -> wider -> toggle OFF -> toggle ON.
+            for width in [800.0, 500.0, 240.0, LEAST_WRAP, 240.0, 500.0, 800.0] {
+                laid.set_wrap(Some(width));
+                laid.ensure_rows(ui, &text, &palette);
+                assert_matches_fresh(ui, &laid, &text, width, &format!("w={width}"));
+                // Short lines that fit keep their Arc<Galley> across resizes.
+                assert!(
+                    laid.galleys[2].as_ref().is_some_and(|g| Arc::ptr_eq(g, &short_g)),
+                    "w={width}: short tab line galley kept"
+                );
+                assert!(
+                    laid.galleys[3].as_ref().is_some_and(|g| Arc::ptr_eq(g, &utf8_g)),
+                    "w={width}: short utf8 line galley kept"
+                );
+                // Shape wrapped line 4 to ensure it does not linger stale at next width.
+                let w_g = laid.ensure_line(ui, &text, 4, &palette);
+                assert!(w_g.rows.len() > 1 || width >= 800.0);
+            }
+            // Toggle OFF: short galleys stay kept, wrapped ones cleared.
+            laid.set_wrap(None);
+            assert!(laid.galleys[2].as_ref().is_some_and(|g| Arc::ptr_eq(g, &short_g)));
+            assert!(laid.galleys[4].is_none(), "wrapped galley cleared on unwrap");
+            assert!(laid.row_info.is_empty());
+            // Narrowing drag (-8 pt steps) across dashes, punctuation, unbreakable
+            // words, deep indents and UTF-8 matches a fresh layout at every step.
+            let drag = format!(
+                "superlongword.foo.barbaz.qux.quux.corge.grault.garply.waldo.fred.plugh\n\
+                 alpha-beta-gamma-delta-epsilon-zeta-eta-theta-iota-kappa-lambda-mu-nu\n\
+                 {}\n\
+                 {}int nDeep = 1; // {words}\n\
+                 \t\tSendMessageToPC(oPC, \"café {words}\");\n\
+                 {long_dup}\n",
+                "a".repeat(260),
+                " ".repeat(70),
+            );
+            let mut drag_laid = LaidOut::default();
+            drag_laid.sync_full(ui, &drag, hash(&drag), &palette);
+            for step in 0..45 {
+                let w = 520.0 - step as f32 * 8.0;
+                drag_laid.set_wrap(Some(w));
+                drag_laid.ensure_rows(ui, &drag, &palette);
+                assert_matches_fresh(ui, &drag_laid, &drag, w, &format!("narrow step w={w}"));
+                // Also verify kept wrapped galleys match freshly shaped galleys.
+                for i in 0..drag_laid.lines.len() {
+                    let g = drag_laid.ensure_line(ui, &drag, i, &palette);
+                    let mut fresh = LaidOut::default();
+                    fresh.sync_full(ui, &drag, hash(&drag), &palette);
+                    fresh.set_wrap(Some(w));
+                    let fg = fresh.ensure_line(ui, &drag, i, &palette);
+                    assert_eq!(g.rows.len(), fg.rows.len(), "narrow w={w} line {i}: rows");
+                    let breaks = |gal: &Galley| -> Vec<(usize, f32)> {
+                        gal.rows
+                            .iter()
+                            .map(|r| (usize::from(r.char_count_excluding_newline()), r.pos.x))
+                            .collect()
+                    };
+                    assert_eq!(breaks(&g), breaks(&fg), "narrow w={w} line {i}: breaks/indent");
+                }
+            }
+            // Back ON at 320.0 for incremental edits.
+            let w = 320.0;
+            laid.set_wrap(Some(w));
+            laid.ensure_rows(ui, &text, &palette);
+            assert_matches_fresh(ui, &laid, &text, w, "re-enabled");
+
+            // 1. Single-char edit on short line 2: `row_starts` stays valid in place.
+            let oh = hash(&text);
+            let pos = text.find("nShort").unwrap();
+            text.insert(pos, 'X');
+            laid.apply_edit(&text, pos, pos, pos + 1, oh, hash(&text));
+            assert!(laid.row_starts.is_some(), "short-line edit keeps row_starts in place");
+            assert_matches_fresh(ui, &laid, &text, w, "short single-char edit");
+
+            // 2. Insert newline on short line 2: `row_starts` updated in place.
+            let oh = hash(&text);
+            let pos = text.find(" = 1;").unwrap();
+            text.insert(pos, '\n');
+            laid.apply_edit(&text, pos, pos, pos + 1, oh, hash(&text));
+            assert!(laid.row_starts.is_some(), "short-line newline updates row_starts in place");
+            assert_matches_fresh(ui, &laid, &text, w, "short newline edit");
+
+            // 3. Edit inside wrapped long line: `ensure_rows` updates only edited line.
+            let oh = hash(&text);
+            let pos = text.find("word15").unwrap();
+            let extra = " extra_long_token_added_for_wrap_growth";
+            text.insert_str(pos, extra);
+            laid.apply_edit(&text, pos, pos, pos + extra.len(), oh, hash(&text));
+            laid.ensure_rows(ui, &text, &palette);
+            assert_matches_fresh(ui, &laid, &text, w, "wrapped line edit");
+
+            // 4. Delete wrapped long line completely.
+            let oh = hash(&text);
+            let start = text.find(&long_dup).unwrap();
+            let end = text[start..].find('\n').map_or(text.len(), |i| start + i + 1);
+            text.replace_range(start..end, "");
+            laid.apply_edit(&text, start, end, start, oh, hash(&text));
+            laid.ensure_rows(ui, &text, &palette);
+            assert_matches_fresh(ui, &laid, &text, w, "delete wrapped line");
+        });
     }
 }
