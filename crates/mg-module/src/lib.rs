@@ -758,7 +758,7 @@ impl Module {
         // (What the archive's own making refuses, apart from the disk's
         // errors.)
         let mut refused = None;
-        let written = replace(path, true, true, |out| {
+        let written = replace(path, true, true, None, |out| {
             writer.write_to(out).map_err(|e| {
                 refused = Some(e.to_string());
                 std::io::Error::other("the archive could not be made")
@@ -1222,7 +1222,7 @@ pub fn write_replacing_with(
     path: &Path,
     write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    replace(path, false, true, write)
+    replace(path, false, true, None, write)
 }
 
 /// [`write_replacing`] for one of the many files of one save (a module's
@@ -1233,40 +1233,59 @@ pub fn write_replacing_with(
 /// of a module's first save into a folder, and these files were never
 /// flushed.
 pub fn write_replacing_one_of_many(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    replace(path, false, false, |out| std::io::Write::write_all(out, bytes))
+    replace(path, false, false, None, |out| std::io::Write::write_all(out, bytes))
 }
 
 /// [`write_replacing_with`]; with `keep`, what was at `path` is kept
 /// beside it as `name.ext.bak` ([`keep_previous`]) once the new file is
 /// written whole, before it takes its place; without `flush`, the new
-/// file is not flushed to the disk first.
+/// file is not flushed to the disk first. A hak save checks its destination
+/// after the flush, just before the rename.
 fn replace(
     path: &Path,
     keep: bool,
     flush: bool,
+    check: Option<&dyn Fn() -> std::io::Result<()>>,
     write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = sibling(path, WRITING);
+    let mut tmp = sibling(path, WRITING);
+    // Two hak writers sharing a staging file would still write to the same
+    // handle after one of them renamed it over the destination.
+    let f = if check.is_some() {
+        match std::fs::File::create_new(&tmp) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                tmp = sibling(path, &format!(".{:x}{WRITING}", fastrand::u64(..)));
+                std::fs::File::create_new(&tmp)
+            }
+            result => result,
+        }
+    } else {
+        std::fs::File::create(&tmp)
+    }?;
     // Written and flushed through one handle: flushing needs write access
     // on Windows.
-    let written = std::fs::File::create(&tmp).and_then(|f| {
+    let placed = (|| {
         let mut out = std::io::BufWriter::new(f);
         write(&mut out)?;
         let file = out.into_inner().map_err(|e| e.into_error())?;
-        if flush { file.sync_all() } else { Ok(()) }
-    });
-    let placed = written
-        .and_then(|()| match keep && path.exists() {
-            true => keep_previous(path).map(|_| ()).map_err(|e| {
+        if flush {
+            file.sync_all()?;
+        }
+        drop(file);
+        if let Some(check) = check {
+            check()?;
+        }
+        if keep && path.exists() {
+            keep_previous(path).map_err(|e| {
                 let backup = sibling(path, ".bak");
                 std::io::Error::new(e.kind(), format!("{}: {e}", backup.display()))
-            }),
-            false => Ok(()),
-        })
-        .and_then(|()| std::fs::rename(&tmp, path));
+            })?;
+        }
+        std::fs::rename(&tmp, path)
+    })();
     // (The new file does not stay behind, holding the room, when it could
     // not be written, the old one kept or the move made.)
     if placed.is_err() {
