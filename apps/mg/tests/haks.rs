@@ -135,7 +135,7 @@ fn usage_says_what_the_module_reaches_in_each_hak() {
 }
 
 /// `mg --userpatch` reads the haks userpatch.ini names, as the window's
-/// Options › General switch does (off unless asked for), and Verify warns
+/// Options › Folders switch does (off unless asked for), and Verify warns
 /// of a script only such a hak or the user's override has.
 #[test]
 fn userpatch_haks_are_read_when_asked_for() {
