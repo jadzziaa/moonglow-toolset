@@ -137,16 +137,7 @@ impl GameInstall {
     /// user directory (`NWN_HOME`, `NWN_USER_DIRECTORY`, then the platform
     /// default), in English.
     pub fn detect() -> Option<GameInstall> {
-        let root = Self::find_root()?;
-        let user_dir = Self::detect_user_dir();
-        Some(GameInstall {
-            root,
-            user_dir,
-            language: "en".into(),
-            workshop: false,
-            userpatch: false,
-            aliases: true,
-        })
+        Some(Self::new(Self::find_root()?, Self::detect_user_dir(), "en"))
     }
 
     /// The user directory as [`GameInstall::detect`] finds it, with or
@@ -243,8 +234,12 @@ impl GameInstall {
     /// (none for a name with a folder in it: nothing outside the hak
     /// folders is a module's hak).
     pub fn find_hak(&self, name: &str) -> Option<PathBuf> {
+        Self::hak_in(&self.hak_dirs(), name)
+    }
+
+    fn hak_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
         let file = crate::named_file(name, "hak")?;
-        self.hak_dirs().into_iter().map(|d| d.join(&file)).find(|p| p.is_file())
+        dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
     }
 
     /// The load order's priority for the hak file at `path`: the
@@ -862,17 +857,38 @@ impl ResMan {
         install: &GameInstall,
         names: &[impl AsRef<str>],
     ) -> Result<Vec<String>, ResError> {
-        let mut missing = Vec::new();
+        let (missing, error) = self.mount_haks(install, names);
+        error.map_or(Ok(missing), Err)
+    }
+
+    /// Add every readable hak in order. Report both the missing names
+    /// and the first archive that failed to open.
+    pub fn mount_haks(
+        &mut self,
+        install: &GameInstall,
+        names: &[impl AsRef<str>],
+    ) -> (Vec<String>, Option<ResError>) {
+        if names.is_empty() {
+            return (Vec::new(), None);
+        }
+        let dirs = install.hak_dirs();
+        let (mut missing, mut error) = (Vec::new(), None);
         for name in names {
             let name = name.as_ref();
-            let Some(path) = install.find_hak(name) else {
-                missing.push(name.to_string());
+            let Some(path) = GameInstall::hak_in(&dirs, name) else {
+                missing.push(name.to_owned());
                 continue;
             };
-            let p = install.hak_priority(&path);
-            self.add(p, format!("hak:{name}"), LayerClass::Erf, ErfContainer::open(&path)?);
+            match ErfContainer::open(&path) {
+                Ok(c) => {
+                    self.add(install.hak_priority(&path), format!("hak:{name}"), LayerClass::Erf, c)
+                }
+                Err(e) => {
+                    error.get_or_insert(e);
+                }
+            }
         }
-        Ok(missing)
+        (missing, error)
     }
 }
 

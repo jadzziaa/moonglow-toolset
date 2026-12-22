@@ -8085,13 +8085,10 @@ impl Moonglow {
             return;
         }
         let Some(game) = exclusive(&mut self.game) else { return };
-        let mut changed = match game.resman.reload_changed(user_content) {
-            Ok(c) => c,
-            Err(e) => {
-                self.log.error(format!("Reload Resources: {e}"));
-                return;
-            }
-        };
+        let (mut changed, error) = game.resman.reload_changes(user_content);
+        if let Some(e) = &error {
+            self.log.error(format!("Reload Resources: {e}"));
+        }
         let tlk_now = self.tlk_stamp.as_ref().and_then(|(path, _)| {
             Some((path.clone(), std::fs::metadata(path).ok()?.modified().ok()?))
         });
@@ -8103,7 +8100,7 @@ impl Moonglow {
         // (And the talk table editor's, from its own files.)
         talk_view::read_again(self);
         if changed.is_empty() {
-            if asked {
+            if asked && error.is_none() {
                 self.log.info("Reload Resources: nothing changed");
             }
             return;
@@ -8376,20 +8373,21 @@ impl Moonglow {
         }
         let (Some(game), Some(gi)) = (exclusive(&mut self.game), &self.install) else { return };
         game.resman.remove_layers(is_hak_layer);
-        match game.resman.add_haks(gi, &listed) {
-            Ok(missing) => {
-                for h in missing {
-                    self.log.warn(text::capitalized(&gi.hak_not_found(&h)));
-                }
-            }
-            Err(e) => self.log.error(format!("Could not open the module's haks: {e}")),
+        let (missing, error) = game.resman.mount_haks(gi, &listed);
+        for h in &missing {
+            self.log.warn(text::capitalized(&gi.hak_not_found(h)));
+        }
+        if let Some(e) = &error {
+            self.log.error(format!("Could not open a module hak: {e}"));
         }
         // (The bake's pending rows, over the haks' table as it is now.)
         mg_module::bake::layer_pending(&mut game.resman, Default::default(), baked.as_ref());
         self.haks_layered = listed;
         self.game_data_changed();
         self.reload_custom_tlk();
-        self.log.info("The haks changed: the game data now has them as listed");
+        if missing.is_empty() && error.is_none() {
+            self.log.info("The haks changed: the game data now has them as listed");
+        }
     }
 
     /// Lays the walkmesh bake's rows the haks' placeables.2da lacks yet

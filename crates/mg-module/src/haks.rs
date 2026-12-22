@@ -157,7 +157,9 @@ mod tests {
         // Layered as the game has them: the user's and a Workshop item's
         // over the install's own.
         let mut rm = mg_resman::ResMan::new();
-        let missing = rm.add_haks(&install, &["shared", "mine", "nowhere"]).unwrap();
+        std::fs::write(user.join("hak/broken.hak"), b"broken").unwrap();
+        let (missing, error) = rm.mount_haks(&install, &["shared", "broken", "mine", "nowhere"]);
+        assert!(error.unwrap().to_string().contains("broken.hak"));
         assert_eq!(missing, ["nowhere"]);
         std::fs::remove_file(user.join("hak/stock.hak")).unwrap();
         rm.add_haks(&install, &["stock"]).unwrap();

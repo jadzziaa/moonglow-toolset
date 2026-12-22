@@ -506,10 +506,7 @@ impl Module {
         install: &mg_resman::GameInstall,
     ) -> Stacked {
         let haks = self.haks().unwrap_or_default();
-        let (mut missing, wrong) = match resman.add_haks(install, &haks) {
-            Ok(missing) => (missing, None),
-            Err(e) => (Vec::new(), Some(e)),
-        };
+        let (mut missing, wrong) = resman.mount_haks(install, &haks);
         let nwsync = (self.project_file.nwsync_settings())
             .map(|s| self.mount_nwsync(resman, install, &s, &mut missing));
         // The walkmesh bake's rows the haks' table lacks yet, drawn as the

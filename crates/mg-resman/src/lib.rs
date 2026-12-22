@@ -168,6 +168,16 @@ pub struct Layer {
 }
 
 impl Layer {
+    fn changed(&self) -> bool {
+        self.fingerprint != 0 && self.container.fingerprint() != self.fingerprint
+    }
+
+    fn rescan(&mut self) -> Result<(), ResError> {
+        self.container.rescan()?;
+        self.fingerprint = self.container.initial_fingerprint();
+        Ok(())
+    }
+
     /// Whether it is the game's own: the base game's KEY/BIF archives, or
     /// a layer at or under the patch's priority (the install's `data/`
     /// loose files). Every reader that tells the game's files from the
@@ -305,39 +315,43 @@ impl ResMan {
     /// a folder's new and removed files, an archive written again.
     /// `Ok(false)`: no layer has this label.
     pub fn rescan(&mut self, label: &str) -> Result<bool, ResError> {
-        match self.layer_mut(label) {
-            Some(l) => {
-                l.container.rescan()?;
-                l.fingerprint = l.container.initial_fingerprint();
-                Ok(true)
-            }
-            None => Ok(false),
-        }
+        let Some(layer) = self.layer_mut(label) else { return Ok(false) };
+        layer.rescan()?;
+        Ok(true)
     }
 
     /// The layers whose files changed on disk since they were read: haks
     /// written again, files added, removed or changed in a folder.
     pub fn changed_layers(&self, which: impl Fn(&Layer) -> bool) -> Vec<String> {
-        self.layers
-            .iter()
-            .filter(|l| {
-                which(l) && l.fingerprint != 0 && l.container.fingerprint() != l.fingerprint
-            })
-            .map(|l| l.label.clone())
-            .collect()
+        self.layers.iter().filter(|l| which(l) && l.changed()).map(|l| l.label.clone()).collect()
     }
 
-    /// Reads the [`changed_layers`](Self::changed_layers) among `which`
-    /// again; returns their labels.
+    /// Reload all changed layers in place, even if an earlier one failed.
+    /// Use [Self::reload_changes] to also get the successes on error.
     pub fn reload_changed(
         &mut self,
         which: impl Fn(&Layer) -> bool,
     ) -> Result<Vec<String>, ResError> {
-        let changed = self.changed_layers(which);
-        for label in &changed {
-            self.rescan(label)?;
+        let (changed, error) = self.reload_changes(which);
+        error.map_or(Ok(changed), Err)
+    }
+
+    /// The layers reloaded and the first error, if any. A failed layer
+    /// keeps its previous fingerprint so the next reload tries it again.
+    pub fn reload_changes(
+        &mut self,
+        which: impl Fn(&Layer) -> bool,
+    ) -> (Vec<String>, Option<ResError>) {
+        let (mut changed, mut error) = (Vec::new(), None);
+        for layer in self.layers.iter_mut().filter(|l| which(l) && l.changed()) {
+            match layer.rescan() {
+                Ok(()) => changed.push(layer.label.clone()),
+                Err(e) => {
+                    error.get_or_insert(e);
+                }
+            }
         }
-        Ok(changed)
+        (changed, error)
     }
 
     /// The index of the layer that provides a resource, unrecorded.
@@ -1171,6 +1185,22 @@ mod tests {
         std::fs::remove_file(folder.join("a.2da")).unwrap();
         assert_eq!(rm.changed_layers(|_| true), ["override"]);
         assert!(rm.changed_layers(|l| l.label != "override").is_empty());
+
+        // A broken hak above two folders with the same label must not
+        // stop either folder from reloading or clear its own change.
+        let other = dir.join("other");
+        std::fs::create_dir(&other).unwrap();
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, DirContainer::open(&other));
+        std::fs::write(other.join("c.2da"), b"2DA V2.0\n").unwrap();
+        std::fs::write(&hak, b"broken").unwrap();
+        let (changed, error) = rm.reload_changes(|_| true);
+        assert!(error.is_some());
+        assert_eq!(changed, ["override", "override"]);
+        assert!(rm.contains(&ResKey::parse("c", ResType::TWODA).unwrap()));
+        assert!(!rm.contains(&ResKey::parse("a", ResType::TWODA).unwrap()));
+        assert_eq!(rm.changed_layers(|_| true), ["hak:x"]);
+        write_hak(3);
+        assert_eq!(rm.reload_changed(|_| true).unwrap(), ["hak:x"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
