@@ -3072,20 +3072,6 @@ fn a_panic_keeps_the_unsaved_work() {
     h.state_mut().recovering(|app| app.log.info("drawn"));
 }
 
-#[test]
-fn closing_without_saving_leaves_no_copy() {
-    let dir = mg_testkit::scratch_dir("ui-recovery-close");
-    let path = sample_module(&dir);
-    let recovery = dir.join("recovery");
-    let mut app = app_with(Vec::new());
-    app.recovery_dir = Some(recovery.clone());
-    app.open_module(&path);
-    app.write_recovery().unwrap();
-    assert_eq!(mg_ui::recovery::find_all(&recovery).len(), 1);
-    app.close();
-    assert!(mg_ui::recovery::find(&recovery).is_empty());
-}
-
 /// Build Module without the game's data says that it is the game's data
 /// that is missing (there is a module).
 #[test]

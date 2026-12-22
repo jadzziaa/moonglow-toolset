@@ -2,8 +2,9 @@
 //! of it (edits and unsaved script text included) is written every few
 //! minutes (Options › General; 5 by default) to Moonglow's own data folder,
 //! never next to the module or into the game's folders. Saving the module,
-//! or closing it without saving, removes the copy; a copy still there at
-//! the next start (after a crash) is offered back by Recover Unsaved Work.
+//! or closing it without saving, removes the window's own copy; a copy
+//! still there at the next start (after a crash) is offered back by Recover
+//! Unsaved Work, and stays until it is recovered or discarded.
 //!
 //! A copy is the module as an archive (`<name>-<id>.mod`) and a note
 //! (`.json`): where the module lives, its name, when the copy was made.
@@ -14,8 +15,9 @@
 //! The window that writes a copy holds a lock on a file beside it
 //! (`<name>-<id>.lock`) from its first writing until the copy is forgotten
 //! or the program ends, however it ends. A copy so held is a running
-//! Moonglow's, not a crashed session's: another window does not offer it,
-//! and one with the same module open keeps a copy of its own
+//! Moonglow's, not a crashed session's: another window does not offer it.
+//! A window writes over no copy but its own: with the same module's there
+//! already, another window's or a crashed session's, its own goes beside it
 //! (`<name>-<id>-2`).
 
 use std::path::{Path, PathBuf};
@@ -69,32 +71,28 @@ pub struct Copy {
 }
 
 impl Copy {
-    fn note_path(&self) -> PathBuf {
-        self.archive.with_extension("json")
-    }
-
     /// Removes the copy, unless a running Moonglow holds it (its window's
     /// own, which it removes itself): whether it was removed.
     pub fn remove(&self) -> bool {
         match hold(&self.archive) {
             Hold::Others => false,
             Hold::Ours(lock) => {
-                self.remove_files();
+                remove_files(&self.archive);
                 lock.forgotten.store(true, Ordering::Release);
                 true
             }
             Hold::Unlocked => {
-                self.remove_files();
+                remove_files(&self.archive);
                 true
             }
         }
     }
+}
 
-    /// Removes the archive and its note (by the window that holds them).
-    fn remove_files(&self) {
-        let _ = std::fs::remove_file(&self.archive);
-        let _ = std::fs::remove_file(self.note_path());
-    }
+/// Removes a copy's archive and its note (by the window that holds them).
+fn remove_files(archive: &Path) {
+    let _ = std::fs::remove_file(archive);
+    let _ = std::fs::remove_file(archive.with_extension("json"));
 }
 
 /// A recovery copy's lock: its file (`<name>-<id>.lock` beside the
@@ -192,13 +190,12 @@ fn held(archive: &Path) -> bool {
     }
 }
 
-/// The copy the window holds for the open module: the module's own place
-/// among the copies (`base`, [`Moonglow::recovery_archive`]), the archive
-/// held for it (`base`, or `-2`… beside another window's) and its lock
-/// (none where the folder takes none).
+/// The copy the window holds for the open module: its archive (the
+/// module's own place among the copies, [`Moonglow::recovery_archive`], or
+/// `-2`… beside a copy there) and its lock (none where the folder takes
+/// none).
 #[derive(Debug)]
 struct Held {
-    base: PathBuf,
     archive: PathBuf,
     lock: Option<Arc<Lock>>,
 }
@@ -305,7 +302,7 @@ struct Job {
     note: Note,
     /// The copy's lock, held until it is written (a copy forgotten
     /// meanwhile stays the window's until its files are gone).
-    lock: Option<Arc<Lock>>,
+    _lock: Option<Arc<Lock>>,
 }
 
 impl Job {
@@ -314,27 +311,42 @@ impl Job {
     /// never there without the note of where its module lives (a note
     /// alone is no copy, and goes with the next one or when the copy is
     /// forgotten).
-    fn run(self) -> Result<PathBuf, String> {
+    fn run(&self) -> Result<(), String> {
         let bytes = self.module.to_archive_bytes().map_err(|e| e.to_string())?;
         let note = serde_json::to_vec_pretty(&self.note).map_err(|e| e.to_string())?;
         let path = self.archive.with_extension("json");
         mg_module::write_replacing(&path, &note).map_err(|e| format!("{}: {e}", path.display()))?;
         mg_module::write_replacing(&self.archive, &bytes)
-            .map_err(|e| format!("{}: {e}", self.archive.display()))?;
-        Ok(self.archive)
+            .map_err(|e| format!("{}: {e}", self.archive.display()))
     }
 }
 
-/// The autosave's state: when the last copy was made, of which revision,
-/// and whether one is being written.
+/// A copy being written in the background.
+#[derive(Debug)]
+struct Writing {
+    thread: std::thread::JoinHandle<Result<(), String>>,
+    /// The copy was forgotten meanwhile (saved, closed): it removes itself
+    /// when done, or the next start offers work that was saved.
+    forgotten: Arc<AtomicBool>,
+    /// Written after a panic elsewhere: the builder is told it is kept.
+    after_panic: bool,
+}
+
+/// The name of the thread that writes a copy.
+const WRITER: &str = "moonglow recovery copy";
+
+/// How soon a copy being written is looked at again.
+const LOOK_AGAIN: Duration = Duration::from_millis(250);
+
+/// The autosave's state.
 #[derive(Debug)]
 pub(crate) struct Autosave {
+    /// When the last copy was tried, and of which work
+    /// ([`Moonglow::unsaved_mark`]; `u64::MAX`: none is kept).
     last: Option<(std::time::Instant, u64)>,
-    busy: Arc<AtomicBool>,
-    /// Counted up as the copy is forgotten (saved, closed): a copy being
-    /// written meanwhile removes itself when done, or the next start
-    /// offers work that was saved.
-    forgotten: Arc<std::sync::atomic::AtomicU64>,
+    writing: Option<Writing>,
+    /// The last copy could not be written, and the builder was told.
+    failing: bool,
     /// The panics elsewhere ([`note_panic`]) a copy was made after.
     panics_seen: u64,
     /// A copy was written as a frame panicked: the unwinding needs none
@@ -348,8 +360,8 @@ impl Default for Autosave {
     fn default() -> Autosave {
         Autosave {
             last: None,
-            busy: Arc::default(),
-            forgotten: Arc::default(),
+            writing: None,
+            failing: false,
             panics_seen: PANICS.load(Ordering::Acquire),
             kept_at_panic: false,
             held: None,
@@ -363,21 +375,14 @@ static PANICS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 /// Notes a panic anywhere in the program: the panic hook calls it (the
 /// `moonglow` binary's). One in a frame writes the recovery copy as the
 /// frame stops ([`Moonglow::recovering`]); one in a thread of its own (a
-/// job, an autosave, a plugin's run, an area's load) leaves the window
-/// going, and the next frame writes the copy then, in the background: the
-/// work is kept before whatever that thread left half done shows.
+/// job, a plugin's run, an area's load) leaves the window going, and the
+/// next frame writes the copy then, in the background: the work is kept
+/// before whatever that thread left half done shows. (One in the writing
+/// of a copy is that copy's failure, tried again at the next interval: at
+/// the next frame, it would be so every frame.)
 pub fn note_panic() {
-    PANICS.fetch_add(1, Ordering::AcqRel);
-}
-
-/// Sets the autosave's "being written" back when dropped, however the
-/// writing ended (a panic in it included: else no copy was ever made
-/// again, and a crash waited for it).
-struct Done(Arc<AtomicBool>);
-
-impl Drop for Done {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+    if std::thread::current().name() != Some(WRITER) {
+        PANICS.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -394,31 +399,31 @@ impl Moonglow {
     /// Where the open module's copy is written, held by this window from
     /// here on ([`Held`]): the module's own place among the copies, or
     /// beside it (`-2`, `-3`…) where another window with the same module
-    /// open holds that.
-    fn held_archive(&mut self) -> Option<(PathBuf, Note, Option<Arc<Lock>>)> {
-        let (base, note) = self.recovery_archive()?;
-        if let Some(h) = self.autosave.held.as_ref().filter(|h| h.base == base) {
-            return Some((h.archive.clone(), note, h.lock.clone()));
+    /// open, or a copy a session that did not end left, has that.
+    fn held_archive(&mut self) -> Result<(PathBuf, Note, Option<Arc<Lock>>), String> {
+        let (base, note) = self.recovery_archive().ok_or("no module or no recovery folder")?;
+        if self.autosave.held.is_none() {
+            let free = |archive: &PathBuf| !archive.exists();
+            self.autosave.held =
+                (1..100).map(|n| nth_archive(&base, n)).filter(free).find_map(|archive| {
+                    let lock = match hold(&archive) {
+                        Hold::Others => return None,
+                        Hold::Ours(lock) => Some(Arc::new(lock)),
+                        Hold::Unlocked => None,
+                    };
+                    // (Again, now that it is held: another window may have
+                    // left a copy there since the first look.)
+                    free(&archive).then_some(Held { archive, lock })
+                });
         }
-        let mut held = Held { base: base.clone(), archive: base.clone(), lock: None };
-        for n in 1..100 {
-            let archive = nth_archive(&base, n);
-            match hold(&archive) {
-                Hold::Others => continue,
-                Hold::Ours(lock) => held = Held { base, archive, lock: Some(Arc::new(lock)) },
-                Hold::Unlocked => {}
-            }
-            break;
-        }
-        let made = (held.archive.clone(), note, held.lock.clone());
-        self.autosave.held = Some(held);
-        Some(made)
+        let held = self.autosave.held.as_ref().ok_or("the module has too many copies already")?;
+        Ok((held.archive.clone(), note, held.lock.clone()))
     }
 
     /// The open module's own place among the copies (with no folder: no
     /// copies). The copy this window writes is there, or beside it
     /// ([`Moonglow::held_archive`]).
-    pub(crate) fn recovery_archive(&self) -> Option<(PathBuf, Note)> {
+    fn recovery_archive(&self) -> Option<(PathBuf, Note)> {
         let dir = self.recovery_dir.as_ref()?;
         let ws = self.ws.as_ref()?;
         let module = ws.module.location.as_ref().map(|l| l.path().to_path_buf());
@@ -440,18 +445,21 @@ impl Moonglow {
 
     /// The copy of the module as it is now: edits, and script editors'
     /// unsaved text.
-    fn recovery_job(&mut self) -> Option<Job> {
+    fn recovery_job(&mut self) -> Result<Job, String> {
         let (archive, note, lock) = self.held_archive()?;
-        let mut module = self.ws.as_mut()?.snapshot().ok()?;
+        let ws = self.ws.as_mut().ok_or("no module")?;
+        let mut module = ws.snapshot().map_err(|e| e.to_string())?;
         for (key, buf) in self.scripts.iter().filter(|(_, b)| b.module_dirty()) {
             module.set(*key, buf.bytes());
         }
-        Some(Job { module, archive, note, lock })
+        Ok(Job { module, archive, note, _lock: lock })
     }
 
     /// Writes the open module's recovery copy now; its archive.
     pub fn write_recovery(&mut self) -> Result<PathBuf, String> {
-        self.recovery_job().ok_or_else(|| "no module or no recovery folder".to_string())?.run()
+        let job = self.recovery_job()?;
+        job.run()?;
+        Ok(job.archive)
     }
 
     /// Runs `frame` (a frame of the window); if it panics, writes the
@@ -498,7 +506,9 @@ impl Moonglow {
         // (After a copy being written in the background, if one is: the
         // two would write one temporary file. A few seconds at most.)
         let until = std::time::Instant::now() + Duration::from_secs(5);
-        while self.autosave.busy.load(Ordering::Acquire) && std::time::Instant::now() < until {
+        while self.autosave.writing.as_ref().is_some_and(|w| !w.thread.is_finished())
+            && std::time::Instant::now() < until
+        {
             std::thread::sleep(Duration::from_millis(10));
         }
         // (A copy that fails, or panics too, leaves the crash as it was.)
@@ -517,53 +527,45 @@ impl Moonglow {
     /// again, while one is being written).
     fn keep_after_panic_elsewhere(&mut self) {
         let panics = PANICS.load(Ordering::Acquire);
-        if panics == self.autosave.panics_seen || self.autosave.busy.load(Ordering::Acquire) {
+        if panics == self.autosave.panics_seen || self.writing() {
             return;
         }
         self.autosave.panics_seen = panics;
-        if self.settings.no_autosave || self.recovery_dir.is_none() || !self.has_unsaved_work() {
+        // (With no module, what is unsaved is in an editor beside it: in no
+        // copy.)
+        let none = self.settings.no_autosave || self.recovery_dir.is_none() || self.ws.is_none();
+        if none || !self.has_unsaved_work() {
             return;
         }
-        let Some(job) = self.recovery_job() else { return };
-        crate::trace::note("a panic elsewhere: the recovery copy written");
-        self.log.warn(
-            "Something failed in the background (Moonglow goes on): the unsaved work is kept in \
-             a recovery copy, offered at the next start if Moonglow stops before you save",
-        );
-        self.write_in_background(job);
+        crate::trace::note("a panic elsewhere: writing the recovery copy");
+        self.log.warn("Something failed in the background (Moonglow goes on)");
+        self.write_in_background(true);
     }
 
-    /// Removes the open module's recovery copy (saved, or closed without
-    /// saving).
+    /// Removes the recovery copy this window holds (the work saved, undone
+    /// back to what is saved, or closed without saving): not one a session
+    /// that did not end left, which the builder may have put off with
+    /// Later.
     pub(crate) fn forget_recovery(&mut self) {
-        self.forget_own_recovery();
-        // One a session that did not end left for this module (not
-        // recovered, and the module since saved or closed): not another
-        // window's.
-        if let Some((archive, note)) = self.recovery_archive() {
-            Copy { archive, note }.remove();
+        // (Before the files go: a copy written after this look finds it.)
+        if let Some(writing) = &self.autosave.writing {
+            writing.forgotten.store(true, Ordering::Release);
         }
+        self.let_go_of_copy();
+        self.autosave.last = None;
+        self.autosave.failing = false;
     }
 
-    /// Removes the recovery copy this window wrote (the work undone back
-    /// to what is saved): not one a session that did not end left, which
-    /// the builder may have put off with Later.
-    fn forget_own_recovery(&mut self) {
-        self.autosave.forgotten.fetch_add(1, Ordering::AcqRel);
-        // The copy this window wrote, and its lock.
-        let own = self.autosave.held.take();
-        if let Some(held) = &own {
-            let _ = std::fs::remove_file(&held.archive);
-            let _ = std::fs::remove_file(held.archive.with_extension("json"));
-            match &held.lock {
-                Some(lock) => lock.forgotten.store(true, Ordering::Release),
-                None => {
-                    let _ = std::fs::remove_file(held.archive.with_extension("lock"));
-                }
+    /// Removes the copy this window holds, and its lock with it.
+    fn let_go_of_copy(&mut self) {
+        let Some(held) = self.autosave.held.take() else { return };
+        remove_files(&held.archive);
+        match &held.lock {
+            Some(lock) => lock.forgotten.store(true, Ordering::Release),
+            None => {
+                let _ = std::fs::remove_file(held.archive.with_extension("lock"));
             }
         }
-        drop(own);
-        self.autosave.last = None;
     }
 
     /// Every few minutes, while there are unsaved changes, a copy in the
@@ -593,6 +595,7 @@ impl Moonglow {
     /// The autosave at `now`: a copy started in the background when one is
     /// due; when to look again.
     fn autosave_tick(&mut self, now: std::time::Instant) -> Option<Duration> {
+        let writing = self.writing();
         if self.settings.no_autosave || self.recovery_dir.is_none() {
             return None;
         }
@@ -602,16 +605,17 @@ impl Moonglow {
         // in no copy, so not the module's.)
         if !self.module_edited() {
             if self.autosave.last.is_some() || self.autosave.held.is_some() {
-                self.forget_own_recovery();
+                self.forget_recovery();
             }
             return None;
         }
         let every = Duration::from_secs(60 * u64::from(self.settings.autosave_every().max(1)));
         // The first change starts the clock.
         let (since, saved) = *self.autosave.last.get_or_insert((now, u64::MAX));
-        if now.saturating_duration_since(since) < every
-            || self.autosave.busy.load(Ordering::Acquire)
-        {
+        if writing {
+            return Some(LOOK_AGAIN);
+        }
+        if now.saturating_duration_since(since) < every {
             return Some(every);
         }
         // (What a copy would hold, told apart. Looked at only when a copy
@@ -620,34 +624,82 @@ impl Moonglow {
         if saved == state {
             return Some(every);
         }
-        let job = self.recovery_job()?;
         self.autosave.last = Some((now, state));
-        self.write_in_background(job);
-        Some(every)
+        self.write_in_background(false);
+        Some(LOOK_AGAIN)
     }
 
-    /// Writes a copy on a thread of its own, the autosave busy until it is
-    /// done.
-    fn write_in_background(&mut self, job: Job) {
-        let busy = self.autosave.busy.clone();
-        busy.store(true, Ordering::Release);
-        let (forgotten, started) =
-            (self.autosave.forgotten.clone(), self.autosave.forgotten.load(Ordering::Acquire));
-        std::thread::spawn(move || {
-            let _done = Done(busy);
-            let copy = Copy { archive: job.archive.clone(), note: job.note.clone() };
-            // (Its lock is held until the files are gone.)
-            let lock = job.lock.clone();
-            if let Err(e) = job.run() {
-                eprintln!("recovery copy: {e}");
-            }
-            // (Written whole before this look: a forgetting after it
-            // removes the files itself.)
-            if forgotten.load(Ordering::Acquire) != started {
-                copy.remove_files();
-            }
-            drop(lock);
+    /// Writes a copy of the work as it is now on a thread of its own
+    /// ([`Moonglow::writing`] takes in how it went).
+    fn write_in_background(&mut self, after_panic: bool) {
+        let forgotten = Arc::new(AtomicBool::new(false));
+        let started = self.recovery_job().and_then(|job| {
+            let forgotten = forgotten.clone();
+            let write = move || {
+                let written = job.run();
+                // (Written whole before this look: a forgetting after it
+                // removes the files itself. The job's lock is held until
+                // they are gone.)
+                if forgotten.load(Ordering::Acquire) {
+                    remove_files(&job.archive);
+                }
+                written
+            };
+            let thread = std::thread::Builder::new().name(WRITER.into()).spawn(write);
+            thread.map_err(|e| e.to_string())
         });
+        match started {
+            Ok(thread) => {
+                self.autosave.writing = Some(Writing { thread, forgotten, after_panic });
+            }
+            Err(e) => self.copy_failed(&e),
+        }
+    }
+
+    /// Whether a copy is being written in the background; how one went is
+    /// taken in once it is done.
+    fn writing(&mut self) -> bool {
+        let Some(done) = self.autosave.writing.take_if(|w| w.thread.is_finished()) else {
+            return self.autosave.writing.is_some();
+        };
+        let written =
+            done.thread.join().unwrap_or_else(|panic| Err(crate::jobs::panic_text(&panic)));
+        if done.forgotten.load(Ordering::Acquire) {
+            return false;
+        }
+        match written {
+            Ok(()) => {
+                let failed_before = std::mem::take(&mut self.autosave.failing);
+                if failed_before || done.after_panic {
+                    self.log.info(
+                        "The unsaved work is kept in a recovery copy, offered at the next start \
+                         if Moonglow stops before you save",
+                    );
+                }
+            }
+            Err(e) => self.copy_failed(&e),
+        }
+        false
+    }
+
+    /// A copy could not be written: the work is not kept, and the next
+    /// interval tries again, the same work or not. The builder is told
+    /// once, until one is written or the work is saved or let go.
+    fn copy_failed(&mut self, e: &str) {
+        if let Some((_, kept)) = &mut self.autosave.last {
+            *kept = u64::MAX;
+        }
+        // (A place with no copy in it is let go of: the next try takes one
+        // anew, with its lock, where the folder took none before.)
+        if self.autosave.held.as_ref().is_some_and(|h| !h.archive.exists()) {
+            self.let_go_of_copy();
+        }
+        if !std::mem::replace(&mut self.autosave.failing, true) {
+            self.log.warn(format!(
+                "Could not write the recovery copy of the unsaved work (Moonglow tries again \
+                 later): {e}"
+            ));
+        }
     }
 
     /// Looks for copies left by a session that did not end (shown by
@@ -660,23 +712,17 @@ impl Moonglow {
     /// there.
     pub fn recover(&mut self, copy: &Copy) {
         // The copy is this window's from here on: written again as the
-        // work goes on, removed when it is saved or closed. (One this
-        // window holds already is its own, listed before it was.)
-        let own = self.autosave.held.take_if(|h| h.archive == copy.archive);
-        let lock = match own {
-            Some(held) => held.lock,
-            None => match hold(&copy.archive) {
-                Hold::Ours(lock) => Some(Arc::new(lock)),
-                Hold::Unlocked => None,
-                Hold::Others => {
-                    self.log.warn(format!(
-                        "The unsaved work on {} is open in another Moonglow window: not opened \
-                         here",
-                        copy.note.name
-                    ));
-                    return;
-                }
-            },
+        // work goes on, removed when it is saved or closed.
+        let lock = match hold(&copy.archive) {
+            Hold::Ours(lock) => Some(Arc::new(lock)),
+            Hold::Unlocked => None,
+            Hold::Others => {
+                self.log.warn(format!(
+                    "The unsaved work on {} is open in another Moonglow window: not opened here",
+                    copy.note.name
+                ));
+                return;
+            }
         };
         let mut m = match Module::open(&copy.archive) {
             Ok(m) => m,
@@ -722,9 +768,7 @@ impl Moonglow {
         if let Some(ws) = &mut self.ws {
             ws.mark_modified();
         }
-        if let Some((base, _)) = self.recovery_archive() {
-            self.autosave.held = Some(Held { base, archive: copy.archive.clone(), lock });
-        }
+        self.autosave.held = Some(Held { archive: copy.archive.clone(), lock });
         // With the tabs it had, as opened from its file.
         self.read_open_tabs();
         self.log.info(format!(
@@ -916,16 +960,14 @@ mod tests {
         assert_eq!(app.autosave_tick(t0), Some(Duration::from_secs(300)));
         assert!(find_all(&dir.join("recovery")).is_empty());
         app.autosave_tick(t0 + Duration::from_secs(301));
-        while app.autosave.busy.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        settle(&mut app);
         let copies = find_all(&dir.join("recovery"));
         assert_eq!(copies.len(), 1);
         let copy = Module::open(&copies[0].archive).unwrap();
         assert_eq!(copy.get(&key), Some(&b"// changed"[..]));
         // Not again for the same revision.
         app.autosave_tick(t0 + Duration::from_secs(700));
-        assert!(!app.autosave.busy.load(Ordering::Acquire));
+        assert!(!app.writing());
         // Text typed in a script's editor and nothing else: a copy too, and
         // another when more is typed (it was in no copy until the script
         // was saved: the review of November 2026, S4).
@@ -938,22 +980,17 @@ mod tests {
         app.scripts.insert(key, buf);
         let t1 = t0 + Duration::from_secs(2000);
         assert_eq!(app.autosave_tick(t1), Some(Duration::from_secs(300)));
-        let wait = |app: &Moonglow| {
-            while app.autosave.busy.load(Ordering::Acquire) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
         let held = |dir: &Path| {
             let copies = find_all(&dir.join("recovery"));
             assert_eq!(copies.len(), 1);
             Module::open(&copies[0].archive).unwrap().get(&key).map(<[u8]>::to_vec)
         };
         app.autosave_tick(t1 + Duration::from_secs(301));
-        wait(&app);
+        settle(&mut app);
         assert_eq!(held(&dir).as_deref(), Some(&b"// changed typed"[..]));
         app.scripts.get_mut(&key).unwrap().text.push_str(" more");
         app.autosave_tick(t1 + Duration::from_secs(700));
-        wait(&app);
+        settle(&mut app);
         assert_eq!(held(&dir).as_deref(), Some(&b"// changed typed more"[..]));
         app.scripts.clear();
         app.forget_recovery();
@@ -962,11 +999,11 @@ mod tests {
         // saved since).
         let edit = mg_edit::Edit::SetResource { key, data: Some(b"// again".to_vec()) };
         app.ws.as_mut().unwrap().apply(mg_edit::Command::new("edit", vec![edit])).unwrap();
-        app.autosave_tick(t0 + Duration::from_secs(1100));
+        app.autosave_tick(t0);
+        app.autosave_tick(t0 + EVERY);
+        assert!(app.autosave.writing.is_some());
         app.forget_recovery();
-        while app.autosave.busy.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        settle(&mut app);
         assert!(find_all(&dir.join("recovery")).is_empty());
     }
 
@@ -1017,6 +1054,26 @@ mod tests {
         stop.store(true, Ordering::Release);
         starting.join().unwrap();
         assert_eq!(refused, 0);
+    }
+
+    /// The minutes between copies, by default.
+    const EVERY: Duration = Duration::from_secs(300);
+
+    /// Waits for the copy being written, if one is, and takes in how it
+    /// went.
+    fn settle(app: &mut Moonglow) {
+        let limit = std::time::Instant::now() + Duration::from_secs(60);
+        while app.writing() {
+            assert!(std::time::Instant::now() < limit, "the copy is written");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The open module's script changed to `text`.
+    fn type_text(app: &mut Moonglow, text: &str) {
+        let key = mg_resman::ResKey::parse("hello", mg_core::ResType::NSS).unwrap();
+        let edit = mg_edit::Edit::SetResource { key, data: Some(text.into()) };
+        app.ws.as_mut().unwrap().apply(mg_edit::Command::new("edit", vec![edit])).unwrap();
     }
 
     /// An application with a module open, a change unsaved, its copies in
@@ -1081,21 +1138,6 @@ mod tests {
         assert_eq!(std::fs::read(folder.join("hello.nss")).unwrap(), b"// kept");
     }
 
-    /// Save As (and a new module's first save) left the copy made under
-    /// the old place: offered as unsaved work at the next start, and
-    /// Recover put it over the old module (the review of November 2026,
-    /// S6).
-    #[test]
-    fn a_save_elsewhere_takes_the_old_place_s_copy_with_it() {
-        let dir = mg_testkit::scratch_dir("ui-recovery-save-as");
-        let mut app = changed(&dir);
-        app.write_recovery().unwrap();
-        assert_eq!(find_all(&dir.join("recovery")).len(), 1);
-        app.save(Some(ModuleLocation::Archive(dir.join("other.mod"))));
-        assert!(dir.join("other.mod").is_file());
-        assert!(find_all(&dir.join("recovery")).is_empty(), "the work is saved");
-    }
-
     /// A panic in a thread of its own (a job's, an autosave's) leaves the
     /// window going: the next frame writes the copy, once a panic.
     #[test]
@@ -1106,15 +1148,27 @@ mod tests {
         assert_eq!(kept(&dir), None, "no panic, no copy");
         note_panic();
         app.recovering(|_| {});
-        while app.autosave.busy.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        settle(&mut app);
         assert_eq!(kept(&dir).as_deref(), Some(&b"// changed"[..]));
         assert!(app.log.entries.iter().any(|(_, m)| m.contains("kept in a recovery copy")));
-        // Not again until another panic.
-        find_all(&dir.join("recovery"))[0].remove_files();
+        // Not again until another panic, and not for one in the writing of
+        // a copy (it was written, and failed, at every frame).
+        let writer = std::thread::Builder::new().name(WRITER.into());
+        writer.spawn(note_panic).unwrap().join().unwrap();
         app.recovering(|_| {});
-        assert!(!app.autosave.busy.load(Ordering::Acquire) && kept(&dir).is_none());
+        assert!(app.autosave.writing.is_none());
+        // With no module there is none to write, and no failure to tell of.
+        app.close();
+        let key = mg_resman::ResKey::parse("untitled000", mg_core::ResType::NSS).unwrap();
+        let mut buf = crate::script_view::ScriptBuffer::read(b"", (0, 0, 0));
+        buf.untitled = true;
+        buf.text.push_str("// typed");
+        app.scripts.insert(key, buf);
+        assert!(app.has_unsaved_work());
+        let said = app.log.entries.len();
+        note_panic();
+        app.recovering(|_| {});
+        assert_eq!(app.log.entries.len(), said, "{:?}", app.log.entries);
     }
 
     /// A panic outside the frame (eframe's own code) unwinds through the
@@ -1139,20 +1193,6 @@ mod tests {
         let dir = mg_testkit::scratch_dir("ui-recovery-closed");
         drop(Window(changed(&dir)));
         assert_eq!(kept(&dir), None);
-    }
-
-    /// An autosave whose writing panics is over all the same: the next
-    /// one is made, and a crash doesn't wait for it.
-    #[test]
-    fn an_autosave_that_panics_is_done() {
-        let busy = Arc::new(AtomicBool::new(true));
-        let held = busy.clone();
-        let _ = std::thread::spawn(move || {
-            let _done = Done(held);
-            panic!("while writing");
-        })
-        .join();
-        assert!(!busy.load(Ordering::Acquire));
     }
 
     /// An archive whose note is not there, is empty or is cut short is
@@ -1310,38 +1350,8 @@ mod tests {
         assert_eq!(age(now() - 600), "10 minutes ago");
     }
 
-    #[test]
-    fn autosave_tick_forgets_recovery_when_undone_to_clean() {
-        let dir = mg_testkit::scratch_dir("ui-recovery-undo-clean");
-        let mut app = changed(&dir);
-        let t0 = std::time::Instant::now();
-        assert!(app.autosave_tick(t0).is_some());
-        assert!(app.autosave.last.is_some());
-
-        let wait = Duration::from_secs(60 * u64::from(app.settings.autosave_every().max(1)) + 1);
-        let _ = app.autosave_tick(t0 + wait);
-        let limit = std::time::Instant::now() + Duration::from_secs(5);
-        while app.autosave.busy.load(Ordering::Acquire) {
-            assert!(std::time::Instant::now() < limit, "autosave finished");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        app.autosave_tick(t0 + wait + Duration::from_millis(5));
-        assert!(!find_all(&dir.join("recovery")).is_empty(), "recovery copy created");
-
-        app.ws.as_mut().unwrap().undo().unwrap();
-        let next = app.autosave_tick(t0 + wait + Duration::from_secs(1));
-        assert_eq!(next, None);
-        assert!(app.autosave.last.is_none());
-        assert!(app.autosave.held.is_none());
-        assert!(
-            find_all(&dir.join("recovery")).is_empty(),
-            "stale recovery copy removed after undoing back to clean"
-        );
-    }
-
     /// An untitled script typed in is not the module's (it is in no copy):
-    /// with the module unchanged, no copy of it is made, and undone back
-    /// to what is saved, the window's own copy goes. Review 5.16: SH2.
+    /// with the module unchanged, no copy of it is made. Review 5.16: SH2.
     #[test]
     fn an_untitled_script_alone_makes_no_recovery_copy() {
         let dir = mg_testkit::scratch_dir("ui-recovery-untitled-alone");
@@ -1352,57 +1362,100 @@ mod tests {
         buf.untitled = true;
         buf.text.push_str(" // typed");
         app.scripts.insert(key, buf);
-        let wait = Duration::from_secs(60 * u64::from(app.settings.autosave_every().max(1)) + 1);
-        let settle = |app: &Moonglow| {
-            let limit = std::time::Instant::now() + Duration::from_secs(5);
-            while app.autosave.busy.load(Ordering::Acquire) {
-                assert!(std::time::Instant::now() < limit, "autosave finished");
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        };
-        let t0 = std::time::Instant::now();
-        app.autosave_tick(t0);
-        app.autosave_tick(t0 + wait);
-        settle(&app);
-        assert!(find_all(&dir.join("recovery")).is_empty(), "no copy of an unchanged module");
-        // Changed, copied, then undone back to what is saved.
-        let edit = mg_edit::Edit::SetResource {
-            key: mg_resman::ResKey::parse("hello", mg_core::ResType::NSS).unwrap(),
-            data: Some(b"// again".to_vec()),
-        };
-        app.ws.as_mut().unwrap().apply(mg_edit::Command::new("edit", vec![edit])).unwrap();
-        let t1 = t0 + wait * 2;
-        app.autosave_tick(t1);
-        app.autosave_tick(t1 + wait);
-        settle(&app);
-        assert_eq!(find_all(&dir.join("recovery")).len(), 1, "a copy of the changed module");
-        app.ws.as_mut().unwrap().undo().unwrap();
-        assert_eq!(app.autosave_tick(t1 + wait * 2), None);
-        settle(&app);
-        assert!(find_all(&dir.join("recovery")).is_empty(), "the copy goes when undone to clean");
+        assert_eq!(app.autosave_tick(std::time::Instant::now()), None);
+        assert!(app.autosave.last.is_none(), "no clock is started");
     }
 
-    /// Undone back to what is saved, the window's own copy goes, not one
-    /// a session that did not end left for the module (Recover Unsaved
-    /// Work's Later: asked again at the next start).
+    /// A copy a session that did not end left, put off with Later, stays
+    /// as it was until it is recovered or discarded: the window's own goes
+    /// beside it, and alone is removed when the work is undone, saved (in
+    /// its place or elsewhere), or the module or the window closed.
     #[test]
-    fn undone_to_clean_keeps_a_crashed_session_s_copy() {
-        let dir = mg_testkit::scratch_dir("ui-recovery-undo-keeps-later");
+    fn a_copy_put_off_with_later_outlives_the_window_s_own() {
+        type End = fn(&mut Moonglow, &Path, std::time::Instant);
+        let ends: [(&str, End); 5] = [
+            ("undone", |app, _, now| {
+                app.ws.as_mut().unwrap().undo().unwrap();
+                assert_eq!(app.autosave_tick(now), None);
+            }),
+            ("saved", |app, _, _| app.save(None)),
+            ("saved elsewhere", |app, dir, _| {
+                app.save(Some(ModuleLocation::Archive(dir.join("other.mod"))));
+            }),
+            ("closed", |app, _, _| app.close()),
+            ("quit", |app, _, _| app.run_now(crate::Action::Quit)),
+        ];
+        let dir = mg_testkit::scratch_dir("ui-recovery-later");
+        let recovery = dir.join("recovery");
+        let mut crashed = changed(&dir);
+        type_text(&mut crashed, "// crashed");
+        let later = crashed.write_recovery().unwrap();
+        drop(crashed);
+        let left = |dir: &Path| {
+            let mut files: Vec<_> = (std::fs::read_dir(dir).unwrap())
+                .map(|e| e.unwrap().path())
+                .map(|p| (std::fs::read(&p).unwrap(), p))
+                .collect();
+            files.sort();
+            files
+        };
+        let before = left(&recovery);
+        for (how, end) in ends {
+            let mut app = changed(&dir);
+            let t = std::time::Instant::now();
+            app.autosave_tick(t);
+            app.autosave_tick(t + EVERY);
+            settle(&mut app);
+            assert_eq!(find_all(&recovery).len(), 2, "{how}: one beside the other");
+            assert_eq!(find(&recovery).len(), 1, "{how}: the window's own is held");
+            end(&mut app, &dir, t + EVERY * 2);
+            assert!(left(&recovery) == before, "{how}: {:?}", find_all(&recovery));
+        }
+        // Recovered over the same module open: the window's own goes, and
+        // saving takes the recovered one.
         let mut app = changed(&dir);
-        // The copy a session that did not end left, at the module's place.
-        let (archive, note) = app.recovery_archive().unwrap();
-        let module = app.ws.as_ref().unwrap().module.clone();
-        Job { module, archive, note, lock: None }.run().unwrap();
-        assert_eq!(find_all(&dir.join("recovery")).len(), 1);
-        let t0 = std::time::Instant::now();
-        assert!(app.autosave_tick(t0).is_some());
-        app.ws.as_mut().unwrap().undo().unwrap();
-        assert_eq!(app.autosave_tick(t0 + Duration::from_secs(1)), None);
-        assert!(app.autosave.last.is_none());
-        assert_eq!(find_all(&dir.join("recovery")).len(), 1, "the crashed session's copy stays");
-        // Closed: it goes, as before.
-        app.forget_recovery();
-        assert!(find_all(&dir.join("recovery")).is_empty());
+        app.write_recovery().unwrap();
+        app.recover(&find(&recovery)[0]);
+        assert_eq!(find_all(&recovery).len(), 1);
+        assert_eq!(kept(&dir).as_deref(), Some(&b"// crashed"[..]));
+        assert_eq!(app.write_recovery().unwrap(), later, "written again in its place");
+        app.save(None);
+        assert!(left(&recovery).is_empty());
+    }
+
+    /// An autosave that fails kept nothing: the builder is told, once, and
+    /// the next interval tries again though the work is the same.
+    #[test]
+    fn a_failed_autosave_is_told_and_tried_again() {
+        let dir = mg_testkit::scratch_dir("ui-recovery-failed");
+        let mut app = changed(&dir);
+        // (A file where the folder would be.)
+        std::fs::write(dir.join("recovery"), b"").unwrap();
+        let t = std::time::Instant::now();
+        app.autosave_tick(t);
+        for n in 1..=2 {
+            app.autosave_tick(t + EVERY * n);
+            settle(&mut app);
+            app.autosave_tick(t + EVERY * n + Duration::from_secs(1));
+            let told = |m: &str| m.starts_with("Could not write the recovery copy");
+            let said = app.log.entries.iter().filter(|(_, m)| told(m)).count();
+            assert_eq!(said, 1, "{:?}", app.log.entries);
+        }
+        std::fs::remove_file(dir.join("recovery")).unwrap();
+        app.autosave_tick(t + EVERY * 3);
+        settle(&mut app);
+        assert_eq!(kept(&dir).as_deref(), Some(&b"// changed"[..]));
+        assert!(find(&dir.join("recovery")).is_empty(), "held, as any copy is");
+        assert!(app.log.entries.last().unwrap().1.contains("is kept in a recovery copy"));
+        // One that panics is a failure too, not a copy made.
+        let thread = std::thread::spawn(|| panic!("while writing, as the test means it to"));
+        app.autosave.writing =
+            Some(Writing { thread, forgotten: Arc::default(), after_panic: false });
+        settle(&mut app);
+        assert!(app.log.entries.last().unwrap().1.contains("while writing"));
+        app.autosave_tick(t + EVERY * 4);
+        assert!(app.autosave.writing.is_some(), "the same work, tried again");
+        settle(&mut app);
     }
 
     #[test]
