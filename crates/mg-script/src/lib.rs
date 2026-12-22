@@ -120,15 +120,18 @@ mod tests {
                             sources(name, t)
                         }
                     });
-                    (0..20).map(|_| c.compile("t").unwrap().ncs).collect::<Vec<_>>()
+                    let first = c.compile("t").unwrap().ncs;
+                    for _ in 1..20 {
+                        assert_eq!(c.compile("t").unwrap().ncs, first, "thread {i}");
+                    }
+                    first
                 })
             })
             .collect();
-        let results: Vec<Vec<Vec<u8>>> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-        for (i, r) in results.iter().enumerate() {
-            assert!(r.windows(2).all(|w| w[0] == w[1]));
+        for (i, handle) in handles.into_iter().enumerate() {
+            let first = handle.join().unwrap();
             let needle = i.to_string().into_bytes();
-            assert!(r[0].windows(needle.len()).any(|w| w == needle));
+            assert!(first.windows(needle.len()).any(|w| w == needle));
         }
     }
 }

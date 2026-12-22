@@ -16,7 +16,7 @@ use crate::compiler::CompileWarning;
 use crate::outline::outline;
 
 /// A function's prototype or definition, as the warning needs it.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Signature {
     name: String,
     returns: String,
@@ -82,44 +82,78 @@ impl Cache {
             }
         }
     }
+
+    /// Both warnings use the same declarations in the same include order.
+    pub(crate) fn warnings(
+        &mut self,
+        script: &str,
+        read: Vec<(String, Vec<u8>)>,
+    ) -> Vec<CompileWarning> {
+        let sources = read
+            .into_iter()
+            .map(|(name, bytes)| {
+                let facts = self.facts(&name, &bytes);
+                (name, facts)
+            })
+            .collect();
+        let name = script_name(script);
+        let all = in_order(&name, &sources);
+        let mut warnings = mismatches(&all);
+        warnings.extend(included_entry(&name, &all));
+        warnings
+    }
+
+    /// A script passed over as an include needs just the entry point check.
+    /// Keep its declarations, releasing each source as soon as it is read.
+    pub(crate) fn passed_over(
+        &mut self,
+        script: &str,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Vec<CompileWarning> {
+        let mut sources = HashMap::new();
+        let name = script_name(script);
+        let mut todo = vec![name.clone()];
+        while let Some(file) = todo.pop() {
+            if sources.contains_key(&file) {
+                continue;
+            }
+            let Some(src) = read(&file) else { continue };
+            let facts = self.facts(&file, &src);
+            todo.extend(facts.includes.iter().map(|(_, i)| i.clone()));
+            sources.insert(file, facts);
+        }
+        included_entry(&name, &in_order(&name, &sources))
+    }
 }
 
-/// The functions of `script` and what it includes (`sources`: each by
-/// its name, lower case, as the compiler read it), in the order the
-/// compiler meets them: an include's where its `#include` is, once.
-fn in_order(
-    script: &str,
-    sources: &HashMap<String, &[u8]>,
-    cache: &mut Cache,
-) -> Vec<(String, Signature)> {
-    fn walk(
+type Sources = HashMap<String, std::rc::Rc<Facts>>;
+
+/// Borrow the signatures in compiler order. Include each file once, at
+/// its first directive, and only if this compile actually read it.
+fn in_order<'a>(script: &str, sources: &'a Sources) -> Vec<(&'a str, &'a Signature)> {
+    fn walk<'a>(
         name: &str,
-        sources: &HashMap<String, &[u8]>,
-        cache: &mut Cache,
-        seen: &mut HashSet<String>,
-        out: &mut Vec<(String, Signature)>,
+        sources: &'a Sources,
+        seen: &mut HashSet<&'a str>,
+        out: &mut Vec<(&'a str, &'a Signature)>,
     ) {
-        let Some(src) = sources.get(name) else { return };
-        let facts = cache.facts(name, src);
+        let Some((name, facts)) = sources.get_key_value(name) else { return };
+        if !seen.insert(name) {
+            return;
+        }
         let mut includes = facts.includes.iter().peekable();
         for f in &facts.functions {
             while let Some((_, inc)) = includes.next_if(|(at, _)| *at < f.at) {
-                if seen.insert(inc.clone()) {
-                    walk(inc, sources, cache, seen, out);
-                }
+                walk(inc, sources, seen, out);
             }
-            out.push((name.to_string(), f.clone()));
+            out.push((name, f));
         }
         for (_, inc) in includes {
-            if seen.insert(inc.clone()) {
-                walk(inc, sources, cache, seen, out);
-            }
+            walk(inc, sources, seen, out);
         }
     }
     let mut out = Vec::new();
-    let name = script_name(script);
-    let mut seen = HashSet::from([name.clone()]);
-    walk(&name, sources, cache, &mut seen, &mut out);
+    walk(script, sources, &mut HashSet::new(), &mut out);
     out
 }
 
@@ -136,17 +170,13 @@ fn empty_value(ty: &str) -> String {
 }
 
 /// The return-type mismatches in what compiling `script` read.
-pub(crate) fn mismatches(
-    script: &str,
-    sources: &HashMap<String, &[u8]>,
-    cache: &mut Cache,
-) -> Vec<CompileWarning> {
-    let mut first: HashMap<String, (String, Signature)> = HashMap::new();
+fn mismatches(all: &[(&str, &Signature)]) -> Vec<CompileWarning> {
+    let mut first: HashMap<&str, (&str, &Signature)> = HashMap::new();
     let mut out = Vec::new();
     let same = |a: &str, b: &str| a.split_whitespace().eq(b.split_whitespace());
-    for (file, f) in in_order(script, sources, cache) {
-        let Some((kept_file, kept)) = first.get(&f.name) else {
-            first.insert(f.name.clone(), (file, f));
+    for &(file, f) in all {
+        let Some(&(kept_file, kept)) = first.get(f.name.as_str()) else {
+            first.insert(&f.name, (file, f));
             continue;
         };
         // (Parameters that differ are the compiler's error.)
@@ -162,8 +192,8 @@ pub(crate) fn mismatches(
             "{name} is {} {kept_ty} at {} and {} {ty} at {}",
             how(kept),
             at(kept_file, kept),
-            how(&f),
-            at(&file, &f)
+            how(f),
+            at(file, f)
         );
         let meaning = if !f.defined {
             format!("calls to it return {kept_ty}, as it was {} first", how(kept))
@@ -183,34 +213,13 @@ pub(crate) fn mismatches(
             )
         };
         out.push(CompileWarning {
-            file: file.clone(),
+            file: file.to_string(),
             line: f.line,
             message: format!(
                 "{}: WARNING: {what}. Aurora compiles it so (newer compilers refuse it): {meaning}",
-                at(&file, &f)
+                at(file, f)
             ),
         });
-    }
-    out
-}
-
-/// The sources of `script` and what it includes, read through `read`
-/// (each by its name, lower case, without `.nss`), for a script the
-/// compiler passed over.
-pub(crate) fn gather(
-    script: &str,
-    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    cache: &mut Cache,
-) -> HashMap<String, Vec<u8>> {
-    let mut out = HashMap::new();
-    let mut todo = vec![script_name(script)];
-    while let Some(name) = todo.pop() {
-        if out.contains_key(&name) {
-            continue;
-        }
-        let Some(src) = read(&name) else { continue };
-        todo.extend(cache.facts(&name, &src).includes.iter().map(|(_, i)| i.clone()));
-        out.insert(name, src);
     }
     out
 }
@@ -222,20 +231,14 @@ pub(crate) fn gather(
 /// script's own, or makes nothing of a script with none (the owner's
 /// ruling of 2026-11-26: kept, and warned of). In the game Aurora's
 /// condition runs the include's `main` and always fails.
-pub(crate) fn included_entry(
-    script: &str,
-    sources: &HashMap<String, &[u8]>,
-    cache: &mut Cache,
-) -> Vec<CompileWarning> {
-    let name = script_name(script);
+fn included_entry(name: &str, all: &[(&str, &Signature)]) -> Vec<CompileWarning> {
     let entry =
         |f: &Signature| f.defined && matches!(f.name.as_str(), "main" | "StartingConditional");
-    let all = in_order(script, sources, cache);
-    let own = all.iter().find(|(file, f)| *file == name && entry(f)).map(|(_, f)| f.name.clone());
+    let own = all.iter().find(|(file, f)| *file == name && entry(f)).map(|(_, f)| f.name.as_str());
     let theirs = all.iter().find(|(file, f)| {
         *file != name
             && entry(f)
-            && match &own {
+            && match own {
                 Some(own) => own == "StartingConditional" && f.name == "main",
                 None => true,
             }
@@ -255,7 +258,7 @@ pub(crate) fn included_entry(
         ),
     };
     vec![CompileWarning {
-        file: file.clone(),
+        file: file.to_string(),
         line: f.line,
         message: format!("{at}: WARNING: {what}"),
     }]
@@ -266,9 +269,11 @@ mod tests {
     use super::*;
 
     fn entry_of(script: &str, files: &[(&str, &str)]) -> Vec<String> {
-        let sources: HashMap<String, &[u8]> =
-            files.iter().map(|(n, t)| (n.to_string(), t.as_bytes())).collect();
-        (included_entry(script, &sources, &mut Cache::default()).into_iter())
+        Cache::default()
+            .passed_over(script, &mut |name| {
+                files.iter().find(|(n, _)| *n == name).map(|(_, t)| t.as_bytes().to_vec())
+            })
+            .into_iter()
             .map(|w| w.message)
             .collect()
     }
@@ -316,9 +321,8 @@ void main() { Helper(); }
     }
 
     fn run(script: &str, files: &[(&str, &str)]) -> Vec<String> {
-        let sources: HashMap<String, &[u8]> =
-            files.iter().map(|(n, t)| (n.to_string(), t.as_bytes())).collect();
-        mismatches(script, &sources, &mut Cache::default()).into_iter().map(|w| w.message).collect()
+        let read = files.iter().map(|(n, t)| (n.to_string(), t.as_bytes().to_vec())).collect();
+        Cache::default().warnings(script, read).into_iter().map(|w| w.message).collect()
     }
 
     /// `x2_inc_cutscene`'s: declared `object`, defined `void`, in an
