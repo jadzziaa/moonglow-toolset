@@ -120,7 +120,7 @@ these is true:
   The build reads these fields as Missing Resources reads them.
 - **A script includes it** (`#include`).
 - **A string in a script spells its name**, whichever function takes the
-  string: `ExecuteScript("x")`, `SetEventScript`, `CreateObject`,
+  string, for example `ExecuteScript("x")`, `SetEventScript`, `CreateObject`,
   `ActionStartConversation`, or `SetLocalString`. A string in a comment
   and a script's own name do not count. A name that a longer string
   quotes counts
@@ -169,9 +169,7 @@ Problems, when the build was asked for its Unused results. It shows what
 `[used]` names, with **Remove** beside each name. To add a name or a
 glob of a script, conversation, or blueprint (`j_ai_*`, where `*` is any
 letters), choose the kind, type in the field, and click **Add** or press
-Enter. A glob follows the same rule as Verify's leave-outs: `*`, `?`,
-`[abc]`, `[a-z]`, `[!abc]`, and `{a,b}`, and case is not important
-([Verify](#verify-module)). Aurora never reads or writes the file, so
+Enter. A glob follows the same rules as [Verify's leave-outs](#verify-module). Aurora never reads or writes the file, so
 the marks stay when you save the module in Aurora. `mg used` does the
 same from the command line.
 
@@ -322,7 +320,7 @@ nwserver reads `latest` when it starts (unless it is given
 and then the data that the manifest names. A player who joins while a
 manifest is there before its data, or `latest` before its manifest,
 fails. `nwn_nwsync_write` writes the data, then the manifest, then
-`latest`. One command over the whole folder does not keep this order:
+`latest`. One command over the whole folder does not keep this order, because
 rsync sends files in name order, so `latest` goes before `manifests/`.
 
 Some commands, each for its tool's own login:
@@ -416,9 +414,9 @@ data as one layer, where the game puts it: above the haks, and below the
 from **the game's own NWSync storage** if it has it: `nwsync` in the
 game's user folder, what the game downloaded to join the server.
 Otherwise, Moonglow reads it from **Moonglow's cache**. Moonglow only
-reads the game's storage and never writes to it, because the game checks
-the storage at start-up and downloads everything again if anything else
-changed it. Moonglow reads the storage while the game runs, a moment at a
+reads the game's storage. It never writes to it, in a Sync, a test, or a
+clean-up, because the game checks the storage at start-up and downloads
+everything again if anything else changed it. Moonglow reads the storage while the game runs, a moment at a
 time. The custom talk table comes from the manifest too.
 
 Opening asks no server. Moonglow uses the newest manifest here: the one
@@ -441,12 +439,9 @@ yet, and the log says so. Sync first.
 
 **Haks:** the game loads no hak files for a server that has a manifest,
 because the manifest holds the haks' content. Thus Moonglow does not
-report a hak of the module's list that is not on disk as missing. The
-server can publish its origins file: `mg nwsync --write-origins` and
-`nwn_nwsync_write --write-origins` write `manifests/<sha1>.origin`,
-which names each hak and its resources. If the server publishes it,
-Moonglow takes from NWSync only the haks that the file names, and still
-reports any other hak. Moonglow also reads the haks on disk, under the
+report a hak of the module's list that is not on disk as missing. If the server publishes an [origins file](#publish-to-nwsync)
+(`manifests/<sha1>.origin`), Moonglow takes from NWSync only the haks that
+the file names, and still reports any other hak. Moonglow also reads the haks on disk, under the
 manifest, as the game would. The exception is a hak that is newer than
 the manifest (below).
 
@@ -588,7 +583,7 @@ Moonglow's cache, and then gives them to the game:
   is newer (above). Its feminine table (`worldf.tlk`) always comes from
   the same place as the talk table.
 - **Written once.** Moonglow keeps a hak in the cache by what it holds,
-  and writes it the same way every time: resources in name order, and no
+  and writes it the same way every time, with resources in name order and no
   build date. Thus the next test writes nothing, and a newer manifest
   writes only the haks that it changed. The first time, for a persistent
   world, this is gigabytes and takes minutes. The window does it as a
@@ -602,7 +597,7 @@ Moonglow's cache, and then gives them to the game:
   These files stay while the server runs, whatever a cleanup of the cache
   does. Where the system has no hard links, the haks are links or copies.
   The server's folder has a link to your `development` folder, as
-  `test-user` does. Moonglow never writes into the game's NWSync storage.
+  `test-user` does.
 - **If you serve from your own NWN folder.** With
   `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, the module goes into
   your `modules` folder as `NAME.moonglow.mod`, and your own `NAME.mod`
@@ -664,7 +659,7 @@ their files. **Remove** removes them, and **Keep Everything** leaves the
 cache as it is. The Status Bar shows each step while it runs. **Cancel**
 stops either step before the next file. Closing the module stops it too.
 The look at what is here, when the window opens, stops in the same way,
-and so does a Sync. A stopped clean-up leaves the cache whole: it removes
+and so does a Sync. A stopped clean-up leaves the cache whole. It removes
 the manifests that it does not keep before their haks and data, so every
 manifest still in the cache has all that it had, and the rest goes with
 the next clean-up. The window and the log say what it removed until then.
@@ -681,8 +676,7 @@ What changed in the last hour stays, whatever it is, because a download
 may be under way. If Moonglow cannot read a kept manifest's resources
 here, it removes no data file. `mg nwsync-cache-prune [MODULE]` does the
 same (`--dry-run` to see first, `--keep N`, `--min-age HOURS`). It is not
-`mg nwsync-prune`, which tidies a server's repository. Moonglow never
-touches the game's NWSync storage.
+`mg nwsync-prune`, which tidies a server's repository.
 
 ## Long work
 
@@ -720,9 +714,11 @@ You can leave some of the check out (for example, a hak's tileset errors
 that you are not going to fix). In **Options › Verify**, uncheck its
 group or one of its checks, or name the hak, the tileset, a glob of haks,
 or a glob of resources. The project file's `[verify] skip` leaves things
-out for the whole team, together with your Options. The summary line says
-what was left out, not checked, with how many resources each thing left
-out and where it was given (`ashto_*.mdl (36 resources, from the project
+out for the whole team, together with your Options. Verify does not check what is left out, so leaving out the tilesets and
+models of a module with many haks makes it much quicker. The summary line
+says what was left out, so that a module is not taken to be clean for what
+was not looked at. It gives how many resources each thing left out and where
+it was given (`ashto_*.mdl (36 resources, from the project
 and Options)`). If a thing leaves nothing out, or Verify cannot read a
 word of the project file, the log gives a warning.
 
@@ -807,8 +803,8 @@ problems crash Aurora with an access violation that names nothing:
 | A tileset door type that is not a row of `doortypes.2da` | The door has no appearance. |
 | A material (`.mtr`) that names a texture longer than 16 characters | Aurora shows "Pure virtual function called". |
 | A material (`.mtr`, the one that the load order gives the game) that names a texture (`texture0` to `texture5`, not `null`) that no layer holds as a `.dds`, `.tga`, or `.plt` (`mtr-texture`). An error for `texture0`, its color. A warning for a map in another slot. | The game draws the material untextured, or without that normal, specular, or other map. |
-| A custom `.dds` of one luminance channel (a standard header, uncompressed, one gray channel, `dds-luminance`, a warning) that the game takes for the texture: no `.plt` of its name is in the load order (a creature's or an item's colored part is drawn from the PLT instead), and no `.tga` of a higher folder is drawn in its place. | The game draws it in the wrong colors: a gray of 60 comes out blue, 128 comes out dark red, and 0 and 255 come out black. Moonglow draws it gray. Save it as a DXT1 `.dds` or a true-color `.tga`. |
-| An item that names no model (`item-model`, a warning): an item blueprint, an item that a blueprint's or an area's placed creature holds or wears, or an item lying in an area. A blueprint's entries name the item's blueprint, and a placed creature's entries are the items. None of the item's models is in the load order (`ItemClass` and its part number, a cloak's model, or a composite's three pieces), and its base item's `DefaultModel` is empty or missing too. An armor is the body's, and Verify does not look at it. The finding names the creature where there is one, or the area for an item lying in it. | The game cannot make the item. The area of a creature that holds or wears it never finishes loading. The client stays on the loading screen, and its log says "CreateItem: Model … nor the default model could be loaded". |
+| A custom `.dds` of one luminance channel (a standard header, uncompressed, one gray channel, `dds-luminance`, a warning) that the game takes for the texture. This is so when no `.plt` of its name is in the load order (a creature's or an item's colored part is drawn from the PLT instead), and no `.tga` of a higher folder is drawn in its place. | The game draws it in the wrong colors: a gray of 60 comes out blue, 128 comes out dark red, and 0 and 255 come out black. Moonglow draws it gray. Save it as a DXT1 `.dds` or a true-color `.tga`. |
+| An item that names no model (`item-model`, a warning). The item is an item blueprint, an item that a blueprint's or an area's placed creature holds or wears, or an item lying in an area. A blueprint's entries name the item's blueprint, and a placed creature's entries are the items. None of the item's models is in the load order (`ItemClass` and its part number, a cloak's model, or a composite's three pieces), and its base item's `DefaultModel` is empty or missing too. An armor is the body's, and Verify does not look at it. The finding names the creature where there is one, or the area for an item lying in it. | The game cannot make the item. The area of a creature that holds or wears it never finishes loading. The client stays on the loading screen, and its log says "CreateItem: Model … nor the default model could be loaded". |
 | A shader program that does not compile ([details](#shader-programs)) | The game draws the meshes that use it in magenta. |
 | A 2DA row with more cells than columns (two rows run together) | Aurora shows its access violation. The game drops the cells. |
 | `baseitems.2da` over 256 rows, `lightcolor.2da` over 32 rows | Aurora fails. The game is fine. |
@@ -839,6 +835,11 @@ problems crash Aurora with an access violation that names nothing:
 | A tile model with over 10,000 faces | It can crash Aurora when Aurora paints it. |
 | A hak over 2 GiB with files that start past that mark | The game cannot read those files, and does not look for them in lower haks: a 2DA reads as empty, and a script does not run. Aurora and nwsync cannot read them either. |
 
+Moonglow reads a hak over 2 GiB as the game does. It lists the files that
+start past the mark, but cannot open them. Move them to another hak. The
+[hak editor](03-modules.md#the-hak-editor) reads them where they lie, so
+you can extract them, or save the hak without the others.
+
 Verify reports a missing 2DA row as a warning on a blueprint and an error
 on a placed object. A waypoint's flag and a part with no model always get
 warnings. Other findings keep the severity in the table above. For
@@ -848,7 +849,113 @@ Verify skips haks that hide the game's own longer 2DA because haks made
 before Enhanced Edition do that routinely. When it matters, Verify
 reports an object that names one of the lost rows instead.
 
-#### Shader programs
+Moonglow keeps what Verify finds of each model in a hak (its text's
+problems, a tile model's faces) in Moonglow's cache folder, beside the
+compiled shader programs. Thus the next Verify reads only the haks that
+changed since then (another time or size), and a module with a hundred
+haks of models is checked again in a fraction of the time. A new release
+of Moonglow reads them all again.
+
+The checks of enabled [plugins](15-plugins.md) run with these checks, and
+their findings are listed with the rest. Thus a team's own rules (naming,
+required scripts) become part of Verify Module, with the fixes that they
+offer.
+
+`mg verify` does the same from a terminal. For a build pipeline,
+`mg --json verify` writes the results as JSON (see
+[Command-line tools](11-command-line.md)). There, each problem carries the
+id of the check that found it (`set-model`, `2da-row`…). `mg checks` lists
+the checks and each check's group. `mg verify --skip WHAT` leaves
+something out. Separate several things with commas. WHAT can be one of
+these:
+
+- a group (`references`, `tilesets`, `models`, `2das`, `objects`,
+  `module`, `plugins`).
+- one check (`set-hole`, or a plugin's check,
+  `example.tag-conventions/tag-case`).
+- the missing references of one category (`references:creatures`).
+- the missing references that only your own content has
+  (`references:override`, `references:userpatch`, `references:workshop`,
+  or all three as `references:local`): your override folder,
+  userpatch.ini's haks, and Workshop items.
+- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`), or the haks that a
+  glob matches (`hak:cep2*`, `hak:cep2_{core,tex}`, `cep2*.hak`). A glob
+  matches the whole name of a hak, without `.hak`. It takes the same signs
+  as a glob of resources (below), and case is not important.
+- the `override` or `development` folder.
+- one resource: a tileset (`ttr01.set`, with its tiles' models), a 2DA,
+  or a model.
+- the resources that a glob matches (`ashto_*.mdl`, `[tz]cn01.set`,
+  `c_horse_pack?.mdl`). A glob matches the whole name of a resource, with
+  its extension, so `*.set` does not match a model. Case is not important.
+  `*` matches any letters (also none), and `?` matches one letter. `[abc]`
+  matches one of the letters in the brackets, `[a-z]` matches one letter
+  in the range, and `[!abc]` matches one letter that is not in the
+  brackets. `{a,b}` matches one of the alternatives (`{helm,ashto}_*.mdl`).
+  This is the same rule as the project file's `[used]`. Only a resource
+  and a hak take a glob. Name a group, a check, and a category of
+  references in full. The command refuses a glob in such a word, and a
+  glob that it cannot read (`[tz.set`, where the `]` is missing).
+
+The project file can also give these things, in `[verify] skip`
+([The project file](03-modules.md#the-project-file-moonglowtoml)). Verify
+leaves out what the project and `--skip` give, both.
+
+The JSON's `skipped` has an entry for each thing left out. Its `from` says
+where it was given: `project`, `--skip`, or both (`"from":
+["project", "--skip"]`). For a resource and a glob, `matched` lists the
+resources that it left out (`"ashto_*.mdl":
+{"from": ["--skip"], "matched": ["ashto_256.mdl", "ashto_257.mdl"]}`).
+Verify finds them among the resources of the module and its custom content
+(haks, override, development). The text output has a line for each thing
+left out, with the count of resources and where it was given
+(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). A glob
+of haks has the haks that it left out in `matched`, as `hak:NAME`
+(`"hak:cep2*": {"from": ["project"], "matched": ["hak:cep2_core",
+"hak:cep2_tex"]}`), and the count of haks in its line. If a resource, a
+glob, or a hak leaves nothing out, the command gives a warning
+(`nothing_*.mdl (from --skip) leaves nothing out: no resource of
+the module or its custom content matches it`), on stderr or in the JSON's
+`notes`. It is a warning, not an error, because a team's list can name
+content that one module does not have. A word of the project file that
+Verify cannot read also gives a warning each time that Verify runs, with
+its line, and says that Verify does not leave it out. `mg
+verify --timings` says how long each part of the check took.
+
+A finding's `fix` in the JSON is the fix that it offers, as an edit file
+that `mg apply` takes. `mg verify --fix CHECK` makes the fixes of a check's
+findings, and saves. With `--dry-run`, it only says which fixes it would
+make. If there is no such check (it is mistyped, or it is a plugin's check
+and the plugin is not given), the command fails, so a pipeline does not
+read it as nothing to fix.
+
+**Models kept as text.** Verify reads a text (ASCII, not compiled) model
+in a hak, the override, or the module as the game would read it
+(`mdl-text`). What the game refuses or crashes on is an error, for example
+a point-to-point emitter without its reference node, or a node without a
+type or a name. What the game would misread is a warning, for example a
+node without its `endnode`, a second node of a name whose children hang
+from the first, more than four bones on a vertex, or a line of white space
+among a skin's weights. Such a line is a vertex that no bone weighs.
+Compile Models names it too, but its log shows only the first three notes
+of a model, by line, so the log can leave this note out. Verify names the
+first five warnings of a model. It does not name keywords that the game
+skips, because old content is full of them. Each finding names the line.
+Verify does not read compiled models in this way.
+
+**Build › Compile Models** compiles the module's own models kept as text,
+each against its supermodel, from the module, its haks, or the game. It
+runs in the background, as one step to undo. A model with errors, with no
+nodes, or whose supermodel is not found stays as text, and the log says
+why. The log also has the compiler's notes on a compiled model (three of
+each) and the linter's notes on its text, which Verify Module leaves out:
+what the game or nwnmdlcomp does not read, such as `setfillumcolor`, and a
+name longer than a resource's name. The hak editor's Compile Models does
+the same for a hak. `mg pack --compile-models` does it for a folder. A
+nasher project's Pack does it where its project file asks for it. `mg model
+compile` does it for one file.
+
+### Shader programs
 
 The program is one that a material names (`customshaderVS`,
 `customshaderFS`), one of the haks' `.shd` programs, or a stock program
@@ -866,7 +973,7 @@ that fails only at one of these is named with it
 that compiled in its cache folder, so the next Verify compiles only what
 changed.
 
-#### 2DA rows and class spells
+### 2DA rows and class spells
 
 **A row that names a missing row.** Examples are a feat's required feat, a
 spell's feat, a race's appearance, a package's class, an appearance's
@@ -896,7 +1003,7 @@ the module's or a hak's. It reports:
 A fault that the game's own tables have too is the game's, and Verify does
 not report it.
 
-#### Tile seams
+### Tile seams
 
 A seam is a corner whose terrain or height one tile has and its neighbor
 does not, or an edge whose crosser (a road, a stream) one tile has and its
@@ -905,7 +1012,7 @@ script, by a plugin's `area:set_tile`, by the tiles palette's Exact Tile, or
 by another tool. The warning names the tile, its neighbor, and what each
 has.
 
-Verify does not report what a tileset's own group makes: the group's tiles
+Verify does not report what a tileset's own group makes. This covers the group's tiles
 that disagree with each other (ttu01's two-tile group), and, on the group's
 outside, a corner that they disagree about, or a crosser that no tile
 outside groups has. A tile that the tileset lacks, or a hole in it, is for
@@ -919,7 +1026,7 @@ plain deck beside a gangplank, where the tileset has the same deck with
 one). Darkness over Daggerford has one seam (a sandbank that ends at a
 cliff).
 
-#### Silent sounds
+### Silent sounds
 
 **Area music and ambient sound.** Verify checks a `MusicDay`, `MusicNight`,
 or `MusicBattle` row of `ambientmusic.2da`, and an `AmbientSndDay` or
@@ -982,7 +1089,7 @@ Verify reads each file once in a run, and only its first bytes (a mebibyte at
 most for a bare MP3), however large the track is. `--skip sound-silent`
 leaves this check out.
 
-#### Hidden area transitions
+### Hidden area transitions
 
 The game neither shows a clockwise trigger (seen from above) under the
 pointer, nor lets a player click it: `its points run clockwise`.
@@ -1013,122 +1120,6 @@ makes the fix too.
 
 Verify says nothing of the game's own modules. `--skip transition-hidden`
 leaves this check out.
-
-#### Large haks
-
-Moonglow reads a hak over 2 GiB as the game does. It lists the files that
-start past the mark, but cannot open them. Move them to another hak. The
-[hak editor](03-modules.md#the-hak-editor) reads them where they lie, so
-you can extract them, or save the hak without the others.
-
-#### Later runs, plugins, and the command line
-
-Moonglow keeps what Verify finds of each model in a hak (its text's
-problems, a tile model's faces) in Moonglow's cache folder, beside the
-compiled shader programs. Thus the next Verify reads only the haks that
-changed since then (another time or size), and a module with a hundred
-haks of models is checked again in a fraction of the time. A new release
-of Moonglow reads them all again.
-
-The checks of enabled [plugins](15-plugins.md) run with these checks, and
-their findings are listed with the rest. Thus a team's own rules (naming,
-required scripts) become part of Verify Module, with the fixes that they
-offer.
-
-`mg verify` does the same from a terminal. For a build pipeline,
-`mg --json verify` writes the results as JSON (see
-[Command-line tools](11-command-line.md)). There, each problem carries the
-id of the check that found it (`set-model`, `2da-row`…). `mg checks` lists
-the checks and each check's group. `mg verify --skip WHAT` leaves
-something out. Separate several things with commas. WHAT can be one of
-these:
-
-- a group (`references`, `tilesets`, `models`, `2das`, `objects`,
-  `module`, `plugins`).
-- one check (`set-hole`, or a plugin's check,
-  `example.tag-conventions/tag-case`).
-- the missing references of one category (`references:creatures`).
-- the missing references that only your own content has
-  (`references:override`, `references:userpatch`, `references:workshop`,
-  or all three as `references:local`): your override folder,
-  userpatch.ini's haks, and Workshop items.
-- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`), or the haks that a
-  glob matches (`hak:cep2*`, `hak:cep2_{core,tex}`, `cep2*.hak`). A glob
-  matches the whole name of a hak, without `.hak`. It takes the same signs
-  as a glob of resources (below), and case is not important.
-- the `override` or `development` folder.
-- one resource: a tileset (`ttr01.set`, with its tiles' models), a 2DA,
-  or a model.
-- the resources that a glob matches (`ashto_*.mdl`, `[tz]cn01.set`,
-  `c_horse_pack?.mdl`). A glob matches the whole name of a resource, with
-  its extension, so `*.set` does not match a model. Case is not important.
-  `*` matches any letters (also none), and `?` matches one letter. `[abc]`
-  matches one of the letters in the brackets, `[a-z]` matches one letter
-  in the range, and `[!abc]` matches one letter that is not in the
-  brackets. `{a,b}` matches one of the alternatives (`{helm,ashto}_*.mdl`).
-  This is the same rule as the project file's `[used]`. Only a resource
-  and a hak take a glob. Name a group, a check, and a category of
-  references in full. The command refuses a glob in such a word, and a
-  glob that it cannot read (`[tz.set`, where the `]` is missing).
-
-The project file can also give these things, in `[verify] skip`
-([The project file](03-modules.md#the-project-file-moonglowtoml)). Verify
-leaves out what both the project and `--skip` give, and does not check it.
-This makes a Verify of a module with many haks much quicker.
-
-The JSON's `skipped` has an entry for each thing left out. Its `from` says
-where it was given: `project`, `--skip`, or both (`"from":
-["project", "--skip"]`). For a resource and a glob, `matched` lists the
-resources that it left out (`"ashto_*.mdl":
-{"from": ["--skip"], "matched": ["ashto_256.mdl", "ashto_257.mdl"]}`).
-Verify finds them among the resources of the module and its custom content
-(haks, override, development). The text output has a line for each thing
-left out, with the count of resources and where it was given
-(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). A glob
-of haks has the haks that it left out in `matched`, as `hak:NAME`
-(`"hak:cep2*": {"from": ["project"], "matched": ["hak:cep2_core",
-"hak:cep2_tex"]}`), and the count of haks in its line. If a resource, a
-glob, or a hak leaves nothing out, the command gives a warning
-(`nothing_*.mdl (from --skip) leaves nothing out: no resource of
-the module or its custom content matches it`), on stderr or in the JSON's
-`notes`. It is a warning, not an error, because a team's list can name
-content that one module does not have. A word of the project file that
-Verify cannot read also gives a warning each time that Verify runs, with
-its line, and says that Verify does not leave it out. `mg
-verify --timings` says how long each part of the check took.
-
-A finding's `fix` in the JSON is the fix that it offers, as an edit file
-that `mg apply` takes. `mg verify --fix CHECK` makes the fixes of a check's
-findings, and saves. With `--dry-run`, it only says which fixes it would
-make. If there is no such check (it is mistyped, or it is a plugin's check
-and the plugin is not given), the command fails, so a pipeline does not
-read it as nothing to fix.
-
-**Models kept as text.** Verify reads a text (ASCII, not compiled) model
-in a hak, the override, or the module as the game would read it
-(`mdl-text`). What the game refuses or crashes on is an error, for example
-a point-to-point emitter without its reference node, or a node without a
-type or a name. What the game would misread is a warning, for example a
-node without its `endnode`, a second node of a name whose children hang
-from the first, more than four bones on a vertex, or a line of white space
-among a skin's weights. Such a line is a vertex that no bone weighs.
-Compile Models names it too, but its log shows only the first three notes
-of a model, by line, so the log can leave this note out. Verify names the
-first five warnings of a model. It does not name keywords that the game
-skips, because old content is full of them. Each finding names the line.
-Verify does not read compiled models in this way.
-
-**Build › Compile Models** compiles the module's own models kept as text,
-each against its supermodel, from the module, its haks, or the game. It
-runs in the background, as one step to undo. A model with errors, with no
-nodes, or whose supermodel is not found stays as text, and the log says
-why. The log also has the compiler's notes on a compiled model (three of
-each) and the linter's notes on its text, which Verify Module leaves out:
-what the game or nwnmdlcomp does not read, such as `setfillumcolor`, and a
-name longer than a resource's name. The hak editor's Compile Models does
-the same for a hak. `mg pack --compile-models` does it for a folder. A
-nasher project's Pack does it where its project file asks for it. `mg model
-compile` does it for one file.
 
 ## Round-Trip Check
 
@@ -1217,7 +1208,7 @@ one finds an error, the Log says it, and Moonglow starts nothing.
 
 **Quick start.** If **Join with a chosen character** is ticked in
 [Options › Test Module](10-options.md#test-module), the game joins with the
-project's chosen character instead: one of your local vault's characters, or
+project's chosen character instead. This is one of your local vault's characters, or
 a `.bic` file of your own, kept for that project (the one chosen last).
 Moonglow puts it alone in the server's vault (`-servervault 1`, a copy,
 since Moonglow only reads your file), so the character list shows it alone.
@@ -1250,7 +1241,7 @@ never closes a game for you.
 
 ### A command of your own
 
-A persistent world is often tested on its own server: a server with NWNX, a
+A persistent world is often tested on its own server. This can be a server with NWNX, a
 database, or settings in its environment, or a server that runs in WSL on
 Windows. In **Options › Test Module**, choose **A command of my own** to make
 Test Module (and Test From Here) run your command in place of the game. Type

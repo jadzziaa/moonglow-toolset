@@ -28,10 +28,10 @@ under the headings that the page uses. Sounds, Verify, Keyboard, and Updates
 have no headings. On each page, Aurora's options come first, in Aurora's
 order, then Moonglow's. The General page sets its headings in columns:
 
-- three columns where Options is wide: Editors to Testing, then Windows and
+- three columns where Options is wide. They are Editors to Testing, then Windows and
   Tabs, Module Tree and Palettes, and Appearance, then Questions to
   Troubleshooting.
-- two columns where Options is narrower: Editors to Testing, then the rest.
+- two columns where Options is narrower. They are Editors to Testing, then the rest.
 - one column where Options is narrower still.
 
 No control is ever cut. Interface size, Graphics backend, and the Questions
@@ -94,10 +94,9 @@ unsaved work, then opens the module again from its file.
 
   An item's module opens as any module, with File › Open. Changing this
   option reads the game's data again. `mg --workshop` reads the items too.
-  The option also decides how Test Module starts a Steam copy of the game,
-  so that the test and Moonglow's views agree: through Steam if it is on,
-  and without Steam's app ID if it is off. The game, started through Steam,
-  loads the items that you subscribe to. Moonglow reads every item that Steam
+  The option also decides how [Test Module](09-build-and-test.md#test-module)
+  starts a Steam copy of the game, so that the test and Moonglow's views
+  agree. Moonglow reads every item that Steam
   has downloaded, so an item that you unsubscribed from, but that is still on
   disk, is in Moonglow's view alone. See
   [Build, verify and test](09-build-and-test.md).
@@ -153,8 +152,8 @@ unsaved work, then opens the module again from its file.
   See [Modules](03-modules.md).
 - **NWSync upload command**: the command that **Upload** in Build › Publish
   to NWSync runs to send the repository to your web server. It runs once for
-  each part (`{part}`: `data`, then `manifests`, then `latest`), in the
-  repository's folder (`{folder}`). **It reads what I type** gives the command
+each part of the repository (`{part}`), in the repository's folder
+(`{folder}`). **It reads what I type** gives the command
   a line under its output, as a project's command with `input = true` has. A
   project's `[nwsync] upload` is used in its place. See [Uploading to the web
   server](09-build-and-test.md#uploading-to-the-web-server).
@@ -359,7 +358,7 @@ too, a kind of editor that you moved to a window is a window:
   fields view, or a NUI window. You can close such a window in another way
   than OK: with its tab's close button, the tab's **Close**, **Close Others**,
   **Close Tabs to the Right**, or **Close All**, or Ctrl+W. It then does what
-  its Cancel does, as Aurora's close button does: what was changed in it is set
+  its Cancel does, as Aurora's close button does. What was changed in it is set
   back, as one step that Undo takes back. Closing Edit Copy's or Add to
   Palette's new blueprint this way does not make the blueprint. A window with
   nothing changed just closes. If the option is off, closing the window keeps
@@ -407,9 +406,9 @@ too, a kind of editor that you moved to a window is a window:
 
 ### Testing
 
-- **Minimize Toolset on test module**. Whether a test starts a Steam copy of
-  the game through Steam follows **Read Steam Workshop content** on the Folders
-  page. Version 5.1.0 retired the separate option that was here.
+- **Minimize Toolset on test module**. Whether [Test Module](09-build-and-test.md#test-module)
+  starts a Steam copy of the game through Steam follows **Read Steam Workshop
+  content** on the Folders page.
 
 ### Windows and Tabs
 
@@ -577,8 +576,7 @@ too, a kind of editor that you moved to a window is a window:
     backend, and takes it. Moonglow remembers the backend that failed.
     Automatic passes over that backend on this GPU until the GPU's driver
     changes, or until Moonglow is updated.
-  - Below the choice, the page lists the backends found drawing wrong, with
-    what found each and when: those that Automatic passes over, and those that
+  - Below the choice, the page lists the backends found drawing wrong, with what found each and when. These are those that Automatic passes over, and those that
     it draws with all the same where no other backend is left (one backend on
     the platform, or every one found wrong). **Try Again** forgets them, when
     you choose OK. The page also lists where the notice that the game's
@@ -831,10 +829,8 @@ stays listed there, so that you can check it again.
   `references:userpatch`, `references:workshop`, or all three as
   `references:local`: see [Game Content](#game-content)).
 
-A glob matches the whole name of a resource, with its extension, and case is not
-important. It takes `*`, `?`, `[abc]`, `[a-z]`, `[!abc]`, and `{a,b}`
-([Build, verify and test](09-build-and-test.md#verify-module) tells what each
-one matches). If a word is none of these, Moonglow says so under the field, and
+[Verify Module](09-build-and-test.md#verify-module) tells which signs a glob
+takes and what it matches. If a word is none of these, Moonglow says so under the field, and
 does not keep it. This includes a glob in a group, a check, or a category of
 references, and a glob that Moonglow cannot read (`[tz.set`), with the reason.
 
@@ -849,11 +845,9 @@ The project file's `[verify] skip` also leaves things out, for the whole team
 shows those words too, with "from the project". What you typed there shows
 there again the next time Options opens, so that you can take it out.
 
-Verify does not check what is left out at all. Thus leaving out the tilesets and
-models of a module with many haks makes Verify much quicker. After a Verify, the
-log's summary line names what it left out, not checked, with where each thing
-was given, so that a module is not taken to be clean for what was not looked at.
-`mg verify --skip` does the same from a terminal.
+Verify does not check what is left out, and its summary line says what that
+was ([Verify Module](09-build-and-test.md#verify-module)). `mg verify --skip`
+does the same from a terminal.
 
 ## Test Module
 
@@ -876,9 +870,10 @@ it.
 ### Joining the Server
 
 With **A command of my own**, **Then start the game, joining the server** waits
-up to two minutes for a server to answer at **Server address**
-(`127.0.0.1:5121` when the field is empty). Then it starts the game connected to
-the server, with the **Player password** if the server has one.
+for a server to answer at **Server address** (`127.0.0.1:5121` when the field is
+empty), then joins it with the **Player password** if the server has one.
+[A command of your own](09-build-and-test.md#a-command-of-your-own) says how
+long it waits.
 
 ### Quick Start
 
@@ -887,9 +882,7 @@ local server tests
 ([Test Module with NWNX](09-build-and-test.md#test-module-with-nwnx)). **Join
 with a chosen character** makes the game join with the open project's
 **Character**, the one chosen for the project last. This is one of your local
-vault's characters (by name), or a file chosen with **Choose a File…**. The
-character is alone on the character list, and you confirm it once there. No
-argument of the game's skips that step.
+vault's characters (by name), or a file chosen with **Choose a File…**.
 
 ## Language
 
@@ -903,8 +896,7 @@ as a Polish game shows them, in the Polish codepage. Polish modules keep Polish
 names there. Moonglow also reads and saves scripts in the chosen language's
 codepage (Windows-1250 for Polish): see [Scripts](07-scripts.md).
 
-If a text has no text in that language, Moonglow shows its text in another
-language instead: English if the text has any (as Aurora shows a name written in
+If a text has no text in that language, Moonglow shows its text in another language instead. It shows English if the text has any (as Aurora shows a name written in
 English alone). In the palette, the module tree, a conversation's lines, and the
 journal's lists, Moonglow shows that text as it is. In the fields that edit it (a
 blueprint's, an area's, Module Properties', the journal's, a conversation
