@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:33:52Z }
+generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:38:15Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -87,7 +87,7 @@ Dock. Its header contains these items, from the top:
 - **Filter**, under Group by: shows only the blueprints of the groups that
   you choose ([below](#only-some-groups-filter)).
 
-The two sources are:
+**Standard** and **Custom** show these blueprints:
 
 - **Standard**: the blueprints of the game and of the module's haks, in the
   game's categories.
@@ -204,10 +204,9 @@ a game's blueprint (`stock-blueprint`,
 ### Only some groups (Filter)
 
 **Filter** shows only the blueprints of the groups that you choose. You can
-choose groups from more than one grouping. For example, choose Kind: Tables
-and Property: Large to see the large tables. Filter is under Group by. It
-offers Source in every palette, and each grouping of the project for the
-type shown.
+choose groups from more than one grouping. For example, choose Kind: Tables and
+Property: Large to see the large tables. It offers Source and each grouping of
+the project for the type shown.
 
 1. Click **Filter**. A list opens with each grouping of the palette, its
    groups, and **Other**.
@@ -250,11 +249,10 @@ Filter works with the rest of the palette:
   chose, the palette is empty, and the list says which groups you chose.
   **Clear Filter** is under that message.
 
-Moonglow sorts the blueprints into groups when the palette or the project's
-rules change, and uses those groups again when you change the filter. With
-TDoD's 31,346 placeables, a filter change takes about two thousandths of a
-second. `mg find` with more than one `--palette-group` lists the same
-blueprints on the [command line](11-command-line.md).
+A filter change uses the groups that Moonglow already calculated. With TDoD's
+31,346 placeables, a filter change takes about two thousandths of a second. `mg
+find` with more than one `--palette-group` lists the same blueprints on the
+[command line](11-command-line.md).
 
 ### Custom palettes and categories
 
@@ -485,12 +483,12 @@ When Gallery is on:
   then shows the hints for placing (**Placing** and the ResRef, **Click**
   Place, **Shift** + **Click** Place more, and the turn), followed by the
   Gallery's arrows.
-- When the pointer rests on a picture, Moonglow shows it larger, with its
-  name, ResRef, Tag, and challenge rating. Moonglow reads the Tag from the
-  blueprint once, for the picture under the pointer. The larger picture is to
-  the left of the Right Dock, never over the dock or the picture. If there is
-  no space beside the dock, it is above or below the picture. It does not show
-  while you drag something.
+- When you hover over a picture, Moonglow shows it larger, with its name,
+  ResRef, Tag, and challenge rating. Moonglow reads the Tag from the blueprint
+  once, for the picture under the pointer. The larger picture is to the left of
+  the Right Dock, never over the dock or the picture. If there is no space
+  beside the dock, it is above or below the picture. It does not show while you
+  drag something.
 - In a window 2560 points wide or more, the Gallery's column of the Right Dock
   is 480 points wide. Drag the line between the columns to change the width.
   Moonglow keeps it.
@@ -499,7 +497,7 @@ When Gallery is on:
 - Moonglow shows each object from its front, a little to the side:
   - a creature from the side it faces;
   - a placeable from the side it faces at Bearing 0 (south, as the game and
-    Aurora show it, and as the Preview opens);
+    Aurora show it, and the side where the Preview opens);
   - a shield from its front (its model faces its bearer);
   - an object made for a wall from the side that shows it.
 
@@ -669,14 +667,13 @@ load order shows in red, with the words "Missing: found nowhere in the load
 order". The heading gives the count, for example "Textures (7, 2 missing)". A
 model found nowhere shows in red above the list.
 
-A long line is cut short. Hold the pointer on it to see all of it. Right-click
-a name for its menu. **Open in Moonglow Viewer** shows the texture there.
-**Copy Name** copies the name, and **Copy All Names** copies all the names,
-one on each line. Moonglow reads the textures once for each appearance that
-you choose, and again when the game data changes, for example when you add a
-hak or use **Reload Resources**. Like the Preview, the list shows the module's
-files as the game data has them. It is the same list that `mg model-files`
-gives for the model.
+A long line is cut short. Hover over it to see all of it. Right-click a name for
+its menu. **Open in Moonglow Viewer** shows the texture there. **Copy Name**
+copies the name, and **Copy All Names** copies all the names, one on each line.
+Moonglow reads the textures once for each appearance that you choose, and again
+when the game data changes, for example when you add a hak or use **Reload
+Resources**. Like the Preview, the list shows the module's files as the game
+data has them. It is the same list that `mg model-files` gives for the model.
 
 When the tab floats, it takes the two panels into its own window.
 
@@ -696,9 +693,9 @@ At its right, the Status Bar shows the header's count ("838 appearances", or
 
 The tab shows every appearance in `placeables.2da`, `appearance.2da`, or
 `genericdoors.2da` as a picture. A creature's picture shows the creature that
-the appearance is for, as it is: head, colors, phenotype, and what it wears.
-Otherwise it shows a plain body. Appearances that are only an effect (flames,
-sparks, shafts of light) show too.
+the tab gives appearances to, as it is in each appearance: head, colors,
+phenotype, and what it wears. Otherwise it shows a plain body. Appearances that
+are only an effect (flames, sparks, shafts of light) show too.
 
 The Appearance Gallery opens as a tab or in a window of its own, as **Tools ›
 Options › General › Open editors** says. You can dock it beside the area or
@@ -724,9 +721,7 @@ maximize it.
   keeps the size.
 - You can choose here a model that the palettes do not offer.
 - A picture framed in red and marked **No model** is a row with no model to
-  draw (see "An appearance with no model" below). Hover over it to see why.
-  With **Hide rows with no model** on, you see such a picture only for the
-  current appearance. If every row of the table has no model, the tab says so
+  draw (see "An appearance with no model" below). Hover over it to see why. If every row of the table has no model, the tab says so
   and gives **Show Rows with No Model**.
 
 **Down** in Find gives the arrow keys to the pictures, with the cursor on the
@@ -1096,8 +1091,8 @@ palette at its left and what it holds beside it.
   to bring the whole row into view.
 - To scroll the pages, move the pointer to the strip under the columns (the
   next page's bar) and turn the wheel.
-- A page under 596 points wide (a window opened beside the area under about
-  660) stacks the columns: the palette over the contents, with a tree no more
+- A page under 596 points wide (a window opened beside the area, under about 660
+  wide) stacks the columns: the palette over the contents, with a tree no more
   than two fifths of the view. The contents show their names whole.
 
 An encounter's Creature List puts its creature palette beside its list the same
@@ -1201,12 +1196,11 @@ Shared parts:
     made.
   - You can edit ints, floats, and strings. Moonglow shows an object's or a
     location's variable (which only scripts set) as it is, and keeps it.
-  - A string that holds a color (`#rrggbb`), or a tint's variable
-    (`tdod_tint…`, an area's `tdod_wallpaper`), has a color swatch beside it.
-    Pick a color there, and its text becomes the color's. On the page, Moonglow
-    sets a color when its picker closes, as one step of Undo. While you pick
-    it, the area view draws a placed object with it. The tint shows as you drag
-    across the picker.
+  - A string that holds a color (`#rrggbb`), or a tint's variable (`tdod_tint…`,
+    an area's `tdod_wallpaper`), has a color swatch beside it. Pick a color
+    there, and its text becomes the color's. On the page, Moonglow sets a color
+    when its picker closes, as one step of Undo. While you pick it, the area
+    view draws a placed object with it, as you drag across the picker.
   - A placed object's Variables window also opens from its right-click menu
     (**Variables…**), in the area or in the module tree.
   - **Variable sets** carry variables from one object to another, in any
@@ -1384,10 +1378,10 @@ Shared parts:
     - A static placeable takes no tint in the game, because the client merges it
       into the tiles as made. The section says so, and Verify warns of one
       (`static-tint`).
-    - Set a tint in the variables. If a `tdodTint` is also stored in **Shader
-      Parameters**, the section says so there. Verify warns of one that a
-      variable also sets (`tint-stored`), because the module's script sets the
-      variables' value over it.
+    - The variables hold the tint that you set. If a `tdodTint` is also stored
+      in **Shader Parameters**, the section says so there. Verify warns of one
+      that a variable also sets (`tint-stored`), because the module's script
+      sets the variables' value over it.
   - The highlight color, the mouse cursor over the object, and its text bubble
     (its name, or text that replaces the name or goes before or after it). Also
     whether it is highlighted and named on mouse-over and with Tab, and how far
@@ -1429,9 +1423,9 @@ Shared parts:
     click it again.
   - A creature's and a placeable's Appearance list, and a door's Appearance type
     and Generic appearance, show each appearance's picture beside the row that
-    the pointer rests on. For Appearance type's **Use Generic Appearance**, the
-    picture is of the chosen generic door. When the pointer rests on the list's
-    box, the list shows the picture of the chosen appearance. If you leave the
+    you hover over. For Appearance type's **Use Generic Appearance**, the
+    picture is of the chosen generic door. When you hover over the list's box,
+    the list shows the picture of the chosen appearance. If you leave the
     pointer there, the picture follows the arrow keys.
   - An item's lists of its model and parts (a model, the shapes and colors of a
     weapon's parts, an armor's parts) show the item as it would be with each
@@ -1441,9 +1435,9 @@ Shared parts:
   - A creature's Appearance list shows the creature as it is in each appearance:
     head, colors, gender, phenotype, and what it wears. What it cannot wear is
     left off, as the game does.
-  - A body or armor part's list also takes the mouse wheel while the pointer
-    rests on it. Down goes to the next part, and Up to the part before. The list
-    does not open.
+  - A body or armor part's list also takes the mouse wheel while you hover over
+    it. Down goes to the next part, and Up to the part before. The list does not
+    open.
 - **The model in the Preview panel:** a creature's, an item's, a placeable's,
   and a door's editor (a blueprint's, or a placed object's Properties) brings
   the Right Dock's **Preview** panel with its own model, alone. In the area's
@@ -1452,18 +1446,18 @@ Shared parts:
     window leaves the form at least 972 points beside it. A new window asks for
     980 for the form and 281 for the pane, as much as the screen allows. A
     narrower window shows no pane. This happens on a screen of 1920 or less
-    beside the area's docks, or with a window left at a narrower size. Then the
-    Preview button opens the model in a tab or window of its own.
+    beside the area's docks, or with a window left at a narrower size.
   - A change shows as you make it.
   - The model is framed whole, whatever the panel's shape, until you move or zoom
     the view. It stays whole, at the same size, as the view turns about it.
     (Tilted far over or under it, a long model can reach past the edges of the
     picture.) A new appearance is framed again.
   - One header row is over the model: **Animation**, **Play** or **Pause**,
-    **Frame**, the **Lights**, **Shadow**, and **Shaders** switches, and **Export
-    Files…**. What has no space goes into its **…** (More). To open the preview
-    in its own tab or window, choose **…** (More) › **Pop Out**, even on a wide
-    panel.
+    **Frame**, the **Lights**, **Shadow**, and **Shaders** switches, and
+    **Export Files…**. What has no space goes into its **…** (More). To open the
+    preview in its own tab or window, choose **…** (More) › **Pop Out**, even on
+    a wide panel, to keep elsewhere. The panel says so, and **Bring Back**
+    returns the model there.
   - The panel's own header says the model's name, its nodes, meshes, and parts,
     and its supermodel.
   - The Status Bar gives the ways to use the view: Drag to turn it, Right Drag
@@ -1779,11 +1773,11 @@ or one that portraits.2da does not have, the portrait stays as it is.
     of, and those that its phenotype.2da `DefaultPhenoType` has, because the game
     falls back to those. A phenotype with few parts of its own, or none, wears
     the default body's parts.
-  - Moonglow draws a skin mesh body part as the game does. A text mesh is drawn
-    as a plain mesh. A compiled mesh follows the skeleton's bones if it was
-    compiled against the skeleton (as Beamdog's HD bodies are). Otherwise it is
-    not drawn at all. This is true whatever node capart.2da hangs it from (for
-    example, a custom skeleton's own bone names, such as an FFXIV body's
+  - Moonglow draws a skin mesh body part as the game does. A mesh kept as text
+    is drawn as a plain mesh. A compiled mesh follows the skeleton's bones if it
+    was compiled against the skeleton (as Beamdog's HD bodies are). Otherwise it
+    is not drawn at all. This is true whatever node capart.2da hangs it from
+    (for example, a custom skeleton's own bone names, such as an FFXIV body's
     `j_sebo_a`).
   - A custom skeleton plays the animations of its whole chain of supermodels,
     however long. With the **Shaders** switch on, its materials' custom shaders
@@ -1796,9 +1790,6 @@ or one that portraits.2da does not have, the portrait stays as it is.
     shoulders) and head 1 in the same step, because the game draws no body
     without them.
   - A head of 0, or no head, is no head. The game draws the neck alone.
-  - **Pop Out**, in the Preview's **…** (More), moves the model to a tab or window
-    of its own, to keep elsewhere. The panel says so, and **Bring Back** returns
-    the model there.
 - **Feats** shows the creature's feats under **Assigned**, beside the list to
   choose from. A feat's remove button (**Remove** and its name) takes it away. As
   in Aurora, **OK** writes the creature's feats in the order of their names,
@@ -1806,8 +1797,8 @@ or one that portraits.2da does not have, the portrait stays as it is.
 - Find **Feats** and **Spells** by name (**Find**) and by category. The
   categories are the toolset's categories of feats (combat, defensive, magical…)
   and the spells' talent categories (harmful ranged, beneficial healing…).
-- **Descriptions:** rest the pointer on a skill, a feat, a spell, or a special
-  ability to read what the game says of it (Aurora's F1).
+- **Descriptions:** hover over a skill, a feat, a spell, or a special ability to
+  read what the game says of it (Aurora's F1).
 - **Special Abilities** lists each ability as the game has it: a number of
   **Uses** of a spell at a **Caster Level**.
   - Click a spell to add a use.
@@ -1976,9 +1967,9 @@ a domain or school is left **Not set**, the game chooses it.
   **Options** shows the item selected (**Selected item**) and its **Dropable** and
   **Pickpocketable** boxes.
   - The boxes are grayed until you click an item, equipped or in the backpack.
-  - Ctrl+click adds an item to the selection (or takes it away). Shift+click
-    selects the items from the item clicked last. The boxes then set every item
-    selected, in one step. They show a dash where the items differ.
+  - With several items selected (see **Several items at once** above), the boxes
+    set every item selected, in one step. They show a dash where the items
+    differ.
   - A dropable item is left on the creature's remains when the creature is killed
     (the script function `GetDroppableFlag`).
   - A pickpocketable item can be stolen from the creature with Pick Pocket
