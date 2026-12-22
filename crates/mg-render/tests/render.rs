@@ -11,6 +11,9 @@ use mg_render::{
     LineShape, NoAssets, Outline, PointLight, Renderer, Scene, Targets,
 };
 
+#[path = "render/shared_textures.rs"]
+mod shared_textures;
+
 fn shared_gpu() -> Option<Gpu> {
     static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
     let base = BASE.get_or_init(|| {
@@ -4724,8 +4727,10 @@ void main() {
     };
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
     renderer.game_shaders = true;
+    let targets = Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1, 192, 192);
     let draw = |r: &mut Renderer, scene: &Scene, name: &str| {
-        let img = r.render_image(&gpu, &assets, scene, &camera, 192, 192);
+        r.render_targets(&gpu, &assets, scene, &camera, &targets);
+        let img = gpu.read_rgba(&targets.color);
         if !name.is_empty() {
             save(&img, &mg_testkit::output_dir("render").join(format!("values-{name}.png")));
         }
@@ -8808,50 +8813,10 @@ fn particles_fade_where_they_meet_the_floor() {
     let mut assets = clip_space_assets();
     assets.shaders.insert("vsparticle".into(), SOFT_VS.into());
     assets.shaders.insert("fsparticle".into(), SOFT_FS.into());
-    let camera = Camera {
-        eye: Vec3::new(0.0, -6.0, 1.5),
-        target: Vec3::new(0.0, 0.0, 0.3),
-        fov_y: 0.8,
-        near: 0.1,
-        far: 100.0,
-    };
-    // The floor, 20 m square; the particle, 2 m square, standing in the
-    // middle of it, half under it.
-    let floor = {
-        let mut model = quad();
-        if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
-            m.textures[0] = Some("blue".into());
-        }
-        let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
-        Instance::new(model, Mat4::from_scale(Vec3::new(10.0, 10.0, 1.0)))
-    };
-    let v = |x: f32, z: f32| mg_render::particles::ParticleVertex {
-        pos: [x, 0.0, z],
-        uv: [0.0, 0.0],
-        color: [1.0, 1.0, 1.0, 1.0],
-        softness: 0.0,
-    };
-    let batch = mg_render::particles::ParticleBatch {
-        texture: None,
-        blend: mg_render::particles::ParticleBlend::Normal,
-        render_order: 0,
-        vertices: vec![
-            v(-1.0, -1.0),
-            v(1.0, -1.0),
-            v(1.0, 1.0),
-            v(-1.0, -1.0),
-            v(1.0, 1.0),
-            v(-1.0, 1.0),
-        ],
-        tint: None,
-        softness: mg_render::particles::softness(2.0, 2.0, "Normal"),
-    };
-    let scene = Scene {
-        instances: vec![floor],
-        particles: vec![batch],
-        background: [0.0, 0.0, 0.0],
-        ..Default::default()
-    };
+    let (mut scene, mut camera) = soft_foot_scene(&gpu, false);
+    scene.area = AreaLight::default();
+    scene.particles[0].softness = mg_render::particles::softness(2.0, 2.0, "Normal");
+    camera.eye.z = 1.5;
     let dir = mg_testkit::scratch_dir("render-soft-particles");
     // The particle's middle column, from where it meets the (blue) floor
     // up: its grey pixels.
@@ -8865,26 +8830,7 @@ fn particles_fade_where_they_meet_the_floor() {
             .collect()
     };
     for (soft, copies) in [(true, true), (false, true), (true, false)] {
-        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
-        r.game_shaders = true;
-        r.soft_particles = soft;
-        let img = if copies {
-            r.render_image(&gpu, &assets, &scene, &camera, 64, 64)
-        } else {
-            let targets = mg_render::Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1, 64, 64);
-            r.render(
-                &gpu,
-                &assets,
-                &scene,
-                &camera,
-                targets.render_view(),
-                targets.resolve_view(),
-                &targets.depth,
-                (64, 64),
-            );
-            gpu.read_rgba(&targets.color)
-        };
-        assert_eq!(r.game_shader_failures(), &[]);
+        let img = soft_shot(&gpu, &assets, &scene, &camera, true, soft, copies);
         save(&img, &dir.join(format!("soft_{soft}_copies_{copies}.png")));
         let c = column(&img);
         let foot = c.first().copied().unwrap_or(255);
@@ -8909,71 +8855,12 @@ fn particles_fade_where_they_meet_the_floor() {
 fn moonglow_s_own_particles_fade_where_they_meet_the_floor() {
     let Some(gpu) = gpu() else { return };
     let assets = clip_space_assets();
-    let camera = Camera {
-        eye: Vec3::new(0.0, -6.0, 1.5),
-        target: Vec3::new(0.0, 0.0, 0.3),
-        fov_y: 0.8,
-        near: 0.1,
-        far: 100.0,
-    };
-    let floor = {
-        let mut model = quad();
-        if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
-            m.textures[0] = Some("blue".into());
-        }
-        let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
-        Instance::new(model, Mat4::from_scale(Vec3::new(10.0, 10.0, 1.0)))
-    };
-    let v = |x: f32, z: f32| mg_render::particles::ParticleVertex {
-        pos: [x, 0.0, z],
-        uv: [0.0, 0.0],
-        color: [1.0, 1.0, 1.0, 1.0],
-        softness: 0.0,
-    };
-    let scene = Scene {
-        instances: vec![floor],
-        particles: vec![mg_render::particles::ParticleBatch {
-            texture: None,
-            blend: mg_render::particles::ParticleBlend::Normal,
-            render_order: 0,
-            vertices: [
-                (-1.0, -1.0),
-                (1.0, -1.0),
-                (1.0, 1.0),
-                (-1.0, -1.0),
-                (1.0, 1.0),
-                (-1.0, 1.0),
-            ]
-            .map(|(x, z)| v(x, z))
-            .to_vec(),
-            tint: None,
-            softness: mg_render::particles::softness(2.0, 2.0, "Normal"),
-        }],
-        background: [0.0, 0.0, 0.0],
-        area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
-        ..Default::default()
-    };
+    let (mut scene, mut camera) = soft_foot_scene(&gpu, false);
+    scene.particles[0].softness = mg_render::particles::softness(2.0, 2.0, "Normal");
+    camera.eye.z = 1.5;
     let dir = mg_testkit::scratch_dir("render-own-soft-particles");
     let shot = |soft: bool, copies: bool| {
-        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
-        r.soft_particles = soft;
-        let img = if copies {
-            r.render_image(&gpu, &assets, &scene, &camera, 64, 64)
-        } else {
-            let targets = mg_render::Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1, 64, 64);
-            r.render(
-                &gpu,
-                &assets,
-                &scene,
-                &camera,
-                targets.render_view(),
-                targets.resolve_view(),
-                &targets.depth,
-                (64, 64),
-            );
-            gpu.read_rgba(&targets.color)
-        };
-        assert_eq!(r.drawn.game, 0);
+        let img = soft_shot(&gpu, &assets, &scene, &camera, false, soft, copies);
         save(&img, &dir.join(format!("soft_{soft}_copies_{copies}.png")));
         // The particle's middle column's red, bottom to top.
         (0..64).rev().map(|y| img.pixel(32, y)[0]).collect::<Vec<u8>>()
@@ -8988,6 +8875,41 @@ fn moonglow_s_own_particles_fade_where_they_meet_the_floor() {
     assert!(soft[foot] < 128, "faded at its foot: {soft:?} against {hard:?}");
     assert_eq!(soft[*white.last().unwrap()], 255, "white higher up: {soft:?}");
     assert!((0..64).all(|y| soft[y] <= hard[y]), "{soft:?} against {hard:?}");
+}
+
+fn soft_shot(
+    gpu: &Gpu,
+    assets: &TestAssets,
+    scene: &Scene,
+    camera: &Camera,
+    game: bool,
+    soft: bool,
+    copies: bool,
+) -> mg_image::Rgba {
+    let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = game;
+    r.soft_particles = soft;
+    let img = if copies {
+        r.render_image(gpu, assets, scene, camera, 64, 64)
+    } else {
+        let targets = mg_render::Targets::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1, 64, 64);
+        r.render(
+            gpu,
+            assets,
+            scene,
+            camera,
+            targets.render_view(),
+            targets.resolve_view(),
+            &targets.depth,
+            (64, 64),
+        );
+        gpu.read_rgba(&targets.color)
+    };
+    assert_eq!(r.game_shader_failures(), &[]);
+    if !game {
+        assert_eq!(r.drawn.game, 0);
+    }
+    img
 }
 
 /// The soft particles' scene of
@@ -9717,6 +9639,44 @@ fn a_material_that_samples_the_framebuffer_is_drawn_after_the_shadows() {
     }
 }
 
+/// A square carried by a single moving bone, visible or casting only.
+fn skinned_plate(gpu: &Gpu, shadow_only: bool) -> Arc<GpuModel> {
+    let mesh = Mesh {
+        diffuse: [1.0; 3],
+        ambient: [1.0; 3],
+        render: !shadow_only,
+        shadow: shadow_only,
+        vertices: vec![[-0.5, -0.5, 1.0], [0.5, -0.5, 1.0], [0.5, 0.5, 1.0], [-0.5, 0.5, 1.0]],
+        normals: vec![[0.0, 0.0, 1.0]; 4],
+        uvs: [vec![[0.0, 0.0]; 4], vec![], vec![], vec![]],
+        faces: vec![
+            Face { vertices: [0, 1, 2], material: 0 },
+            Face { vertices: [0, 2, 3], material: 0 },
+        ],
+        source: vec![0, 1, 2, 3],
+        extra: mg_mdl::MeshExtra::Skin(mg_mdl::Skin {
+            bones: vec![1],
+            weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
+            inverse_bind: Vec::new(),
+            named: None,
+        }),
+        ..Default::default()
+    };
+    let mut root = Node::new("plate", NodeKind::Dummy);
+    root.children = vec![1, 2];
+    let mut bone = Node::new("bone", NodeKind::Dummy);
+    bone.parent = Some(0);
+    let mut skin = Node::new("skin", NodeKind::Mesh(Box::new(mesh)));
+    skin.parent = Some(0);
+    let model = Model {
+        name: "plate".into(),
+        animation_scale: 1.0,
+        nodes: vec![root, bone, skin],
+        ..Default::default()
+    };
+    Arc::new(GpuModel::new(gpu, Arc::new(model)))
+}
+
 /// An idle creature's lights are chosen once: a skinned mesh whose bone
 /// sways a little from frame to frame takes the lights chosen for it in
 /// the first (its posed box's own ball, of its box every frame, had them
@@ -9724,41 +9684,7 @@ fn a_material_that_samples_the_framebuffer_is_drawn_after_the_shadows() {
 #[test]
 fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
     let Some(gpu) = gpu() else { return };
-    let plate = {
-        let mesh = Mesh {
-            diffuse: [1.0; 3],
-            ambient: [1.0; 3],
-            render: true,
-            vertices: vec![[-0.5, -0.5, 1.0], [0.5, -0.5, 1.0], [0.5, 0.5, 1.0], [-0.5, 0.5, 1.0]],
-            normals: vec![[0.0, 0.0, 1.0]; 4],
-            uvs: [vec![[0.0, 0.0]; 4], vec![], vec![], vec![]],
-            faces: vec![
-                Face { vertices: [0, 1, 2], material: 0 },
-                Face { vertices: [0, 2, 3], material: 0 },
-            ],
-            source: vec![0, 1, 2, 3],
-            extra: mg_mdl::MeshExtra::Skin(mg_mdl::Skin {
-                bones: vec![1],
-                weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
-                inverse_bind: Vec::new(),
-                named: None,
-            }),
-            ..Default::default()
-        };
-        let mut root = Node::new("plate", NodeKind::Dummy);
-        root.children = vec![1, 2];
-        let mut bone = Node::new("bone", NodeKind::Dummy);
-        bone.parent = Some(0);
-        let mut skin = Node::new("skin", NodeKind::Mesh(Box::new(mesh)));
-        skin.parent = Some(0);
-        let model = Model {
-            name: "plate".into(),
-            animation_scale: 1.0,
-            nodes: vec![root, bone, skin],
-            ..Default::default()
-        };
-        Arc::new(GpuModel::new(&gpu, Arc::new(model)))
-    };
+    let plate = skinned_plate(&gpu, false);
     assert!(plate.meshes.first().is_some_and(|m| m.skin.is_some()));
     let scene = |bone: Mat4| Scene {
         instances: vec![Instance {
@@ -9950,42 +9876,7 @@ fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
 fn a_skinned_mesh_casts_as_its_bones_pose_it() {
     let Some(gpu) = gpu() else { return };
     let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
-    let plate = {
-        let mesh = Mesh {
-            diffuse: [1.0; 3],
-            ambient: [1.0; 3],
-            render: false,
-            shadow: true,
-            vertices: vec![[-0.5, -0.5, 1.0], [0.5, -0.5, 1.0], [0.5, 0.5, 1.0], [-0.5, 0.5, 1.0]],
-            normals: vec![[0.0, 0.0, 1.0]; 4],
-            uvs: [vec![[0.0, 0.0]; 4], vec![], vec![], vec![]],
-            faces: vec![
-                Face { vertices: [0, 1, 2], material: 0 },
-                Face { vertices: [0, 2, 3], material: 0 },
-            ],
-            source: vec![0, 1, 2, 3],
-            extra: mg_mdl::MeshExtra::Skin(mg_mdl::Skin {
-                bones: vec![1],
-                weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
-                inverse_bind: Vec::new(),
-                named: None,
-            }),
-            ..Default::default()
-        };
-        let mut root = Node::new("plate", NodeKind::Dummy);
-        root.children = vec![1, 2];
-        let mut bone = Node::new("bone", NodeKind::Dummy);
-        bone.parent = Some(0);
-        let mut skin = Node::new("skin", NodeKind::Mesh(Box::new(mesh)));
-        skin.parent = Some(0);
-        let model = Model {
-            name: "plate".into(),
-            animation_scale: 1.0,
-            nodes: vec![root, bone, skin],
-            ..Default::default()
-        };
-        Arc::new(GpuModel::new(&gpu, Arc::new(model)))
-    };
+    let plate = skinned_plate(&gpu, true);
     assert!(plate.shadow_only.first().is_some_and(|m| m.skin.is_some()));
     let pose = Arc::new(vec![
         Mat4::IDENTITY,
@@ -12707,9 +12598,10 @@ fn ripple_measured(gpu: &Gpu, side: u32, txi: &str) -> (f32, f32, f32) {
         near: 1.0,
         far: 100.0,
     };
-    let mut shot = |texture: &str, time: f32| {
-        let scene = Scene { instances: vec![card(texture)], time, ..Default::default() };
-        let img = r.render_image(gpu, &assets, &scene, &camera, PX, PX);
+    let targets = Targets::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1, PX, PX);
+    let mut shot = |scene: &Scene| {
+        r.render_targets(gpu, &assets, scene, &camera, &targets);
+        let img = gpu.read_rgba(&targets.color);
         let sampled: Vec<[f32; 2]> = (0..PX * PX)
             .map(|i| {
                 let p = img.pixel(i % PX, i / PX);
@@ -12718,7 +12610,9 @@ fn ripple_measured(gpu: &Gpu, side: u32, txi: &str) -> (f32, f32, f32) {
             .collect();
         (img, sampled)
     };
-    let (_, still) = shot("still", 0.0);
+    let mut scene = Scene { instances: vec![card("still")], ..Default::default() };
+    let (_, still) = shot(&scene);
+    scene.instances[0] = card("card");
     let wrap = |d: f32| (d + side as f32 / 2.0).rem_euclid(side as f32) - side as f32 / 2.0;
     let mut pushes: Vec<Vec<[f32; 2]>> = Vec::new();
     // (0.2 s apart, as the client's pictures were read: the change a
@@ -12726,7 +12620,8 @@ fn ripple_measured(gpu: &Gpu, side: u32, txi: &str) -> (f32, f32, f32) {
     // and the client's figures are of 0.2 s.)
     let dt = 0.2_f32;
     for k in 0..100 {
-        let (img, sampled) = shot("card", k as f32 * dt);
+        scene.time = k as f32 * dt;
+        let (img, sampled) = shot(&scene);
         if k == 0 {
             save(
                 &img,
@@ -12752,9 +12647,12 @@ fn ripple_measured(gpu: &Gpu, side: u32, txi: &str) -> (f32, f32, f32) {
         .iter()
         .flat_map(|p| p.iter().zip(&mean).map(|(a, m)| (a[0] - m[0]).hypot(a[1] - m[1])))
         .collect();
-    off.sort_by(f32::total_cmp);
-    let rms = (off.iter().map(|d| d * d).sum::<f32>() / off.len() as f32).sqrt();
-    let p95 = off[(off.len() - 1) * 95 / 100];
+    // Only the percentile needs ordering. Sum the squared distances in
+    // double precision so the order of millions of samples doesn't skew it.
+    let sum = off.iter().map(|&d| f64::from(d).powi(2)).sum::<f64>();
+    let rms = (sum / off.len() as f64).sqrt() as f32;
+    let rank = (off.len() - 1) * 95 / 100;
+    let p95 = *off.select_nth_unstable_by(rank, f32::total_cmp).1;
     let change: f32 = pushes
         .windows(2)
         .map(|w| {

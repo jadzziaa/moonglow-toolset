@@ -19,14 +19,7 @@ const RED: [u8; 4] = [220, 30, 30, 255];
 const GREEN: [u8; 4] = [30, 200, 30, 255];
 const BLUE: [u8; 4] = [30, 30, 220, 255];
 
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    let gpu = Gpu::headless();
-    if gpu.is_none() {
-        eprintln!("skipped: no GPU adapter");
-    }
-    gpu
-}
+use super::gpu;
 
 fn key(name: &str, t: ResType) -> ResKey {
     ResKey::new(ResRef::from_str(name).unwrap(), t)
