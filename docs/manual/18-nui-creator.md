@@ -3,7 +3,7 @@ type: Manual Page
 title: NUI Creator
 description: Design, script, and build NWN Enhanced Edition UI windows (JUI) in the NUI Creator, and what the game does with them.
 tags: [manual, nui, scripts]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:48:21Z }
+generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:51:51Z }
 sources:
   - id: mg-nui
     resource: crates/mg-nui
@@ -111,7 +111,6 @@ The group's header holds these items:
 - **Event Script…**, which writes the window's `NAME_e.nss` and opens it
   at its handlers.
 - **Opener Script** (`NAME_o.nss`), which is off until Build & Compile
-  makes the script.
   makes the script.
 
 The text has line numbers, in the script editor's font and colors. While
@@ -291,8 +290,9 @@ change its width, height, or both.
 
 - Each release is one Undo step. Esc cancels.
 - The handles hide in Clean view and stay in Interact.
-- Resizing the window keeps its position and its `resizable` setting,
-  which decides whether players may resize it in the game.
+- Resizing the window changes its geometry. It keeps the window's position
+  and its `resizable` setting, which decides whether players may resize it
+  in the game.
 - List template cells take their width from the template. To change
   them, resize their list, or change the cell settings in JUI Source.
 - If a bind gives a size, it stays a bind when you drag a handle.
@@ -353,13 +353,6 @@ which are missing or do not read.
 - **Tools › Reload Resources** reads changed files again. Changes to the
   module's own resources also reach the preview.
 - A missing resource never changes the JUI.
-**Resources** shows where the skin, the images, and the fonts came from.
-It reports those that are missing or that do not read. A hak comes
-before the module, and the module comes before the lower layers. Moonglow
-takes a NUI image from a DDS file only where no other format that it
-reads has the image. **Tools › Reload Resources** reads changed files
-again. A change to the module's own resources also reaches the preview. A
-missing resource never changes the JUI.
 
 **Interact.** To try the window, turn on **Interact** (the play button
 in the header).
@@ -375,8 +368,8 @@ in the header).
   button's handler).
 
 The values that you set, including list rows, belong only to the
-preview. The JUI, initial bind values, module's unsaved state, and Undo
-history do not change. **Reset** restores the initial values. So does
+preview. The JUI, initial bind values, the module's unsaved state, and
+Undo history do not change. **Reset** restores the initial values. So does
 any change to the window, in its source or panels. When you leave
 Interact, Moonglow drops them.
 
@@ -583,9 +576,9 @@ Each delivery choice has a tooltip that says what it does:
 The **Bindings** page shows every bind's form at once, with
 **Create Bind**. The panel beside it then shows only the table.
 
-**Binding JSON**, in the source group, shows the settings. Enter a
-bind's name in **Create Bind**, in **New Bind for a Property**, or with
-its **Rename**. A name cannot hold a line break, tab, or other control
+**Binding JSON**, in the source group, shows the settings. Give a bind's name
+in **Create Bind**, in **New Bind for a Property**, or with its
+**Rename**. A name cannot hold a line break, tab, or other control
 character, because the event script's section lines cannot carry them.
 
 Every bind needs an initial value. The opener sets all values before it
@@ -940,7 +933,6 @@ closing there.
 You can make a window without opening the Creator, by hand or with an
 agent that works from a brief. [The command line](11-command-line.md)
 has every option:
-every option:
 
 1. `mg nui new MODULE NAME` adds a starting window.
    `mg nui import MODULE FILE.jui` brings a window written elsewhere
@@ -958,13 +950,13 @@ every option:
    rows out of view, and also take a `.jui` file alone. These options
    draw the window differently from how it opens:
    - `--state hover:send` (or `pressed`, `disabled`, `normal`). Without
-   `:ID`, the state applies to every control. `hover:read@2` applies to
-   a list's control in its third row alone.
+     `:ID`, the state applies to every control. `hover:read@2` applies to
+     a list's control in its third row alone.
    - `--binds FILE.json` gives binds as a script sets them, so a list
-   has the rows that a character would see. If a property does not take
-   a bind's value, the command says so, as the checks do.
+     has the rows that a character would see. If a property does not take
+     a bind's value, the command says so, as the checks do.
    - `--variant NAME` shows a swap layout variant in its group. Repeat
-   it for another group's variant.
+     it for another group's variant.
 
    For the crier's list of cries in this repository's tests:
    `mg nui render cries.jui --binds cries.binds.json --state hover:read --state pressed:read@2`.
@@ -992,17 +984,18 @@ and the preview follow them.
   is refused with *Error constructing window from json: The constraint
   can not be satisfied*. A row 34 high is fine, and so is a button with
   margin 0. The same applies to a column's fixed width, so a column 316
-  wide refuses a label 316 wide (320 with margins). A row or column that
-  is the child of a group (or of a variant shown in a group) is not held
-  to its own size, because the group lays it out. A column of 100
-  holding a label of 150 opens there (checked in 8193.37-17). This is an
-  error, so the window cannot be built. Along a row or column, children
-  may run past its size. The Creator keeps you from getting there:
+  wide refuses a label 316 wide (320 with margins). This applies in a row
+  as in a column. A row or column that is the child of a group (or of a
+  variant shown in a group) is not held to its own size, because the group
+  lays it out. A column of 100 holding a label of 150 opens there (checked
+  in 8193.37-17). This is an error, so the window cannot be built. Along a
+  row or column, children may run past its size. The Creator keeps you
+  from getting there:
   - A control that you add or move into such a row or column shrinks to
-  fit.
+    fit.
   - A resize handle stops at the remaining room.
   - A size that you give a row or column (**Set Size**,
-  **Add Property**) leaves room for its controls and margins.
+    **Add Property**) leaves room for its controls and margins.
 - **Margins.** Every control has a margin of 2. A margin that you set
   replaces it. So a margin of 10 moves a control 8 further out, and 0
   moves it 2 back.
@@ -1029,6 +1022,8 @@ and the preview follow them.
   the whole window. Thus the Creator does not offer it, and it writes the
   draw layers with it off. Moonglow flags a JUI that has it on. On the
   last draw layers, this is an error. **Turn It Off** in **Checks** fixes
+  it. The preview does not clip. The draw layers of a group reach past
+  the group, out to the window's body, as the game draws them.
 - **A group as the window's root** draws no draw layers of its own.
   Those of a row or column at the root do draw, so put them on the
   group's child. The group's border is 4 points out from where its
@@ -1131,27 +1126,27 @@ and the preview follow them.
   widths, as the `nw_inc_nui` functions make them
   (`mg nui schema --layout` shows this).
   - A button, image button, toggle button, check box, combo box, or
-  slider is 150 points wide, also a button in a row. This is
-  `NUI_STYLE_PRIMARY_WIDTH` in the game's `nw_inc_nui.nss`, and the
-  width that the client gives it.
+    slider is 150 points wide, also a button in a row. This is
+    `NUI_STYLE_PRIMARY_WIDTH` in the game's `nw_inc_nui.nss`, and the
+    width that the client gives it.
   - Options and tabs take 150 for each entry, and a color picker takes
-  300.
+    300.
   - A label, text, text field, image, spacer, progress bar, list, chart,
-  row, column, or group takes the width of its column.
+    row, column, or group takes the width of its column.
   - A column is as wide as its widest control. A label, text, text
-  field, image, or spacer counts nothing toward that width. A list,
-  chart, or progress bar counts 150.
+    field, image, or spacer counts nothing toward that width. A list,
+    chart, or progress bar counts 150.
   - The window's own column is the same, so it is not as wide as the
-  window. A new window's column is 154 points wide, whatever the
-  window's size, and a list or label in it is 150. They do not stretch
-  if you widen the window.
+    window. A new window's column is 154 points wide, whatever the
+    window's size, and a list or label in it is 150. They do not stretch
+    if you widen the window.
   - A control as wide as the window less 20 points fills the window's
-  column. The 20 points are the 8-point inset and the column's 2 points
-  of padding on each side. Controls with no width of their own then fill
-  the column with it.
+    column. The 20 points are the 8-point inset and the column's 2 points
+    of padding on each side. Controls with no width of their own then fill
+    the column with it.
   - The last button of a row without a width stretches to a control with
-  its own width that comes after the row in its column, until the row is
-  as wide as that control less 2. For example, one button under a
-  200-wide image is 196, and two under a 400-wide image are 150 and 242.
-  It never stretches to a control before the row, or where the row's
-  buttons are already wider.
+    its own width that comes after the row in its column, until the row is
+    as wide as that control less 2. For example, one button under a
+    200-wide image is 196, and two under a 400-wide image are 150 and 242.
+    It never stretches to a control before the row, or where the row's
+    buttons are already wider.
