@@ -156,8 +156,7 @@ pub(crate) fn components(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
                             let summary = c.summary;
                             let r = r.on_hover_ui(move |ui| {
                                 ui.label(format!(
-                                    "{summary}. Click to add to the selected layout, or drag into the \
-                                     Outliner or onto the canvas."
+                                    "{summary}. Click to add to the selected layout or drag to the Outliner or canvas."
                                 ));
                             });
                             if can_add {

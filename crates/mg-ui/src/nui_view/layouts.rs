@@ -441,9 +441,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &
     if !ty.is_empty() && (ty != "group" || !is_swap(s, node)) {
         if ui
             .button("Convert to Swap Layout")
-            .on_hover_text(
-                "Wraps it in a Group without a border, whose contents a handler can replace",
-            )
+            .on_hover_text("Wrap in a borderless Group whose contents a handler can replace")
             .clicked()
             && let Some(id) = make_group(doc, s, &path)
         {

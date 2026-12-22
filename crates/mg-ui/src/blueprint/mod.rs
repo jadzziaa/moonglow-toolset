@@ -899,9 +899,8 @@ pub(crate) fn entry_mark(ui: &mut Ui, having: usize, total: usize) {
         return;
     }
     let text = format!("{MIXED} {having} of {total}");
-    ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(format!(
-        "{having} of the {total} have it. A change goes to those, an addition to the rest."
-    ));
+    ui.colored_label(ui.visuals().warn_fg_color, text)
+        .on_hover_text(format!("{having} of {total} have it. Edit those or add to the rest."));
 }
 
 /// Shows something of a 2DA row (a picture) in a choice's list.
@@ -1250,7 +1249,7 @@ impl Form<'_> {
     pub(crate) fn gallery_button(&mut self, ui: &mut Ui, kind: crate::appearance_gallery::Kind) {
         if ui
             .button("Gallery…")
-            .on_hover_text("Every appearance as a picture, from this one on. Click one to give it.")
+            .on_hover_text("Browse pictures from this appearance onward. Click to apply one.")
             .clicked()
         {
             let gallery = crate::appearance_gallery::Gallery::of(kind, self.key, self.path.clone());
@@ -2864,23 +2863,33 @@ impl Form<'_> {
                 let tip = if !module {
                     "Open a module to make a conversation in it".to_string()
                 } else if current.is_empty() {
-                    format!("Make a new conversation for this {kind} and open it")
+                    format!("Create and open a conversation for this {kind}")
                 } else {
-                    format!("The module has no conversation of this name: make it for this {kind} and open it")
+                    format!("Create the missing conversation for this {kind} and open it")
                 };
                 let button = ui.add_enabled(module, egui::Button::new("New").small());
-                if button.on_hover_text(tip).on_disabled_hover_text("Open a module to make a conversation in it").clicked() {
+                if button
+                    .on_hover_text(tip)
+                    .on_disabled_hover_text("Open a module to make a conversation in it")
+                    .clicked()
+                {
                     let name = if current.is_empty() {
                         self.new_conversation_name()
                     } else {
                         current.to_string()
                     };
                     self.app.new_dialog = Some(name);
-                    self.app.new_dialog_for =
-                        Some((self.targets().map(|(k, p)| (k, p.clone())).collect(), label.to_string()));
+                    self.app.new_dialog_for = Some((
+                        self.targets().map(|(k, p)| (k, p.clone())).collect(),
+                        label.to_string(),
+                    ));
                 }
             } else if ui.add(egui::Button::new("Edit").small()).clicked() {
-                self.app.actions.push(Action::OpenTab(if in_module { tab(key) } else { Tab::Resource(key) }));
+                self.app.actions.push(Action::OpenTab(if in_module {
+                    tab(key)
+                } else {
+                    Tab::Resource(key)
+                }));
             }
         });
     }
@@ -2994,7 +3003,7 @@ impl Form<'_> {
     pub(crate) fn blueprint_resref(&mut self, ui: &mut Ui) {
         if self.several_blueprints() {
             ui.weak(format!("{} and {} more", self.key.resref, self.also.len()))
-                .on_hover_text("≠ before a field: the others have another value there");
+                .on_hover_text("≠ marks fields with different values");
             return;
         }
         if self.is_instance() {
@@ -4086,8 +4095,7 @@ pub(crate) fn mixed_mark(ui: &mut Ui, tip: impl Into<egui::WidgetText>) -> egui:
 }
 
 /// The tip of [`MIXED`].
-const MIXED_TIP: &str = "The objects differ here: this shows the first one's. What you set goes to \
-                         each.";
+const MIXED_TIP: &str = "Values differ. The first value appears here and edits apply to all.";
 
 /// The look of a form that can't be changed (the game's blueprint, opened
 /// by View): its fields are flat and dim, and don't answer the pointer.

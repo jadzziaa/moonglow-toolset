@@ -10062,27 +10062,21 @@ fn edit_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
             ui.close();
         }
         if menu::keyed(ui, "Drop onto Object", &onto)
-            .on_hover_text(
-                "Set each selected object on the placeable or door below it, else on the ground",
-            )
+            .on_hover_text("Lower each object onto the placeable, door, or ground below")
             .clicked()
         {
             drop_onto_objects(app, view);
             ui.close();
         }
         if menu::keyed(ui, "Up to the Next Surface", &above)
-            .on_hover_text(
-                "Raise the selection onto the next flat surface above it, such as a counter",
-            )
+            .on_hover_text("Raise the selection to the next flat surface, such as a counter")
             .clicked()
         {
             step_to_surface(app, view, true);
             ui.close();
         }
         if menu::keyed(ui, "Down to the Next Surface", &below)
-            .on_hover_text(
-                "Lower the selection onto the next flat surface below it, down to the ground",
-            )
+            .on_hover_text("Lower the selection to the next flat surface or the ground")
             .clicked()
         {
             step_to_surface(app, view, false);
@@ -10090,9 +10084,7 @@ fn edit_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
         }
         if ui
             .button("Random Facing")
-            .on_hover_text(
-                "Turn each selected object to a random facing, by the snap angle if one is set",
-            )
+            .on_hover_text("Turn each selected object randomly, respecting the snap angle")
             .clicked()
         {
             random_facing(app, view);
@@ -10133,10 +10125,8 @@ fn edit_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
         }
     });
     if menu::row_if(ui, any, "Lock").is_some_and(|r| {
-        r.on_hover_text(
-            "Clicks and boxes pass over locked objects. Unlock All, on the area, frees them.",
-        )
-        .clicked()
+        r.on_hover_text("Skip locked objects during selection. Use Unlock All to include them.")
+            .clicked()
     }) {
         let chosen = view.selection.clone();
         set_locked(app, view, &chosen, true);
@@ -10183,10 +10173,7 @@ fn kind_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
     if placeables.iter().any(|p| p.1)
         && ui
             .button("Make Dynamic")
-            .on_hover_text(
-                "Clear Static, so the model can be tilted and scaled. Static placeables draw \
-                 faster.",
-            )
+            .on_hover_text("Clear Static to tilt or scale. Static placeables draw faster.")
             .clicked()
     {
         let fixed = placeables.iter().filter(|p| p.1);
@@ -10198,8 +10185,7 @@ fn kind_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
         && ui
             .button("Make Static")
             .on_hover_text(
-                "Set Static: scenery that can't be used, tilted or scaled. Its visual transform \
-                 goes.",
+                "Set Static for noninteractive scenery. Removes the visual transform and prevents tilting or scaling.",
             )
             .clicked()
     {
@@ -10407,8 +10393,7 @@ fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Ope
                 if ui
                     .button("Custom Light…")
                     .on_hover_text(
-                        "Make a light of your color, reach and shadows, written into a hak you \
-                         choose",
+                        "Create a light with custom color, reach, and shadows in a chosen hak",
                     )
                     .clicked()
                 {
@@ -10420,10 +10405,7 @@ fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Ope
             }
         })
         .response
-        .on_hover_text(
-            "An invisible placeable that lights what is around it. The game's own, no custom \
-             content.",
-        );
+        .on_hover_text("Use the game's invisible light placeable without custom content");
     }
     if let Some((ObjectKind::Encounter, index)) = single
         && ui.button("Add Spawn Point").clicked()
@@ -10441,7 +10423,7 @@ fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Ope
     // (Aurora places it from the palette).
     if ui
         .button("Set Start Location Here")
-        .on_hover_text("Players enter the module here, facing the way the view looks")
+        .on_hover_text("Start players here facing the camera's viewing direction")
         .clicked()
     {
         set_start_location(app, view, at, view_facing(view));
@@ -10451,7 +10433,11 @@ fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Ope
     // camera looks: with the first local character, or one chosen in the
     // game's character selection.
     let tests = [
-        ("Test From Here", "Start the game here, with the module as it is now (not saved)", false),
+        (
+            "Test From Here",
+            "Start the game here with unsaved changes, without saving the module",
+            false,
+        ),
         (
             "Test From Here, Choose Character",
             "As Test From Here, choosing the character in the game",
@@ -10490,9 +10476,7 @@ fn reuse_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &O
         if let Some((kind, index)) = single
             && ui
                 .button("Export as Blueprint…")
-                .on_hover_text(
-                    "Write it into an .erf as a blueprint, with its items, for another module",
-                )
+                .on_hover_text("Export the blueprint and its items to an .erf for another module")
                 .clicked()
         {
             app.actions.push(Action::ExportObject { area: view.area, kind, index });
@@ -10503,7 +10487,7 @@ fn reuse_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &O
             ui.close();
         }
     })
-    .map(|r| r.on_hover_text("Keep objects to place again, as a blueprint or a prefab"));
+    .map(|r| r.on_hover_text("Save objects for reuse as a blueprint or prefab"));
 }
 
 /// The Plugins group: the plugins' commands for what is selected (with

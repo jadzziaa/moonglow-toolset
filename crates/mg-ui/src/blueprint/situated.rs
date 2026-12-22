@@ -1206,7 +1206,7 @@ pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
         let pick_id = f.id("transition-setup");
         if ui
             .button("Setup Area Transition…")
-            .on_hover_text("Pick the door, trigger or waypoint it leads to, and how")
+            .on_hover_text("Choose the destination door, trigger, or waypoint and the transition")
             .clicked()
         {
             let destinations = destinations(f);

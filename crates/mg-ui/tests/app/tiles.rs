@@ -5056,7 +5056,7 @@ fn a_tile_s_textures_show_where_the_tile_is_looked_at() {
     let rows = h.get_by_label(mg_ui::tileset_view::TEXTURE_ROWS);
     let gone = rows.get_by_label("mg_gone").rect();
     let tip = tip_at(&mut h, gone).expect("its tip");
-    assert!(tip.contains("Missing: no DDS, TGA or PLT of the name in the load order"), "{tip}");
+    assert!(tip.contains("No matching DDS, TGA, or PLT in the load order"), "{tip}");
     assert!(tip.contains("diffuse of sign"), "{tip}");
     if let Some(shots) = shot_dir("ui-tile-textures") {
         h.render().unwrap().save(shots.join("tileset-editor.png")).unwrap();

@@ -54,14 +54,41 @@ fn flatten_tiles_from_the_edit_menu() {
     assert_eq!(before.0.corner(3, 3).height, 2, "the hill");
     // Nothing selected: not offered.
     open_menu_submenu(&mut h, "Edit", "Tile Heights");
-    assert!(h.get_by_label("Flatten Tiles…").accesskit_node().is_disabled());
+    let command = h.get_by_label("Flatten Tiles…");
+    assert!(command.accesskit_node().is_disabled());
+    assert!(command.accesskit_node().description().is_some());
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     area_click(&mut h, "Select Tiles");
     settle(&mut h);
     let cells = vec![(2, 2), (3, 2), (2, 3), (3, 3)];
-    h.state_mut().area_views.get_mut(&area).unwrap().tile_selection = cells.clone();
-    h.run_steps(2);
+    let view = h.state_mut().area_views.get_mut(&area).unwrap();
+    view.tile_selection = cells.clone();
+    // Other tiles can be shown over a selection. The commands that
+    // cannot change them should say why before the builder tries.
+    let real = mg_ui::swaps::Swap { id: 0, turn: 0, height: 0 };
+    view.swaps.set(0, real, mg_ui::swaps::Swap { turn: 1, ..real });
+    settle(&mut h);
+    open_menu_submenu(&mut h, "Edit", "Tile Heights");
+    let rect = h.get_by_label("Flatten Tiles…").rect();
+    let tip = tip_at(&mut h, rect);
+    if let Some(dir) = shot_dir("flatten-disabled") {
+        mg_testkit::gpu::hold();
+        h.render().unwrap().save(dir.join("menu.png")).unwrap();
+    }
+    let command = h.get_by_label("Flatten Tiles…");
+    assert!(command.accesskit_node().is_disabled());
+    assert_eq!(command.accesskit_node().description(), tip);
+    assert_eq!(tip.as_deref(), Some(mg_ui::swaps::HELD));
+    use mg_ui::commands::Id;
+    for id in [Id::FlattenTiles, Id::FillTiles, Id::FillWithCopied] {
+        assert_eq!(id.why_disabled(h.state()), mg_ui::swaps::HELD, "{id:?}");
+    }
+    h.key_press(egui::Key::Escape);
+    h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(false);
+    settle(&mut h);
+    assert_eq!(Id::FlattenTiles.why_disabled(h.state()), "");
+    h.state_mut().area_views.get_mut(&area).unwrap().swaps.clear();
     menu_sub_command(&mut h, "Edit", "Tile Heights", "Flatten Tiles…");
     {
         let d = draft(&mut h);

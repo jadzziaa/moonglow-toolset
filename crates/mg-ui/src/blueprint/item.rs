@@ -522,7 +522,7 @@ fn part_colors(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         );
     })
     .response
-    .on_hover_text("Parts without a color of their own take the armor's (*: has its own)");
+    .on_hover_text("Use armor colors unless the part has its own (*)");
     ui.data_mut(|d| d.insert_temp(id, part));
     super::form_grid(ui, ("uti-part-colors", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
         for channel in ArmorChannel::ALL {
@@ -963,7 +963,7 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             ui.selectable_value(on, true, "Female");
         })
         .response
-        .on_hover_text("The body the item is shown on, here, in inventories and in the palette");
+        .on_hover_text("Choose the preview body here, in inventories, and in the palette");
     }
     if worn_on_a_body(game, row) {
         super::row(ui, |ui| {

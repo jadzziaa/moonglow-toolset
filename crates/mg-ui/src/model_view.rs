@@ -1832,12 +1832,12 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         let look = Item::joined("Look", parts);
         h = h.right(if into_more.1 { look.in_more() } else { look });
         if !copy {
-            let tip = "Write the models, textures and materials it is drawn with into a folder";
+            let tip = "Export this view's models, textures, and materials to a folder";
             let export = Item::icon(icon::EXPORT, "Export Files…").tip(tip);
             h = h.right(if into_more.0 { export.in_more() } else { export });
         }
         if pop {
-            let tip = "Show it in a tab or window of its own";
+            let tip = "Open in a separate tab or window";
             h = h.right(Item::icon(icon::POP_OUT, "Pop Out").tip(tip).in_more());
         }
         let out = h.show(ui);

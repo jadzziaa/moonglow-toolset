@@ -488,7 +488,7 @@ fn magic_ui(ui: &mut Ui, w: &mut BlueprintWizard, game: &GameData) {
     w.magical &= offered;
     ui.add_space(6.0);
     ui.add_enabled(offered, mg_uikit::Checkbox::new(&mut w.magical, "Magical"))
-        .on_hover_text("Give the item random magic properties for its level and quality");
+        .on_hover_text("Generate random magic properties for this level and quality");
     ui.add_enabled_ui(w.magical, |ui| {
         egui::Grid::new("item-wizard-magic").num_columns(2).spacing([40.0, 2.0]).show(ui, |ui| {
             crate::widgets::field_label(ui, "Item Level")

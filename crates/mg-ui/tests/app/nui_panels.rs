@@ -236,7 +236,7 @@ fn a_component_s_tip_names_the_outliner() {
     settle(&mut h);
     let rect = h.get_by_label("Button").rect();
     let tip = tip_at(&mut h, rect).expect("the Button component's tip");
-    assert!(tip.contains("or drag into the Outliner or onto the canvas"), "{tip}");
+    assert!(tip.contains("or drag to the Outliner or canvas"), "{tip}");
     assert!(!tip.contains("Layers"), "{tip}");
 }
 

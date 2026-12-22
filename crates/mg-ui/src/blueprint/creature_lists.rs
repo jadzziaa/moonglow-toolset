@@ -837,7 +837,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                 .selected_text(meta_name(&metamagic))
                 .width(160.0)
                 .show(ui, &mut metamagic, &metamagics, meta_name)
-                .on_hover_text("The metamagic feats the creature has: spells are prepared with it");
+                .on_hover_text("Choose a metamagic feat to prepare spells");
         });
     });
     if !prepares_spells {
@@ -1246,7 +1246,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                 .selected_text(meta_name(&metamagic))
                 .width(160.0)
                 .show(ui, &mut metamagic, &metamagics, meta_name)
-                .on_hover_text("The metamagic feats all of them have: spells are prepared with it");
+                .on_hover_text("Prepare spells with a metamagic feat all selected creatures share");
         });
     });
     ui.data_mut(|d| d.insert_temp(id.with("metamagic"), metamagic));
@@ -1255,7 +1255,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         clear = ui.button("Clear Class Spell List").clicked();
         ui.add_enabled(false, egui::Button::new("Save Class Spell List…"))
-            .on_disabled_hover_text("It saves one creature's list: open one to save it");
+            .on_disabled_hover_text("Open one creature to save its list");
         load = ui.button("Load Class Spell List…").clicked();
     });
     let spells = class_spells(ui.ctx(), game, class.max(0) as usize);
@@ -1420,8 +1420,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                             if counts.iter().any(|c| *c as i64 != shown) {
                                 super::mixed_mark(
                                     ui,
-                                    "Counts differ: this shows the first one's. A count typed \
-                                         is set on each.",
+                                    "Counts differ. The first count appears here and edits apply to all.",
                                 );
                             }
                             crate::widgets::name_number_field(ui, &format!("{name} prepared"));
@@ -1789,7 +1788,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
 }
 
 /// The tip of the special abilities' Ready column.
-const READY_TIP: &str = "Whether the creature has these uses, or starts with them spent";
+const READY_TIP: &str = "Start with these uses available or already spent";
 
 /// The primary and the secondary weapon slots.
 const PRIMARY: u32 = 0x10;
@@ -2046,7 +2045,7 @@ fn item_options(
         ui.horizontal_wrapped(|ui| {
             let r = inventory::entry_resref(e);
             if list == "ItemList" {
-                let hint = "Take it from the backpack and equip it in the first free slot";
+                let hint = "Equip the backpack item in the first free slot";
                 if ui.small_button("Equip").on_hover_text(hint).clicked() {
                     out.wear = Some((i, r));
                 }
@@ -2059,9 +2058,7 @@ fn item_options(
             }
             if ui
                 .small_button("Properties")
-                .on_hover_text(
-                    "Open the item's properties (a blueprint's item opens its blueprint)",
-                )
+                .on_hover_text("Open item properties or the corresponding blueprint")
                 .clicked()
             {
                 out.open = Some((list, i));
@@ -2317,7 +2314,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 let chosen = f.palette_chosen(ui, BlueprintKind::Item);
                 equip_chosen |= ui
                     .add_enabled(chosen.is_some(), egui::Button::new("Equip"))
-                    .on_hover_text("Equip the item chosen above in the first free slot it goes in")
+                    .on_hover_text("Equip the chosen item in the first compatible free slot")
                     .clicked();
                 options = item_options(f, ui, &picked, &names);
             });

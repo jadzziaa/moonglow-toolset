@@ -308,13 +308,13 @@ pub(super) fn corner(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
                 }
                 VIEW_WHOLE_AREA => {
                     ViewButton::new(Icon::Maximize, VIEW_WHOLE_AREA).tip(app.keymap.titled(
-                        "View the Whole Area: the camera over all of it",
+                        "View the Whole Area: zoom out to fit the area",
                         Cmd::Overview,
                         &ctx,
                     ))
                 }
                 _ => {
-                    let words = "Go to Start Location: the area the module starts in, at the start";
+                    let words = "Go to Start Location: center the view on the module's start";
                     let tip = match start_key.as_str() {
                         "" => words.to_string(),
                         k => format!("{words} ({k})"),

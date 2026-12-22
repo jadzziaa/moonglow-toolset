@@ -51,7 +51,7 @@ pub(crate) fn common_rows(
             Some(c) => {
                 let r = ui
                     .button(hide_label(c.name))
-                    .on_hover_text("Take it off the header. Customize Header… brings it back.");
+                    .on_hover_text("Remove from the header. Restore with Customize Header…");
                 r.clicked().then_some(Ask::Hide(c.name))
             }
             None if any_hidden => {

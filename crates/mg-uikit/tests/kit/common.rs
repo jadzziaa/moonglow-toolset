@@ -3,7 +3,7 @@ use egui_kittest::Harness;
 use mg_uikit::Theme;
 use mg_uikit::header;
 
-pub(crate) fn visit_shape(shape: &Shape, f: &mut impl FnMut(&Shape)) {
+pub(crate) fn visit_shape<'a>(shape: &'a Shape, f: &mut impl FnMut(&'a Shape)) {
     match shape {
         Shape::Vec(shapes) => shapes.iter().for_each(|s| visit_shape(s, f)),
         s => f(s),
@@ -11,12 +11,9 @@ pub(crate) fn visit_shape(shape: &Shape, f: &mut impl FnMut(&Shape)) {
 }
 
 /// Every shape drawn in a frame, flattened.
-pub(crate) fn shapes(h: &Harness<'_>) -> Vec<Shape> {
+pub(crate) fn shapes<'h>(h: &'h Harness<'_>) -> Vec<&'h Shape> {
     let mut all = Vec::new();
-    h.output()
-        .shapes
-        .iter()
-        .for_each(|s| visit_shape(&s.shape, &mut |shape| all.push(shape.clone())));
+    h.output().shapes.iter().for_each(|s| visit_shape(&s.shape, &mut |shape| all.push(shape)));
     all
 }
 

@@ -359,9 +359,8 @@ fn adjust_window(app: &mut Moonglow, ui: &mut Ui) {
                             // (Written alike from now on.)
                             a.uneven = 0;
                         }
-                        crate::widgets::field_label(ui, "Animation speed").on_hover_text(
-                            "How fast the model's animations play: 1 as made, 2 twice as fast",
-                        );
+                        crate::widgets::field_label(ui, "Animation speed")
+                            .on_hover_text("Set animation speed (1 for normal, 2 for double)");
                         let r =
                             crate::widgets::spin_draft(ui, &mut a.speed, 0.0..=100.0, 0.1, |d| {
                                 d.speed(0.01).max_decimals(2)
@@ -372,10 +371,8 @@ fn adjust_window(app: &mut Moonglow, ui: &mut Ui) {
                         // (`mg_area::VisualTransform::matrix`).
                         let turns = [
                             "Turns the model about its upright axis, as Bearing does",
-                            "Tips the model forward or back, about its own X axis \
-                             (east at Bearing 0)",
-                            "Leans the model to one side, about its own Y axis \
-                             (north at Bearing 0)",
+                            "Tilt forward or back around X (east at Bearing 0)",
+                            "Lean sideways around Y (north at Bearing 0)",
                         ];
                         for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
                             crate::widgets::field_label(ui, format!("{axis} rotation"))

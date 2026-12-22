@@ -161,7 +161,6 @@ impl Widget for ViewButton {
             let square = Rect::from_center_size(rect.center(), Vec2::splat(metrics::ICON));
             self.icon.paint(&painter, square, if enabled { t.text } else { t.text_off });
         }
-        let tip = self.tip.unwrap_or_else(|| self.name.clone());
-        response.on_hover_text(&tip).on_disabled_hover_text(&tip)
+        crate::controls::tooltip(response, self.tip.unwrap_or(self.name))
     }
 }

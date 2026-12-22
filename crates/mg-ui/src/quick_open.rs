@@ -1720,9 +1720,15 @@ fn hit_row(ui: &mut Ui, t: &mg_uikit::Tokens, hit: &Hit, selected: bool, width: 
     // (Its detail, the dim words after its name, said as its description:
     // three blueprints named Guard are told apart by their files.)
     if !hit.detail.is_empty() {
-        r.ctx.accesskit_node_builder(r.id, |node| node.set_description(hit.detail.as_str()));
+        r.ctx.accesskit_node_builder(r.id, |node| {
+            if hit.why.is_empty() {
+                node.set_description(hit.detail.as_str());
+            } else {
+                node.set_description(format!("{}. {}", hit.detail, hit.why));
+            }
+        });
     }
-    let r = if hit.enabled || hit.why.is_empty() { r } else { r.on_hover_text(&hit.why) };
+    let r = if hit.why.is_empty() { r } else { r.on_hover_text(&hit.why) };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
         let lit = selected;
@@ -1827,7 +1833,7 @@ fn why(app: &Moonglow, choice: &Choice) -> String {
     match choice {
         Choice::Window(id) => id.why_disabled(app).to_string(),
         Choice::Plugin(..) | Choice::Entry(..) if no_module => "Open a module first".into(),
-        Choice::Project(_) => "The project's file gives this command nothing to run".into(),
+        Choice::Project(_) => "The project defines no action for this command".into(),
         Choice::Editor(_) => "Choose a line first".into(),
         // (An exporter for what is selected: `plugin_entry_enabled`.)
         Choice::Entry(kind, plugin, id) => {
@@ -1836,11 +1842,11 @@ fn why(app: &Moonglow, choice: &Choice) -> String {
             let targets: Vec<String> =
                 entry.map(|e| e.targets.iter().map(|t| t.name()).collect()).unwrap_or_default();
             match targets.is_empty() {
-                true => "The plugin offers it for none of what is selected".into(),
-                false => format!("Select what it exports first: {}", targets.join(", ")),
+                true => "The plugin cannot use the current selection".into(),
+                false => format!("Select a supported resource first: {}", targets.join(", ")),
             }
         }
-        Choice::Plugin(..) => "The plugin offers it for none of what is selected".into(),
+        Choice::Plugin(..) => "The plugin cannot use the current selection".into(),
     }
 }
 

@@ -122,29 +122,35 @@ impl PageRail {
     /// wide, its line included); `page` is the index of the page shown,
     /// set to the one clicked.
     pub fn show(self, ui: &mut Ui, page: &mut usize) -> RailOutput {
+        self.show_pages(ui, page, None)
+    }
+
+    /// The list gives a width for its labels. Both selectors scroll and
+    /// move keyboard focus alike, keeping the chosen page in sight.
+    fn show_pages(self, ui: &mut Ui, page: &mut usize, list_width: Option<f32>) -> RailOutput {
         let t = ui.tokens();
+        let (width, salt, surface, align, gap, pad) = match list_width {
+            Some(width) => (width, "mg-uikit-list", t.panel, egui::Align::Min, 0.0, 1.0),
+            None => (PAGE_RAIL, "mg-uikit-rail", t.bar, egui::Align::Center, RAIL_GAP, PAGE_BUTTON),
+        };
         let top = ui.max_rect().top();
         let left = ui.cursor().min.x;
-        let rect =
-            Rect::from_min_max(pos2(left, top), pos2(left + PAGE_RAIL, ui.max_rect().bottom()));
-        let response = ui.interact(rect, self.id.with("mg-uikit-rail"), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, t.bar);
+        let rect = Rect::from_min_max(pos2(left, top), pos2(left + width, ui.max_rect().bottom()));
+        let response = ui.interact(rect, self.id.with(salt), Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, surface);
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, t.line));
         let inner = Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, rect.bottom()));
         let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(inner)
-                .layout(egui::Layout::top_down(egui::Align::Center)),
+            egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(align)),
         );
         child.set_clip_rect(inner.intersect(ui.clip_rect()));
         let mut changed = false;
-        let mut pages = Vec::new();
+        let mut pages = Vec::with_capacity(self.pages.len());
         let shown = *page;
-        let name = self.name.clone();
         // (Where they do not all fit, they scroll; the page shown kept in
         // sight as it changes.)
         let kept = child.ctx().data(|d| d.get_temp::<usize>(self.id.with("shown")));
-        let mut in_sight = false;
+        let mut brought = false;
         let out = egui::ScrollArea::vertical()
             .id_salt(self.id.with("scroll"))
             .auto_shrink([false, false])
@@ -152,52 +158,50 @@ impl PageRail {
             .max_height(inner.height())
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(&mut child, |ui| {
-                crate::icons::name_group(ui, &name);
-                // (The padding as room taken, which the scroll counts.)
-                ui.spacing_mut().item_spacing.y = RAIL_GAP;
-                ui.allocate_exact_size(vec2(PAGE_BUTTON, RAIL_PADDING - RAIL_GAP), Sense::hover());
+                crate::icons::name_group(ui, &self.name);
+                ui.spacing_mut().item_spacing.y = gap;
+                let padding = vec2(pad, RAIL_PADDING - gap);
+                ui.allocate_exact_size(padding, Sense::hover());
                 for (i, (icon, name)) in self.pages.iter().enumerate() {
-                    let r = page_ui(ui, *icon, name, i == shown);
-                    if self.in_view.contains(&i) && i != shown && ui.is_rect_visible(r.rect) {
-                        // (At the rail's left edge, the button's height:
-                        // the list's mark at its row's left.)
-                        let mark = Rect::from_min_size(
-                            pos2(inner.left(), r.rect.top()),
-                            vec2(IN_VIEW_MARK, r.rect.height()),
-                        );
-                        ui.painter().rect_filled(mark, 0.0, t.line_soft);
-                    }
-                    // (A page reached by Tab brought into sight: the rail
-                    // lower than its pages at the least window.)
-                    if r.gained_focus() && !ui.clip_rect().contains_rect(r.rect) {
-                        r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                    }
-                    if r.clicked() && i != *page {
+                    let marked = i != shown && self.in_view.contains(&i);
+                    let r = if list_width.is_some() {
+                        list_row_ui(ui, *icon, name, i == shown, marked)
+                    } else {
+                        let r = page_ui(ui, *icon, name, i == shown);
+                        if marked && ui.is_rect_visible(r.rect) {
+                            let mark = Rect::from_min_size(
+                                pos2(inner.left(), r.rect.top()),
+                                vec2(IN_VIEW_MARK, r.rect.height()),
+                            );
+                            ui.painter().rect_filled(mark, 0.0, t.line_soft);
+                        }
+                        r
+                    };
+                    // Clicking the list's current row brings its heading back to the top.
+                    if r.clicked() && (list_width.is_some() || i != *page) {
                         *page = i;
                         changed = true;
                     }
-                    if i == shown {
-                        in_sight = ui.clip_rect().contains_rect(r.rect);
-                        if kept != Some(shown) && !in_sight {
-                            r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                            // (Asked once: a rail lower than a page, in a
-                            // window at its least, asked each frame.)
-                            in_sight = true;
-                        }
+                    let bring = i == shown && kept != Some(shown);
+                    if (bring || (list_width.is_none() && r.gained_focus()))
+                        && !ui.clip_rect().contains_rect(r.rect)
+                    {
+                        r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
                     }
+                    brought |= bring;
                     pages.push(r);
                 }
-                ui.allocate_exact_size(vec2(PAGE_BUTTON, RAIL_PADDING - RAIL_GAP), Sense::hover());
+                ui.allocate_exact_size(padding, Sense::hover());
             });
         paint_overflow_cues(
             &child,
             inner,
-            t.bar,
+            surface,
             out.state.clamped_offset().y > 1.0,
             out.state.clamped_offset().y + out.inner_rect.height() < out.content_size.y - 1.0,
         );
-        // (Noted once it is in sight: until then each frame brings it in.)
-        if in_sight {
+        // Only once, even when the panel is shorter than one row.
+        if brought {
             child.ctx().data_mut(|d| d.insert_temp(self.id.with("shown"), shown));
         }
         changed |= move_focus_with_arrows(ui, &pages, page);
@@ -319,35 +323,25 @@ pub struct ListOutput {
 #[derive(Clone, Debug)]
 #[must_use = "show it with .show(ui, &mut page)"]
 pub struct PageList {
-    id: egui::Id,
-    name: String,
-    pages: Vec<(Icon, String)>,
-    in_view: Vec<usize>,
+    rail: PageRail,
     width: f32,
 }
 
 impl PageList {
     /// A list named "Pages", its scroll kept by `id_salt`.
     pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
-        let id = egui::Id::unique(id_salt);
-        PageList {
-            id,
-            name: PAGES.to_string(),
-            pages: Vec::new(),
-            in_view: Vec::new(),
-            width: PAGE_LIST,
-        }
+        Self { rail: PageRail::new(id_salt), width: PAGE_LIST }
     }
 
     /// Named `name` for a screen reader (and tests) in place of "Pages".
     pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = name.into();
+        self.rail = self.rail.name(name);
         self
     }
 
     /// A page, after those given: its icon and its name.
     pub fn page(mut self, icon: Icon, name: impl Into<String>) -> Self {
-        self.pages.push((icon, name.into()));
+        self.rail = self.rail.page(icon, name);
         self
     }
 
@@ -362,7 +356,7 @@ impl PageList {
     /// page at the top aside): [`Seen::pages_in_view`], which in columns
     /// need not follow one another.
     pub fn pages_in_view(mut self, pages: impl IntoIterator<Item = usize>) -> Self {
-        self.in_view = pages.into_iter().collect();
+        self.rail = self.rail.pages_in_view(pages);
         self
     }
 
@@ -370,68 +364,8 @@ impl PageList {
     /// wide, its line included); `page` is the index of the page at the
     /// top, set to the one chosen.
     pub fn show(self, ui: &mut Ui, page: &mut usize) -> ListOutput {
-        let t = ui.tokens();
-        let top = ui.max_rect().top();
-        let left = ui.cursor().min.x;
-        let rect =
-            Rect::from_min_max(pos2(left, top), pos2(left + self.width, ui.max_rect().bottom()));
-        let response = ui.interact(rect, self.id.with("mg-uikit-list"), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, t.panel);
-        ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, t.line));
-        let inner = Rect::from_min_max(rect.min, pos2(rect.right() - 1.0, rect.bottom()));
-        let mut child = ui.new_child(
-            egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.set_clip_rect(inner.intersect(ui.clip_rect()));
-        let mut changed = false;
-        let mut pages = Vec::new();
-        let shown = *page;
-        let name = self.name.clone();
-        let kept = child.ctx().data(|d| d.get_temp::<usize>(self.id.with("shown")));
-        let mut brought = false;
-        let out = egui::ScrollArea::vertical()
-            .id_salt(self.id.with("scroll"))
-            .auto_shrink([false, false])
-            .min_scrolled_height(0.0)
-            .max_height(inner.height())
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut child, |ui| {
-                crate::icons::name_group(ui, &name);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.allocate_exact_size(vec2(1.0, RAIL_PADDING), Sense::hover());
-                for (i, (icon, name)) in self.pages.iter().enumerate() {
-                    let marked = self.in_view.contains(&i) && i != shown;
-                    let r = list_row_ui(ui, *icon, name, i == shown, marked);
-                    if r.clicked() {
-                        // (A click on the page at the top brings its bar
-                        // back to the top too.)
-                        *page = i;
-                        changed = true;
-                    }
-                    if i == shown && kept != Some(shown) {
-                        if !ui.clip_rect().contains_rect(r.rect) {
-                            r.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-                        }
-                        // (Once: a list lower than a row would ask each
-                        // frame.)
-                        brought = true;
-                    }
-                    pages.push(r);
-                }
-                ui.allocate_exact_size(vec2(1.0, RAIL_PADDING), Sense::hover());
-            });
-        paint_overflow_cues(
-            &child,
-            inner,
-            t.panel,
-            out.state.clamped_offset().y > 1.0,
-            out.state.clamped_offset().y + out.inner_rect.height() < out.content_size.y - 1.0,
-        );
-        if brought {
-            child.ctx().data_mut(|d| d.insert_temp(self.id.with("shown"), shown));
-        }
-        changed |= move_focus_with_arrows(ui, &pages, page);
-        ui.advance_cursor_after_rect(rect);
+        let RailOutput { response, changed, pages } =
+            self.rail.show_pages(ui, page, Some(self.width));
         ListOutput { response, changed, pages }
     }
 }
@@ -567,11 +501,8 @@ pub struct ScrollOutput {
 struct Kept {
     /// Each page's height as last measured (or the estimate).
     heights: Vec<f32>,
-    /// Each page's width as last measured, and as measured the frame
-    /// before: a page wider than the scroll widens it once it is so two
-    /// frames running (a widget's first frame laid out wider brought a
-    /// sideways bar, and took it away, for a frame).
-    widths: Vec<(f32, f32)>,
+    /// A wide page widens the scroll only after two consecutive draws.
+    widths: Vec<f32>,
     /// Where the scroll is: a page and how far into it (above its top
     /// where negative: a page above it, not yet measured, in view).
     anchor: (usize, f32),
@@ -601,6 +532,56 @@ struct Kept {
     flowed: (Vec<usize>, usize),
     /// Each page's height changes, to hold one that flips ([`Flip`]).
     flips: Vec<Flip>,
+}
+
+impl Kept {
+    /// Restore the anchor and tell both layouts when Tab can move beyond the visible pages.
+    fn scroll(
+        &mut self,
+        ui: &Ui,
+        id: egui::Id,
+        start: f32,
+        sideways: bool,
+    ) -> (egui::ScrollArea, bool) {
+        let scroll_id_salt = id.with("scroll");
+        let area = match sideways {
+            true => egui::ScrollArea::both(),
+            false => egui::ScrollArea::vertical(),
+        };
+        let mut area = area.id_salt(scroll_id_salt).auto_shrink([false, false]);
+        // (Set only where it differs from egui's own: its animations to
+        // a target go on. egui's is kept by the scroll's id under the
+        // `Ui` it is in: a window dragged out has another, at the top.)
+        let scroll_id = ui.make_persistent_id(scroll_id_salt);
+        let now =
+            egui::scroll_area::State::load(ui.ctx(), scroll_id).map(|s| s.unclamped_offset().y);
+        if now.is_none_or(|o| (o - start).abs() > 0.5) {
+            area = area.vertical_scroll_offset(start);
+        }
+        // (A Tab's pass and the one after it: Shift + Tab gives the
+        // keyboard to the widget before in the next pass.)
+        let pass = ui.ctx().cumulative_pass_nr();
+        if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
+            self.tab_pass = Some(pass);
+        }
+        (area, self.tab_pass.is_some_and(|at| pass <= at + 1))
+    }
+
+    fn store(
+        mut self,
+        ui: &Ui,
+        id: egui::Id,
+        page: &mut usize,
+        anchor: (usize, f32),
+        out: ScrollOutput,
+    ) -> ScrollOutput {
+        self.anchor = anchor;
+        self.reported = Some(out.seen.top);
+        self.seen = out.seen.clone();
+        ui.data_mut(|d| d.insert_temp(id, self));
+        *page = out.seen.top;
+        out
+    }
 }
 
 /// How a page's height has been changing, to hold one that will not
@@ -784,7 +765,12 @@ impl PageScroll {
     /// and the pages in view (`None` before it is first drawn).
     pub fn seen(ctx: &egui::Context, id_salt: impl egui::AsIdSalt) -> Option<Seen> {
         let id = egui::Id::unique(id_salt).with("mg-uikit-page-scroll");
-        ctx.data(|d| d.get_temp::<Kept>(id)).filter(|k| k.reported.is_some()).map(|k| k.seen)
+        ctx.data(|d| {
+            // Only the summary is needed, not every page's measurements.
+            let key = egui::util::id_type_map::RawKey::new::<Kept>(id);
+            let kept = d.get_temp_raw(key)?.downcast_ref::<Kept>()?;
+            kept.reported.map(|_| kept.seen.clone())
+        })
     }
 
     /// Draws the pages in the rest of `ui`, each by `add` (`ui`, the
@@ -802,7 +788,7 @@ impl PageScroll {
         let kept_id = self.id.with("mg-uikit-page-scroll");
         let mut kept = ui.data(|d| d.get_temp::<Kept>(kept_id)).unwrap_or_default();
         kept.heights.resize(n, self.estimate);
-        kept.widths.resize(n, (0.0, 0.0));
+        kept.widths.resize(n, 0.0);
         kept.flips.resize(n, Flip::default());
         let frame = ui.ctx().cumulative_frame_nr();
         if n == 0 {
@@ -823,34 +809,10 @@ impl PageScroll {
         let top_of = |heights: &[f32], i: usize| heights[..i].iter().sum::<f32>();
         let (anchor, into) = kept.anchor;
         let start = top_of(&kept.heights, anchor) + into;
-        let scroll_id_salt = self.id.with("scroll");
-        let area = match self.sideways {
-            true => egui::ScrollArea::both(),
-            false => egui::ScrollArea::vertical(),
-        };
-        let mut area = area.id_salt(scroll_id_salt).auto_shrink([false, false]);
-        // (Set only where it differs from egui's own: its animations to
-        // a target go on. egui's is kept by the scroll's id under the
-        // `Ui` it is in: a window dragged out has another, at the top.)
-        let scroll_id = ui.make_persistent_id(scroll_id_salt);
-        let now =
-            egui::scroll_area::State::load(ui.ctx(), scroll_id).map(|s| s.unclamped_offset().y);
-        if now.is_none_or(|o| (o - start).abs() > 0.5) {
-            area = area.vertical_scroll_offset(start);
-        }
-        // (A Tab's pass and the one after it: Shift + Tab gives the
-        // keyboard to the widget before in the next pass.)
-        let pass = ui.ctx().cumulative_pass_nr();
-        if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
-            kept.tab_pass = Some(pass);
-        }
-        let tab = kept.tab_pass.is_some_and(|at| pass <= at + 1);
-        let mut focused = None;
+        let (area, tab) = kept.scroll(ui, self.id, start, self.sideways);
         let mut drawn: Vec<Option<Rect>> = vec![None; n];
-        let mut heights = kept.heights.clone();
         let mut remeasured_above = false;
         let mut viewport_screen = Rect::NOTHING;
-        let mut focus_page = None;
         let mut focus_moved = None;
         // (A page's room is the scroll's height whether or not a sideways
         // bar takes some of it: a page measured one way, then the other,
@@ -921,28 +883,26 @@ impl PageScroll {
                 let r = child.min_rect();
                 // (The group's bounds: the part of the page in sight.)
                 set_seen_bounds(ui, child.unique_id(), r, viewport_screen);
-                let (was, _) = kept.widths[i];
-                kept.widths[i] = (r.width(), was);
+                let was = std::mem::replace(&mut kept.widths[i], r.width());
                 if (r.width() - was).abs() < 0.5 {
                     right = right.max(r.right());
                 }
                 let measured = r.height().max(PAGE_BAR).round();
-                let measured = kept.flips[i].hold(heights[i], measured, frame);
+                let measured = kept.flips[i].hold(kept.heights[i], measured, frame);
                 drawn[i] = Some(Rect::from_min_size(r.min, vec2(width.max(r.width()), measured)));
                 // (A page above the one held drawn at its kept height's
                 // place: measured otherwise, the pass is drawn again.)
-                if i < anchor && (measured - heights[i]).abs() > 0.5 {
+                if i < anchor && (measured - kept.heights[i]).abs() > 0.5 {
                     remeasured_above = true;
                 }
-                heights[i] = measured;
+                kept.heights[i] = measured;
                 y += measured;
             }
-            let (f, fp) = keyboard_page(ui, &kept, focus_moved, &drawn, viewport_screen);
-            focused = f;
-            focus_page = fp;
+            (kept.focused, kept.focus_page) =
+                keyboard_page(ui, &kept, focus_moved, &drawn, viewport_screen);
             // (Room after the last page for its bar to come to the top.)
-            let total: f32 = heights.iter().sum();
-            let tail = (view_h - heights[n - 1]).max(0.0);
+            let total: f32 = kept.heights.iter().sum();
+            let tail = (view_h - kept.heights[n - 1]).max(0.0);
             let all = Rect::from_min_max(origin, pos2(right, origin.y + total + tail));
             ui.advance_cursor_after_rect(all);
         });
@@ -952,21 +912,17 @@ impl PageScroll {
         // yet (its height a guess: its height found when it is drawn moves
         // nothing in view).
         let into_now = into + (out.state.unclamped_offset().y - start);
-        let held_top = top_of(&heights, anchor);
+        let heights = &kept.heights;
+        let held_top = top_of(heights, anchor);
         let at = (held_top + into_now).max(0.0);
-        let page_at = |at: f32| {
-            let mut y = 0.0;
-            // (A page less than a point of it in sight, as the heights
-            // measured to whole points leave one, is past.)
-            for (i, h) in heights.iter().enumerate() {
-                if at < y + h - 0.5 || i == n - 1 {
-                    return (i, (at - y).max(0.0));
-                }
-                y += h;
-            }
-            (n - 1, 0.0)
-        };
-        let (top, top_into) = page_at(at);
+        // Treat a page with less than half a point left in sight as past.
+        let mut top = 0;
+        let mut y = 0.0;
+        while top + 1 < n && at >= y + heights[top] - 0.5 {
+            y += heights[top];
+            top += 1;
+        }
+        let top_into = (at - y).max(0.0);
         // (Held to the page at the top where its bar is in view, at the
         // top (a page brought there stays there as it is measured); else
         // to the first page whose bar is in view, where one is: a page
@@ -974,15 +930,13 @@ impl PageScroll {
         // first time, grows upward and moves nothing in view; else to the
         // page at the top.)
         let view_h = out.inner_rect.height();
-        let bar_in_view = ((top + 1)..n).filter(|_| top_into > 0.5).find(|&p| {
-            let y = top_of(&heights, p);
-            y > at && y < at + view_h
-        });
-        let new_anchor = match bar_in_view {
-            Some(p) => (p, at - top_of(&heights, p)),
-            None => (top, top_into),
+        // Only the very next bar can be the first one in sight.
+        let next = y + heights[top];
+        let (new_anchor, offset) = if top_into > 0.5 && top + 1 < n && next < at + view_h {
+            ((top + 1, at - next), at)
+        } else {
+            ((top, top_into), y + top_into)
         };
-        let offset = top_of(&heights, new_anchor.0) + new_anchor.1;
         if remeasured_above {
             ui.ctx().request_discard("a page above the one in view measured");
         }
@@ -1004,15 +958,13 @@ impl PageScroll {
         if seen != kept.seen || new_anchor != kept.anchor {
             ui.ctx().request_repaint();
         }
-        kept.heights = heights;
-        kept.anchor = new_anchor;
-        kept.reported = Some(top);
-        kept.seen = seen.clone();
-        kept.focus_page = focus_page;
-        kept.focused = focused;
-        ui.data_mut(|d| d.insert_temp(kept_id, kept));
-        *page = top;
-        ScrollOutput { seen, drawn, viewport: viewport_screen }
+        kept.store(
+            ui,
+            kept_id,
+            page,
+            new_anchor,
+            ScrollOutput { seen, drawn, viewport: viewport_screen },
+        )
     }
 
     /// [`PageScroll::show`] in columns ([`PageScroll::columns`]), from
@@ -1041,27 +993,10 @@ impl PageScroll {
         let room_h = ui.available_height().max(1.0);
         let before = ColumnLayout::of(&kept.flowed.0, &kept.natural, &kept.fills, k, room_h);
         let start = before.tops[anchor] + into;
-        let scroll_id_salt = self.id.with("scroll");
-        let mut area =
-            egui::ScrollArea::vertical().id_salt(scroll_id_salt).auto_shrink([false, false]);
-        let scroll_id = ui.make_persistent_id(scroll_id_salt);
-        let now =
-            egui::scroll_area::State::load(ui.ctx(), scroll_id).map(|s| s.unclamped_offset().y);
-        if now.is_none_or(|o| (o - start).abs() > 0.5) {
-            area = area.vertical_scroll_offset(start);
-        }
-        let pass = ui.ctx().cumulative_pass_nr();
-        if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
-            kept.tab_pass = Some(pass);
-        }
-        let tab = kept.tab_pass.is_some_and(|at| pass <= at + 1);
-        let mut focused = None;
-        let mut focus_page = None;
+        let (area, tab) = kept.scroll(ui, self.id, start, false);
         let mut focus_moved = None;
         let mut drawn: Vec<Option<Rect>> = vec![None; n];
-        let mut natural = kept.natural.clone();
-        let mut fills = kept.fills.clone();
-        let mut measured_now = kept.measured.clone();
+        let mut first_measure = false;
         let mut viewport_screen = Rect::NOTHING;
         let mut redraw = false;
         let out = area.show_viewport(ui, |ui, viewport| {
@@ -1071,6 +1006,7 @@ impl PageScroll {
             let column_w = ((width - line * (k - 1) as f32) / k as f32).max(1.0);
             viewport_screen = viewport.translate(origin.to_vec2());
             let mut lowest = 0.0_f32;
+            let mut resized = false;
             let shown: Vec<bool> = (0..n)
                 .map(|i| {
                     let top = before.tops[i];
@@ -1094,7 +1030,7 @@ impl PageScroll {
                 if !draw {
                     continue;
                 }
-                let c = before.column[i];
+                let c = kept.flowed.0[i].min(k - 1);
                 // (A page measured for the first time is given a room past
                 // any page's own height, which tells one that fills it
                 // from one that does not; one that fills is given its
@@ -1135,26 +1071,18 @@ impl PageScroll {
                 set_seen_bounds(ui, child.unique_id(), r, viewport_screen);
                 let measured = r.height().max(PAGE_BAR).round();
                 drawn[i] = Some(Rect::from_min_size(r.min, vec2(column_w, measured)));
-                // (What places the pages: what a page measures, or for one
-                // that filled its room, [`PAGE_FILL`], the least it is
-                // given, so that what it is given to spare is not taken
-                // back as its own height.)
-                // (Whether it fills, by its first measure; what places it:
-                // what it measures, or for one that fills, [`PAGE_FILL`]
-                // and what it has under what fills.)
+                // The first measure decides which pages stretch. The layout for
+                // this pass is already fixed, so update each page in place.
                 if !kept.measured[i] {
-                    fills[i] = measured >= PROBE_ROOM * FILL_TELL;
+                    kept.measured[i] = true;
+                    kept.fills[i] = measured >= PROBE_ROOM * FILL_TELL;
+                    first_measure = true;
                 }
-                let placed = match fills[i] {
-                    true => PAGE_FILL + (measured - room).max(0.0),
-                    false => measured,
-                };
-                natural[i] = kept.flips[i].hold(natural[i], placed, frame);
-                if !measured_now[i] {
-                    measured_now[i] = true;
-                    // (Its first height: the pages flowed again by it.)
-                    redraw = true;
-                }
+                let placed =
+                    if kept.fills[i] { PAGE_FILL + (measured - room).max(0.0) } else { measured };
+                let was = kept.natural[i];
+                kept.natural[i] = kept.flips[i].hold(was, placed, frame);
+                resized |= kept.natural[i] != was;
                 lowest = lowest.max(r.top() - origin.y + measured);
             }
             // (The lines between the columns, down the view.)
@@ -1163,32 +1091,39 @@ impl PageScroll {
                 let x = origin.x + c as f32 * column_w + (c - 1) as f32 * line + line / 2.0;
                 ui.painter().vline(x, viewport_screen.y_range(), stroke);
             }
-            let (f, fp) = keyboard_page(ui, &kept, focus_moved, &drawn, viewport_screen);
-            focused = f;
-            focus_page = fp;
-            let after = ColumnLayout::of(&kept.flowed.0, &natural, &fills, k, room_h);
-            // (A page drawn where the heights now measured put it
-            // elsewhere: the pass drawn again, before it is shown.)
-            redraw |= (0..n).any(|i| {
-                drawn[i].is_some()
-                    && ((after.tops[i] - before.tops[i]).abs() > 0.5
-                        || (after.heights[i] - before.heights[i]).abs() > 0.5)
-            });
+            (kept.focused, kept.focus_page) =
+                keyboard_page(ui, &kept, focus_moved, &drawn, viewport_screen);
+            let after = if first_measure || resized {
+                let layout =
+                    ColumnLayout::of(&kept.flowed.0, &kept.natural, &kept.fills, k, room_h);
+                // Draw again if the new sizes moved any page we just drew.
+                redraw = (0..n).any(|i| {
+                    drawn[i].is_some()
+                        && ((layout.tops[i] - before.tops[i]).abs() > 0.5
+                            || (layout.heights[i] - before.heights[i]).abs() > 0.5)
+                });
+                layout
+            } else {
+                before
+            };
             // (Down to the foot, or to a page drawn past it.)
             let all = Rect::from_min_max(
                 origin,
                 pos2(origin.x + width, origin.y + after.foot.max(lowest)),
             );
             ui.advance_cursor_after_rect(all);
+            after
         });
-        // (A page measured for the first time flows the pages again.)
-        if measured_now.iter().zip(&kept.measured).any(|(now, was)| *now && !*was) {
-            kept.flowed = (flow(&natural, k), k);
-        }
-        if redraw {
+        // Only the first measure can move a page to a different column.
+        let layout = if first_measure {
+            kept.flowed = (flow(&kept.natural, k), k);
+            ColumnLayout::of(&kept.flowed.0, &kept.natural, &kept.fills, k, room_h)
+        } else {
+            out.inner
+        };
+        if first_measure || redraw {
             ui.ctx().request_discard("a page in columns measured anew");
         }
-        let layout = ColumnLayout::of(&kept.flowed.0, &natural, &fills, k, room_h);
         let view_h = out.inner_rect.height();
         // (Where egui left it, as a place in the page held: by the heights
         // now measured, a page above it grown, it stays where it was in
@@ -1218,17 +1153,13 @@ impl PageScroll {
         {
             ui.ctx().request_repaint();
         }
-        kept.natural = natural;
-        kept.fills = fills;
-        kept.measured = measured_now;
-        kept.anchor = new_anchor;
-        kept.reported = Some(top);
-        kept.seen = seen.clone();
-        kept.focus_page = focus_page;
-        kept.focused = focused;
-        ui.data_mut(|d| d.insert_temp(kept_id, kept));
-        *page = top;
-        ScrollOutput { seen, drawn, viewport: viewport_screen }
+        kept.store(
+            ui,
+            kept_id,
+            page,
+            new_anchor,
+            ScrollOutput { seen, drawn, viewport: viewport_screen },
+        )
     }
 }
 
@@ -1267,7 +1198,6 @@ fn flow(heights: &[f32], columns: usize) -> Vec<usize> {
 /// reaches down to the tallest column ([`ColumnLayout::foot`]).
 #[derive(Clone, Debug, PartialEq)]
 struct ColumnLayout {
-    column: Vec<usize>,
     tops: Vec<f32>,
     /// How high each page stands, its share of its column's spare room
     /// with it.
@@ -1303,19 +1233,14 @@ impl ColumnLayout {
                 heights[i] += spare;
             }
         }
-        let mut y = vec![0.0_f32; columns];
+        bottoms.fill(0.0);
         let mut tops = Vec::with_capacity(n);
         for i in 0..n {
             let c = column[i].min(columns - 1);
-            tops.push(y[c]);
-            y[c] += heights[i];
+            tops.push(bottoms[c]);
+            bottoms[c] += heights[i];
         }
-        ColumnLayout {
-            column: column.iter().map(|c| (*c).min(columns - 1)).collect(),
-            tops,
-            heights,
-            foot,
-        }
+        ColumnLayout { tops, heights, foot }
     }
 }
 

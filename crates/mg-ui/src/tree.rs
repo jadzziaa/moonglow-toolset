@@ -15,8 +15,7 @@ use crate::settings::AreasHeight;
 use crate::{Action, Moonglow, Tab};
 
 /// What Make Placeables Static does, for its menu items.
-const STATIC_TIP: &str = "Set Static on the placeables that lose nothing by it, which the game \
-                          draws faster";
+const STATIC_TIP: &str = "Set Static where safe so the game draws placeables faster";
 
 /// The tree's groups: the module's own kinds of resource, then each
 /// kind of blueprint (`mg_rules::ObjectKind`'s order and names), then the
@@ -343,8 +342,7 @@ fn list_area(ws: &Workspace, area: ResRef) -> Option<mg_edit::Command> {
 }
 
 /// What the mark of an area its module's list leaves out says.
-pub(crate) const UNLISTED_TIP: &str = "The module's area list doesn't name this area, so the game \
-                                       never loads it";
+pub(crate) const UNLISTED_TIP: &str = "The game skips areas missing from the module's area list";
 
 /// A localized string's text as the tree and the area lists show it: in
 /// the editing language, else as the game shows it (its talk-table
@@ -1087,8 +1085,7 @@ pub(crate) fn contents_ui(
                             }
                             MenuGroup::Export => {
                                 let export = menu::row_if(ui, one, "Export as Blueprint…");
-                                let tip = "Write it into an .erf as a blueprint, with its items, \
-                                           for another module";
+                                let tip = "Export the blueprint and its items to an .erf for another module";
                                 if export.is_some_and(|r| r.on_hover_text(tip).clicked()) {
                                     asked = Some(Asked::Export);
                                 }
@@ -1196,9 +1193,9 @@ fn start_row(
         row = row.label(START_LOCATION_OUTLINED).quiet(!start.shown).eye(start.shown, name, tip);
     }
     let shown = row.show_parts(ui);
-    let r = shown.response.on_hover_text(
-        "Where players start the module\nClick to select, double-click to go to it.",
-    );
+    let r = shown
+        .response
+        .on_hover_text("Players start here\nClick to select or double-click to go there.");
     if shown.eye.is_some_and(|e| e.clicked()) {
         keys.start_eye = true;
     } else if r.double_clicked() || r.triple_clicked() {
@@ -1731,13 +1728,13 @@ fn areas_height_rows(ui: &mut Ui, settings: &mut crate::settings::Settings) {
     }
     if let AreasHeight::Rows(n) = settings.areas_height {
         let dragged = mg_uikit::menu_radio(ui, !hidden, format!("As Dragged ({n} Rows)"))
-            .on_hover_text("The height the line under the areas was dragged to");
+            .on_hover_text("Use the height set by dragging the divider below the areas");
         if dragged.clicked() {
             settings.areas_alone = false;
         }
     }
     let open = mg_uikit::menu_radio(ui, hidden, "Open Out")
-        .on_hover_text("List the areas down to the panel's foot, the other groups hidden");
+        .on_hover_text("Expand areas to the bottom of the panel, hiding other groups");
     if open.clicked() {
         settings.set_areas_hidden(true);
     }
@@ -1749,12 +1746,12 @@ pub(crate) const AREAS_HEIGHT_MENU: &str = "Areas Group Height";
 /// The handle's name, for a screen reader (and the tests).
 pub(crate) const WELL_HANDLE: &str = "Resize the Areas Group";
 /// The handle's tip.
-const WELL_HANDLE_TIP: &str = "Drag to resize, or drag to the foot or double-click to open out.";
+const WELL_HANDLE_TIP: &str = "Drag to resize. Drag to the bottom or double-click to expand.";
 /// Its tip while the areas are opened out.
 /// Its tip where what the Filter finds fits.
 const WELL_HANDLE_FITS_TIP: &str = "Double-click to hide the groups below.";
 /// The handle's tip while the groups under the areas are hidden.
-const WELL_HANDLE_ALONE_TIP: &str = "Drag up or double-click to show the other groups again.";
+const WELL_HANDLE_ALONE_TIP: &str = "Drag up or double-click to show the other groups.";
 
 /// The handle along the Areas group's foot ([`WellFoot`]), over the tree's
 /// view `view`: a line across the pane with a grip in its middle, which
@@ -3312,8 +3309,7 @@ fn tree_rows(
                                         && ui
                                             .button("Edit Areas Together…")
                                             .on_hover_text(
-                                                "Choose more areas to set their properties with \
-                                                 this one's",
+                                                "Choose more areas to edit together",
                                             )
                                             .clicked()
                                     {
@@ -3416,7 +3412,7 @@ fn tree_rows(
                                             }
                                             MenuGroup::Clipboard => {
                                                 let tip =
-                                                    "A copy in the module, under a ResRef you give";
+                                                    "Copy into the module under a ResRef you choose";
                                                 if ui
                                                     .button(labels::EDIT_COPY)
                                                     .on_hover_text(tip)
@@ -4216,7 +4212,7 @@ fn story_items(ui: &mut Ui, keys: &[ResKey], actions: &mut Vec<Action>) {
 fn minimap_items(ui: &mut Ui, areas: &[ResRef], actions: &mut Vec<Action>) {
     let (what, tip) = match areas {
         [_] => ("Minimap", "The area's map as the game shows it, as a PNG"),
-        _ => ("Minimaps", "Each area's map as the game shows it, as NAME.png in a folder"),
+        _ => ("Minimaps", "Export each area's map as NAME.png in a folder"),
     };
     let notes = " with its map notes' pins";
     for (label, tip, notes) in [
@@ -4276,10 +4272,7 @@ fn export_menu(
             if let Some(k) = one
                 && ui
                     .button("Export Model Files…")
-                    .on_hover_text(
-                        "Write the tileset, models and textures the area is drawn with into a \
-                         folder",
-                    )
+                    .on_hover_text("Export the area's tileset, models, and textures to a folder")
                     .clicked()
             {
                 actions.push(Action::ExportAreaFiles(k.resref));

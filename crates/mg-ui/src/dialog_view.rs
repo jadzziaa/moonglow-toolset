@@ -1493,12 +1493,12 @@ fn header(
         .left(
             Item::icon(mg_uikit::Icon::ArrowUp, "Move Up")
                 .enabled(edits && can.up)
-                .tip("Move the line up among its parent's (Alt+Up)"),
+                .tip("Move the line up within this branch (Alt+Up)"),
         )
         .left(
             Item::icon(mg_uikit::Icon::ArrowDown, "Move Down")
                 .enabled(edits && can.down)
-                .tip("Move the line down among its parent's (Alt+Down)"),
+                .tip("Move the line down within this branch (Alt+Down)"),
         )
         .left(Item::separator())
         .left(Item::icon(icon::EXPAND_ALL, "Expand All").tip("Show every line under its parent"))
@@ -1513,18 +1513,17 @@ fn header(
         )
         .right(Item::separator())
         .right(
-            Item::button(icon::SAVE_AS, "Save As…")
-                .tip("Save the conversation under another name and edit that one"),
+            Item::button(icon::SAVE_AS, "Save As…").tip("Save a copy under a new name and edit it"),
         )
         .right(
             Item::menu(Some(icon::EXPORT), "Export", formats)
                 .words_icon(true)
-                .tip("Export the lines as plain text, CSV, Twine or Ink"),
+                .tip("Export lines as plain text, CSV, Twine, or Ink"),
         )
         .right(
             Item::button(icon::IMPORT, "Import Lines…")
                 .enabled(edits)
-                .tip("Read back the text, speakers and comments of a CSV export"),
+                .tip("Import text, speakers, and comments from a CSV export"),
         )
         .right(Item::button(mg_uikit::Icon::Test, "Test").tip(TEST_TIP));
     let out = crate::widgets::header_with_ok_cancel(ui, header, close_tip, tips);
@@ -3414,7 +3413,7 @@ fn draw_flat_row(
                 if linked
                     && ui
                         .button("Go to Linked")
-                        .on_hover_text("The line this row links to, where it is owned")
+                        .on_hover_text("Go to the original line this row links to")
                         .clicked()
                 {
                     go_to_line(view, g, kind, index);
@@ -3451,7 +3450,7 @@ fn draw_flat_row(
                     if linked
                         && ui
                             .button("Go to Linked")
-                            .on_hover_text("The line this row links to, where it is owned")
+                            .on_hover_text("Go to the original line this row links to")
                             .clicked()
                     {
                         go_to_line(view, g, kind, index);
@@ -3683,8 +3682,7 @@ fn text_panel(
         Some((language, _)) => crate::widgets::borrowed_field(
             ui,
             language.name().unwrap_or("another language"),
-            "This line's text is in another language: it has none in the language edited \
-             (Options › Language). Typing here gives it text in that language",
+            "No text in the selected language (Options › Language). Type to add it.",
             |ui| memo(app, ui),
         ),
         None => memo(app, ui),
@@ -3833,7 +3831,7 @@ fn script_with_params(
         // (The board's Add Set and its ⌄: a button that opens a menu.)
         let popup = egui::Id::unique(("dlg-add-set", key, salt, path.to_string()));
         let open = egui::Popup::is_id_open(ui.ctx(), popup);
-        let tip = "Add a saved set's parameters and script. Same names take its values.";
+        let tip = "Apply a saved script and parameters, replacing matching values";
         // (At the editor's text size, as its neighbors: panel content, the
         // coordinator's ruling at U14's review.)
         let size = egui::TextStyle::Button.resolve(ui.style()).size;
@@ -3876,7 +3874,7 @@ fn script_with_params(
                 }
                 if ui
                     .button("Paste Set")
-                    .on_hover_text("Add the set on the clipboard. Same names take its values.")
+                    .on_hover_text("Paste the copied set, replacing matching values")
                     .clicked()
                 {
                     crate::widgets::ask_paste(ui.ctx(), paste_id);
@@ -3884,7 +3882,7 @@ fn script_with_params(
                 }
                 if ui
                     .add_enabled(something, egui::Button::new("Save to File…"))
-                    .on_hover_text("Save the script and these parameters as a file, to share")
+                    .on_hover_text("Save the script and parameters to a shareable file")
                     .clicked()
                 {
                     to_file = true;
@@ -4689,7 +4687,7 @@ fn condition_toggle(ui: &mut Ui, c: &str, assume: &mut std::collections::BTreeMa
     let text = format!("if {c}: {}", if on { "TRUE" } else { "FALSE" });
     if ui
         .small_button(text)
-        .on_hover_text("What this condition is taken to return. Click to switch.")
+        .on_hover_text("Click to switch the assumed result of this condition")
         .clicked()
     {
         assume.insert(c.to_string(), !on);

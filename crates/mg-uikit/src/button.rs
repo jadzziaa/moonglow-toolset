@@ -478,13 +478,9 @@ impl egui::Widget for KitButton {
                 }
             }
         }
-        match (self.tip, self.icon_only) {
-            (Some(tip), _) => response.on_hover_text(&tip).on_disabled_hover_text(tip),
-            (None, true) => {
-                let tip = self.name.unwrap_or(self.words);
-                response.on_hover_text(&tip).on_disabled_hover_text(tip)
-            }
-            (None, false) => response,
+        match self.tip.or_else(|| self.icon_only.then(|| self.name.unwrap_or(self.words))) {
+            Some(tip) => crate::controls::tooltip(response, tip),
+            None => response,
         }
     }
 }

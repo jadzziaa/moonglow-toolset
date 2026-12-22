@@ -284,6 +284,5 @@ fn tool_ui(ui: &mut Ui, tool: &Tool) -> Response {
         let square = Rect::from_center_size(rect.center(), Vec2::splat(metrics::ICON));
         tool.icon.paint(&painter, square, color);
     }
-    let tip = tool.tip.clone().unwrap_or_else(|| tool.name.clone());
-    response.on_hover_text(&tip).on_disabled_hover_text(&tip)
+    crate::controls::tooltip(response, tool.tip.as_deref().unwrap_or(&tool.name))
 }

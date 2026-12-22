@@ -269,7 +269,7 @@ pub(crate) fn hak_body(app: &mut Moonglow, ui: &mut Ui) {
         } else {
             ui.end_row();
         }
-        let tip = "Which haks' resources the module uses, hak by hak, to trim a release";
+        let tip = "See which resources each hak supplies before trimming it for release";
         usage = ui
             .add_enabled(!busy, egui::Button::new("What the Module Uses"))
             .on_hover_text(tip)

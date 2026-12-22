@@ -567,7 +567,7 @@ pub(crate) fn context_menu(
             MenuGroup::Delete if !held && view.tile_mode => {
                 if ui
                     .button(menu::labels::DELETE)
-                    .on_hover_text("Remove crossers, and a group or a feature whole")
+                    .on_hover_text(delete_tip(app.settings.edit_group_tiles))
                     .clicked()
                 {
                     delete(app, view);
@@ -611,8 +611,7 @@ fn steps_or_note(
 
 /// The tile menu's item that shows Tile Properties, and its tip.
 pub(crate) const PROPERTIES_ITEM: &str = "Tile Properties";
-const PROPERTIES_TIP: &str =
-    "Select Tiles with these tiles selected, their properties in the Right Dock";
+const PROPERTIES_TIP: &str = "Open Select Tiles with their properties in the Right Dock";
 
 /// Shows Tile Properties for `cells` (the tile menu's item): Select Tiles
 /// taken, if it isn't the tool in hand (a brush put down: the shelf's one
@@ -633,6 +632,29 @@ pub(crate) fn properties_of(app: &mut Moonglow, view: &mut AreaView, cells: &[(u
     app.actions.push(crate::Action::ShowPanel(crate::Panel::TileProperties));
 }
 
+/// A preview can still have a selection. Both menus and the commands
+/// themselves must respect the reason it cannot be edited.
+pub(crate) fn edit_blocked(view: &AreaView) -> Option<&'static str> {
+    if view.read_only.is_some() {
+        Some("This area is read-only")
+    } else if view.swaps.showing() {
+        Some(crate::swaps::HELD)
+    } else {
+        None
+    }
+}
+
+/// Erasing a selection can leave the rest of a group in place.
+pub(crate) fn delete_tip(free_groups: bool) -> &'static str {
+    if free_groups {
+        "Remove crossers and replace only the selected group tiles"
+    } else {
+        "Remove crossers and entire groups or features"
+    }
+}
+
+pub(crate) const NO_SELECTION: &str = "No tiles are selected (Select Tiles)";
+
 /// The tile menu's steps, on the tiles in `cells`: as the tiles
 /// palette's tools of those names; and Shift Height, opened on them.
 /// `keys`: the steps' keys at their rows' right (where they step the
@@ -648,19 +670,19 @@ pub(crate) fn tile_items(
     let items = [
         (
             "Next Tile Appearance",
-            "Another tile of the same kind here, turned as this one where it fits",
+            "Choose a matching tile of this kind, keeping its orientation where possible",
             TileStep::Appearance { back: false },
             Cmd::NextTileAppearance,
         ),
         (
             "Previous Tile Appearance",
-            "A step back through them",
+            "Choose the previous appearance",
             TileStep::Appearance { back: true },
             Cmd::PreviousTileAppearance,
         ),
         (
             "Rotate Tile",
-            "A quarter turn counter-clockwise, where the tile still fits its neighbors",
+            "Rotate 90° counterclockwise if the tile still fits its neighbors",
             TileStep::Rotate { back: false },
             Cmd::RotateTile,
         ),
@@ -676,10 +698,10 @@ pub(crate) fn tile_items(
         crate::area_reshape::open_shift(app, view.area, cells.to_vec());
         ui.close();
     }
-    let heights = crate::tile_heights::offered(view);
-    let tip =
-        if heights { crate::tile_heights::FLATTEN_TIP } else { crate::tile_heights::NO_HEIGHTS };
-    let flatten = ui.add_enabled(heights, egui::Button::new(crate::tile_heights::FLATTEN_ITEM));
+    let blocked = crate::tile_heights::not_now(view);
+    let tip = blocked.unwrap_or(crate::tile_heights::FLATTEN_TIP);
+    let flatten =
+        ui.add_enabled(blocked.is_none(), egui::Button::new(crate::tile_heights::FLATTEN_ITEM));
     if flatten.on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
         crate::tile_heights::open_on(app, view, cells.to_vec());
         ui.close();
@@ -692,8 +714,7 @@ pub(crate) fn tile_items(
 
 /// The tile menu's item that opens Shift Height on its tiles, and its tip.
 pub(crate) const SHIFT_ITEM: &str = "Shift Height…";
-const SHIFT_TIP: &str =
-    "Raise or lower these tiles, or all of the area's, with what stands on them";
+const SHIFT_TIP: &str = "Raise or lower selected tiles or the entire area, including objects";
 
 /// The heading of the tile items in the area's own menu, and the name of
 /// their submenu: "Tile (2, 3)".
@@ -1383,8 +1404,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     crate::widgets::field_label(ui, "Turn");
                     for (k, name) in TURN_NAMES.iter().enumerate() {
                         let r = ui.selectable_value(&mut props.turn, k as u8, *name).on_hover_text(
-                            "Quarter turns counter-clockwise, for the tiles chosen and a tile \
-                             clicked below",
+                            "Rotate selected tiles and the tile below in quarter turns counterclockwise",
                         );
                         if r.changed() {
                             pick = Some(Pick::Turn(k as u8));
@@ -1401,7 +1421,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                         n => format!("All tiles ({n} of {all})"),
                     };
                     ui.label(count).on_hover_text(
-                        "Every tile of the tileset, turned as chosen. Click one to put it here.",
+                        "Choose a rotation and click any tileset tile to place it here",
                     );
                     size_slider(app, ui, side, right);
                 });
@@ -1435,13 +1455,12 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                 let (label, tip) = if cells.len() == 1 {
                     (
                         format!("Variant ({} fit here)", variants.len()),
-                        "The tiles that fit here, each turn of each. Click one to put it here.",
+                        "Click a compatible tile and rotation to place it here",
                     )
                 } else {
                     (
                         format!("Variant ({} fit every tile chosen)", variants.len()),
-                        "The tiles that fit every tile chosen, each turn of each. Click one to \
-                         put it in each.",
+                        "Click a compatible tile and rotation to replace all selected tiles",
                     )
                 };
                 ui.horizontal(|ui| {
@@ -1600,9 +1619,9 @@ fn height_row(ui: &mut egui::Ui, props: &mut TileProps) -> bool {
                 // (The tiles have different heights: one typed sets them all.)
                 value = value.custom_formatter(|_, _| "Mixed".into());
             }
-            let r = ui.add_sized(egui::vec2(48.0, ui.spacing().interact_size.y), value).on_hover_text(
-                "The tiles' height in the tileset's height steps. Their neighbors don't change.",
-            );
+            let r = ui
+                .add_sized(egui::vec2(48.0, ui.spacing().interact_size.y), value)
+                .on_hover_text("Set height in tileset steps without changing neighboring tiles");
             dragging = r.dragged();
             if r.changed() {
                 set = Some(v);
@@ -1629,8 +1648,7 @@ fn height_row(ui: &mut egui::Ui, props: &mut TileProps) -> bool {
     if locked {
         ui.label("");
         let why = egui::Label::new(egui::RichText::new(HEIGHT_LOCKED).weak()).wrap();
-        ui.add(why)
-            .on_hover_text("Select all of a group's or feature's tiles to raise or lower it");
+        ui.add(why).on_hover_text("Select the entire group or feature to raise or lower it");
         ui.end_row();
     }
     dragging
@@ -1667,9 +1685,7 @@ fn replacement_row(app: &Moonglow, ui: &mut egui::Ui, props: &mut TileProps) {
             list.show(ui)
         });
         if !enabled {
-            r.response.on_disabled_hover_text(
-                "None of these tiles' models has a mesh drawn with replace_tex",
-            );
+            r.response.on_disabled_hover_text("None of these models uses replace_tex");
         }
         let chosen = r.inner.and_then(|r| mg_area::replacement_value(usize::try_from(r).ok()?));
         if let Some(value) = chosen {
@@ -1752,14 +1768,10 @@ fn all_tiles_row(
             ui.set_max_width(right - ui.cursor().left());
             let all = ui
                 .add_enabled(free, mg_uikit::Checkbox::new(&mut props.all_tiles, ALL_TILES))
-                .on_hover_text(
-                    "Offer every tile of the tileset, whether it fits its neighbors or not",
-                );
+                .on_hover_text("Offer all tiles, even those that do not fit their neighbors");
             let switch = all.id;
             if !free {
-                all.on_disabled_hover_text(
-                    "A tile of a group or a feature changes only with its group",
-                );
+                all.on_disabled_hover_text("Change this tile with its entire group or feature");
             }
             if props.all_tiles && free {
                 let on = &mut app.settings.all_tiles_expanded;

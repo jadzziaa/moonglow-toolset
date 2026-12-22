@@ -116,11 +116,7 @@ pub(super) fn from_disk(ui: &mut Ui) -> Option<String> {
     if picked.is_some() {
         super::mark_mutated(ui.ctx());
     }
-    if ui
-        .button("From Disk…")
-        .on_hover_text("Add a picture file to the module and use it")
-        .clicked()
-    {
+    if ui.button("From Disk…").on_hover_text("Import and use a picture in the module").clicked() {
         ui.ctx().data_mut(|d| d.insert_temp(asked(), Some(field)));
     }
     picked
@@ -587,10 +583,7 @@ pub(super) fn page(
                     !module_images.is_empty(),
                     egui::Button::new(format!("Move Module Images into {named}")),
                 )
-                .on_hover_text(
-                    "Move this window's pictures from the module into the hak. Undo brings them \
-                     back.",
-                )
+                .on_hover_text("Move this window's pictures into the hak. Undo restores them.")
                 .on_disabled_hover_text("None of this window's pictures is in the module")
                 .clicked()
                 && let Some(path) = chosen_hak(app, name, &state.images_hak)

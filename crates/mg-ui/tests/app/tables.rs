@@ -2939,7 +2939,13 @@ fn bookmarks_follow_rows_deleted_and_added_and_undo() {
 #[test]
 fn the_outliner_lists_bookmarks_and_goes_to_the_row() {
     let (mut h, id, _) = bookmark_table("ui-table-bookmark-outliner");
-    h.get_by_label("0 bookmarks");
+    let key = mg_ui::keys::Cmd::TableBookmark;
+    let shortcut = egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F6);
+    h.state_mut().keymap.set(key, vec![shortcut]);
+    settle(&mut h);
+    let empty = h.get_by_label("0 bookmarks").rect();
+    let tip = tip_at(&mut h, empty).unwrap();
+    assert!(tip.contains("F6") && !tip.contains("F5"), "{tip}");
     for row in [3, 8] {
         table_doc(&mut h, id).toggle_bookmark(row);
     }

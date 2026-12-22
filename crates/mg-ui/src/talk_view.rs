@@ -877,7 +877,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, which: Which, s: &HeaderState) -> Ask
             mg_uikit::text_field(&mut *text).desired_width(GO_TO).hint_text("StrRef or line");
         let r = ui
             .add_enabled(s.open, field)
-            .on_hover_text("A StrRef or a line's number, then Enter, to go to it");
+            .on_hover_text("Enter a StrRef or line number and press Enter");
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Go to"));
         if r.changed() {
             typed.set(true);
@@ -895,14 +895,14 @@ fn header(app: &mut Moonglow, ui: &mut Ui, which: Which, s: &HeaderState) -> Ask
         mg_uikit::menu_rows(ui);
         let csv = ui
             .add_enabled(s.open, egui::Button::new("Export CSV…"))
-            .on_hover_text("The lines as a CSV file, for a spreadsheet or a translator");
+            .on_hover_text("Export CSV for a spreadsheet or translator");
         if csv.clicked() {
             export.set(Some(false));
             ui.close();
         }
         let json = ui
             .add_enabled(s.open, egui::Button::new("Export JSON…"))
-            .on_hover_text("The lines with text as JSON, as nwn_tlk writes a talk table");
+            .on_hover_text("Export nonempty lines as nwn_tlk JSON");
         if json.clicked() {
             export.set(Some(true));
             ui.close();
@@ -928,49 +928,55 @@ fn header(app: &mut Moonglow, ui: &mut Ui, which: Which, s: &HeaderState) -> Ask
         .left(
             Item::button(Icon::Plus, ADD_LINE)
                 .enabled(s.editable)
-                .tip("Add an empty line at the end, and choose it"),
+                .tip("Append and select an empty line"),
         )
         .left(
             Item::icon(Icon::Minus, REMOVE_LAST_LINE)
                 .enabled(s.editable && !s.empty)
-                .tip("Remove Last Line: only the last, removing another would renumber those after it"),
+                .tip("Remove Last Line: only the last line can go without renumbering others"),
         )
-        .left(Item::icon(Icon::Save, "Save").enabled(s.editable && s.dirty).tip("Save the talk table"))
+        .left(
+            Item::icon(Icon::Save, "Save")
+                .enabled(s.editable && s.dirty)
+                .tip("Save the talk table"),
+        )
         .left(Item::separator())
         .left(
             Item::button(Icon::References, FIND_REFERENCES)
                 .enabled(s.selected.is_some() && app.ws.is_some())
-                .tip("Where the module's blueprints, areas, conversations and 2DAs name the selected line"),
+                .tip("Find references in module blueprints, areas, conversations, and 2DAs"),
         )
         .right(
             Item::toggle(Some(Icon::Filter), ONLY_TEXT, &mut only)
                 .icon_only()
                 .enabled(s.open)
-                .tip("Only lines with text: leave empty lines out of the list (reserved ranges)"),
+                .tip("Only lines with text: hide empty lines, including reserved ranges"),
         )
         .right(
             Item::menu(Some(Icon::Export), "Export", formats)
                 .words_icon(true)
-                .tip("The lines as CSV, for a spreadsheet, or as JSON, as nwn_tlk writes them"),
+                .tip("Export spreadsheet CSV or nwn_tlk-style JSON"),
         )
         .right(
             Item::button(Icon::Import, IMPORT_CSV)
                 .in_more()
                 .enabled(s.editable)
-                .tip("Read lines from a CSV, as Export CSV writes it. Rows past the end add lines."),
+                .tip("Import lines from Export CSV and append rows beyond the end"),
         )
         .right(
             Item::button(Icon::Import, IMPORT_JSON)
                 .in_more()
                 .enabled(s.editable)
-                .tip("Read lines from nwn_tlk's JSON, as a nasher repository keeps it"),
+                .tip("Import nwn_tlk JSON from a nasher repository"),
         )
         .right(
             Item::button(Icon::Open, OPEN_FILE)
                 .in_more()
-                .tip("Edit a .tlk file anywhere, with its feminine table if one is beside it"),
+                .tip("Open a .tlk file with its matching feminine table, if present"),
         )
-        .right(Item::button(Icon::New, NEW_FILE).in_more().tip("Make an empty .tlk file and edit it"));
+        .right(
+            Item::button(Icon::New, NEW_FILE).in_more().tip("Make an empty .tlk file and edit it"),
+        );
     if let Some(back) = s.back {
         h = h.right(Item::button(Icon::TalkTable, MODULE_S_TABLE).in_more().enabled(back).tip(
             if s.back_to_file {
@@ -1664,7 +1670,7 @@ pub(crate) fn export_game(app: &mut Moonglow, json: bool) {
 fn files(actions: &mut Vec<Action>, ui: &mut Ui) {
     if ui
         .button("Open File…")
-        .on_hover_text("Edit a .tlk file anywhere, with its feminine table if one is beside it")
+        .on_hover_text("Open a .tlk file with its matching feminine table, if present")
         .clicked()
     {
         actions.push(Action::TalkFile(false));

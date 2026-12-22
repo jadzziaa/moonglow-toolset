@@ -298,17 +298,13 @@ fn explanation(event: &str) -> &str {
     match event {
         "click" => "Runs when the button is clicked.",
         "open" => "Runs when the window opens.",
-        "close" => {
-            "Runs when the player closes the window with its X. Closing it from a script does not \
-             send it."
-        }
+        "close" => "Runs when the player clicks X, never when a script closes the window.",
         "watch" => {
-            "Runs when the value changes, from the player or from a script setting it (at once, \
-             inside that script). sElement is the bind's name."
+            "Runs immediately on player or script changes, inside the calling script. sElement names the bind."
         }
         "focus" | "blur" => "Runs when the text input gains or loses the keyboard.",
-        "range" => "Runs when the rows in view change (scrolling, and when the window opens).",
-        _ => "Runs on the mouse over this control; NuiGetEventPayload has the button and position.",
+        "range" => "Runs when the window opens or scrolling changes the visible rows.",
+        _ => "Runs on mouse events. NuiGetEventPayload supplies the button and position.",
     }
 }
 

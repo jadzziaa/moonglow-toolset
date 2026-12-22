@@ -261,9 +261,7 @@ fn page_body(app: &mut Moonglow, ui: &mut Ui, page: &str, on: Shared<'_>) {
                 // wrapped there. M4's U29 review.)
                 egui::Button::new("Copy This Page to Every Area"),
             )
-            .on_hover_text(format!(
-                "Sets every other area's {page} settings to what this page shows ({first}'s)"
-            ))
+            .on_hover_text(format!("Copy {first}'s {page} settings to all other selected areas"))
             .clicked()
         {
             give_page(app, area, others, page, true);
@@ -763,9 +761,7 @@ fn lighting_buttons(f: &mut Form<'_>, ui: &mut Ui) {
             });
         })
         .response
-        .on_hover_text(
-            "Takes the lighting, fog, sky and weather from another area. Tiles' lights stay.",
-        );
+        .on_hover_text("Copy lighting, fog, sky, and weather without changing tile lights");
         mg_uikit::menu_button(ui, "Saved Lighting", |ui| {
             mg_uikit::menu_rows(ui);
             is_open = true;
@@ -795,9 +791,8 @@ fn lighting_buttons(f: &mut Form<'_>, ui: &mut Ui) {
                 }
             }
             if !saved.is_empty() {
-                mg_uikit::menu_check(ui, &mut relight, "Tiles' Lights Too").on_hover_text(
-                    "Also picks each tile's lights anew from the colors saved with the lighting",
-                );
+                mg_uikit::menu_check(ui, &mut relight, "Tiles' Lights Too")
+                    .on_hover_text("Reset each tile's lights using the saved lighting colors");
             }
             mg_uikit::menu_separator(ui);
             if ui.button("Save This Lighting…").clicked() {
@@ -849,12 +844,11 @@ fn lighting_buttons(f: &mut Form<'_>, ui: &mut Ui) {
             })
             .response
             .on_hover_text(
-                "Keeps the lighting as a row of the module's environment.2da, for \
-                 SetAreaLightingScheme",
+                "Save lighting in the module's environment.2da for SetAreaLightingScheme",
             );
         })
         .response
-        .on_hover_text("Lighting kept under a name, for any area of any module");
+        .on_hover_text("Save named lighting for reuse across modules");
     });
     ui.data_mut(|d| {
         d.insert_temp(relight_id, relight);
@@ -1371,10 +1365,8 @@ fn advanced_fields(f: &mut Form<'_>, ui: &mut Ui, grid: bool) {
     }
     // The flags past the three, for custom shaders (their `areaFlags`
     // uniform): kept by the game (`engine_ee_fields.rs`).
-    crate::widgets::field_label(ui, "Shader Flags").on_hover_text(
-        "Area flags for custom shaders, read from their areaFlags uniform. Stock shaders \
-         ignore them.",
-    );
+    crate::widgets::field_label(ui, "Shader Flags")
+        .on_hover_text("Set areaFlags for custom shaders. Stock shaders ignore these flags.");
     // Rows of their own (a wrapped row would run over the next one: the
     // form's grid sizes its rows before the wrap).
     let per_row = if grid { 7 } else { 4 };
@@ -1968,12 +1960,11 @@ pub(crate) const TOGETHER_PAGES: [&str; 7] =
     ["Areas", "Visual", "Grass", "Audio", "Events", "Advanced", "Variables"];
 
 /// Its Open in Tab's tip.
-const TOGETHER_OPEN_TIP: &str =
-    "Open the checked areas' Area Properties in a tab or window of their own, with OK and Cancel";
+const TOGETHER_OPEN_TIP: &str = "Open Area Properties for all checked areas with OK and Cancel";
 
 /// Its Cancel All's tip: the rule (ruling 66).
 const CANCEL_ALL_TIP: &str =
-    "Take back the edits made here since the areas were checked, up to one made elsewhere";
+    "Undo changes since you checked these areas, stopping at outside edits";
 
 /// Why Cancel All is disabled: nothing made here.
 const CANCEL_ALL_NONE: &str = "Nothing has been edited here since the areas were checked";
@@ -2294,10 +2285,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
             egui::Label::new(egui::RichText::new("Check the areas to edit together.").weak())
                 .wrap(),
         )
-        .on_hover_text(
-            "The shared pages on the rail set what you change (lighting, fog, weather, music, \
-                 scripts, variables…) on each area checked.",
-        );
+        .on_hover_text("Changes on shared pages apply to every checked area");
         // (A choice's words cut to its width rather than widening the grid
         // past the room: the least Right Dock's, where the list below needs
         // the height a field under each label would take.)
@@ -2346,7 +2334,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
                 ui.end_row();
             }
             whole_label(ui, "Holding")
-                .on_hover_text("Areas with this music, variable or field value (* as in tags)");
+                .on_hover_text("Find areas by music, variable, or field value (* matches text)");
             crate::widgets::dropdown("area-chooser-hold")
                 .width(field)
                 .selected_text(c.hold.label())
@@ -2388,7 +2376,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
                 .selected_text(if sets.is_empty() { "No sets kept" } else { "Check a Set…" })
                 .width(140.0)
                 .show(ui, &mut picked, &options, |s| s.clone().unwrap_or_default())
-                .on_hover_text("Checks the areas of a set kept for this module, as they are");
+                .on_hover_text("Check the areas in a set saved for this module");
             if let Some(name) = picked {
                 match crate::area_sets::read(app.area_set_dir.as_deref(), &name) {
                     Ok(set) => {
@@ -2406,7 +2394,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
             let can = !c.chosen.is_empty() && crate::saved::valid_name(&c.set_name);
             if ui
                 .add_enabled(can, egui::Button::new("Save Set"))
-                .on_hover_text("Keeps the checked areas as a set under this name, for this module")
+                .on_hover_text("Save the checked areas as a named set for this module")
                 .clicked()
             {
                 let name = c.set_name.trim().to_string();

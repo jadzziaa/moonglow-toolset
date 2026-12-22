@@ -450,7 +450,9 @@ fn copy_to_module_is_off_for_a_kind_a_module_folder_cannot_hold() {
             copy.hover();
             h.step();
             advance_clock(&mut h, 1.5);
-            h.get_by_label_contains("A module kept as files cannot hold this kind");
+            h.get_by_label_contains(
+                "Folder modules cannot store this resource without a file extension",
+            );
             continue;
         }
         copy.click();

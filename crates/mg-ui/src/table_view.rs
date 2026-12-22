@@ -2047,7 +2047,7 @@ struct Asked {
 }
 
 /// The tip of the header's "N cells are wrong".
-const WRONG_TIP: &str = "Go to the next of what Verify Module would say of this table";
+const WRONG_TIP: &str = "Go to the next Verify Module finding for this table";
 
 /// The words of "N cells are wrong".
 fn wrong_words(wrong: usize) -> String {
@@ -2125,7 +2125,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
         let b = mg_uikit::KitButton::new(Some(Icon::Row), words)
             .name(ADD_ROW)
             .icon_only(icon_only)
-            .tip("Add empty rows at the end, as many as the number beside says");
+            .tip("Append the specified number of empty rows");
         ui.add(b)
     };
     let add_width = |icon_only: bool| {
@@ -2185,17 +2185,17 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
     };
     let mut how = Vec::new();
     if described {
-        how.push(Joined::toggle(Icon::Tag, VALUES_AS_NAMES, &mut value_names).tip(
-            "Values as names: show the names of list and flag values. The value is what is saved.",
-        ));
+        how.push(
+            Joined::toggle(Icon::Tag, VALUES_AS_NAMES, &mut value_names)
+                .tip("Values as names: show list and flag names while saving the values"),
+        );
     }
-    how.push(Joined::toggle(Icon::TalkTable, STRINGS_AS_TEXT, &mut strref_text).tip(
-        "Strings as text: show the string in talk-table columns. The number is what is edited.",
-    ));
+    how.push(
+        Joined::toggle(Icon::TalkTable, STRINGS_AS_TEXT, &mut strref_text)
+            .tip("Strings as text: show talk-table text while editing its number"),
+    );
     let hidden_tip = match hidden_names.is_empty() {
-        true => {
-            "No column is hidden: Hide Column on a column's menu or its eye hides one".to_string()
-        }
+        true => "No hidden columns. Use Hide Column or the column's eye to hide one.".to_string(),
         false => format!("Hidden from view: {}", hidden_names.join(", ")),
     };
     let mut h = EditorHeader::new(TABLE_HEADER)
@@ -2208,18 +2208,16 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
                 .more(add_full, |ui| add_row(ui, false)),
         )
         .left(
-            Item::icon(Icon::Eraser, EMPTY_ROW).enabled(row.is_some()).tip(
-                "Empty Row: empty every cell of the selected row. Later rows keep their numbers.",
-            ),
+            Item::icon(Icon::Eraser, EMPTY_ROW)
+                .enabled(row.is_some())
+                .tip("Empty Row: clear every cell without renumbering later rows"),
         )
         .left(
             Item::icon(Icon::Delete, DELETE_ROW)
                 .enabled(row.is_some())
-                .tip("Delete Row: later rows renumber, and what names them doesn't follow"),
+                .tip("Delete Row: renumbers later rows without updating references"),
         )
-        .left(
-            Item::icon(Icon::Column, ADD_COLUMN).tip("Add a column at the end, named as you type"),
-        )
+        .left(Item::icon(Icon::Column, ADD_COLUMN).tip("Append a column with the name you enter"))
         .left(Item::separator())
         .left(
             Item::custom("Find", FIND, find)
@@ -2268,18 +2266,18 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
         .right(
             Item::button(Icon::SaveAs, SAVE_AS_FILE)
                 .in_more()
-                .tip("Write the table to a file, which it is edited in from then on"),
+                .tip("Save the table to a file and continue editing it there"),
         )
         .right(
             Item::button(Icon::Import, TAKE_ROWS)
                 .in_more()
                 .enabled(has_copies)
-                .tip("Take rows from another copy of this table, such as the game's"),
+                .tip("Import rows from another copy of this table"),
         )
         .right(
             Item::toggle(None, COMPACT, &mut compact)
                 .in_more()
-                .tip("Save with one space between cells. Off, with the columns aligned."),
+                .tip("Separate cells with one space on save. Otherwise, align columns."),
         )
         .right(
             Item::button(Icon::Eye, SHOW_HIDDEN)
@@ -2291,7 +2289,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
         .right(
             Item::button(Icon::Column, RESET_ALL_WIDTHS)
                 .in_more()
-                .tip("Every column of this table back to its first width"),
+                .tip("Restore all original column widths"),
         );
     let out = crate::widgets::header_with_ok_cancel(ui, h, None, crate::side_doc::OK_CANCEL_TIPS);
     let widths_key = app.tables[at].widths_key(app);
@@ -3206,7 +3204,7 @@ pub(crate) fn grid_in(
                                     if ui
                                         .button("Hide Column")
                                         .on_hover_text(
-                                            "Hide it while the table is open. Its cells are kept and saved.",
+                                            "Hide until you close the table, keeping all cell data",
                                         )
                                         .clicked()
                                     {
@@ -3224,7 +3222,7 @@ pub(crate) fn grid_in(
                                     if ui
                                         .button("Reset All Widths")
                                         .on_hover_text(
-                                            "Every column of this table back to its first width",
+                                            "Restore all original column widths",
                                         )
                                         .clicked()
                                     {
@@ -3281,13 +3279,11 @@ pub(crate) fn grid_in(
                         r.on_hover_text(match read_only {
                             true => {
                                 about
-                                    + "\nDrag its right edge to resize, double-click there to fit. \
-                                       Right-click to hide it."
+                                    + " Drag the right edge to resize or double-click to fit. Right-click to hide."
                             }
                             false => {
                                 about
-                                    + "\nDrag to move the column, its right edge to resize. \
-                                       Right-click for more."
+                                    + " Drag to move or drag the right edge to resize. Right-click for more."
                             }
                         });
                         // (On top of the name: its right end is the edge's.)
@@ -4064,14 +4060,14 @@ fn string_choice(
     let mut adding: bool = ui.data(|d| d.get_temp(new_id)).unwrap_or(false);
     let choose = ui
         .selectable_label(choosing, "Choose String…")
-        .on_hover_text("The strings of the module's talk table and the game's, by their text");
+        .on_hover_text("Search the module and game talk tables by text");
     if choose.clicked() {
         choosing = !choosing;
         adding = false;
     }
     let new = ui
         .add_enabled(addable, egui::Button::selectable(adding, "New Line…"))
-        .on_hover_text("Add a line to the module's talk table, its number in the cell")
+        .on_hover_text("Add a module talk-table line and put its number in this cell")
         .on_disabled_hover_text("Needs the module's own talk table, open for editing");
     if new.clicked() {
         adding = !adding;
@@ -4145,7 +4141,7 @@ fn string_choice(
             ui.horizontal(|ui| {
                 let add =
                     ui.add_enabled(typed, egui::Button::new("Add to Talk Table")).on_hover_text(
-                        "The cell takes the new line's number, added as the table is saved.",
+                        "Saving the table adds the line and sets this cell to its number",
                     );
                 if add.clicked() {
                     *new_line = Some(text.trim().to_string());
@@ -4477,12 +4473,7 @@ fn taking_window(app: &mut Moonglow, ctx: &egui::Context, at: usize, others: &[(
                 // A box is ticked while every row of its kind is.
                 let kinds = [
                     (Offered::New, "New", "The rows this table lacks"),
-                    (
-                        Offered::Changed,
-                        "Differ",
-                        "Rows the other copy has differently, which this table didn't change \
-                         itself",
-                    ),
+                    (Offered::Changed, "Differ", "Show rows changed only in the other copy"),
                 ];
                 for (kind, label, hint) in kinds {
                     let rows: Vec<_> =
@@ -4633,7 +4624,7 @@ fn taking_window(app: &mut Moonglow, ctx: &egui::Context, at: usize, others: &[(
             };
             let foot = crate::widgets::Foot::new()
                 .main(label, n + m > 0)
-                .tip("Take each checked row whole, and each chosen cell alone. One step to undo.")
+                .tip("Apply checked rows and selected cells as one Undo step")
                 .cancel();
             ((), foot)
         });

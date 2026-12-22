@@ -454,43 +454,39 @@ pub(crate) fn take_tool(
     }
 }
 
-/// The tile tools' keys as Options › Keyboard has them, as their tips
-/// name them (`Key: R; Shift+R: clockwise`); none for a tool without.
-fn tool_key_names(app: &Moonglow, ctx: &egui::Context) -> Vec<(Brush, String)> {
-    use crate::keys::Cmd;
-    let key = |cmd: Cmd| app.keymap.label(cmd, ctx);
-    let rotate = match (key(Cmd::RotateTile), key(Cmd::RotateTileClockwise)) {
-        (k, c) if k.is_empty() && c.is_empty() => String::new(),
-        (k, c) if c.is_empty() => format!("Key: {k}"),
-        (k, c) if k.is_empty() => format!("Key: {c} (clockwise)"),
-        (k, c) => format!("Key: {k}; {c}: clockwise"),
-    };
-    let key = |cmd: Cmd| match key(cmd) {
-        k if k.is_empty() => k,
-        k => format!("Key: {k}"),
-    };
-    vec![
-        (Brush::Eraser, key(Cmd::Eraser)),
-        (Brush::Refine, key(Cmd::RefineTile)),
-        (Brush::Appearance { back: false }, key(Cmd::NextTileAppearance)),
-        (Brush::Appearance { back: true }, key(Cmd::PreviousTileAppearance)),
-        (Brush::Rotate, rotate),
-    ]
+/// Keys as shown on the tile palette. Rotate also has a clockwise key in its tip.
+struct ToolKeys {
+    caps: [(Brush, String); 5],
+    clockwise: String,
 }
 
-/// The tile tools' keys as Options › Keyboard has them, shown after
-/// their rows' names (the AreaTiles board's `X` beside the Eraser; Rotate
-/// Tile's first key alone); none for a tool without.
-fn tool_caps(app: &Moonglow, ctx: &egui::Context) -> Vec<(Brush, String)> {
-    use crate::keys::Cmd;
-    let key = |cmd: Cmd| app.keymap.label(cmd, ctx);
-    vec![
-        (Brush::Eraser, key(Cmd::Eraser)),
-        (Brush::Refine, key(Cmd::RefineTile)),
-        (Brush::Appearance { back: false }, key(Cmd::NextTileAppearance)),
-        (Brush::Appearance { back: true }, key(Cmd::PreviousTileAppearance)),
-        (Brush::Rotate, key(Cmd::RotateTile)),
-    ]
+impl ToolKeys {
+    fn new(app: &Moonglow, ctx: &egui::Context) -> Self {
+        use crate::keys::Cmd;
+        let key = |cmd: Cmd| app.keymap.label(cmd, ctx);
+        Self {
+            caps: [
+                (Brush::Eraser, key(Cmd::Eraser)),
+                (Brush::Refine, key(Cmd::RefineTile)),
+                (Brush::Appearance { back: false }, key(Cmd::NextTileAppearance)),
+                (Brush::Appearance { back: true }, key(Cmd::PreviousTileAppearance)),
+                (Brush::Rotate, key(Cmd::RotateTile)),
+            ],
+            clockwise: key(Cmd::RotateTileClockwise),
+        }
+    }
+}
+
+pub(crate) const ERASE_TIP: &str =
+    "Remove crossers or whole groups (Shift cycles through matching tiles)";
+
+/// The counterclockwise and clockwise keys, whichever are bound.
+pub(crate) fn rotate_keys(turn: &str, clockwise: &str) -> String {
+    match (turn, clockwise) {
+        (k, "") => k.to_owned(),
+        ("", c) => format!("{c} clockwise"),
+        (k, c) => format!("{k}, or {c} clockwise"),
+    }
 }
 
 /// The name of a tile tool's row in the tiles palette (the Eraser's is
@@ -1863,7 +1859,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let pictures = mg_uikit::IconButton::new(crate::icons::GALLERY, "Gallery").icon_only(true);
         if ui
             .add(pictures.selected(gallery))
-            .on_hover_text("Show each terrain's and crosser's tiles as pictures, to choose by eye")
+            .on_hover_text("Choose terrain and crosser tiles by picture")
             .clicked()
         {
             app.settings.palette_gallery = true;
@@ -1877,8 +1873,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let applies = gallery || tile_chosen;
         let exact = &mut app.settings.exact_tiles;
         let button = mg_uikit::IconButton::new(crate::icons::EXACT_TILE, EXACT_TILE);
-        let tip = "Put a tile or group chosen from the pictures in as it is. The tiles around \
-                   aren't changed to fit.";
+        let tip = "Place the exact tile or group without adjusting adjacent tiles";
         let r = ui.add_enabled(applies, button.selectable(*exact && applies));
         crate::icons::toggled(r, exact).on_hover_text(tip).on_disabled_hover_text(format!(
             "{tip} (In the Gallery, or with a tile chosen from it)"
@@ -1933,12 +1928,12 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         tile_mode: &mut tile_mode,
         selected,
         stepped: None,
-        keys: tool_key_names(app, ui.ctx()),
-        caps: tool_caps(app, ui.ctx()),
+        keys: ToolKeys::new(app, ui.ctx()),
+        delete_tip: crate::tile_select::delete_tip(app.settings.edit_group_tiles),
         // (Its key in its tip, as the tool shelf's has it: its words and
         // its name are "Select Tiles".)
         select_tiles: app.keymap.titled(
-            "Select tiles rather than objects",
+            "Select tiles instead of objects. Right-click a tile for its menu",
             crate::keys::Cmd::SelectTiles,
             ui.ctx(),
         ),
@@ -2016,8 +2011,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
 fn select_tiles_row(ui: &mut egui::Ui, at: &mut Place, depth: usize) {
     let slot = at.list.slot(TileRow::Select, depth);
     let button = mg_uikit::IconButton::new(crate::icons::SELECT_TILES, SELECT_TILES);
-    let tip = format!("{}. Right-click a tile for its menu.", at.select_tiles);
-    let r = ui.add(button.selectable(*at.tile_mode)).on_hover_text(tip);
+    let r = ui.add(button.selectable(*at.tile_mode)).on_hover_text(&at.select_tiles);
     at.list.seen(ui, slot, r.rect, None, false);
     if r.clicked() {
         at.list.click(ui.ctx(), slot);
@@ -2186,11 +2180,8 @@ struct Place<'a> {
     selected: usize,
     /// What one of those tools was clicked for, on the selection.
     stepped: Option<OnSelection>,
-    /// The tile tools' keys, for their tips ([`tool_key_names`]).
-    keys: Vec<(Brush, String)>,
-    /// The tile tools' keys as their rows show them after their names
-    /// (the AreaTiles board's X beside the Eraser: [`tool_caps`]).
-    caps: Vec<(Brush, String)>,
+    keys: ToolKeys,
+    delete_tip: &'static str,
     /// The Select Tiles row's tip, with its key.
     select_tiles: String,
     fold: Option<bool>,
@@ -2453,40 +2444,45 @@ fn brush_row(
         Brush::Terrain(_) | Brush::Crosser(_) => (Some(mg_uikit::Icon::Terrain), label.to_string()),
         _ => (None, label.to_string()),
     };
+    let selecting = *at.tile_mode && at.selected > 0;
     let tip = match brush {
-        Brush::Refine => Some("Click a tile for the next tile that fits there, in Aurora's order"),
+        Brush::Refine if selecting && target.is_some() => {
+            Some("Apply the chosen tile to the selection where it fits")
+        }
+        Brush::Refine if selecting => Some("Refine all selected tiles in Aurora's order"),
+        Brush::Refine if target.is_some() => Some("Click to place the chosen tile where it fits"),
+        Brush::Refine => Some("Click for the next compatible tile in Aurora's order"),
+        Brush::Appearance { back: false } if selecting => {
+            Some("Use the next matching appearance for each selected tile")
+        }
         Brush::Appearance { back: false } => {
-            Some("Click a tile for another tile of its kind, turned as it was")
+            Some("Click for another matching tile, keeping its orientation when possible")
         }
-        Brush::Appearance { back: true } => Some("Click a tile to step back through them"),
-        Brush::Rotate => {
-            Some("Click a tile to turn it a quarter counter-clockwise (Shift: clockwise)")
+        Brush::Appearance { back: true } if selecting => {
+            Some("Use the previous matching appearance for each selected tile")
         }
-        Brush::Crosser(_) => Some("Click near a tile's side to put it on that edge, or drag"),
+        Brush::Appearance { back: true } => Some("Click for the previous tile of this kind"),
+        Brush::Rotate if selecting => {
+            Some("Rotate selected tiles 90° counterclockwise (Shift for clockwise)")
+        }
+        Brush::Rotate => Some("Click to rotate 90° counterclockwise (Shift for clockwise)"),
+        Brush::Eraser if selecting => Some(at.delete_tip),
+        Brush::Eraser => Some(ERASE_TIP),
+        Brush::Crosser(_) => Some("Click near an edge or drag along it"),
         _ => None,
     };
-    let tip = tip.map(|tip| match brush {
-        Brush::Appearance { .. } | Brush::Rotate => {
-            format!("{tip}. With tiles selected, a click steps every one")
-        }
-        Brush::Refine => format!("{tip}. With tiles selected, a click refines them"),
-        _ => tip.to_string(),
+    let cap = at.keys.caps.iter().find(|(b, _)| *b == brush).map_or("", |(_, k)| k.as_str());
+    let tip = tip.map(|tip| {
+        let rotate;
+        let key = if brush == Brush::Rotate {
+            rotate = rotate_keys(cap, &at.keys.clockwise);
+            &rotate
+        } else {
+            cap
+        };
+        if key.is_empty() { tip.to_owned() } else { format!("{tip} ({key})") }
     });
-    let tip = tip.or_else(|| {
-        (brush == Brush::Eraser).then(|| {
-            "Click a tile to remove its crossers, or a whole group. With tiles selected, a \
-             click deletes them"
-                .to_string()
-        })
-    });
-    let key = at.keys.iter().find(|(b, _)| *b == brush).map(|(_, k)| k.as_str());
-    let tip = match (tip, key) {
-        (Some(tip), Some(k)) if !k.is_empty() => Some(format!("{tip}. {k}")),
-        (tip, _) => tip,
-    };
-    let selecting = *at.tile_mode && at.selected > 0;
-    let cap = (at.caps.iter().find(|(b, _)| *b == brush)).map(|(_, k)| k.clone());
-    let cap = cap.filter(|k| !k.is_empty());
+    let cap = (!cap.is_empty()).then_some(cap);
     let row = |ui: &mut egui::Ui| match icon {
         Some(icon) => ui.add(mg_uikit::IconButton::new(icon, shown).selectable(on)),
         None => ui.selectable_label(on, shown),
@@ -2500,7 +2496,7 @@ fn brush_row(
                 // tip, and an "X" label would be one more node of the name.)
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let color = mg_uikit::tokens(ui.ctx()).text_3;
-                let galley = ui.painter().layout_no_wrap(cap, font, color);
+                let galley = ui.painter().layout_no_wrap(cap.to_owned(), font, color);
                 let (at, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                 ui.painter().galley(at.min, galley, color);
                 r
@@ -2613,7 +2609,7 @@ fn group_pictures(ui: &mut egui::Ui, groups: &[(&str, usize)], at: &mut Place) {
                 if let Some(Some(id)) = made {
                     ui.image(egui::load::SizedTexture::new(id, egui::vec2(180.0, 180.0)));
                 }
-                ui.weak("Click to place it, or drag it into the area. Right-click turns it.");
+                ui.weak("Click or drag to place. Right-click to rotate.");
             });
         })
     });
@@ -2698,9 +2694,9 @@ fn tile_pictures(ui: &mut egui::Ui, tiles: &[u32], at: &mut Place) {
                     ui.image(egui::load::SizedTexture::new(id, egui::vec2(size, size)));
                 }
                 ui.weak(if at.exact {
-                    "Click to place it alone, double-click for its view, or drag it into the area"
+                    "Click to place alone, double-click to view, or drag into the area"
                 } else {
-                    "Click to paint with it, double-click for its view, or drag it into the area"
+                    "Click to paint, double-click to view, or drag into the area"
                 });
             });
         })

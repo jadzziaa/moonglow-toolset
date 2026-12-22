@@ -24,8 +24,7 @@ pub const FLATTEN_TILES: &str = "Flatten Tiles";
 
 /// The tile menu's and Edit menu's item, and its tip.
 pub const FLATTEN_ITEM: &str = "Flatten Tiles…";
-pub const FLATTEN_TIP: &str =
-    "Bring the selected tiles to one height and keep them joined to the tiles around";
+pub const FLATTEN_TIP: &str = "Level selected tiles while keeping adjacent tiles connected";
 
 /// Shift Height's check box, and its tip.
 pub const KEEP_CONNECTIONS: &str = "Keep connections";
@@ -75,16 +74,8 @@ pub(crate) fn offered(view: &AreaView) -> bool {
 
 /// Why a height command can't act on the area of `view` now; `None`
 /// when it can.
-fn not_now(view: &AreaView) -> Option<&'static str> {
-    if view.read_only.is_some() {
-        Some("The area cannot be changed here (read only)")
-    } else if view.swaps.showing() {
-        Some(crate::swaps::HELD)
-    } else if !offered(view) {
-        Some(NO_HEIGHTS)
-    } else {
-        None
-    }
+pub(crate) fn not_now(view: &AreaView) -> Option<&'static str> {
+    crate::tile_select::edit_blocked(view).or_else(|| (!offered(view)).then_some(NO_HEIGHTS))
 }
 
 /// Opens Flatten Tiles on `cells` of `area`, the median of their heights
@@ -126,10 +117,9 @@ fn with_grid<R>(
 }
 
 /// The cells a stroke changes: those chosen again and those given a tile.
-fn stroke_cells(s: &Stroke) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = s.cells.clone();
-    out.extend(s.fixed.iter().map(|f| f.0).filter(|c| !s.cells.contains(c)));
-    out
+fn stroke_cells(s: &Stroke) -> impl Iterator<Item = (u32, u32)> + '_ {
+    let fixed = s.fixed.iter().map(|f| f.0).filter(|c| !s.cells.contains(c));
+    s.cells.iter().copied().chain(fixed)
 }
 
 /// Why a height command was refused, in words.
@@ -157,13 +147,13 @@ fn flatten_preview(app: &mut Moonglow, d: &mut FlattenDraft) {
     if d.preview.as_ref().is_some_and(|p| p.key == key) {
         return;
     }
-    let (cells, height) = (d.cells.clone(), d.height);
+    let (cells, height) = (&d.cells, d.height);
     d.preview = with_grid(app, d.area, |_, view, g| {
         let tools = view.terrain.as_ref()?;
-        let f = g.flatten(&tools.index, &tools.rules, &cells, height);
+        let f = g.flatten(&tools.index, &tools.rules, cells, height);
         Some(HeightPreview {
-            changed: f.stroke.as_ref().map(stroke_cells).unwrap_or_default(),
-            blocked: f.blockers.clone(),
+            changed: f.stroke.iter().flat_map(stroke_cells).collect(),
+            blocked: f.blockers,
             done: f.flattened.len(),
             kept: f.kept.len(),
             why: (!f.kept.is_empty()).then(|| why_text(f.why)),
@@ -186,7 +176,7 @@ pub(crate) fn flatten_window(app: &mut Moonglow, ctx: &egui::Context) {
                     let before = d.height;
                     let limit = mg_area::edit::SHIFT_LIMIT;
                     crate::widgets::spin_draft(ui, &mut d.height, 0..=limit, 1.0, |v| v)
-                        .on_hover_text("The height of the tiles, in steps (the median of theirs)");
+                        .on_hover_text("Set height in steps, starting at the median");
                     ui.label("steps");
                     if d.height != before {
                         d.refused = None;
@@ -237,15 +227,15 @@ fn counts_text(d: &FlattenDraft) -> String {
 /// flattened at the height and the tiles around that must change, and
 /// what stands on them moved with the ground; the tiles kept flash red.
 fn flatten(app: &mut Moonglow, d: &FlattenDraft) -> Result<(), String> {
-    let (cells, height) = (d.cells.clone(), d.height);
+    let (cells, height) = (&d.cells, d.height);
     let result = with_grid(app, d.area, |app, view, g| {
         if let Some(why) = not_now(view) {
             return Some(Err(why.to_string()));
         }
         let tools = view.terrain.as_ref()?;
-        let f: Flattened = g.flatten(&tools.index, &tools.rules, &cells, height);
-        let Some(stroke) = f.stroke.clone() else {
-            view.refused = Some((f.blockers.clone(), std::time::Instant::now()));
+        let f: Flattened = g.flatten(&tools.index, &tools.rules, cells, height);
+        let Some(stroke) = f.stroke else {
+            view.refused = Some((f.blockers, std::time::Instant::now()));
             return Some(Err(format!("No tile can be flattened: {}", why_text(f.why))));
         };
         let n = cells.len();
@@ -256,7 +246,7 @@ fn flatten(app: &mut Moonglow, d: &FlattenDraft) -> Result<(), String> {
         );
         if !f.kept.is_empty() {
             said += &format!("; {} kept ({})", f.kept.len(), why_text(f.why));
-            view.refused = Some((f.blockers.clone(), std::time::Instant::now()));
+            view.refused = Some((f.blockers, std::time::Instant::now()));
         }
         commit(app, view, g, stroke, FLATTEN_TILES);
         app.log.info(said.clone());
@@ -288,7 +278,7 @@ pub(crate) fn shift_keeping(
             view.notice = Some(why.clone());
             return Some(Err(why));
         };
-        let around = stroke_cells(&stroke).iter().filter(|c| !cells.contains(c)).count();
+        let around = stroke_cells(&stroke).filter(|c| !cells.contains(c)).count();
         let n = cells.len();
         let way = if by > 0 { "raised" } else { "lowered" };
         let steps = by.unsigned_abs();
@@ -324,9 +314,11 @@ pub(crate) fn keep_preview(
     with_grid(app, area, |_, view, g| {
         let tools = view.terrain.as_ref()?;
         let p = match g.shift_heights(&tools.index, &tools.rules, cells, by) {
-            Some(s) => {
-                HeightPreview { changed: stroke_cells(&s), done: cells.len(), ..Default::default() }
-            }
+            Some(s) => HeightPreview {
+                changed: stroke_cells(&s).collect(),
+                done: cells.len(),
+                ..Default::default()
+            },
             None => HeightPreview {
                 blocked: g.blocked(),
                 kept: cells.len(),

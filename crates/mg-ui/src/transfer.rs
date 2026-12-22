@@ -1480,15 +1480,14 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 crate::widgets::field_label(ui, "Description");
                 ui.add(mg_uikit::text_field(&mut draft.comments)).on_hover_text(
-                    "The module's git commit, Moonglow's version and name go with it (Import shows \
-                     them)",
+                    "Include the module's git commit, Moonglow version, and name for Import",
                 );
             });
             let n = draft.selected.len();
             let foot = crate::widgets::Foot::new()
                 .main(format!("Export {n}…"), n > 0)
                 .button(format!("Export {n} as Files…"), n > 0)
-                .tip("Write them into a folder as loose files, as they are in the module")
+                .tip("Export loose files exactly as stored in the module")
                 .cancel();
             ((), foot)
         });

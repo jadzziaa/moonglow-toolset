@@ -204,8 +204,7 @@ pub(crate) fn menu_items(app: &mut Moonglow, view: &mut crate::area_view::AreaVi
     let Some((_, (why_not, baked), at)) = &mut app.bake.menu else { return };
     *at = now;
     let (why_not, baked) = (why_not.clone(), baked.clone());
-    let tip =
-        "Give each a model copy whose walkmesh blocks as it looks. Shows what it makes first.";
+    let tip = "Preview model copies with matching walkmeshes before you bake them";
     let r = ui
         .add_enabled(why_not.is_ok(), egui::Button::new("Bake Walkmesh to Transform…"))
         .on_hover_text(tip)
@@ -220,9 +219,7 @@ pub(crate) fn menu_items(app: &mut Moonglow, view: &mut crate::area_view::AreaVi
     if !baked.is_empty()
         && ui
             .button("Unbake Walkmesh")
-            .on_hover_text(
-                "Set each baked one back to its original row and the model's own walkmesh",
-            )
+            .on_hover_text("Restore each baked object's original row and walkmesh")
             .clicked()
     {
         unbake(app, view.area, &baked);

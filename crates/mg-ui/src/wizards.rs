@@ -238,7 +238,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
         if ui
             .check_box(&mut w.show_hidden, label)
             .on_hover_text(
-                "Tilesets the project's moonglow.toml hides. Areas on them still open as usual.",
+                "Hide tilesets listed in the project's moonglow.toml. Existing areas still open.",
             )
             .changed()
             && !w.show_hidden

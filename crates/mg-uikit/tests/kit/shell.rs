@@ -301,11 +301,13 @@ fn a_status_item_cut_short_keeps_its_kept_words() {
 fn a_status_switch_on_has_its_accent_line() {
     for theme in Theme::ALL {
         let t = theme.tokens();
+        let selected = Cell::new(false);
+        let mut h = Harness::new_ui(|ui| {
+            mg_uikit::apply(ui.ctx(), theme);
+            ui.add(StatusSwitch::new(Icon::Log, "Log", selected.get()));
+        });
         for on in [true, false] {
-            let mut h = Harness::new_ui(|ui| {
-                mg_uikit::apply(ui.ctx(), theme);
-                ui.add(StatusSwitch::new(Icon::Log, "Log", on));
-            });
+            selected.set(on);
             h.run();
             let switch = h.get_by_label("Log").rect();
             let line = rects(&h).into_iter().find(|r| r.fill == t.accent);

@@ -7395,7 +7395,7 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
     assert!(!h.state().settings.no_light_shadows, "and kept in the settings");
     h.get_by_label("Light Shadows").hover();
     settle(&mut h);
-    let why = "Check Creature Shadows first: creatures cast these";
+    let why = "Enable Creature Shadows first";
     let started = std::time::Instant::now();
     while h.query_by_label(why).is_none() {
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "the tooltip says why");

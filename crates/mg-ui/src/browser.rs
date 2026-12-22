@@ -300,8 +300,8 @@ fn export_tip(header: &Header) -> String {
     match header.found {
         0 => "Nothing is listed to export".into(),
         _ if !header.narrowed => "Narrow the list to export it".into(),
-        1 => "Write the 1 listed resource into a folder as a file".into(),
-        n => format!("Write the {n} listed resources into a folder as files"),
+        1 => "Export the 1 listed resource as a file in a folder".into(),
+        n => format!("Export the {n} listed resources as files in a folder"),
     }
 }
 
@@ -710,13 +710,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
             browser.reveal = true;
             give_keys(ui.ctx(), Keys::Browser);
         }
-        ui.check_box(&mut browser.show_copies, "Overridden copies").on_hover_text(
-            "Also list each resource's copies lower in the load order, which it overrides",
-        );
+        ui.check_box(&mut browser.show_copies, "Overridden copies")
+            .on_hover_text("Show copies that this resource overrides in the load order");
         if browser.shown_has_mdl {
-            ui.check_box(&mut browser.models_as_text, "Models as text").on_hover_text(
-                "Export as Files writes compiled models as the text they compile from",
-            );
+            ui.check_box(&mut browser.models_as_text, "Models as text")
+                .on_hover_text("Export compiled models as source text with Export as Files");
         }
         // (The resources, the copies the game reads; and the copies they
         // override, listed under them. Cut short at the dock's width, the
@@ -973,7 +971,7 @@ pub(crate) fn table_homes(app: &Moonglow, ui: &mut Ui, key: ResKey) -> Option<Ed
         } else if app.ws.is_some()
             && ui
                 .button("A Copy in the Module")
-                .on_hover_text("The module's own table from then on, over the haks'")
+                .on_hover_text("Use the module copy of this table over the haks")
                 .clicked()
         {
             out = Some(EditTable::Copy(Home::Module));
@@ -983,8 +981,8 @@ pub(crate) fn table_homes(app: &Moonglow, ui: &mut Ui, key: ResKey) -> Option<Ed
         for (name, path) in haks_with(app, key) {
             let open = app.haks.iter().any(|d| d.hak.path.as_deref() == Some(&path));
             let tip = match open {
-                true => "Saves the table into the hak. The hak's Save writes its file.",
-                false => "Opens the hak in the hak editor and saves the table into it",
+                true => "Update the table in the hak. Save the hak to write it.",
+                false => "Open the hak editor and save the table in the hak",
             };
             if ui.button(format!("The Table of {name}.hak")).on_hover_text(tip).clicked() {
                 out = Some(EditTable::InHak(path));
@@ -2268,12 +2266,12 @@ fn find_bar(ui: &mut Ui, id: egui::Id, find: &mut TextFind, keys: &crate::keys::
             find.field_had = r.has_focus() || forward.is_some();
             let previous = mg_uikit::IconButton::new(mg_uikit::Icon::ChevronUp, "Find Previous");
             let b = ui.add(previous.icon_only(true));
-            if b.on_hover_text(tip("The previous match", "Shift+F3")).clicked() {
+            if b.on_hover_text(tip("Go to the previous match", "Shift+F3")).clicked() {
                 forward = Some(false);
             }
             let next = mg_uikit::IconButton::new(mg_uikit::Icon::ChevronDown, "Find Next");
             let b = ui.add(next.icon_only(true));
-            if b.on_hover_text(tip("The next match", &next_keys)).clicked() {
+            if b.on_hover_text(tip("Go to the next match", &next_keys)).clicked() {
                 forward = Some(true);
             }
             ui.check_box(&mut find.options.match_case, "Match Case");
@@ -2846,9 +2844,9 @@ fn resource_header(
         (false, _) => format!("Open a module to copy {key} into it"),
         (true, true) => format!("The module has its own {key}"),
         (true, false) if no_file => {
-            "A module kept as files cannot hold this kind, which has no file extension".to_string()
+            "Folder modules cannot store this resource without a file extension".to_string()
         }
-        (true, false) => "Put a copy in the module, where it can be edited".to_string(),
+        (true, false) => "Copy into the module for editing".to_string(),
     };
     let can_copy = has_module && !in_module && !no_file;
     let table = std::cell::RefCell::new(None);
@@ -2884,8 +2882,7 @@ fn resource_header(
                         haks_with(app, key).into_iter().find(|(n, _)| n == name)
                 {
                     let words = format!("Edit in {name}.hak");
-                    let tip =
-                        "Opens the hak in the hak editor if needed, and saves the table into it";
+                    let tip = "Open the hak editor and save the table in the hak";
                     *table.borrow_mut() = None;
                     h = h.right(Item::words(words.clone()).tip(tip));
                     let out_name = words;

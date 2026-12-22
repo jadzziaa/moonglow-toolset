@@ -372,7 +372,7 @@ pub(crate) fn page(
             });
         })
         .response
-        .on_hover_text("The area's own grass on a surface material, starting from the tileset's");
+        .on_hover_text("Customize grass on this material, starting from the tileset settings");
         if let Some(m) = pick {
             let set = app.tileset(tileset);
             let o = GrassOverride::new(m, set.as_deref());

@@ -452,7 +452,7 @@ fn opened_out_is_the_default_and_fit_is_kept() {
 /// The handle's right click has the group's heights, in the well and on
 /// the bar of the groups hidden: Fit, the height dragged to, Open Out
 /// (the groups hidden, the height kept for the way back), and no Hide
-/// Other Groups (one state now); its tip names the drag to the foot. The
+/// Other Groups (one state now); its tip names the drag to the bottom. The
 /// press moves nothing.
 #[test]
 fn the_handle_s_menu_has_the_heights_and_open_out() {
@@ -472,7 +472,7 @@ fn the_handle_s_menu_has_the_heights_and_open_out() {
     };
     let grip = handle(&h).expect("the handle");
     let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.contains("drag to the foot")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("Drag to the bottom")), "{tip:?}");
     h.state_mut().settings.areas_height = AreasHeight::Rows(9);
     settle(&mut h);
     menu(&mut h, "As Dragged (9 Rows)");
@@ -663,7 +663,7 @@ fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them(
     let at = handle(&h).expect("the handle").center();
     let grip = handle(&h).unwrap();
     let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.contains("double-click to open out")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("double-click to expand")), "{tip:?}");
     double_click_now(&mut h, at);
     settle(&mut h);
     assert!(h.state().settings.areas_alone, "hidden");

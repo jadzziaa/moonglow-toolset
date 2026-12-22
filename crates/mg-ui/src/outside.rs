@@ -954,11 +954,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         let foot = crate::widgets::Foot::new()
             .main("Keep Moonglow's", true)
             .no_enter()
-            .tip("Your changes stay, and the next Save writes them over the files")
+            .tip("Keep your changes and overwrite the files on the next Save")
             .button("Take the Files'", true)
-            .tip("Read the files again. Your unsaved changes to them are lost.")
+            .tip("Reload files and discard your unsaved changes to them")
             .leave("Later")
-            .tip("Moonglow's stay for now, and Save won't write over these files");
+            .tip("Keep Moonglow's changes for now. Save skips these files.");
         ((), foot)
     });
     if let Some(f) = footed {

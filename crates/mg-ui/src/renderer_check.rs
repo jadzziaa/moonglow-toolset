@@ -433,8 +433,7 @@ pub(crate) fn notice_bar(app: &mut Moonglow, ui: &mut egui::Ui) {
                 && ui
                     .button("Don't Show Again")
                     .on_hover_text(
-                        "Hide this notice on this GPU, driver and backend. Options › General shows \
-                         it again.",
+                        "Hide on this GPU, driver, and backend. Restore in Options › General.",
                     )
                     .clicked()
             {

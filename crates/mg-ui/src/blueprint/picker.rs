@@ -597,35 +597,33 @@ impl Tree<'_> {
         mg_uikit::context_menu_keyed(&r, menu, |ui| {
             menu::menu_groups(ui, |ui, group| {
                 match group {
-                MenuGroup::Open => {
-                    if ui.button(add).clicked() {
-                        *self.taken = Some(b.resref);
-                        ui.close();
+                    MenuGroup::Open => {
+                        if ui.button(add).clicked() {
+                            *self.taken = Some(b.resref);
+                            ui.close();
+                        }
                     }
-                }
-                // (Where the page equips: a creature's inventory.)
-                MenuGroup::Edit => {
-                    if ui.data(|d| d.get_temp::<bool>(can_equip_id())).unwrap_or(false)
-                        && ui.button("Equip").clicked()
+                    // (Where the page equips: a creature's inventory.)
+                    MenuGroup::Edit => {
+                        if ui.data(|d| d.get_temp::<bool>(can_equip_id())).unwrap_or(false)
+                            && ui.button("Equip").clicked()
+                        {
+                            ui.data_mut(|d| d.insert_temp(equip_asked_id(), b.resref));
+                            ui.close();
+                        }
+                    }
+                    // (Last, as in Aurora's menus.)
+                    MenuGroup::Properties
+                        if ui
+                            .button(menu::labels::PROPERTIES)
+                            .on_hover_text("Edit a module blueprint or view a game blueprint")
+                            .clicked() =>
                     {
-                        ui.data_mut(|d| d.insert_temp(equip_asked_id(), b.resref));
+                        *self.viewed = Some(b.resref);
                         ui.close();
                     }
+                    _ => {}
                 }
-                // (Last, as in Aurora's menus.)
-                MenuGroup::Properties
-                    if ui
-                        .button(menu::labels::PROPERTIES)
-                        .on_hover_text(
-                            "Open the blueprint: the module's can be edited, the game's only viewed",
-                        )
-                        .clicked() =>
-                {
-                    *self.viewed = Some(b.resref);
-                    ui.close();
-                }
-                _ => {}
-            }
             });
         });
     }

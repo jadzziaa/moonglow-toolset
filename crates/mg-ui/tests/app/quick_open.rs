@@ -320,6 +320,8 @@ fn a_grayed_command_says_why_and_does_nothing() {
     assert!(row.accesskit_node().is_disabled());
     let rect = row.rect();
     assert_eq!(tip_at(&mut h, rect).as_deref(), Some("Nothing to redo"));
+    let spoken = quick_open_row(&h, "Redo").accesskit_node().description().unwrap();
+    assert!(spoken.contains("Edit") && spoken.contains("Nothing to redo"), "{spoken}");
     h.key_press(egui::Key::Enter);
     settle(&mut h);
     assert!(h.state().quick_open.is_open(), "Enter did nothing");

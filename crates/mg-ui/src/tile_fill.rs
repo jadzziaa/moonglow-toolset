@@ -19,8 +19,7 @@ pub const FILL_TILES: &str = "Fill Tiles";
 
 /// The Edit menu's item, and its tip.
 pub const FILL_ITEM: &str = "Fill Selected Tiles";
-pub const FILL_TIP: &str =
-    "Fill the selected tiles with the terrain, tile, or group chosen last in the palette";
+pub const FILL_TIP: &str = "Fill selected tiles with the last chosen terrain, tile, or group";
 
 /// The item that fills with the copied tiles, and its tip.
 pub const COPIED_ITEM: &str = "Fill Selected Tiles with Copied Tiles";
@@ -73,13 +72,13 @@ pub fn remember(app: &mut Moonglow) {
 
 /// The brush a fill of the area of `view` takes: the one remembered, if
 /// it is of the area's tileset.
-pub(crate) fn brush_for(app: &Moonglow, view: &AreaView) -> Option<TileBrush> {
+fn brush_for<'a>(app: &'a Moonglow, view: &AreaView) -> Option<&'a TileBrush> {
     let tileset = view.terrain.as_ref()?.tileset;
-    app.palette.fill_brush.clone().filter(|b| b.tileset == tileset)
+    app.palette.fill_brush.as_ref().filter(|b| b.tileset == tileset)
 }
 
 /// Whether the copied tiles can fill the area of `view` (of its tileset).
-pub(crate) fn copied_for(app: &Moonglow, view: &AreaView) -> bool {
+fn copied_for(app: &Moonglow, view: &AreaView) -> bool {
     let tileset = view.terrain.as_ref().map(|t| t.tileset);
     app.tile_clip.as_ref().is_some_and(|c| Some(c.tileset) == tileset)
 }
@@ -89,15 +88,6 @@ pub(crate) fn label(source: &Source) -> String {
     match source {
         Source::Brush(b) => format!("{FILL_TILES} with {}", b.label),
         Source::Copied => format!("{FILL_TILES} with Copied Tiles"),
-    }
-}
-
-/// The tile menu's item for a fill with `source`: "Fill Selected Tiles
-/// with Water".
-pub(crate) fn item(source: &Source) -> String {
-    match source {
-        Source::Brush(b) => format!("{FILL_ITEM} with {}", b.label),
-        Source::Copied => COPIED_ITEM.into(),
     }
 }
 
@@ -113,16 +103,11 @@ pub fn select_all(view: &mut AreaView) {
 /// Why the selected tiles of `view` can't be filled now; `None` when they
 /// can.
 fn not_now(view: &AreaView) -> Option<&'static str> {
-    if view.read_only.is_some() {
-        Some("The area cannot be changed here (read only)")
-    } else if view.swaps.showing() {
-        Some(crate::swaps::HELD)
-    } else if view.tile_selection.is_empty() {
-        Some("No tiles are selected (Select Tiles)")
-    } else {
-        None
-    }
+    crate::tile_select::edit_blocked(view)
+        .or_else(|| view.tile_selection.is_empty().then_some(crate::tile_select::NO_SELECTION))
 }
+
+const NO_COPY: &str = "Copy tiles of this tileset first (Ctrl+C)";
 
 /// What a block fill with `source` repeats: its tiles at their offsets,
 /// and for the copied tiles, their structs (lights, loops); `None` for a
@@ -271,31 +256,26 @@ pub fn hover(app: &mut Moonglow, view: &AreaView, source: &Source, pass: u64) {
 /// last, with the copied tiles, and Select All Tiles.
 pub(crate) fn menu_items(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
     let pass = ui.ctx().cumulative_pass_nr();
-    let open = view.read_only.is_none();
-    let brush = brush_for(app, view).map(Source::Brush);
-    let shown = brush.as_ref().map_or(FILL_ITEM.to_string(), item);
-    let row = ui.add_enabled(open && brush.is_some(), egui::Button::new(shown));
-    let tip = if brush.is_some() { FILL_TIP } else { NO_BRUSH };
-    let row = row.on_hover_text(tip).on_disabled_hover_text(tip);
-    if let Some(source) = &brush {
-        if row.hovered() {
-            hover(app, view, source, pass);
+    let blocked = not_now(view);
+    let brush = brush_for(app, view);
+    let shown =
+        brush.map_or_else(|| FILL_ITEM.to_owned(), |b| format!("{FILL_ITEM} with {}", b.label));
+    for (name, source, help, missing) in [
+        (shown.as_str(), brush.cloned().map(Source::Brush), FILL_TIP, NO_BRUSH),
+        (COPIED_ITEM, copied_for(app, view).then_some(Source::Copied), COPIED_TIP, NO_COPY),
+    ] {
+        let row = ui.add_enabled(blocked.is_none() && source.is_some(), egui::Button::new(name));
+        let tip = blocked.unwrap_or(if source.is_some() { help } else { missing });
+        let row = row.on_hover_text(tip).on_disabled_hover_text(tip);
+        if let Some(source) = source {
+            if row.hovered() {
+                hover(app, view, &source, pass);
+            }
+            if row.clicked() {
+                fill(app, view, &source);
+                ui.close();
+            }
         }
-        if row.clicked() {
-            fill(app, view, source);
-            ui.close();
-        }
-    }
-    let copied = copied_for(app, view);
-    let row = ui.add_enabled(open && copied, egui::Button::new(COPIED_ITEM));
-    let tip = if copied { COPIED_TIP } else { "Copy tiles of this tileset first (Ctrl+C)" };
-    let row = row.on_hover_text(tip).on_disabled_hover_text(tip);
-    if row.hovered() && copied {
-        hover(app, view, &Source::Copied, pass);
-    }
-    if row.clicked() {
-        fill(app, view, &Source::Copied);
-        ui.close();
     }
     let key = app.keymap.label(crate::keys::Cmd::SelectAllTiles, ui.ctx());
     if crate::menu::keyed(ui, SELECT_ALL_ITEM, &key).on_hover_text(SELECT_ALL_TIP).clicked() {
@@ -306,24 +286,30 @@ pub(crate) fn menu_items(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui:
 
 /// What Edit › Fill Selected Tiles (with `copied`, with Copied Tiles)
 /// acts on: the area shown last, with tiles selected and the source to
-/// fill them with.
-pub(crate) fn fill_on(app: &Moonglow, copied: bool) -> Option<(ResRef, Source)> {
-    let a = crate::commands::shown_area(app)?;
-    let v = app.area_views.get(&a).filter(|v| v.tile_mode && !v.tile_selection.is_empty())?;
-    if v.read_only.is_some() {
-        return None;
+/// fill them with. Borrow the brush until the command actually runs.
+/// A successful check without a brush uses the copied tiles.
+pub(crate) fn fill_on(
+    app: &Moonglow,
+    copied: bool,
+) -> Result<(ResRef, Option<&TileBrush>), &'static str> {
+    let v = crate::commands::tile_view(app)?;
+    if let Some(why) = not_now(v) {
+        return Err(why);
     }
-    let source = if copied {
-        copied_for(app, v).then_some(Source::Copied)?
+    if !v.tile_mode {
+        return Err(crate::tile_select::NO_SELECTION);
+    }
+    if copied {
+        copied_for(app, v).then_some((v.area, None)).ok_or(NO_COPY)
     } else {
-        Source::Brush(brush_for(app, v)?)
-    };
-    Some((a, source))
+        Ok((v.area, Some(brush_for(app, v).ok_or(NO_BRUSH)?)))
+    }
 }
 
 /// Edit › Fill Selected Tiles (with `copied`, with Copied Tiles).
 pub(crate) fn fill_from_menu(app: &mut Moonglow, copied: bool) {
-    let Some((area, source)) = fill_on(app, copied) else { return };
+    let Ok((area, brush)) = fill_on(app, copied) else { return };
+    let source = brush.cloned().map_or(Source::Copied, Source::Brush);
     let Some(mut view) = app.area_views.remove(&area) else { return };
     fill(app, &mut view, &source);
     app.area_views.insert(area, view);

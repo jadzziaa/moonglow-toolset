@@ -113,7 +113,7 @@ pub(crate) fn script_field(
     } else if found {
         r
     } else {
-        r.on_hover_text(format!("There is no script '{name}': Edit creates it in the module"))
+        r.on_hover_text(format!("Missing script '{name}'. Edit creates it in the module."))
     };
     if r.clicked() {
         out.edit = Some(name);

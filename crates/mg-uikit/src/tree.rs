@@ -163,7 +163,8 @@ impl Line {
     fn allocate(&self, ui: &mut Ui, sense: Sense, id: Option<egui::Id>) -> Allocated {
         // (In a scroll area scrolled sideways, what holds it has moved
         // left with what it shows: the row reaches the edge in sight.)
-        let right = match ui.stack().contained_in(egui::UiKind::ScrollArea) {
+        let scrolling = ui.stack().contained_in(egui::UiKind::ScrollArea);
+        let right = match scrolling {
             true => ui.max_rect().right().max(ui.clip_rect().right()),
             false => ui.max_rect().right(),
         };
@@ -188,7 +189,7 @@ impl Line {
         // (Its fill from the left edge of what scrolls it, as the board
         // fills a row indented under its group: the indent is the row's
         // own padding there.)
-        let fill = match ui.stack().contained_in(egui::UiKind::ScrollArea) {
+        let fill = match scrolling {
             true => rect.with_min_x(rect.left().min(ui.clip_rect().left())),
             false => rect,
         };
@@ -240,10 +241,10 @@ impl Line {
     /// Paints the line in `rect`: its fill, the arrow `openness` turned
     /// (none where `None`), its icon, its name and its count against the
     /// right edge of what is in sight.
-    fn paint(&self, ui: &Ui, row: Allocated, openness: Option<f32>) -> Allocated {
+    fn paint(&self, ui: &Ui, row: Allocated, openness: Option<f32>) -> Response {
         let (rect, response) = (row.rect, &row.response);
-        let Some(words) = row.words.as_ref().filter(|_| ui.is_rect_visible(rect)) else {
-            return row;
+        let Some(words) = row.words.filter(|_| ui.is_rect_visible(rect)) else {
+            return row.response;
         };
         let t = ui.ctx().tokens();
         let themed = crate::theme::applied(ui.ctx()).is_some();
@@ -287,16 +288,16 @@ impl Line {
             let at = pos2(left + ARROW + ROW_GAP, middle - side / 2.0);
             i.paint(p, Rect::from_min_size(at, vec2(side, side)), icon);
         }
-        let name = words.name.clone();
+        let name = words.name;
         let x = rect.left() + name_offset(self.icon.is_some());
-        let mut name_end = row.name_end(self.icon.is_some());
+        let mut name_end = x + name.size().x;
         p.galley(Pos2::new(x, (middle - name.size().y / 2.0).round()), name, text);
-        if let Some(galley) = words.sub.clone() {
+        if let Some(galley) = words.sub {
             let at = Pos2::new(name_end + SUB_GAP, (middle - galley.size().y / 2.0).round());
             name_end = at.x + galley.size().x;
             p.galley(at, galley, weak);
         }
-        if let Some(galley) = words.count.clone() {
+        if let Some(galley) = words.count {
             // (Against the edge in sight: the tree scrolled sideways keeps
             // its counts at the panel's right; before the eye.)
             let right =
@@ -304,7 +305,7 @@ impl Line {
             let x = (right - galley.size().x).max(name_end + COUNT_GAP);
             p.galley(Pos2::new(x, (middle - galley.size().y / 2.0).round()), galley, weak);
         }
-        row
+        row.response
     }
 }
 
@@ -526,28 +527,25 @@ impl TreeGroup {
                 WidgetInfo::labeled(Role::DisclosureTriangle, enabled, line.label())
             });
             let openness = state.openness(ui.ctx());
-            let row = line.paint(ui, row, Some(openness));
+            let taken = row.taken;
+            let header_response = line.paint(ui, row, Some(openness));
             if let (Some(e), Some(r)) = (&line.eye, &eye) {
                 paint_eye(ui, r, e, line.marked);
             }
-            let header_response = row.response;
             // (Its rows as wide as the room the row took, not as the row
             // is drawn: `allocate`. Out of sight the row lays out no words
             // and takes no width, and egui's body, made as wide as that,
             // was pulled left over its own indent: its rows stood an indent
             // to the left of where they stand with the row in sight. At
             // least as far as the indent reaches, then.)
-            let reach = row.taken.left() + ui.spacing().indent;
-            let taken = row.taken.with_max_x(row.taken.right().max(reach));
+            let reach = taken.left() + ui.spacing().indent;
+            let taken = taken.with_max_x(taken.right().max(reach));
             let taken = header_response.clone().with_new_rect(taken);
             let body = state.show_body_indented(&taken, ui, add_body);
             crate::say_expanded(&header_response, body.is_some());
-            let shown = CollapsingResponse {
-                header_response,
-                body_response: body.as_ref().map(|b| b.response.clone()),
-                body_returned: body.map(|b| b.inner),
-                openness,
-            };
+            let (body_response, body_returned) = body.map(|b| (b.response, b.inner)).unzip();
+            let shown =
+                CollapsingResponse { header_response, body_response, body_returned, openness };
             (shown, eye)
         })
         .inner
@@ -716,7 +714,7 @@ impl TreeRow {
         // (After its weak second word too, where it has one drawn.)
         let sub = row.words.as_ref().and_then(|w| w.sub.as_ref());
         let after_words = sub.map_or(after, |s| pos2(after.x + SUB_GAP + s.size().x, after.y));
-        let response = line.paint(ui, row, None).response;
+        let response = line.paint(ui, row, None);
         if let (Some(e), Some(r)) = (&line.eye, &eye) {
             paint_eye(ui, r, e, line.marked);
         }

@@ -1750,7 +1750,7 @@ fn header(
         .separator()
         .check(
             PopCheck::new(&mut resources, "Resources")
-                .tip("Where each picture and font came from, and what was not found"),
+                .tip("Show sources and missing files for pictures and fonts"),
         )
         .check(
             PopCheck::new(&mut clean, "Clean view")
@@ -1759,7 +1759,7 @@ fn header(
         .separator()
         .check(
             PopCheck::new(&mut on_screen, "Preview on screen")
-                .tip("The window on a screen of the size chosen: drag its title to place it"),
+                .tip("Preview at the chosen screen size. Drag the title to reposition."),
         )
         .custom(|ui| {
             let sizes =
@@ -1798,17 +1798,17 @@ fn header(
         )
         .left(
             Item::icon(Icon::Export, EXPORT)
-                .tip("Export…: build the window, then export it with its settings and scripts"),
+                .tip("Export…: build and export the window, settings, and scripts"),
         )
         .left(
             Item::button(Icon::Import, IMPORT)
                 .in_more()
-                .tip("Bring NUI windows into the module from .jui files or ERF and zip archives"),
+                .tip("Import NUI windows from .jui files or ERF or zip archives"),
         )
         .left(
             Item::button(Icon::Help, HOW_TO_OPEN)
                 .in_more()
-                .tip("What to write in a script of yours to open the window"),
+                .tip("Show script code to open this window"),
         )
         .right(
             Item::toggle(Some(Icon::Play), INTERACT, &mut interact)
@@ -1822,7 +1822,7 @@ fn header(
         )
         .right(
             Item::popover(None, view)
-                .tip("Layout, UI scale, state, zoom, resources, clean view and screen"),
+                .tip("Adjust layout, scale, state, zoom, resources, clean view, and screen"),
         );
     let out =
         crate::widgets::header_with_ok_cancel(ui, header, None, crate::blueprint::OK_CANCEL_TIPS);
@@ -2682,7 +2682,7 @@ fn title_bar(ui: &mut Ui, obj: &mut serde_json::Map<String, Value>, s: &mut Sett
     let mut shown = obj.get("title") != Some(&json!(false));
     if ui
         .check_box(&mut shown, "Title bar")
-        .on_hover_text("Without it the window has no title, close or collapse button")
+        .on_hover_text("Without a title bar, close and collapse buttons disappear")
         .changed()
     {
         const BAR: [&str; 3] = ["title", "closable", "collapsed"];
@@ -3051,10 +3051,8 @@ fn property(
                 more(ui, key, ty, &label, value, s, remove);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     let tip = match s.bindings.contains_key(&name) {
-                        true => "Its bind: click to change it or take it off in Property Binding",
-                        false => {
-                            "There is no such bind: click to choose another in Property Binding"
-                        }
+                        true => "Open Property Binding to change or remove this bind",
+                        false => "Missing bind. Click to choose another in Property Binding.",
                     };
                     // (Named by its own words, "Bound to NAME": egui 0.37's
                     // `labelled_by` would name it by the property's label
@@ -3132,10 +3130,12 @@ fn property(
 /// each).
 fn property_tip(key: &str) -> Option<&'static str> {
     Some(match key {
-        "disabled_tooltip" => "Shown on hover while the control is disabled, as why it is off",
-        "size_constraint" => "The window's least and greatest size: 0 leaves a limit open",
+        "disabled_tooltip" => {
+            "Show this explanation when the pointer hovers over the disabled control"
+        }
+        "size_constraint" => "Set minimum and maximum window size (0 for no limit)",
         "edge_constraint" => "How far the window keeps from the screen's edges",
-        "geometry" => "Where the window opens and its size (-1 centers it)",
+        "geometry" => "Set window position and size (-1 centers it)",
         _ => return None,
     })
 }

@@ -1356,7 +1356,7 @@ pub(crate) const BRUSH_SECTION: &str = "Brush blueprints";
 /// The modes, as `(row, fill, erase)`, with their words and tips.
 const MODES: [((bool, bool, bool), &str, &str); 4] = [
     ((false, false, false), "Scatter", "Paint at random in a circle"),
-    ((true, false, false), "Row", "Lay pieces end to end along a drag, such as fences and walls"),
+    ((true, false, false), "Row", "Drag to place pieces end to end, such as fences or walls"),
     (
         (false, true, false),
         "Fill",
@@ -1488,7 +1488,7 @@ pub(crate) fn header_items<'a>(
             let mut p = s.get();
             let mut cm = i32::from(p.gap_cm);
             meters(ui, &mut cm, (-10.0, 10.0), ("Gap", BRUSH_FIELD))
-                .on_hover_text("Room between pieces, by their models' boxes (below 0, an overlap)");
+                .on_hover_text("Space between model bounds (negative values overlap)");
             p.gap_cm = cm.clamp(-1000, 1000) as i16;
             s.set(p);
         });
@@ -1518,7 +1518,7 @@ pub(crate) fn header_items<'a>(
             let mut p = s.get();
             let field = egui::DragValue::new(&mut p.density).range(1..=400).suffix(" a tile");
             number(ui, "Density", field_size, field)
-                .on_hover_text("How many placeables a 10 by 10 m tile holds once painted");
+                .on_hover_text("Set the number of placeables per tile (10 m by 10 m)");
             s.set(p);
         };
         if fields_on_row {
@@ -1533,7 +1533,7 @@ pub(crate) fn header_items<'a>(
                 row(ui, "");
                 let mut p = s.get();
                 ui.check_box(&mut p.count_all, "Count all").on_hover_text(
-                    "Density counts every placeable in the circle, not only these blueprints'",
+                    "Count all placeables inside the circle, including other blueprints",
                 );
                 s.set(p);
             })
@@ -1542,13 +1542,11 @@ pub(crate) fn header_items<'a>(
                 let mut p = s.get();
                 let mut cm = i32::from(p.spacing_cm);
                 meters(ui, &mut cm, (0.0, 20.0), ("Spacing", BRUSH_SPACING)).on_hover_text(
-                    "The least distance between placeables, middle to middle (side to side with \
-                     By size)",
+                    "Minimum spacing between placeable centers, or edges with By size",
                 );
                 p.spacing_cm = cm.clamp(0, 2000) as u16;
                 ui.check_box(&mut p.by_size, "By size").on_hover_text(
-                    "Keep spacing between the placeables' sides, so large ones stand further \
-                     apart",
+                    "Measure spacing between edges so larger objects stay farther apart",
                 );
                 s.set(p);
             })
@@ -1557,7 +1555,7 @@ pub(crate) fn header_items<'a>(
                 let mut p = s.get();
                 let field = egui::DragValue::new(&mut p.flow).range(1..=100).suffix(" %");
                 number(ui, "Flow", BRUSH_FIELD, field).on_hover_text(
-                    "How much of what the circle lacks each dab adds. 100% fills it at once.",
+                    "Set how much of the remaining space each dab fills (100% fills it)",
                 );
                 s.set(p);
             })
@@ -1565,8 +1563,9 @@ pub(crate) fn header_items<'a>(
                 row(ui, "Turn spread");
                 let mut p = s.get();
                 let field = egui::DragValue::new(&mut p.turn_spread).range(0..=360).suffix("°");
-                number(ui, TURN_SPREAD, BRUSH_FIELD, field)
-                    .on_hover_text("How far each facing strays from the brush's: 360° is any way");
+                number(ui, TURN_SPREAD, BRUSH_FIELD, field).on_hover_text(
+                    "Vary facing from the brush direction (360° allows any direction)",
+                );
                 s.set(p);
             })
             .custom(move |ui| {
@@ -1577,7 +1576,7 @@ pub(crate) fn header_items<'a>(
                 ui.label(egui::RichText::new("to").color(t.text_2));
                 let high = egui::DragValue::new(&mut p.scale_max).range(10..=500).suffix(" %");
                 number(ui, "Scale to", BRUSH_FIELD, high).on_hover_text(
-                    "Each one's scale, picked between these. Static placeables take none.",
+                    "Randomize scale within this range, except for static placeables",
                 );
                 s.set(p);
             });
@@ -1589,16 +1588,15 @@ pub(crate) fn header_items<'a>(
                 let mut p = s.get();
                 let mut cm = i32::from(p.lift_cm);
                 meters(ui, &mut cm, (-10.0, 10.0), ("Height", BRUSH_FIELD))
-                    .on_hover_text("How far above the ground they stand (below it, less than 0)");
+                    .on_hover_text("Set the height above ground (negative values go below ground)");
                 p.lift_cm = cm.clamp(-1000, 1000) as i16;
                 s.set(p);
             })
             .custom(move |ui| {
                 row(ui, "");
                 let mut p = s.get();
-                ui.check_box(&mut p.lock, "Lock").on_hover_text(
-                    "Lock what is painted, so later clicks and boxes pass through it",
-                );
+                ui.check_box(&mut p.lock, "Lock")
+                    .on_hover_text("Lock painted objects so clicks and selection boxes skip them");
                 s.set(p);
             });
     }

@@ -58,7 +58,7 @@ pub(crate) fn body_lists(
             .hover_text(hover)
             .show(ui)
     };
-    let hover = "The race whose body armor and cloaks are shown on";
+    let hover = "Choose the race that models armor and cloaks";
     if let Some(row) = list(ui, "Race", &bodies, i64::from(now.appearance), hover) {
         *race = u16::try_from(row).ok().filter(|r| *r != HUMAN);
     }

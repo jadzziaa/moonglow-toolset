@@ -613,7 +613,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     if !newer.is_empty() {
                         crate::widgets::field_label(ui, "Newer on disk");
                         ui.label(format!("{}: used over the manifest", newer.join(", ")))
-                            .on_hover_text("Your files newer than the manifest are read over it");
+                            .on_hover_text("Newer local files take precedence over the manifest");
                         ui.end_row();
                     }
                     crate::widgets::field_label(ui, "Resources");
@@ -710,8 +710,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                  NWSync storage is read, never changed.",
             );
             let tip = match folder {
-                Some(_) => "Copy the folder's latest manifest and the data not here into the cache",
-                None => "Download the server's latest manifest and the data not here",
+                Some(_) => "Cache the latest manifest and any missing data from this folder",
+                None => "Download the server's latest manifest and missing data",
             };
             let mut foot = crate::widgets::Foot::new().main("Sync", !c.running()).tip(tip);
             if c.run.is_some() {
@@ -719,7 +719,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             }
             let foot = foot
                 .button("Clean Up Cache…", !c.running())
-                .tip("Find what in Moonglow's cache no kept manifest needs, to remove it");
+                .tip("Find cached data no retained manifest needs");
             ((), foot.leave("Close"))
         });
     if let Some(f) = footed {

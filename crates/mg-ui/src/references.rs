@@ -1063,7 +1063,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         Query::Tag(t) => _ = ui.heading(format!("Tag “{t}”")),
         Query::StrRef(n) => {
             ui.heading(format!("Talk-table line {n}"))
-                .on_hover_text("Where the module and its haks' 2DAs name this line");
+                .on_hover_text("Find references to this line in module and hak 2DAs");
         }
     });
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -1113,7 +1113,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     copy = Some((crate::row_copy::Asked::Row, i));
                 }
                 let actions = &mut app.actions;
-                let all = "Copy all the places that use it, each on a line of its own";
+                let all = "Copy all references, one per line";
                 let asked = crate::row_copy::row_menu_saying(ui, &r, keyed, all, |ui, group| {
                     let Some(on) = &on else { return };
                     if group == crate::menu::MenuGroup::Plugins {
@@ -1142,9 +1142,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         if !refs.run.is_empty() {
             ui.add_space(8.0);
             ui.label(format!("Run by the game, from its 2DAs ({}):", refs.run.len()))
-                .on_hover_text(
-                    "Cells of the 2DAs the game runs scripts from, as the module sees them",
-                );
+                .on_hover_text("Find scripts the game runs from the module's resolved 2DA tables");
             virtual_rows(ui, refs.run.len(), row, |ui, i| {
                 let r = &refs.run[i];
                 let own = app.ws.as_ref().is_some_and(|ws| ws.module.contains(&r.from));
@@ -1163,7 +1161,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         if !refs.hak_cells.is_empty() {
             ui.add_space(8.0);
             ui.label(format!("In the haks' 2DAs ({}):", refs.hak_cells.len()))
-                .on_hover_text("Cells of the haks' 2DAs in columns that hold a talk-table line");
+                .on_hover_text("Search talk-table columns in hak 2DAs for this line");
             virtual_rows(ui, refs.hak_cells.len(), row, |ui, i| {
                 ui.horizontal(|ui| ui.label(refs.hak_cells[i].place()));
             });
@@ -1171,12 +1169,13 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         if let Some(glob) = &refs.marked {
             ui.add_space(8.0);
             ui.label(format!("Counted as used by the project file's [used]: {glob}"))
-                .on_hover_text("Build Module's Unused and mg verify --unused don't list it");
+                .on_hover_text("Exclude from Build Module's Unused list and mg verify --unused");
         }
         if !refs.mentions.is_empty() {
             ui.add_space(8.0);
-            ui.label(format!("Spelled out in scripts ({}):", refs.mentions.len()))
-                .on_hover_text("Strings in scripts with this name, which may or may not mean it");
+            ui.label(format!("Spelled out in scripts ({}):", refs.mentions.len())).on_hover_text(
+                "Find matching strings in scripts, including possible false matches",
+            );
             virtual_rows(ui, refs.mentions.len(), row, |ui, i| {
                 let m = &refs.mentions[i];
                 let text = format!("{} line {}: {}", m.script, m.line, m.text);
@@ -1572,8 +1571,7 @@ pub(crate) fn rename_window(app: &mut Moonglow, ctx: &egui::Context) {
                     ),
                 )
                 .on_hover_text(
-                    "Strings such as ExecuteScript(\"name\"), which may mean something \
-                                else. Check them in Find References.",
+                    "Script strings such as ExecuteScript(\"name\") may be unrelated. Check Find References.",
                 );
             }
             match &problem {

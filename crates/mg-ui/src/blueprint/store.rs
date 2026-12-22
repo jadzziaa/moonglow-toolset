@@ -536,8 +536,7 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
         if mixed {
             super::mixed_mark(
                 ui,
-                "The stores differ here: this shows the first one's. A mode clicked applies to \
-                 each.",
+                "Store modes differ. The first appears here and changes apply to all.",
             );
         }
         ui.vertical(|ui| {
