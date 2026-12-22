@@ -97,6 +97,40 @@ mod watch;
 #[path = "../written_whole.rs"]
 mod written_whole;
 
+/// Both merge drivers run Git with an isolated home and identity.
+mod git_driver {
+    use std::path::Path;
+    use std::process::Command;
+
+    pub(super) fn git(dir: &Path, args: &[&str]) -> std::process::Output {
+        let home = dir.parent().unwrap().join("git-home");
+        std::fs::create_dir_all(&home).unwrap();
+        Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+            .env("GIT_AUTHOR_NAME", "Builder")
+            .env("GIT_AUTHOR_EMAIL", "builder@example.com")
+            .env("GIT_COMMITTER_NAME", "Builder")
+            .env("GIT_COMMITTER_EMAIL", "builder@example.com")
+            .output()
+            .unwrap()
+    }
+
+    pub(super) fn ok(dir: &Path, args: &[&str]) {
+        let out = git(dir, args);
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 /// `mg`, as every test here starts it: with Moonglow's data and cache
 /// folders (what it remembers of the scripts it compiled, the language
 /// server's cache) under `target/test-output`, not the developer's own,
