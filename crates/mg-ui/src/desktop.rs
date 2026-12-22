@@ -948,7 +948,7 @@ mod tests {
             app.desktop.windows.push(w);
         }
         app.tables[0].edit.set(0, 1, Some("9".into())).unwrap();
-        assert_eq!(app.save_side_docs(), vec![parent]);
+        assert_eq!(app.save_side_docs(), Some(vec![parent]));
         assert!(!app.tables[0].edit.is_dirty());
         assert!(app.haks[0].hak.is_dirty());
         // A file cannot be the destination directory, even when run as root.

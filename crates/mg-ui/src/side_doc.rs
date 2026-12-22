@@ -542,19 +542,28 @@ impl Moonglow {
     /// that is saved with it, but for the haks, which are written as jobs
     /// once the module is ([`Moonglow::save_haks`]): those, by id. (A hak
     /// that a table of its own was saved into is among them.)
-    pub(crate) fn save_side_docs(&mut self) -> Vec<u32> {
+    /// A failed editor save stops the module save and its follow-up.
+    pub(crate) fn save_side_docs(&mut self) -> Option<Vec<u32>> {
         let tabs: Vec<Tab> = (self.side_docs())
             .filter(|d| d.has_unsaved() && d.saved_with_module(self))
             .map(|d| d.tab())
             .filter(|tab| !matches!(tab, Tab::Hak(_)))
             .collect();
         for tab in tabs {
-            self.save_side(&tab);
+            if !self.save_side(&tab) {
+                let reason =
+                    self.failed_saving(&tab).unwrap_or("An editor could not save its changes");
+                self.log.error(format!("Save stopped. {reason}"));
+                return None;
+            }
         }
-        (self.haks.iter())
-            .filter(|d| SideDoc::has_unsaved(*d) && SideDoc::saved_with_module(*d, self))
-            .map(|d| d.id)
-            .collect()
+        Some(
+            self.haks
+                .iter()
+                .filter(|d| SideDoc::has_unsaved(*d) && SideDoc::saved_with_module(*d, self))
+                .map(|d| d.id)
+                .collect(),
+        )
     }
 
     /// A side editor's tab asked to close: with unsaved changes, it waits

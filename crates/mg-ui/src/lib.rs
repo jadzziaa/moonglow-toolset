@@ -7325,7 +7325,7 @@ impl Moonglow {
         // (Tables first: one of a hak's is saved into the hak, which is
         // then written; one of the module's is a step saved below. The
         // haks are written last, as jobs: `save_haks`.)
-        let haks = self.save_side_docs();
+        let Some(haks) = self.save_side_docs() else { return false };
         let Some(ws) = &mut self.ws else {
             self.save_haks(haks, false);
             return true;

@@ -946,12 +946,12 @@ fn save_to(app: &mut Moonglow, id: u32, file: Option<PathBuf>) -> bool {
     let doc = &app.tables[at];
     // A background tab or an edit since the last poll may have missed
     // the warning. Check the bytes before changing the talk table too.
-    if let Home::File(path) = &doc.home
-        && file.as_ref().is_none_or(|to| crate::same_path(path, to))
-        && doc.read_at != f64::INFINITY
-    {
-        match std::fs::read(path) {
-            Ok(data) if data[..] != doc.read[..] => {
+    let same = file
+        .as_ref()
+        .is_none_or(|to| matches!(&doc.home, Home::File(path) if crate::same_path(path, to)));
+    if same && doc.read_at != f64::INFINITY {
+        match changed_source(app, doc) {
+            Ok(Some(data)) => {
                 let key = doc.key;
                 source_changed(app, at, data);
                 if let Some(why) = &app.tables[at].problem {
@@ -960,11 +960,11 @@ fn save_to(app: &mut Moonglow, id: u32, file: Option<PathBuf>) -> bool {
                 }
                 return true;
             }
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                app.tables[at].problem = Some(format!("Not saved: {}: {e}", path.display()));
+            Err(e) => {
+                app.tables[at].problem = Some(format!("Not saved: {e}"));
                 return false;
             }
-            _ => {}
+            Ok(None) => {}
         }
     }
     let cp = codepage(app);
@@ -1153,15 +1153,28 @@ fn look_for_description(
     Looked::New(path, modified, files)
 }
 
-/// What the table was read from, as it is now: the module's resource (an
-/// Undo of the module may take its save back), the hak's (replaced in the
-/// hak editor) or the file's (changed outside). `None`: it is no more.
-fn source_now(app: &Moonglow, doc: &TableDoc) -> Option<Vec<u8>> {
-    match &doc.home {
-        Home::Module => Some(app.ws.as_ref()?.module.get(&doc.key)?.to_vec()),
-        Home::Hak(hak) => app.haks.iter().find(|d| d.id == *hak)?.hak.data(doc.key).ok(),
-        Home::File(path) => std::fs::read(path).ok(),
-    }
+/// New bytes since the last read or warning. Undo in the module or a
+/// replacement in the hak editor can change a table between polls too.
+fn changed_source(app: &Moonglow, doc: &TableDoc) -> Result<Option<Vec<u8>>, String> {
+    let data = match &doc.home {
+        Home::Module => {
+            let data = app.ws.as_ref().and_then(|ws| ws.module.get(&doc.key));
+            return Ok(data.filter(|d| **d != *doc.read).map(<[u8]>::to_vec));
+        }
+        Home::Hak(id) => {
+            let Some(d) = app.haks.iter().find(|d| d.id == *id) else { return Ok(None) };
+            match d.hak.data(doc.key) {
+                Err(_) if !d.hak.items().iter().any(|i| i.key == doc.key) => return Ok(None),
+                data => data?,
+            }
+        }
+        Home::File(path) => match std::fs::read(path) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        },
+    };
+    Ok((data[..] != doc.read[..]).then_some(data))
 }
 
 /// What tells whether a table's source changed, without reading it.
@@ -1206,18 +1219,11 @@ fn read_again(app: &mut Moonglow, ctx: &egui::Context, at: usize) {
     if seen.is_some() && seen == app.tables[at].seen {
         return;
     }
-    let same = |app: &Moonglow| {
-        let doc = &app.tables[at];
-        let module = app.ws.as_ref().map(|ws| &ws.module);
-        doc.home == Home::Module && module.and_then(|m| m.get(&doc.key)) == Some(&doc.read[..])
-    };
-    if same(app) {
-        return;
-    }
-    let Some(data) = source_now(app, &app.tables[at]) else { return };
-    app.tables[at].seen = seen;
-    if data[..] != app.tables[at].read[..] {
-        source_changed(app, at, data);
+    if let Ok(data) = changed_source(app, &app.tables[at]) {
+        app.tables[at].seen = seen;
+        if let Some(data) = data {
+            source_changed(app, at, data);
+        }
     }
 }
 
@@ -4875,6 +4881,46 @@ mod tests {
         assert_eq!(app.tables[0].edit.table().cell(0, 0), Some("changed_outside"));
         assert_ne!(app.tables[0].seen, seen);
         assert_eq!(app.settings.table_widths, [(key, vec![("Name".to_string(), 222)])]);
+    }
+
+    #[test]
+    fn a_background_table_checks_its_module_or_hak_before_saving() {
+        use mg_module::hak_edit::Source;
+        let key = ResKey::parse("sizes", ResType::TWODA).unwrap();
+        let data = |value| format!("2DA V2.0\n\n Name\n0 {value}\n").into_bytes();
+        for in_hak in [false, true] {
+            let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+            let mut m = mg_module::Module::new();
+            m.set(key, data("initial"));
+            app.ws = Some(mg_edit::Workspace::new(m));
+            let id = if in_hak {
+                crate::hak_view::new_hak(&mut app);
+                let doc = &mut app.haks[0];
+                let hak = doc.id;
+                let source = |v| vec![(key, Source::Bytes(data(v).into()))];
+                doc.hak.add_sources_as("initial", source("initial")).unwrap();
+                let id = open_in_hak(&mut app, hak, key).unwrap();
+                app.haks[0].hak.add_sources_as("replace", source("later")).unwrap();
+                id
+            } else {
+                let id = open_in_module(&mut app, key).unwrap();
+                app.ws.as_mut().unwrap().module.set(key, data("later"));
+                id
+            };
+            app.tables[0].edit.set(0, 0, Some("mine".into())).unwrap();
+            assert!(app.save_side_docs().is_none(), "the module save must stop");
+            assert!(app.tables[0].has_unsaved());
+            let read = |a: &Moonglow| {
+                if in_hak {
+                    a.haks[0].hak.data(key).unwrap()
+                } else {
+                    a.ws.as_ref().unwrap().module.get(&key).unwrap().to_vec()
+                }
+            };
+            assert_eq!(read(&app), data("later"));
+            assert!(save(&mut app, id), "Save again after the warning");
+            assert_eq!(parse(&app, key, &read(&app)).unwrap().cell(0, 0), Some("mine"));
+        }
     }
 
     /// The rows' numbers' gutter is the board's 54 for a table of under
