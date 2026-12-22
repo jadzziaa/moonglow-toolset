@@ -167,20 +167,6 @@ impl Moonglow {
     }
 }
 
-/// The manual's chapter titles, found once.
-fn chapter_title(i: usize) -> &'static str {
-    static TITLES: OnceLock<Vec<&'static str>> = OnceLock::new();
-    let titles = TITLES.get_or_init(|| {
-        (crate::manual::CHAPTERS.iter())
-            .map(|(_, text)| {
-                count(Counted::TitleScan);
-                crate::manual::title(text)
-            })
-            .collect()
-    });
-    titles.get(i).copied().unwrap_or_default()
-}
-
 /// The Start buttons.
 pub(crate) const START: [(Id, Icon); 3] =
     [(Id::NewModule, Icon::New), (Id::OpenModule, Icon::Open), (Id::OpenFolder, Icon::Folder)];
@@ -1024,7 +1010,7 @@ fn link_row(app: &Moonglow, ui: &mut Ui, link: Link, r: Rect) -> Option<Click> {
     };
     let (words, icon, tip, click, enabled) = match link {
         Link::Chapter(i) => {
-            (chapter_title(i).to_string(), Icon::File, None, Click::Chapter(i), true)
+            (crate::manual::TITLES[i].to_string(), Icon::File, None, Click::Chapter(i), true)
         }
         Link::Command(id, icon) => {
             let tip = Some(id.hint()).filter(|h| !h.is_empty());

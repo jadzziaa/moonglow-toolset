@@ -53,6 +53,15 @@ pub(crate) fn title(text: &str) -> &str {
     body(text).lines().find_map(|l| l.strip_prefix("# ")).unwrap_or_default()
 }
 
+/// The manual and Welcome both list these on every frame.
+pub(crate) static TITLES: std::sync::LazyLock<[&str; CHAPTERS.len()]> =
+    std::sync::LazyLock::new(|| {
+        CHAPTERS.map(|(_, text)| {
+            crate::welcome::count(crate::welcome::Counted::TitleScan);
+            title(text)
+        })
+    });
+
 /// Opens the manual on chapter `chapter` (an index of [`CHAPTERS`]),
 /// whatever chapter it showed (the Welcome page's Learn links).
 pub(crate) fn open_chapter(app: &mut Moonglow, chapter: usize) {
@@ -93,16 +102,24 @@ pub(crate) struct Manual {
     pub(crate) chapter: usize,
     cache: CommonMarkCache,
     /// The chapter as shown, and the chapter and width it was made for.
-    shown: Option<(usize, u32, Shown)>,
+    shown: Option<Shown>,
     /// The heading a link asked for: scrolled to as the chapter is shown.
     scroll_to: Option<ScrollTo>,
     /// The [`PICTURES`] shown so far (`None`: one that does not read).
     pictures: std::collections::HashMap<usize, Option<egui::TextureHandle>>,
 }
 
-/// A chapter as shown: its [`blocks`], and each block's heading
-/// ([`anchors`]).
-type Shown = (Vec<Block>, Vec<Option<String>>);
+/// Table widths change in steps, but line wrapping depends on the exact
+/// page width. Remember each block's measured size until the layout changes.
+struct Shown {
+    chapter: usize,
+    step: u32,
+    scale: f32,
+    width: f32,
+    blocks: Vec<Block>,
+    anchors: Vec<Option<String>>,
+    sizes: Vec<egui::Vec2>,
+}
 
 /// A heading being scrolled to.
 #[derive(Debug)]
@@ -477,15 +494,8 @@ fn picture(line: &str) -> Option<(usize, &str)> {
     Some((PICTURES.iter().position(|(name, _)| *name == file)?, alt))
 }
 
-/// Where a link clicked in what was just shown leads (the viewer forgets
-/// a click as it shows the next block): the chapter, and the heading.
-fn link_clicked(ui: &Ui, cache: &CommonMarkCache, shown: usize) -> Option<(usize, Option<String>)> {
-    // (No click, the pointer's or a screen reader's, no link clicked: the
-    // links are not gone through after each block of every frame.)
-    let asked = |e: &egui::Event| matches!(e, egui::Event::AccessKitActionRequest(_));
-    if !ui.input(|i| i.pointer.any_click() || i.events.iter().any(asked)) {
-        return None;
-    }
+/// The viewer clears its link hooks at the start of each block or table cell.
+fn link_clicked(cache: &CommonMarkCache, shown: usize) -> Option<(usize, Option<String>)> {
     let (link, _) = cache.link_hooks().iter().find(|(_, clicked)| **clicked)?;
     let (chapter, heading) = destination(link, shown)?;
     Some((chapter, heading.map(str::to_owned)))
@@ -521,12 +531,10 @@ fn picture_ui(
 /// shaded, its head in bold.
 fn table_ui(
     ui: &mut Ui,
-    cache: &mut CommonMarkCache,
     head: &[String],
     rows: &[Vec<String>],
     widths: &[f32],
-    shown: usize,
-    go: &mut Option<(usize, Option<String>)>,
+    mut show: impl FnMut(&mut Ui, &str),
 ) {
     let shade = ui.visuals().faint_bg_color;
     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -543,12 +551,7 @@ fn table_ui(
                     let layout = egui::Layout::top_down(egui::Align::Min);
                     ui.allocate_ui_with_layout(size, layout, |ui| {
                         ui.set_width(*width);
-                        ui.push_id((r, c), |ui| {
-                            CommonMarkViewer::new().show(ui, cache, cell);
-                        });
-                        if go.is_none() {
-                            *go = link_clicked(ui, cache, shown);
-                        }
+                        ui.push_id((r, c), |ui| show(ui, cell));
                     });
                 }
             });
@@ -567,8 +570,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(190.0);
             mg_uikit::list_rows(ui);
-            for (i, (_, text)) in CHAPTERS.iter().enumerate() {
-                let name = if i == 0 { "Contents" } else { title(text) };
+            for (i, &title) in TITLES.iter().enumerate() {
+                let name = if i == 0 { "Contents" } else { title };
                 if ui.selectable_label(m.chapter == i, name).clicked() {
                     go = Some((i, None));
                 }
@@ -593,40 +596,90 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ui.set_max_width(width);
                     // (Made again when the page is wider or narrower by a step.)
                     let step = (width / 20.0) as u32;
-                    if !matches!(&m.shown, Some((c, s, ..)) if (*c, *s) == (chapter, step)) {
-                        let (ctx, style) = (ui.ctx().clone(), ui.style().clone());
-                        let measure = |cell: &str| measured(&ctx, &style, cell);
-                        let shown = blocks(body(CHAPTERS[chapter].1), step as f32 * 20.0, &measure);
-                        let anchors = anchors(&shown);
-                        m.shown = Some((chapter, step, (shown, anchors)));
-                    }
-                    let Some((_, _, (shown, anchors))) = &m.shown else { return };
-                    // (A heading the chapter doesn't have: its top.)
-                    let scroll_to = m.scroll_to.as_ref().map(|to| to.heading.clone());
-                    let mut heading_at = None;
-                    for (i, block) in shown.iter().enumerate() {
-                        // (A heading is as far under the text before it as
-                        // when one block held both.)
-                        if i > 0 && anchors.get(i).is_some_and(Option::is_some) {
-                            ui.add_space(-ui.spacing().item_spacing.y);
-                        }
-                        if scroll_to.is_some() && anchors.get(i) == Some(&scroll_to) {
-                            heading_at = Some(ui.cursor().top());
-                        }
-                        ui.push_id(("block", i), |ui| match block {
-                            Block::Text(text) => {
-                                CommonMarkViewer::new().show(ui, &mut m.cache, text);
-                                if go.is_none() {
-                                    go = link_clicked(ui, &m.cache, chapter);
-                                }
-                            }
-                            Block::Table { head, rows, widths } => {
-                                table_ui(ui, &mut m.cache, head, rows, widths, chapter, &mut go);
-                                ui.add_space(8.0);
-                            }
-                            Block::Picture { at, alt } => picture_ui(ui, &mut m.pictures, *at, alt),
+                    let scale = ui.pixels_per_point();
+                    if m.shown
+                        .as_ref()
+                        .is_none_or(|p| (p.chapter, p.step, p.scale) != (chapter, step, scale))
+                    {
+                        let measure = |cell: &str| measured(ui.ctx(), ui.style(), cell);
+                        let blocks =
+                            blocks(body(CHAPTERS[chapter].1), step as f32 * 20.0, &measure);
+                        m.shown = Some(Shown {
+                            chapter,
+                            step,
+                            scale,
+                            width,
+                            sizes: vec![egui::Vec2::ZERO; blocks.len()],
+                            anchors: anchors(&blocks),
+                            blocks,
                         });
                     }
+                    let Some(page) = &mut m.shown else { return };
+                    if page.width != width {
+                        page.sizes.fill(egui::Vec2::ZERO);
+                        page.width = width;
+                    }
+                    let (activate, tab) = ui.input(|i| {
+                        (
+                            i.pointer.any_click()
+                                || i.key_pressed(egui::Key::Enter)
+                                || i.key_pressed(egui::Key::Space)
+                                || i.events
+                                    .iter()
+                                    .any(|e| matches!(e, egui::Event::AccessKitActionRequest(_))),
+                            i.key_pressed(egui::Key::Tab),
+                        )
+                    });
+                    // Keep the whole document available to screen readers and
+                    // keyboard navigation. A link may target any heading.
+                    let full = tab
+                        || m.scroll_to.is_some()
+                        || ui.ctx().egui_wants_keyboard_input()
+                        || ui.ctx().has_accesskit_node(egui::accesskit_root_id());
+                    let mut show = |ui: &mut Ui, text: &str| {
+                        CommonMarkViewer::new().show(ui, &mut m.cache, text);
+                        if activate && go.is_none() {
+                            go = link_clicked(&m.cache, chapter);
+                        }
+                    };
+                    let mut heading_at = None;
+                    for (i, block) in page.blocks.iter().enumerate() {
+                        if let Some(anchor) = &page.anchors[i] {
+                            if i > 0 {
+                                ui.add_space(-ui.spacing().item_spacing.y);
+                            }
+                            if m.scroll_to.as_ref().is_some_and(|to| to.heading == *anchor) {
+                                heading_at = Some(ui.cursor().top());
+                            }
+                        }
+                        // allocate_space consumes the same auto ID as push_id.
+                        let size = page.sizes[i];
+                        if !full
+                            && size.y > 0.0
+                            && !ui.is_rect_visible(egui::Rect::from_min_size(
+                                ui.next_widget_position(),
+                                size,
+                            ))
+                        {
+                            ui.allocate_space(size);
+                            continue;
+                        }
+                        page.sizes[i] = ui
+                            .push_id(("block", i), |ui| match block {
+                                Block::Text(text) => show(ui, text),
+                                Block::Table { head, rows, widths } => {
+                                    table_ui(ui, head, rows, widths, &mut show);
+                                    ui.add_space(8.0);
+                                }
+                                Block::Picture { at, alt } => {
+                                    picture_ui(ui, &mut m.pictures, *at, alt)
+                                }
+                            })
+                            .response
+                            .rect
+                            .size();
+                    }
+
                     // Asked for after the blocks (a code block is a scroll
                     // area of its own, and one shown after the heading takes
                     // what was asked for before it), and again until the
