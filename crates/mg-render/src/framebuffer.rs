@@ -266,17 +266,8 @@ impl Copier {
             label: Some("framebuffer copy"),
             source: wgpu::ShaderSource::Wgsl(source(samples, depth_attachment).into()),
         });
-        let multisampled = samples > 1;
-        let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled,
-            },
-            count: None,
-        };
+        let texture =
+            |binding, sample_type| crate::gpu::texture_2d(binding, sample_type, samples > 1);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("framebuffer copy"),
             entries: &[
@@ -290,33 +281,21 @@ impl Copier {
             immediate_size: 0,
         });
         let targets = [Some(format.into()), Some(DEPTH_COPY.into())];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("framebuffer copy"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: if depth_attachment { &targets[..1] } else { &targets },
-            }),
-            primitive: Default::default(),
-            depth_stencil: depth_attachment.then_some(wgpu::DepthStencilState {
+        let pipeline = crate::gpu::fullscreen_pipeline(
+            device,
+            "framebuffer copy",
+            &pipeline_layout,
+            &module,
+            if depth_attachment { &targets[..1] } else { &targets },
+            depth_attachment.then_some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+            Default::default(),
+        );
         Copier { pipeline, layout, depth_attachment }
     }
 

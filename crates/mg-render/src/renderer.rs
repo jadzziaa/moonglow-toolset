@@ -1515,16 +1515,11 @@ impl BuiltinPipelines {
                     count: None,
                 },
                 // (The shadows' mask: [`crate::shadow::Mask`].)
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                crate::gpu::texture_2d(
+                    5,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    false,
+                ),
             ],
         });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
@@ -1671,16 +1666,11 @@ impl BuiltinPipelines {
         let particle_depth_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("particle depth"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
+                entries: &[crate::gpu::texture_2d(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    false,
+                )],
             });
         let particle_depth_none = {
             let texture = device.create_texture(&wgpu::TextureDescriptor {

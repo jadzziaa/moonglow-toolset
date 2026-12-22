@@ -1207,16 +1207,8 @@ impl Pipelines {
         stencil_format: wgpu::TextureFormat,
     ) -> Pipelines {
         let multisample = wgpu::MultisampleState { count: samples, ..Default::default() };
-        let depth_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: crate::framebuffer::DEPTH_READ,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: samples > 1,
-            },
-            count: None,
-        };
+        let depth_entry =
+            |binding| crate::gpu::texture_2d(binding, crate::framebuffer::DEPTH_READ, samples > 1);
         let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -1244,23 +1236,13 @@ impl Pipelines {
             label: Some("shadow volume depth"),
             source: wgpu::ShaderSource::Wgsl(copy_source(samples).into()),
         });
-        let copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow volume depth"),
-            layout: Some(&copy_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &copy_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &copy_module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
+        let copy = crate::gpu::fullscreen_pipeline(
+            device,
+            "shadow volume depth",
+            &copy_pipeline_layout,
+            &copy_module,
+            &[],
+            Some(wgpu::DepthStencilState {
                 format: stencil_format,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Always),
@@ -1268,9 +1250,7 @@ impl Pipelines {
                 bias: Default::default(),
             }),
             multisample,
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         // The volumes: counted where they lie behind what receives (z-fail):
         // a back face up, a front face down.
         let storage = wgpu::BindGroupLayoutEntry {
@@ -1351,34 +1331,24 @@ impl Pipelines {
                     crate::shadow::darken_source(samples, lights, true).into(),
                 ),
             });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("shadow volume darkening"),
-                layout: Some(&darken_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            crate::gpu::fullscreen_pipeline(
+                device,
+                "shadow volume darkening",
+                &darken_pipeline_layout,
+                &module,
+                &if lights {
+                    [Some(LIGHTS_MASK), None]
+                } else {
+                    [
+                        Some(wgpu::ColorTargetState {
+                            format: color,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(crate::shadow::MASK_TARGET),
+                    ]
                 },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &if lights {
-                        [Some(LIGHTS_MASK), None]
-                    } else {
-                        [
-                            Some(wgpu::ColorTargetState {
-                                format: color,
-                                blend: Some(blend),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            }),
-                            Some(crate::shadow::MASK_TARGET),
-                        ]
-                    },
-                }),
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
+                Some(wgpu::DepthStencilState {
                     format: stencil_format,
                     depth_write_enabled: Some(false),
                     depth_compare: Some(wgpu::CompareFunction::Always),
@@ -1391,60 +1361,41 @@ impl Pipelines {
                     bias: Default::default(),
                 }),
                 multisample,
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         });
         // The lights' mask laid over the picture and the shadows' mask.
         let (apply_layout, apply_pipeline_layout) = layout_of(
             Some("shadow volumes' lights' mask"),
-            &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: samples > 1,
-                },
-                count: None,
-            }],
+            &[crate::gpu::texture_2d(
+                0,
+                wgpu::TextureSampleType::Float { filterable: false },
+                samples > 1,
+            )],
         );
         let apply_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow volumes' lights' mask"),
             source: wgpu::ShaderSource::Wgsl(apply_source(samples).into()),
         });
-        let apply = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow volumes' lights' mask"),
-            layout: Some(&apply_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &apply_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &apply_module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[
-                    Some(wgpu::ColorTargetState {
-                        format: color,
-                        blend: Some(MULTIPLY),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    Some(wgpu::ColorTargetState {
-                        format: crate::shadow::MASK_FORMAT,
-                        blend: Some(MULTIPLY),
-                        write_mask: wgpu::ColorWrites::RED,
-                    }),
-                ],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
+        let apply = crate::gpu::fullscreen_pipeline(
+            device,
+            "shadow volumes' lights' mask",
+            &apply_pipeline_layout,
+            &apply_module,
+            &[
+                Some(wgpu::ColorTargetState {
+                    format: color,
+                    blend: Some(MULTIPLY),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: crate::shadow::MASK_FORMAT,
+                    blend: Some(MULTIPLY),
+                    write_mask: wgpu::ColorWrites::RED,
+                }),
+            ],
+            None,
             multisample,
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Pipelines {
             copy,
             copy_layout,
