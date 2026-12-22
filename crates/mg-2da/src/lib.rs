@@ -26,7 +26,7 @@ use thiserror::Error;
 pub enum TwoDaError {
     #[error("not a 2DA V2.0 file")]
     NotTwoDa,
-    #[error("the column header line is missing, or a column has no name (empty or ****)")]
+    #[error("the column header line is missing")]
     NoColumns,
     #[error("column {0:?} is not unique")]
     DuplicateColumn(String),
@@ -79,9 +79,9 @@ pub struct TwoDa {
     pub rows: Vec<Vec<Option<String>>>,
 }
 
-/// What is dropped at a line's ends. All of it is ASCII, as it is to
-/// neverwinter.nim: a no-break space there is text.
-const BLANKS: [char; 5] = [' ', '\t', '\r', '\x0b', '\x0c'];
+/// The game separates fields with spaces and tabs. Other whitespace,
+/// including a no-break space at the end of a line, belongs to the field.
+const BLANKS: [char; 2] = [' ', '\t'];
 
 fn trim(line: &str) -> &str {
     line.trim_matches(BLANKS)
@@ -106,19 +106,15 @@ fn tokens(line: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-/// What a cell holds: its text without the quotes, `None` where that is
-/// nothing or `****`. (Most cells of the game's tables are `****`: only a
-/// cell with a value allocates.)
-fn value(token: &str) -> Option<String> {
-    let text = match token.contains('"') {
-        true => Cow::Owned(token.replace('"', "")),
-        false => Cow::Borrowed(token),
-    };
-    (!text.is_empty() && text != "****").then(|| text.into_owned())
+fn unquote(token: &str) -> Cow<'_, str> {
+    if token.contains('"') { Cow::Owned(token.replace('"', "")) } else { Cow::Borrowed(token) }
 }
 
-fn cells(line: &str) -> impl Iterator<Item = Option<String>> {
-    tokens(line).map(|(_, token)| value(token))
+/// Only data cells and the default treat "" and **** as empty. In the
+/// header both are names, and dropping either shifts the remaining cells.
+fn value(token: &str) -> Option<String> {
+    let text = unquote(token);
+    (!text.is_empty() && text != "****").then(|| text.into_owned())
 }
 
 /// A table's text in its parts, each line trimmed.
@@ -132,16 +128,33 @@ struct Parts<'a, R> {
 }
 
 fn parts(text: &str) -> Result<Parts<'_, impl Iterator<Item = &str>>, TwoDaError> {
-    let mut lines = text.lines();
-    if lines.next().map(trim) != Some("2DA V2.0") {
-        return Err(TwoDaError::NotTwoDa);
-    }
+    let mut rest =
+        text.trim_start_matches(BLANKS).strip_prefix("2DA V2.0").ok_or(TwoDaError::NotTwoDa)?;
+    // The engine starts after the signature and accepts CR, LF and CRLF.
+    let mut lines = std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let Some(end) = rest.find(['\r', '\n']) else {
+            return Some(std::mem::take(&mut rest));
+        };
+        let line = &rest[..end];
+        let cr = rest.as_bytes()[end] == b'\r';
+        rest = &rest[end + 1..];
+        if cr {
+            rest = rest.strip_prefix('\n').unwrap_or(rest);
+        }
+        Some(line)
+    });
     let mut next = || lines.find(|l| !trim(l).is_empty()).ok_or(TwoDaError::NoColumns);
     let first = next()?;
-    let (default, names) = match trim(first).strip_prefix("DEFAULT:") {
-        Some(rest) => (Some(rest), next()?),
-        None => (None, first),
-    };
+    let mut fields = tokens(first).map(|(_, s)| s);
+    let (default, names) =
+        if fields.next().is_some_and(|s| unquote(s).eq_ignore_ascii_case("DEFAULT:")) {
+            (fields.next(), next()?)
+        } else {
+            (None, first)
+        };
     let indent = names.len() - names.trim_start_matches(BLANKS).len();
     let rows = lines.map(trim).skip_while(|l| l.is_empty());
     Ok(Parts { default, indent, names: trim(names), rows })
@@ -153,7 +166,7 @@ fn parts(text: &str) -> Result<Parts<'_, impl Iterator<Item = &str>>, TwoDaError
 pub fn overlong_rows(data: &[u8], codepage: Codepage) -> Vec<(usize, usize)> {
     let text = codepage.decode(data);
     let Ok(Parts { names, rows, .. }) = parts(&text) else { return Vec::new() };
-    let width = cells(names).flatten().count();
+    let width = tokens(names).count();
     rows.enumerate()
         .filter_map(|(row, line)| {
             let cells = tokens(line).count().saturating_sub(1);
@@ -184,8 +197,8 @@ impl TwoDa {
         let Parts { default, names, rows, .. } = parts(&text)?;
         let mut bytes = default.map_or(0, str::len);
         let mut row = size_of::<Vec<Option<String>>>();
-        for name in cells(names).flatten() {
-            bytes = bytes.saturating_add(Self::column_size(&name));
+        for (_, name) in tokens(names) {
+            bytes = bytes.saturating_add(Self::column_size(&unquote(name)));
             row = row.saturating_add(size_of::<Option<String>>());
         }
         for line in rows {
@@ -198,8 +211,8 @@ impl TwoDa {
     pub fn parse(data: &[u8], codepage: Codepage) -> Result<TwoDa, TwoDaError> {
         let text = codepage.decode(data);
         let Parts { default, names, rows, .. } = parts(&text)?;
-        let default = default.and_then(|s| cells(s).next().flatten());
-        let columns: Vec<String> = cells(names).flatten().collect();
+        let default = default.and_then(value);
+        let columns: Vec<_> = tokens(names).map(|(_, name)| unquote(name).into_owned()).collect();
         if columns.is_empty() {
             return Err(TwoDaError::NoColumns);
         }
@@ -238,6 +251,7 @@ impl TwoDa {
     pub fn set_columns(&mut self, columns: Vec<String>) -> Result<(), TwoDaError> {
         let mut lookup = HashMap::with_capacity(columns.len());
         for (i, c) in columns.iter().enumerate() {
+            Self::holds(c)?;
             if lookup.insert(c.to_ascii_lowercase(), i).is_some() {
                 return Err(TwoDaError::DuplicateColumn(c.clone()));
             }
@@ -483,7 +497,11 @@ impl TwoDa {
                 .iter()
                 .map(|name| if aligned { had.column(name).unwrap_or(0) } else { 0 })
                 .collect(),
-            bytes: 12 + self.default.as_ref().map_or(0, |s| 11 + s.len()),
+            bytes: 12
+                + self
+                    .default
+                    .as_ref()
+                    .map_or_else(|| 8 * usize::from(self.needs_default_line()), |s| 11 + s.len()),
         };
         let lines = self.len() + 1;
         size.add(lines.saturating_mul(2));
@@ -540,15 +558,19 @@ impl TwoDa {
         (label, fields)
     }
 
+    // Even quoted, DEFAULT: as the first name is the game's default
+    // directive. An empty directive before it makes it a column name.
+    fn needs_default_line(&self) -> bool {
+        self.columns.first().is_some_and(|c| c.eq_ignore_ascii_case("DEFAULT:"))
+    }
+
     fn write(
         &self,
         codepage: Codepage,
         layout: Layout,
         had: &Widths,
     ) -> Result<Vec<u8>, TwoDaError> {
-        // Quoted or not, neither would be read as a name: the columns
-        // after it would move.
-        if self.columns.iter().any(|c| c.is_empty() || c == "****") {
+        if self.columns.is_empty() {
             return Err(TwoDaError::NoColumns);
         }
         let measured = self.measure(layout, had);
@@ -562,6 +584,8 @@ impl TwoDa {
             Self::holds(s)?;
             out += "DEFAULT: ";
             append(&mut out, s, needs_quotes(s));
+        } else if self.needs_default_line() {
+            out += "DEFAULT:";
         }
         out += end;
         for line in 0..=self.len() {
@@ -573,7 +597,9 @@ impl TwoDa {
             }
             let count = fields.len();
             for (i, (text, quoted)) in fields.enumerate() {
-                Self::holds(text)?;
+                if line != 0 {
+                    Self::holds(text)?;
+                }
                 if layout == Layout::Compact {
                     out.push(sep);
                 }
@@ -664,8 +690,7 @@ struct Widths {
     numbers: usize,
     lf: bool,
     /// The rows' labels as the file has them, in order (the game passes
-    /// over them: a builder's own, as `Sword` or a number out of step);
-    /// `None` for one that would need quotes.
+    /// over them). Keep balanced quotes, including those around spaces.
     labels: Vec<Option<String>>,
     /// The rows' cells are set apart by tabs (one between each).
     tabs: bool,
@@ -687,8 +712,8 @@ impl Widths {
         };
         let names: Vec<(usize, &str)> = tokens(header).collect();
         let columns = (names.iter().zip(names.iter().skip(1)))
-            .filter_map(|(&(at, name), &(next, _))| {
-                Some((value(name)?, header[at..next].chars().count()))
+            .map(|(&(at, name), &(next, _))| {
+                (unquote(name).into_owned(), header[at..next].chars().count())
             })
             .collect();
         let (mut tabbed, mut padded) = (false, false);
@@ -696,7 +721,8 @@ impl Widths {
             .map(|line| {
                 tabbed |= has_unquoted_tab(line);
                 padded |= has_unquoted_padding_pair(line);
-                cells(line).next().flatten().filter(|label| !needs_quotes(label))
+                let (_, label) = tokens(line).next()?;
+                label.matches('"').count().is_multiple_of(2).then(|| label.to_owned())
             })
             .collect();
         Widths { columns, numbers: indent, lf, labels, tabs: tabbed && !padded }
@@ -1038,6 +1064,8 @@ mod tests {
         named.rename_column(0, "A\u{2192}B").unwrap();
         let e = named.to_bytes(Codepage::WINDOWS_1252).unwrap_err();
         assert!(e.to_string().starts_with("the column name A\u{2192}B: "), "{e}");
+        assert_eq!(t.add_column("A\"B"), Err(TwoDaError::Unquotable));
+        assert_eq!(t.rename_column(0, "A\nB"), Err(TwoDaError::LineBreak));
         // A line break would be the next row's beginning.
         for broken in ["a\nb", "a\r\nb", "a\r"] {
             assert_eq!(t.set(0, 0, Some(broken.into())), Err(TwoDaError::LineBreak), "{broken:?}");
@@ -1130,10 +1158,10 @@ mod tests {
                 &["\u{c9} t\u{e9}", "C  D"],
             ),
             // A first name that begins as the line of the default does.
-            ("2DA V2.0\n\n \"DEFAULT:\" B\n0 1 2\n", &["DEFAULT:", "B"]),
+            ("2DA V2.0\nDEFAULT:\n \"DEFAULT:\" B\n0 1 2\n", &["DEFAULT:", "B"]),
             ("2DA V2.0\nDEFAULT:\n DEFAULT:x B\n0 1 2\n", &["DEFAULT:x", "B"]),
-            // Empty names are no columns.
-            ("2DA V2.0\n\n A **** \"\" B\n0 1 2 3 4\n", &["A", "B"]),
+            // Even an empty name occupies a column.
+            ("2DA V2.0\n\n A **** \"\" B\n0 1 2 3 4\n", &["A", "****", "", "B"]),
         ] {
             let file = cp.encode(file).unwrap();
             let mut t = TwoDa::parse(&file, cp).unwrap();
@@ -1167,26 +1195,8 @@ mod tests {
         }
     }
 
-    /// Names no header can hold are an error when the table is written,
-    /// not another table.
-    #[test]
-    fn names_a_header_cannot_hold_are_refused() {
-        let cp = Codepage::default();
-        for (name, error) in [
-            ("A\"B", TwoDaError::Unquotable),
-            ("A\nB", TwoDaError::LineBreak),
-            ("", TwoDaError::NoColumns),
-            ("****", TwoDaError::NoColumns),
-        ] {
-            let t = TwoDa::new(vec!["Label".into(), name.into()]).unwrap();
-            for layout in [Layout::Aligned, Layout::Compact] {
-                assert_eq!(t.to_bytes_as(cp, layout), Err(error.clone()), "{name:?}");
-            }
-        }
-    }
-
-    /// A no-break space is text wherever it stands, as it is to
-    /// neverwinter.nim: only ASCII blanks part cells and end lines.
+    /// Only spaces and tabs separate the cells. The engine also reads
+    /// files with just a CR between lines.
     #[test]
     fn a_no_break_space_is_text() {
         let cp = Codepage::default();
@@ -1201,9 +1211,8 @@ mod tests {
             b"2DA V2.0\n\n A\xa0B C\xa0\n0 1 2\xa0\n\xa0 **** ****\n2 5 4\n"
         );
         assert_eq!(TwoDa::parse(&t.to_bytes(cp).unwrap(), cp).unwrap(), t);
-        // (The other ASCII blanks end a line too, and are text within it.)
-        let t = TwoDa::parse(b"2DA V2.0\x0b\nDEFAULT:\x0cx\n A B\x0b\n0 1 2\x0c\n", cp).unwrap();
-        assert_eq!((t.default.as_deref(), t.columns()[1].as_str()), (Some("\x0cx"), "B"));
-        assert_eq!(t.cell(0, 1), Some("2"));
+        let t = TwoDa::parse(b"2DA V2.0\rdefault: 3\r A B\x0b\r0 1 2\x0c\r", cp).unwrap();
+        assert_eq!((t.default.as_deref(), t.columns()[1].as_str()), (Some("3"), "B\x0b"));
+        assert_eq!(t.cell(0, 1), Some("2\x0c"));
     }
 }
