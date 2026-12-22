@@ -518,40 +518,15 @@ pub(crate) fn fields_in<'h>(
         .collect()
 }
 
-/// Lets `h` rest: [`settle`]; for a dialog shown while a job runs (whose
-/// window asks for a frame every 50 ms and so never rests), frames until
-/// its window is still for four in a row, which is past its fade in too
-/// (egui's fade takes the style's `animation_time`, under one of the
-/// harness's quarter-second steps).
+/// A running job repaints its spinner, so wait for the window to stop
+/// moving. The opener waits for the job or question itself, and
+/// [`comes_to`] waits for an answer or cancellation to take effect.
 pub(crate) fn rested(h: &mut Harness<'static, Moonglow>, title: &str, job: bool) {
-    if !job {
-        return settle(h);
+    if job {
+        at_rest(h, title, &|h| window_now(h, title));
+    } else {
+        settle(h);
     }
-    // (Still for four frames in a row, a little time between: a job
-    // called off or answered ends on its thread a moment later, and its
-    // window goes with it.)
-    let started = std::time::Instant::now();
-    let (mut last, mut still) = (None, 0);
-    while still < 4 {
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        let now = (window_now(h, title), h.state().busy());
-        still = if last == Some(now) { still + 1 } else { 0 };
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(20),
-            "{title} never came to rest"
-        );
-        last = Some(now);
-    }
-}
-
-/// Where the dialog `title`'s window is, once it rests.
-fn window(h: &mut Harness<'static, Moonglow>, title: &str, at: &str) -> egui::Rect {
-    let rect = |h: &Harness<'_, Moonglow>| window_now(h, title);
-    at_rest(h, title, &rect);
-    let r = rect(h);
-    assert!(r.is_positive(), "{title} open {at}");
-    r
 }
 
 /// What is wrong with how the dialog `seen` is laid out, in the frame last
@@ -674,10 +649,11 @@ fn holds_the_pattern(
     at: &str,
 ) -> mg_ui::widgets::FooterSeen {
     let title = op.title;
-    let window = window(h, title, at);
-    let screen = h.ctx.content_rect();
-    assert!(screen.contains_rect(window.shrink(0.5)), "{title} {at}: {window:?} in {screen:?}");
     let seen = seen(h, title);
+    let window = seen.window;
+    let screen = h.ctx.content_rect();
+    assert!(window.is_positive(), "{title} open {at}");
+    assert!(screen.contains_rect(window.shrink(0.5)), "{title} {at}: {window:?} in {screen:?}");
     let problems = layout_problems(h, &seen);
     assert!(problems.is_empty(), "{title} {at}: laid out wrong: {problems:#?}");
     if op.bare {
@@ -778,9 +754,7 @@ fn pressed(h: &mut Harness<'static, Moonglow>, op: &Opener, key: egui::Key) {
 /// for a dialog of the window's, once it has rested; for a job's, by a
 /// deadline, frames stepped meanwhile. (A job's window goes, and its
 /// answer is seen, when its thread has taken the press and ended; the
-/// window is still until then, and on a busy machine longer than
-/// [`rested`]'s four frames: Windows CI saw Plugin Question still shown
-/// after its Escape.)
+/// window can stay still until then, as Windows CI saw after Escape.)
 fn comes_to(
     h: &mut Harness<'static, Moonglow>,
     op: &Opener,
@@ -1148,18 +1122,7 @@ fn keys_reach_the_job_window_not_the_dialog_under_it() {
         settle(&mut h);
         unfocus(&mut h);
         settle(&mut h);
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
-        h.state_mut().start_job_for_tests("Held", move |progress| {
-            progress.step(1, 3);
-            let _ = ready_tx.send(());
-            let started = std::time::Instant::now();
-            while !progress.cancelled() && started.elapsed().as_secs() < 20 {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        });
-        ready_rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the job started within 5 s");
+        openers_shared::a_job_under_way(&mut h);
         rested(&mut h, "Held", true);
         assert!(is_shown(&h, "New Module") && is_shown(&h, "Held"), "both up");
         mg_ui::widgets::dialog_presses(&h.ctx);
@@ -1181,7 +1144,7 @@ fn keys_reach_the_job_window_not_the_dialog_under_it() {
         }
         if is_shown(&h, "Held") {
             h.get_all_by_label("Cancel").last().unwrap().click();
-            rested(&mut h, "Held", true);
+            settle(&mut h);
         }
         // (Its name kept: nothing under the job took the keys.)
         let name = match &h.state().wizard {
@@ -1263,6 +1226,7 @@ fn keys_reach_a_confirmation_not_the_dialog_under_it() {
         assert!(is_shown(&h, "New Module"), "{key:?}: New Module stays open");
         match key {
             egui::Key::Escape => {
+                settle(&mut h);
                 assert!(!is_shown(&h, question), "Escape answers the question");
                 let answer = openers_shared::answered();
                 assert!(answer.is_some(), "Escape answers the question: {answer:?}");
@@ -1271,7 +1235,7 @@ fn keys_reach_a_confirmation_not_the_dialog_under_it() {
                 assert!(is_shown(&h, question), "Enter, withheld from Yes, leaves it asking");
                 assert_eq!(openers_shared::answered(), None, "not answered by Enter");
                 h.get_by_label("No").click();
-                rested(&mut h, question, true);
+                settle(&mut h);
             }
         }
     }

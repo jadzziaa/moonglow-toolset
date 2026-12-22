@@ -236,7 +236,7 @@ fn replacing(h: &mut Harness<'static, Moonglow>) {
 
 /// A job that runs until it is called off; waits until its first progress step
 /// is posted so the modal's layout does not jump from spinner to bar mid-click.
-fn a_job_under_way(h: &mut Harness<'static, Moonglow>) {
+pub(super) fn a_job_under_way(h: &mut Harness<'static, Moonglow>) {
     let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
     h.state_mut().start_job_for_tests("Held", move |progress| {
         progress.step(1, 3);
