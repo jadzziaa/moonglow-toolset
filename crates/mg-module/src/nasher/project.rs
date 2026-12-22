@@ -856,8 +856,10 @@ impl Project {
         let mut v: Vec<PathBuf> = self
             .sources
             .values()
-            .filter(|s| std::fs::read(&s.path).ok().as_deref() != Some(&s.file[..]))
-            .map(|s| s.path.to_path_buf())
+            .map(|s| (s.path.as_ref(), &s.file))
+            .chain(self.spellings.values().map(|(p, bytes)| (p.as_path(), bytes)))
+            .filter(|(path, bytes)| std::fs::read(path).ok().as_deref() != Some(&bytes[..]))
+            .map(|(path, _)| path.to_path_buf())
             .collect();
         v.sort();
         v
@@ -952,6 +954,11 @@ impl Project {
     /// from now on. (Whether the module takes its resource is the
     /// caller's: one that keeps its own will write it over the file.)
     pub fn took(&mut self, change: &Outside) {
+        // Once a move has been accepted, the previous pair of spellings
+        // no longer describes the source to save.
+        if self.source_path(&change.key).is_some_and(|p| p != change.path) {
+            self.spellings.remove(&change.key);
+        }
         match (&change.file, &change.resource) {
             (Some(file), Some(resource)) => {
                 self.sources.insert(
@@ -2775,7 +2782,47 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(path).unwrap(), item_json("EXTERNAL"));
             assert!(!src.join("fresh.nss").exists());
+            assert!(m.is_dirty());
+            assert_eq!(m.project.as_ref().unwrap().changed_on_disk(), [path.as_path()]);
+            let copy = root.join("elsewhere/saved.mod");
+            m.clone().save_as(&ModuleLocation::Archive(copy.clone())).unwrap();
+            assert_eq!(tag_of(&Module::open(&copy).unwrap(), "bread"), "AURORA");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), item_json("EXTERNAL"));
+
+            let changes = m.outside().unwrap().0;
+            let expected = if path == &taken {
+                // Take the outside change of the active source and retry.
+                assert_eq!(changes.len(), 1);
+                let c = &changes[0];
+                assert_eq!(c.path, taken);
+                m.set(c.key, c.resource.clone().unwrap());
+                m.took(c);
+                "EXTERNAL"
+            } else {
+                // The other spelling isn't an independent resource.
+                assert!(changes.is_empty());
+                std::fs::write(&lower, item_json("MOONGLOW")).unwrap();
+                "AURORA"
+            };
+            m.save().unwrap();
+            assert!(!taken.exists());
+            assert_eq!(tag_of(&Module::open(&root).unwrap(), "bread"), expected);
+            std::fs::remove_file(src.join("fresh.nss")).unwrap();
         }
+        // The builder resolved the pair outside the toolset by moving the
+        // chosen item to its final spelling and editing it there.
+        std::fs::write(&taken, item_json("BEFORE")).unwrap();
+        let mut m = Module::open(&root).unwrap();
+        std::fs::rename(&taken, &lower).unwrap();
+        std::fs::write(&lower, item_json("MOVED")).unwrap();
+        let (changes, _) = m.outside().unwrap();
+        assert_eq!(changes.len(), 1);
+        let moved = &changes[0];
+        assert_eq!(moved.path, lower);
+        m.set(moved.key, moved.resource.clone().unwrap());
+        m.took(moved);
+        m.save().unwrap();
+        assert_eq!(tag_of(&Module::open(&root).unwrap(), "bread"), "MOVED");
     }
 
     /// One item in one folder under two spellings (`x.UTI.json`, as

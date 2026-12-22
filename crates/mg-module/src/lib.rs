@@ -1814,6 +1814,12 @@ mod tests {
             m.set(new, &b"new"[..]);
             std::fs::write(path, b"external change").unwrap();
             assert!(matches!(m.save(), Err(ModuleError::ChangedOnDisk(p)) if p == [path]));
+            assert!(m.is_dirty());
+            // A second spelling isn't another resource for Reload to adopt.
+            assert!(m.outside().unwrap().0.is_empty());
+            let copy = dir.join("elsewhere/saved.mod");
+            m.clone().save_as(&ModuleLocation::Archive(copy.clone())).unwrap();
+            assert_eq!(Module::open(&copy).unwrap().get(&new), Some(&b"new"[..]));
             assert_eq!(std::fs::read(path).unwrap(), b"external change");
             assert!(!dir.join("fresh.nss").exists());
         };
@@ -1824,7 +1830,13 @@ mod tests {
         std::fs::write(&other, b"chosen on open").unwrap();
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
         std::fs::File::options().write(true).open(&other).unwrap().set_modified(later).unwrap();
-        check(&mut Module::open(&dir).unwrap(), &script);
+        let mut m = Module::open(&dir).unwrap();
+        check(&mut m, &script);
+        std::fs::write(&script, original).unwrap();
+        m.save().unwrap();
+        assert!(!other.exists());
+        assert_eq!(std::fs::read(&script).unwrap(), b"chosen on open");
+        assert_eq!(std::fs::read(dir.join("fresh.nss")).unwrap(), b"new");
     }
 
     /// A builder's folder: Aurora named new items `x.UTI`, Moonglow
