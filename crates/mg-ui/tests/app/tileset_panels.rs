@@ -1453,25 +1453,9 @@ fn outside_wait(h: &mut Harness<'_, Moonglow>, what: &str, done: impl Fn(&Moongl
     settle(h);
 }
 
-/// Steps the window for `ms` milliseconds, as time goes by with nothing
-/// asked of it (what a watch would hear by then, it has).
-fn outside_quiet(h: &mut Harness<'_, Moonglow>, ms: u64) {
-    let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_millis(ms) {
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    settle(h);
-}
-
 /// How many log lines have `what`.
 fn logged(h: &Harness<'_, Moonglow>, what: &str) -> usize {
     h.state().log.entries.iter().filter(|(_, m)| m.contains(what)).count()
-}
-
-/// The watch begun on the tileset open, and its first hearing over.
-fn watched(h: &mut Harness<'_, Moonglow>) {
-    outside_quiet(h, 600);
 }
 
 /// A tileset's file changed by another program while it is open, with no
@@ -1490,7 +1474,6 @@ fn a_tileset_changed_outside_is_read_again() {
     h.state_mut().tilesets[0].save().unwrap();
     settle(&mut h);
     assert!(doc(&h).has_undo() && !doc(&h).is_dirty());
-    watched(&mut h);
     let model = |app: &Moonglow, n: usize| {
         app.tilesets[0].tileset().map(|t| t.tiles[n].model.clone()).unwrap_or_default()
     };
@@ -1511,7 +1494,6 @@ fn a_tileset_changed_outside_is_read_again() {
         std::fs::write(&path, theirs(&format!("zzt01_c0{n}_01"))).unwrap();
     }
     outside_wait(&mut h, "the burst's last", |app| model(app, 2) == "zzt01_c04_01");
-    outside_quiet(&mut h, 800);
     assert_eq!(logged(&h, "read again (changed outside Moonglow)"), 2, "the burst read once");
     // Written whole and moved into place, twice.
     for m in ["zzt01_d01_01", "zzt01_d02_01"] {
@@ -1520,6 +1502,7 @@ fn a_tileset_changed_outside_is_read_again() {
         std::fs::rename(&part, &path).unwrap();
         outside_wait(&mut h, m, |app| model(app, 2) == m);
     }
+    assert_eq!(logged(&h, "read again (changed outside Moonglow)"), 4, "no delayed duplicate");
     // The tile chosen gone from the file.
     let two = theirs("x").replace("[TILES]\r\nCount=3", "[TILES]\r\nCount=2");
     let two = &two[..two.find("[TILE2]").unwrap()];
@@ -1532,8 +1515,14 @@ fn a_tileset_changed_outside_is_read_again() {
     h.state_mut().settings.no_auto_reload = true;
     settle(&mut h);
     std::fs::write(&path, theirs("zzt01_e01_01")).unwrap();
-    outside_quiet(&mut h, 1200);
+    h.state_mut().walk_tileset_files();
+    settle(&mut h);
     assert_eq!(set(&h).tiles.len(), 2, "not read with reloading off");
+    h.state_mut().settings.no_auto_reload = false;
+    outside_wait(&mut h, "read when reloading resumes", |app| {
+        app.tilesets[0].tileset().is_some_and(|t| t.tiles.len() == 3)
+    });
+    assert_eq!(model(h.state(), 2), "zzt01_e01_01");
 }
 
 /// A tileset's file changed by another program while it has unsaved
@@ -1544,7 +1533,6 @@ fn a_tileset_changed_outside_is_read_again() {
 #[test]
 fn a_tileset_changed_outside_with_unsaved_edits_asks_which_to_keep() {
     let (mut h, path, id) = tileset_window(Mode::Tabs, "ui-w5-conflict", 1600.0, None, false);
-    watched(&mut h);
     let asked = |h: &Harness<'_, Moonglow>| h.query_by_label("Changed Outside Moonglow").is_some();
     let theirs = SET.replace("Model=tcn01_a02_01", "Model=zzt01_f01_01");
     let round = |h: &mut Harness<'_, Moonglow>, theirs: &str, ours: &str| {
@@ -1577,12 +1565,12 @@ fn a_tileset_changed_outside_with_unsaved_edits_asks_which_to_keep() {
     assert!(doc(&h).is_dirty(), "undone to the text read: still not the file's");
     tool(&h, "Redo").click();
     settle(&mut h);
-    outside_quiet(&mut h, 800);
     assert!(!asked(&h), "not asked again of the same file");
     // (The file looked at again, as the watch's walk does: the change
     // answered is not asked about again.)
     std::fs::write(&path, &theirs).unwrap();
-    outside_quiet(&mut h, 900);
+    h.state_mut().walk_tileset_files();
+    settle(&mut h);
     assert!(!asked(&h) && h.state().outside_conflicts().is_empty(), "answered once");
     h.get_by_label(TILESET_HEADER).get_by_label("Save").click();
     settle(&mut h);
@@ -1592,7 +1580,8 @@ fn a_tileset_changed_outside_with_unsaved_edits_asks_which_to_keep() {
     // (Changed again at once, before the watch hears the save: its own
     // write, not another program's, asks nothing of the unsaved change.)
     h.state_mut().tilesets[0].change(|f| f.set("TILE0", "PathNode", "C"));
-    outside_quiet(&mut h, 800);
+    h.state_mut().walk_tileset_files();
+    settle(&mut h);
     assert!(!asked(&h) && doc(&h).tileset().is_some(), "our own save heard as no change");
     assert!(doc(&h).is_dirty(), "the change after it kept");
     h.state_mut().tilesets[0].undo();
@@ -1606,61 +1595,6 @@ fn a_tileset_changed_outside_with_unsaved_edits_asks_which_to_keep() {
     assert_eq!(set(&h).tiles[2].model, "zzt01_f01_01", "theirs taken");
     assert!(!doc(&h).is_dirty() && !doc(&h).has_undo());
     assert_eq!(h.state().tilesets[0].id, id);
-}
-
-/// A tileset's file emptied, cut off before its tiles or deleted by
-/// another program keeps the editor as it was (the last state that read),
-/// and the log says so once for each (what Check found stays current: it
-/// is of the editor's text, which is as checked); written whole again, it
-/// is read. What Check found follows the text read: said changed, then
-/// current again with the text checked put back.
-#[test]
-fn a_tileset_file_half_written_or_gone_keeps_the_last_good_state() {
-    let (mut h, path, id) = tileset_window(Mode::Tabs, "ui-w5-broken", 1600.0, None, false);
-    let finding = mg_module::doctor::Finding {
-        severity: mg_module::doctor::Severity::Error,
-        check: "set-model".into(),
-        source: "tileset".into(),
-        resource: ResKey::parse("zzt01", ResType::SET).unwrap(),
-        at: "[TILE1] Model".into(),
-        message: "model zzt01_a02_01 isn't in the haks or the game".into(),
-    };
-    tv::record_check(h.state_mut(), id, std::slice::from_ref(&finding));
-    watched(&mut h);
-    let before = doc(&h).file.text().to_string();
-    let cut = &SET[..SET.find("[TILES]").unwrap()];
-    for (n, broken) in ["", cut].into_iter().enumerate() {
-        std::fs::write(&path, broken).unwrap();
-        outside_wait(&mut h, "said", |app| {
-            app.log.entries.iter().filter(|(_, m)| m.contains("can't be read as a tileset")).count()
-                == n + 1
-        });
-        assert_eq!(doc(&h).file.text(), before, "the last good state kept");
-        assert!(!doc(&h).is_dirty());
-    }
-    std::fs::remove_file(&path).unwrap();
-    outside_wait(&mut h, "said gone", |app| {
-        app.log.entries.iter().any(|(_, m)| m.contains("can't be read now"))
-    });
-    assert_eq!(doc(&h).file.text(), before, "kept, the file gone");
-    assert_eq!(h.state().problems.sets()[0].stale, None, "of the editor's text, as checked");
-    // (Made and deleted again in a moment: still unreadable, not said
-    // again.)
-    std::fs::write(&path, SET).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    outside_quiet(&mut h, 900);
-    assert_eq!(logged(&h, "can't be read now"), 1, "said once");
-    let theirs = SET.replace("Model=tcn01_a02_01", "Model=zzt01_g01_01");
-    std::fs::write(&path, &theirs).unwrap();
-    outside_wait(&mut h, "read again", |app| {
-        app.tilesets[0].tileset().is_some_and(|t| t.tiles[2].model == "zzt01_g01_01")
-    });
-    assert_eq!(h.state().problems.sets()[0].stale, Some(Stale::Changed), "not what was checked");
-    std::fs::write(&path, SET).unwrap();
-    outside_wait(&mut h, "the checked text back", |app| {
-        app.tilesets[0].tileset().is_some_and(|t| t.tiles[2].model == "tcn01_a02_01")
-    });
-    assert_eq!(h.state().problems.sets()[0].stale, None, "current again");
 }
 
 /// A tileset the game data reads from the override, open in the tileset
@@ -1687,7 +1621,6 @@ fn a_tileset_in_the_override_changed_outside_is_redrawn() {
     settle(&mut h);
     tv::open_path(h.state_mut(), path.clone());
     settle(&mut h);
-    watched(&mut h);
     let tileset = mg_core::ResRef::from_str("ttr01").unwrap();
     // (The tileset's tile the area's first tile is, as its view drew it.)
     let drawn = |app: &Moonglow| {
@@ -1728,7 +1661,6 @@ fn a_tileset_in_the_override_changed_outside_is_redrawn() {
 fn a_look_at_every_file_reads_only_a_tileset_changed() {
     use std::os::unix::fs::PermissionsExt;
     let (mut h, path, _) = tileset_window(Mode::Tabs, "ui-w5-walk", 1600.0, None, false);
-    watched(&mut h);
     struct RestorePermissions<'a>(&'a std::path::Path);
     impl Drop for RestorePermissions<'_> {
         fn drop(&mut self) {
@@ -1738,7 +1670,7 @@ fn a_look_at_every_file_reads_only_a_tileset_changed() {
     let _restore = RestorePermissions(&path);
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     h.state_mut().walk_tileset_files();
-    outside_quiet(&mut h, 900);
+    settle(&mut h);
     drop(_restore);
     assert_eq!(logged(&h, "can't be read now"), 0, "the untouched file not read");
     std::fs::write(&path, SET.replace("Model=tcn01_a01_01", "Model=zzt01_walked")).unwrap();
@@ -1756,7 +1688,6 @@ fn text_typed_when_the_file_changes_outside_is_kept_and_asked_about() {
     let (mut h, path, _) = tileset_window(Mode::Tabs, "ui-w5-typed", 1600.0, None, false);
     h.state_mut().tilesets[0].tile = Some(2);
     settle(&mut h);
-    watched(&mut h);
     field_with(&h, "tcn01_a02_01").click();
     settle(&mut h);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -1783,7 +1714,6 @@ fn text_typed_in_another_editor_keeps_the_keyboard_when_a_file_changes_outside()
     h.state_mut().tilesets[second].page = Page::Tiles;
     h.state_mut().tilesets[second].tile = Some(2);
     settle(&mut h);
-    watched(&mut h);
     field_with(&h, "tcn01_a02_01").click();
     settle(&mut h);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -1812,7 +1742,6 @@ fn a_floating_tileset_changed_outside_is_read_again_and_typed_text_kept() {
     assert!(!at.surface.is_main(), "floating");
     h.state_mut().tilesets[0].tile = Some(2);
     settle(&mut h);
-    watched(&mut h);
     let model = |app: &Moonglow, n: usize| {
         app.tilesets[0].tileset().map(|t| t.tiles[n].model.clone()).unwrap_or_default()
     };

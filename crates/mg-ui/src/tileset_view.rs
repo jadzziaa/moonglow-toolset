@@ -748,11 +748,9 @@ fn stat(path: &Path) -> Option<(Option<std::time::SystemTime>, u64)> {
     std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()))
 }
 
-/// Whether the file at `path`, open in the tileset editor, may have
-/// changed since it was last read or written here (its time or length
-/// differ): a look at every file reads only those.
-pub(crate) fn may_have_changed(app: &Moonglow, path: &Path) -> bool {
-    app.tilesets.iter().find(|d| d.path == path).is_some_and(|d| stat(path) != d.seen)
+/// A scan reads only files whose timestamp or length changed.
+pub(crate) fn may_have_changed(doc: &TilesetDoc) -> bool {
+    stat(&doc.path) != doc.seen
 }
 
 fn areas_id() -> egui::Id {
@@ -3057,6 +3055,55 @@ mod tests {
         let d = &app.tilesets[0];
         assert!(!d.is_dirty() && d.theirs.is_none());
         assert_eq!(d.disk, Some(crate::problems::fingerprint(&data)));
+    }
+
+    /// A partial save or deletion must not replace the document. Feed
+    /// each report twice, independent of how the OS batches notifications.
+    #[test]
+    fn a_tileset_file_half_written_or_gone_keeps_the_last_good_state() {
+        let path = mg_testkit::scratch_dir("ui-w5-broken").join("tst01.set");
+        std::fs::write(&path, SET).unwrap();
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        open_path(&mut app, path.clone());
+        let finding = mg_module::doctor::Finding {
+            severity: mg_module::doctor::Severity::Error,
+            check: "set-model".into(),
+            source: "tileset".into(),
+            resource: ResKey::parse("tst01", ResType::SET).unwrap(),
+            at: "[TILE1] Model".into(),
+            message: "missing model".into(),
+        };
+        let id = app.tilesets[0].id;
+        record_check(&mut app, id, &[finding]);
+        let reload = |app: &mut Moonglow| {
+            changed_on_disk(app, &path, false);
+            follow_all(app);
+        };
+        for (n, broken) in
+            [Some(""), Some(&SET[..SET.find("[TILES]").unwrap()]), None].into_iter().enumerate()
+        {
+            let (message, count) = if let Some(text) = broken {
+                std::fs::write(&path, text).unwrap();
+                ("can't be read as a tileset", n + 1)
+            } else {
+                std::fs::remove_file(&path).unwrap();
+                ("can't be read now", 1)
+            };
+            reload(&mut app);
+            reload(&mut app);
+            assert_eq!(app.log.entries.iter().filter(|(_, m)| m.contains(message)).count(), count);
+            assert_eq!(app.tilesets[0].file.text(), SET);
+            assert!(!app.tilesets[0].is_dirty());
+            assert_eq!(app.problems.sets()[0].stale, None);
+        }
+        std::fs::write(&path, SET.replace("Model=t1", "Model=other")).unwrap();
+        reload(&mut app);
+        assert_eq!(app.tilesets[0].tileset().unwrap().tiles[1].model, "other");
+        assert_eq!(app.problems.sets()[0].stale, Some(crate::problems::Stale::Changed));
+        std::fs::write(&path, SET).unwrap();
+        reload(&mut app);
+        assert_eq!(app.tilesets[0].file.text(), SET);
+        assert_eq!(app.problems.sets()[0].stale, None);
     }
 
     #[test]

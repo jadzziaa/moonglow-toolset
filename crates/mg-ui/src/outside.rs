@@ -60,15 +60,19 @@ pub(crate) struct OutsideState {
     pub(crate) repaint: Option<(egui::Context, bool)>,
     /// Scripts read again being compiled, a few each frame.
     compiling: Option<Compiling>,
-    /// The watches walk the files rather than be told by the system (a
-    /// test of the walk).
-    pub(crate) walk: bool,
+    /// For a forced file scan, the interval between scans.
+    walk: Option<Duration>,
     /// The Status Bar's note as a test sets it ([`Moonglow::show_looking_note`]),
     /// over what a look under way says.
     shown_note: Option<&'static str>,
 }
 
 impl OutsideState {
+    fn start_watch(&self, paths: Vec<PathBuf>, deep: bool) -> Watch {
+        let every = self.walk.unwrap_or(Duration::from_secs(3));
+        Watch::start(paths, deep, every, self.walk.is_some(), self.on_change())
+    }
+
     /// What is known of the module's files let go of (it was closed, or
     /// another opened). What is not the module's stays: the tileset
     /// editor's watch (its tabs stay open), the frame a watch asks for and
@@ -185,9 +189,7 @@ impl Moonglow {
             false => vec![root.clone(), mg_module::project_file::ProjectFile::user_path(&root)],
         };
         if self.outside.watch.as_ref().is_none_or(|w| w.paths() != paths.as_slice()) {
-            let (every, walk, repaint) =
-                (Duration::from_secs(3), self.outside.walk, self.outside.on_change());
-            self.outside.watch = Some(Watch::start(paths, !archive, every, walk, repaint));
+            self.outside.watch = Some(self.outside.start_watch(paths, !archive));
         }
         let watch = self.outside.watch.as_ref().expect("just made");
         // (A watch without its thread says nothing: looked at each time,
@@ -300,9 +302,11 @@ impl Moonglow {
             Some("scripts read again to compile")
         } else if self.outside.palettes.is_some() {
             Some("palettes of blueprints read again")
-        } else if [&self.outside.watch, &self.outside.content]
+        } else if [&self.outside.watch, &self.outside.content, &self.outside.tilesets]
             .iter()
             .any(|w| w.as_ref().is_some_and(Watch::hearing))
+            || self.outside.tilesets.as_ref().is_some_and(Watch::pending)
+            || self.outside.tileset_heard.is_some()
         {
             Some("changes outside being heard")
         } else {
@@ -443,9 +447,7 @@ impl Moonglow {
             .collect();
         paths.extend(self.tlk_stamp.as_ref().map(|(path, _)| path.clone()));
         if self.outside.content.as_ref().is_none_or(|w| w.paths() != paths.as_slice()) {
-            let (every, walk, repaint) =
-                (Duration::from_secs(3), self.outside.walk, self.outside.on_change());
-            self.outside.content = Some(Watch::start(paths, false, every, walk, repaint));
+            self.outside.content = Some(self.outside.start_watch(paths, false));
         }
         // (Held by something else, a job: looked at once it is free. Not
         // let go of by the 3D views here: only when something changed.)
@@ -565,12 +567,11 @@ impl Moonglow {
         self.outside.conflicts.iter().map(|c| c.path.clone()).chain(tilesets).collect()
     }
 
-    /// Has the tilesets' watch walk the files every few seconds rather than
-    /// be told by the system, as where it can't be (a test of the look at
-    /// every file: the watch's start, its walk), started again now.
+    /// Restart the tileset watch in polling mode, as on a file system
+    /// without notifications. Tests use a shorter interval.
     #[doc(hidden)]
     pub fn walk_tileset_files(&mut self) {
-        self.outside.walk = true;
+        self.outside.walk = Some(Duration::from_millis(100));
         self.outside.tilesets = None;
     }
 
@@ -601,12 +602,12 @@ impl Moonglow {
         let watched = |w: &Watch| w.paths().iter().eq(self.tilesets.iter().map(|d| &d.path));
         if !self.outside.tilesets.as_ref().is_some_and(watched) {
             let paths = self.tilesets.iter().map(|d| d.path.clone()).collect();
-            let (every, walk, repaint) =
-                (Duration::from_secs(3), self.outside.walk, self.outside.on_change());
-            self.outside.tilesets = Some(Watch::start(paths, false, every, walk, repaint));
+            self.outside.tilesets = Some(self.outside.start_watch(paths, false));
         }
         let watch = self.outside.tilesets.as_ref().expect("just made");
-        if let Some(heard) = watch.take() {
+        if watch.dead() {
+            self.outside.tileset_heard = Some(None);
+        } else if let Some(heard) = watch.take() {
             let files = heard.files();
             self.outside.tileset_heard = Some(match (self.outside.tileset_heard.take(), files) {
                 (Some(Some(mut was)), Some(files)) => {
@@ -638,8 +639,8 @@ impl Moonglow {
             None => self
                 .tilesets
                 .iter()
+                .filter(|d| crate::tileset_view::may_have_changed(d))
                 .map(|d| d.path.clone())
-                .filter(|p| crate::tileset_view::may_have_changed(self, p))
                 .collect(),
         };
         for path in paths {
@@ -1016,13 +1017,13 @@ mod tests {
         let mut state = OutsideState {
             later: vec![PathBuf::from("a.nss")],
             repaint: Some((egui::Context::default(), true)),
-            walk: true,
+            walk: Some(std::time::Duration::from_secs(1)),
             ..Default::default()
         };
         state.said.insert(7);
         state.forget_module();
         assert!(state.later.is_empty() && state.said.is_empty(), "the module's let go of");
         assert!(state.on_change().is_some(), "a watch made next still wakes the window");
-        assert!(state.walk);
+        assert_eq!(state.walk, Some(std::time::Duration::from_secs(1)));
     }
 }

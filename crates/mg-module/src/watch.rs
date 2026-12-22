@@ -28,6 +28,10 @@ pub struct Heard {
 }
 
 impl Heard {
+    fn everything() -> Self {
+        Self { changed: true, all: true, ..Self::default() }
+    }
+
     /// The files to look at; `None`: all of them.
     pub fn files(self) -> Option<Vec<PathBuf>> {
         (!self.all).then(|| self.paths.into_iter().collect())
@@ -126,9 +130,9 @@ fn heard_of(
 ) -> Heard {
     use notify::EventKind;
     use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
-    let Ok(event) = event else { return Heard { changed: true, all: true, ..Heard::default() } };
+    let Ok(event) = event else { return Heard::everything() };
     if event.need_rescan() {
-        return Heard { changed: true, all: true, ..Heard::default() };
+        return Heard::everything();
     }
     match event.kind {
         // (Moonglow's own reads are heard too: only a write's end counts.)
@@ -227,11 +231,6 @@ impl Watch {
     ) -> Watch {
         use std::sync::atomic::{AtomicBool, Ordering};
         let stop = Arc::new(AtomicBool::new(false));
-        let hearing = Arc::new(AtomicBool::new(false));
-        // (Looked at once at the start, and only now: what changed before
-        // this first look is in it, and would never be said.)
-        let first = Heard { changed: true, all: true, ..Heard::default() };
-        let heard = Arc::new(std::sync::Mutex::new(first));
         let (send, told) = std::sync::mpsc::channel();
         let (system, polled) = match walk {
             true => (None, Vec::new()),
@@ -240,6 +239,13 @@ impl Watch {
             }
         };
         let is_told = system.is_some();
+        // A polling watch must sample the files before its first report.
+        // Otherwise a change just after that report can become the baseline
+        // and never reach the editor. Native watches are already armed.
+        let sampling = !is_told || !polled.is_empty();
+        let hearing = Arc::new(AtomicBool::new(sampling));
+        let first = if sampling { Heard::default() } else { Heard::everything() };
+        let heard = Arc::new(std::sync::Mutex::new(first));
         let (dirs, said, done) = (paths.clone(), heard.clone(), stop.clone());
         let in_burst = hearing.clone();
         let say = move |h: Heard| {
@@ -255,6 +261,13 @@ impl Watch {
             // (The paths the system could not watch, walked every `every`.)
             let mut polled_last = signature(&polled, deep);
             let mut polled_at = Instant::now();
+            if sampling {
+                if done.load(Ordering::Relaxed) {
+                    return;
+                }
+                say(Heard::everything());
+                in_burst.store(false, Ordering::Relaxed);
+            }
             while !done.load(Ordering::Relaxed) {
                 if is_told {
                     // Told: what the system says, once it is quiet a moment
@@ -265,7 +278,7 @@ impl Watch {
                             polled_at = Instant::now();
                             if now != polled_last {
                                 polled_last = now;
-                                say(Heard { changed: true, all: true, ..Heard::default() });
+                                say(Heard::everything());
                             }
                         }
                         if walked.elapsed() >= Watch::CHECK {
@@ -273,7 +286,7 @@ impl Watch {
                             walked = Instant::now();
                             if now != last {
                                 last = now;
-                                say(Heard { changed: true, all: true, ..Heard::default() });
+                                say(Heard::everything());
                             }
                         }
                         continue;
@@ -295,7 +308,8 @@ impl Watch {
                     if heard.changed {
                         // (What it walks next is as it is now.)
                         last = signature(&dirs, deep);
-                        polled_last = signature(&polled, deep);
+                        // A simultaneous change on a polled path has no
+                        // notification of its own. Keep its last sample.
                         walked = Instant::now();
                         say(heard);
                     }
@@ -334,12 +348,13 @@ impl Watch {
                     break;
                 }
                 last = now;
-                say(Heard { changed: true, all: true, ..Heard::default() });
+                say(Heard::everything());
                 in_burst.store(false, Ordering::Relaxed);
             }
         };
         if std::thread::Builder::new().name("moonglow files".into()).spawn(work).is_err() {
             // (No thread: looked at every time, as before.)
+            hearing.store(false, Ordering::Relaxed);
             stop.store(true, Ordering::Relaxed);
         }
         Watch { paths, heard, hearing, stop, _system: system }
@@ -351,9 +366,8 @@ impl Watch {
         heard.changed.then(|| std::mem::take(&mut *heard))
     }
 
-    /// Whether it is hearing a burst of changes, to be said once it is
-    /// quiet a moment (then [`Watch::pending`]): its first is heard, its
-    /// last not yet.
+    /// Whether the first scan or a burst of changes is still in progress.
+    /// The report is available through [`Watch::pending`] once it finishes.
     pub fn hearing(&self) -> bool {
         self.hearing.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -499,6 +513,27 @@ mod tests {
         None
     }
 
+    /// Wait for the initial scan, including paths the system cannot watch.
+    fn native_watch(paths: Vec<PathBuf>, deep: bool) -> Watch {
+        let watch = Watch::start(paths, deep, Duration::from_millis(40), false, None);
+        assert!(watch._system.is_some());
+        assert!(heard(&watch).expect("initial scan").all);
+        // ReadDirectoryChangesW and FSEvents can deliver setup events
+        // after the watch starts. Linux starts with an empty queue.
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                std::thread::sleep(Watch::QUIET + Duration::from_millis(100));
+                if watch.take().is_none() && !watch.hearing() {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "setup events did not settle");
+            }
+        }
+        watch
+    }
+
     /// The watch, told by the system: all at the start, then the files
     /// changed, added and removed by name, once a burst is quiet; nothing
     /// for a file only read or one in a hidden folder; all for a folder
@@ -511,26 +546,7 @@ mod tests {
         std::fs::write(dir.join("src/a.nss"), "void main() {}").unwrap();
         let user = dir.join(".moonglow/user.toml");
         let paths = vec![dir.clone(), user.clone()];
-        let watch = Watch::start(paths.clone(), true, Duration::from_millis(40), false, None);
-        assert!(
-            watch._system.is_some(),
-            "inotify, FSEvents or ReadDirectoryChangesW watches the folder"
-        );
-        let first = heard(&watch).expect("looked at once, at the start");
-        assert!(first.all);
-        // (Windows' ReadDirectoryChangesW and macOS's FSEvents may still
-        // say the files made just before the watch began, a while after:
-        // what is said while it settles is let go, with a deadline.)
-        let quiet = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            std::thread::sleep(Duration::from_millis(400));
-            let said = watch.take().is_some();
-            if (!said && !watch.hearing()) || std::time::Instant::now() > quiet {
-                break;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(400));
-        assert!(watch.take().is_none(), "nothing changed: nothing said");
+        let watch = native_watch(paths.clone(), true);
         // Read: nothing. In a hidden folder: nothing.
         let _ = std::fs::read(dir.join("src/a.nss")).unwrap();
         std::fs::write(dir.join(".git/index"), "x").unwrap();
@@ -567,19 +583,27 @@ mod tests {
         assert!(folder.all, "{folder:?}");
         drop(watch);
 
-        // Walking: all, after a change, and only then.
-        let watch = Watch::start(paths, true, Duration::from_millis(40), true, None);
+        // A polling watch wakes the editor after its first scan. Editing
+        // immediately then must produce a second report, even on a busy host.
+        let (wake, ready) = std::sync::mpsc::channel();
+        let watch = Watch::start(
+            paths,
+            true,
+            Duration::from_millis(40),
+            true,
+            Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+        );
         assert!(watch._system.is_none());
-        assert!(heard(&watch).expect("at the start").all);
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(watch.take().is_none(), "nothing changed: nothing said");
-        std::fs::write(dir.join("src/f.nss"), "void main() {}").unwrap();
-        assert!(heard(&watch).expect("a file added is seen").all);
-        // (The watch may have seen the file made and then written: twice.)
-        std::thread::sleep(Duration::from_millis(300));
-        let _ = watch.take();
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(watch.take().is_none(), "and nothing said after");
+        ready.recv_timeout(Duration::from_secs(5)).expect("first scan");
+        assert!(watch.take().expect("at the start").all);
+        // One atomic change, even if a write would span two polling rounds.
+        std::fs::write(dir.join(".git/f.nss"), "void main() {}").unwrap();
+        std::fs::rename(dir.join(".git/f.nss"), dir.join("src/f.nss")).unwrap();
+        ready.recv_timeout(Duration::from_secs(5)).expect("immediate edit");
+        assert!(watch.take().expect("a file added is seen").all);
+        assert!(ready.recv_timeout(Duration::from_millis(300)).is_err(), "nothing changed");
     }
 
     /// A burst of changes is being heard from its first change until it is
@@ -590,22 +614,7 @@ mod tests {
     fn a_burst_is_being_heard_until_it_is_said() {
         let dir = mg_testkit::scratch_dir("watch-hearing");
         std::fs::create_dir_all(dir.join("src")).unwrap();
-        let watch = Watch::start(vec![dir.clone()], true, Duration::from_millis(40), false, None);
-        assert!(
-            watch._system.is_some(),
-            "inotify, FSEvents or ReadDirectoryChangesW watches the folder"
-        );
-        heard(&watch).expect("looked at once, at the start");
-        // (FSEvents may still tell of the folder made before the watch
-        // began a while after: waited out, with a deadline.)
-        let quiet = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            std::thread::sleep(Duration::from_millis(400));
-            let _ = watch.take();
-            if !watch.hearing() || std::time::Instant::now() > quiet {
-                break;
-            }
-        }
+        let watch = native_watch(vec![dir.clone()], true);
         assert!(!watch.hearing(), "nothing changed: nothing being heard");
         // (Polled: it is heard for at least Watch::QUIET. Retry up to three
         // times if an OS scheduler pause spans the entire QUIET window.)
@@ -657,18 +666,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("override/below")).unwrap();
         std::fs::write(dir.join("my.hak"), "ERF").unwrap();
         let paths = vec![dir.join("override"), dir.join("my.hak")];
-        let watch = Watch::start(paths, false, Duration::from_millis(40), false, None);
-        assert!(watch._system.is_some());
-        assert!(heard(&watch).is_some());
-        // (Late news of the set-up, which macOS's FSEvents can give after
-        // the watch has started, taken first.)
-        std::thread::sleep(Duration::from_millis(600));
-        let _ = watch.take();
+        let watch = native_watch(paths, false);
         std::fs::write(dir.join("override/below/x.2da"), "x").unwrap();
         std::fs::create_dir(dir.join("override/below/deeper")).unwrap();
-        std::thread::sleep(Duration::from_millis(600));
-        let late = watch.take();
-        assert!(late.is_none(), "a folder's folder isn't the game's: {late:?}");
+        // Only the top-level hak belongs in the report for this burst.
         std::fs::write(dir.join("my.hak"), "ERF again").unwrap();
         let hak = heard(&watch).expect("the hak written is said");
         assert_eq!(hak.paths.iter().collect::<Vec<_>>(), [&dir.join("my.hak")]);
@@ -703,16 +704,7 @@ mod tests {
         let existing = dir.join("existing");
         std::fs::create_dir_all(&existing).unwrap();
         let missing_file = dir.join("missing/sub/ghost.hak");
-        let watch = Watch::start(
-            vec![existing.clone(), missing_file],
-            false,
-            Duration::from_millis(40),
-            false,
-            None,
-        );
-        assert!(watch._system.is_some());
-        std::thread::sleep(Duration::from_millis(600));
-        let _ = watch.take();
+        let watch = native_watch(vec![existing.clone(), missing_file], false);
         std::fs::write(existing.join("live.2da"), "2DA V2.0\r\n").unwrap();
         let h = heard(&watch).expect("existing directory stays watched");
         assert!(h.paths.contains(&existing.join("live.2da")), "{h:?}");
