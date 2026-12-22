@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Install, allow, and use plugins, with their permissions and limits.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:43:13Z }
+generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:49:39Z }
 sources:
   - id: providers
     resource: crates/mg-ui/src/preview_values/mod.rs
@@ -396,8 +396,8 @@ AppImage instead.
 
 **Time and stopping.** Commands and checks in the window can run until you
 press **Cancel**. A handler that runs during a save or a paste has 5
-seconds by default. Change **Time within a save or a paste** on the Plugins
-tab. One handler gets that time for all the resources that it checks
+seconds by default. You can change **Time within a save or a paste** on the
+Plugins tab. One handler gets that time for all the resources that it checks
 together.
 
 A program must answer, send nothing more, and exit successfully within 10
@@ -699,8 +699,8 @@ log. The button says what it does ("Upper-case this tag").
   Moonglow refuses the fix, and the log tells you to verify again.
 
 Moonglow's own checks have fixes where the right change is plain. For
-example, a tag that must be unique retags the other objects, and an area's
-variables move from its ARE to its GIT.
+example, for a tag that must be unique, the fix retags the other objects.
+Another fix moves an area's variables from its ARE to its GIT.
 
 ## What plugins do by themselves
 
@@ -835,8 +835,8 @@ program.
   answers for a program, even when no ids are named.
 
 A Ctrl+C or TERM signal to `mg` while a program runs stops the program and
-what it started. `mg` then fails and applies and saves nothing more. `mg
-plugin check`, `mg plugin pack`, and `mg plugin install` read a program's
+what it started. `mg` then fails and applies and saves nothing more.
+`mg plugin check`, `mg plugin pack`, and `mg plugin install` read a program's
 files and never start it.
 
 The command line and the editor share your plugin settings in

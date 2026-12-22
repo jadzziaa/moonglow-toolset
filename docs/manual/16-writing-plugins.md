@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Build, test, and share plugins in Luau or as external programs.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:45:33Z }
+generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:49:39Z }
 ---
 
 # Writing plugins
@@ -48,7 +48,7 @@ title = "Count Creatures"
 hint = "How many creature blueprints the module has"
 ```
 
-5. Add the code, `main.luau`:
+Then add the code, `main.luau`:
 
 ```lua
 local mg = require("@moonglow")
@@ -59,9 +59,9 @@ mg.command("count", function(ctx)
 end)
 ```
 
-6. Return to the Plugins tab, press **Reload**, and check **Hello**.
-7. Open a module, then choose **Plugins › Count Creatures**. The **Log** tab
-   of the Bottom Dock says how many creature blueprints there are.
+Return to the Plugins tab, press **Reload**, and check **Hello**. Open a
+module, then choose **Plugins › Count Creatures**. The **Log** tab of the
+Bottom Dock says how many creature blueprints there are.
 
 The manifest declared a command, so Moonglow could list it without running
 anything. When you chose it, Moonglow ran `main.luau`. That script
@@ -358,7 +358,7 @@ manifest without running the plugin, to list what the plugin adds.
 | Key | |
 | --- | --- |
 | `id` | Required. The name that the script gives to `mg.preview`. |
-| `kinds` | Required. One or more of `creature`, `door`, `item` and `placeable`, each once, as a quoted list such as `"creature, door"`. |
+| `kinds` | Required. One or more of `creature`, `door`, `item`, and `placeable`, each once, as a quoted list such as `"creature, door"`. |
 
 A program plugin has `[command]`, `[check]`, `[event]`, and `[setting]` as a
 script does. It cannot have `[exporter]`, `[importer]`, `[wizard]`,
@@ -1817,9 +1817,9 @@ A test (`[[test]]`) has a `name` and runs one thing:
 
 | Key | |
 | --- | --- |
-| `check`, `command` or `event` | The id of what the test runs, as the manifest declares it. |
+| `check`, `command`, or `event` | The id of what the test runs, as the manifest declares it. |
 | `layer`, `area` | A layer's id and the resref of the area that it runs for (since API 0.12). |
-| `export`, `import`, `wizard` or `panel` | The id of an exporter, importer, wizard, or panel (since API 0.6). An import reads the first of `files`. A wizard's pages are answered from `answers` by field id, one after another. If a page's check objects, the test fails with what it said, for `error`. |
+| `export`, `import`, `wizard`, or `panel` | The id of an exporter, importer, wizard, or panel (since API 0.6). An import reads the first of `files`. A wizard's pages are answered from `answers` by field id, one after another. If a page's check objects, the test fails with what it said, for `error`. |
 | `to` | For an export. The name of the file or folder that it writes to (`out.name`), from the test file's folder. Nothing is written. |
 | `builtin` | One of Moonglow's checks by id (`tag-unique`), instead of the plugin's check (since Moonglow 2.3.0). It can also be a list or `"all"` (since Moonglow 2.13.0). |
 | `select`, `open` | What a command runs on, and what is open (`ctx.selection`, `ctx.open`), named as for `mg plugin run --select` (`guard.utc`, `tavern.are`, `tavern.git/Placeable List[0]`). For objects placed or pasted, `select` gives them (`ctx.event.objects`). |
