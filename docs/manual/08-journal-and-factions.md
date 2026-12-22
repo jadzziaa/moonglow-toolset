@@ -130,9 +130,10 @@ about it.
 
 The Right Dock follows the choice:
 
-- **Faction** shows the faction's Name and Parent, read-only here (Change Name…
-  renames a module faction), and **Global effect**, which makes a faction act as
-  one, so when a player angers one member, the others turn too. It is off for a
+- **Faction** shows the faction's Name and Parent, read-only here
+  (Change Name… renames a module faction), and **Global effect**. Global effect
+  makes a faction act as one, so when a player angers one member, the others
+  turn too. It is off for a
   standard faction, because the game has the setting for it.
 - **Reaction** shows the chosen cell in words ("Guards is hostile toward
   Commoner."), a slider, the value, and the scale (Hostile 0 to 10, Neutral 11 to

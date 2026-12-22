@@ -36,8 +36,8 @@ The tree cuts a line that is too long at its right edge with an ellipsis
 (…). `[END DIALOGUE]` always stays whole after the ellipsis, and the marks
 of the line's scripts follow it. The tree draws each mark whole or not at
 all. If there is no room for all of the marks, the tree cuts the words
-first, down to a third of the tree's width, but to no less than twelve times
-the text size. Then the marks go from the right, in the order `if`, `do`,
+first. It cuts them down to a third of the tree's width, but to no less than
+twelve times the text size. Then the marks go from the right, in the order `if`, `do`,
 `journal`, `sound`. The last mark goes first. To read the whole line and the
 missing marks, point at a line that is cut or lost a mark. The Text field of
 the Node section also shows the line. A deep line is indented only as far as
@@ -85,7 +85,7 @@ tree:
 | --- | --- |
 | Up, Down | Selects the line above or below, in tree order. Root is the first line. |
 | Right | Opens the selected line's branch. If it is open, goes to its first line. |
-| Left | Folds the selected line's branch. If it is folded, or the line has no branch, goes to the line above it in the tree. |
+| Left | Folds the selected line's branch. If it is folded, or the line has no branch, goes to the line that the selected line is under. |
 | Home, End | Selects Root, or the last line shown. |
 | Page Up, Page Down | Goes up or down as many lines as the tree has room for. |
 | Backspace | Goes to the line that the selected line is under. From a first line, goes to Root. On macOS, Backspace is the delete key and deletes the line. |
@@ -103,8 +103,8 @@ goes to the owner's line that begins with G. If speakers are hidden (Options
 belongs to the command, not the tree (for example, Delete Line on Backspace).
 
 The tree scrolls the selected line into sight. While you type in a field (the
-line's Text, Find What), the keys belong to the field, so letters, Backspace,
-and − type there. When Tab takes you on to a button, the tree has the keys
+line's Text, Find What), the keys belong to the
+field. They move its text cursor, and letters, Backspace, and − type there. When Tab takes you on to a button, the tree has the keys
 again. A list of choices that Tab reaches (Play animation, Journal) uses the
 arrow keys, and the tree's selection stays. The − key above the letters also
 folds, and Shift+8 opens everything, like the keypad's − and *. Moonglow
@@ -115,7 +115,7 @@ All), Moonglow selects the folded line, as Windows' tree does. So the
 selection stays in sight.
 
 The header has, from the left, **Add** with its word, then Copy, Cut, Paste,
-Paste As Link, and Delete, then Move Up and Move Down, then Expand All and
+Paste As Link, and Delete. Next come Move Up and Move Down, then Expand All and
 Collapse All, as icons with naming tooltips. At the right are the five
 highlights, **Scripts**, **Save As…**, **Export**, **Import Lines…**, and
 **Test**, then **OK** and **Cancel**. OK closes the conversation and keeps its
@@ -135,7 +135,7 @@ whatever size Options › Conversation Editor gives the lines.
 | --- | --- |
 | Add | Adds a reply to the selected line. Under Root or a player line, it is an NPC line. Under an NPC line, it is a player line. |
 | Copy, Cut | Copies or cuts the selected line and everything under it. |
-| Paste | Pastes the copied lines as new lines under the selected line. They appear when the copied line did, so they keep its **Text Appears When…** script and parameters. |
+| Paste | Pastes the copied lines as new lines under the selected line. The new lines appear when the copied line did, because they keep its **Text Appears When…** script and parameters. |
 | Paste As Link | Pastes a link to the copied line under the selected line. The link follows that line, wherever deletes and Undo moved it. The command is off when the line is gone, as after Cut. |
 | Move Up and Move Down (Alt+Up, Alt+Down) | Moves the selected line among its parent's lines. The game tries a speaker's lines and lists a player's replies in this order. |
 | Delete | Deletes the selected line and everything under it. On a link, deletes only the link. |
@@ -242,17 +242,17 @@ A conversation in a window of its own has its Outliner at the window's left.
 The main window's Outliner stays with the editor docked in front there. Where
 the screen has room, a new window opens that much wider. If the window is too
 narrow for the Outliner beside the conversation's own room, the Outliner folds
-to a strip at the left of the tree, under the header, so the header keeps its
+to a strip at the left of the tree, under the header. So the header keeps its
 commands. The strip's icon opens the bookmarks over the tree and closes them.
 Drag the pane's edge to share the window.
 
 ## The Status Bar
 
 When a conversation is in front, the Status Bar names the ways to use the
-tree, which are **Drag** Move line, **Ctrl + Drag** Link (Cmd on macOS), and
+tree. They are **Drag** Move line, **Ctrl + Drag** Link (Cmd on macOS), and
 **Double Click** Go to linked. The conversation takes the keys when its tree
-has them, or when the pointer is over the editor, no other list holds the
-keys, and you are not typing in a field. While it takes the keys, the bar
+has them. It also takes them when the pointer is over the editor, no other list
+holds the keys, and you are not typing in a field. While it takes the keys, the bar
 adds these hints, in this order:
 
 1. **Ctrl + A** Add and **Alt + Up** Move up (Option on macOS).
@@ -293,9 +293,10 @@ narrow, including for the editor's larger text, the label is over the field.
 - **Text** has the speaker's tag and the text, with its **…** button (every
   language) and **Token…**. A talk-table string shows in the field, in the
   talk table's color, and under the field. If Options › Language › Put text
-  typed into the talk table is on, text typed here or in Input Text (when you
-  add the line) goes into the module's custom talk table as a line of its own.
-  The conversation's line names the talk table's line. Undo takes back both
+  typed into the talk table is on, text that you type
+  goes into the module's custom talk table as a line of its own. This applies to text typed
+  here, and to text typed in Input Text when you add the line. The
+  conversation's line names the talk table's line. Undo takes back both
   (see [Text typed into the talk
   table](03-modules.md#text-typed-into-the-talk-table)).
 - **Text Appears When…** is the script that decides whether the game offers the
@@ -428,8 +429,9 @@ tools. This is the mapping:
   `AnimLoop` at 0. Neither Moonglow's Other Actions nor Aurora's shows
   `AnimLoop`.
 - **The conversation's own settings** (Current File) are the scripts that run
-  when it ends and when it is aborted, and, where they are not Aurora's own,
-  the delays before NPC lines and replies and the camera kept from zooming in.
+  when it ends and when
+  it is aborted. Where they are not Aurora's own, they also include the delays
+  before NPC lines and replies, and the camera kept from zooming in.
   - In Ink, they are tags before the first knot (`# end:gate_done`,
     `# abort:gate_done`, `# delay-entry:500`, `# delay-reply:500`,
     `# zoom:no`). Nothing after the colon means no script.
@@ -441,8 +443,8 @@ tools. This is the mapping:
     edit the Twee file by hand, Moonglow reads the `StoryData` object first
     and uses the comment only if the object is missing.
   - A story with none of them, such as one written in Twine or Inky, gets
-    Aurora's settings (`nw_walk_wp` for both scripts). If `mg dialog-import
-    --force` replaces a conversation with the story, that conversation keeps
+    Aurora's settings (`nw_walk_wp` for both scripts). If
+    `mg dialog-import --force` replaces a conversation with the story, that conversation keeps
     its settings.
 - **Player replies** are the links of a passage or the choices of a knot. They
   lead to the next NPC line or to `END`.
@@ -510,7 +512,8 @@ enabled, even from a text field. **Escape** is Cancel. The window opens at 720
 by 500, and you can resize it down to 560 by 420.
 
 The conversation stays live behind the wizard. If lines are deleted or put back
-meanwhile, Finish still sets the script on the line the wizard was opened for.
+meanwhile, Finish still sets the script on the
+line that the wizard was opened for, wherever that line is now.
 If that line is gone, Finish writes nothing, the log says so, and the wizard
 stays open with your choices. Undo the change and finish again, or cancel.
 

@@ -265,8 +265,9 @@ window's edge, where a longer name ends in "…" and its tooltip gives the whole
 name and signature. The scroll bar shows only when there are more names than
 fit. Up and Down choose a name, Enter or Tab puts it in, and Escape closes the
 list. Beside the list, the chosen name shows its declaration and first
-documentation line, at the right, or at the left near the window's edge, or
-under (or over) the list if neither side has room. It stays inside the window.
+documentation line.
+This appears at the right, or at the left near the window's edge. If neither
+side has room, it appears under (or over) the list. It stays inside the window.
 
 **Tips over names.** Point at a function or constant that the script knows (its
 own, its includes', or the game's) to see its declaration and first
@@ -298,8 +299,8 @@ While the editor has the keyboard (its cursor shows), Ctrl+Z and Ctrl+Y,
 **Edit › Undo** and **Redo**, and the Top Bar's Undo and Redo all step through
 the script's history, never the module's. The menu then says plain "Undo" and
 "Redo" and names no module step. A click on the menu or Top Bar takes the
-keyboard from the editor but still counts as being in it, and afterward the
-editor has the keyboard again, so Ctrl+Z goes on in the script. Closing a menu
+keyboard from the editor but still counts as being in it. Afterward the editor
+has the keyboard again, so Ctrl+Z goes on in the script. Closing a menu
 opened from the editor with nothing chosen (Escape, Alt, F10, or a click on its
 name) also gives the keyboard back. A click elsewhere leaves it nowhere.
 
@@ -317,8 +318,8 @@ window](02-main-window.md#tabs-and-windows)).
 
 **Replace** and **Replace All** are each one step of the script's history. While
 you work in the Replace (or Find) window (the keyboard is in one of its fields,
-or you just clicked its button), Edit › Undo and Redo are its script's, so Undo
-right after Replace All takes the replacements back. Undo and Redo from a menu
+or you just clicked its button), Edit › Undo and Redo are its script's. So
+Undo right after Replace All takes the replacements back. Undo and Redo from a menu
 skip steps that would only move the cursor and go to the step that changes text.
 
 **Open…** on the header opens the **Open Script** window, which lists the
@@ -334,6 +335,7 @@ haks' alone, or all of them with the game's. This is Aurora's Resources to Show.
   selection to it.
 - Ctrl+A selects every script listed.
 - While you type in the name field, Home, End, and Ctrl+A are the field's own.
+  They go to the start or end of the name, or select all of it.
 - **Open** (or Enter) opens every selected script in its own tab. With none
   selected, Enter opens the first listed. Typing a name clears the selection.
 - A double-click opens that script alone.
@@ -461,7 +463,7 @@ Symbol…. The other buttons are these:
   the others compiled. To these commands, a nasher project is one module, whether
   you name its folder or its `nasher.cfg`.
 - **Save As…** saves the script under another name.
-- **Print…** opens the highlighted script in your browser to print.
+- **Print…** opens the script, with its syntax colors, in your browser to print.
 - **External Editor** opens the script in the editor set in Options › Script
   Editor, and is gray until you set one. What you save there comes back into
   Moonglow. A nasher project's own file opens in place, so your editor's project
@@ -501,9 +503,9 @@ Moonglow knows what each name in a script stands for:
 
 With that, Moonglow gives these commands:
 
-- **Definition** (F12, or Ctrl+click a name) opens the declaration at its line,
-  or a function's body if it has one. A game script or `nwscript.nss` opens
-  read-only, scrolled to the marked declaration line. Help shows the declaration
+- **Definition** (F12, or Ctrl+click a name) opens the declaration at its line, or a
+  function's body if it has one. It scrolls to the declaration line and marks
+  it. A game script or `nwscript.nss` opens read-only. Help shows the declaration
   with its comment when the script is in front again. With Floating Windows, it
   opens as a tab of your script's window (or group). With Tabs, it opens as a
   main window tab. An open script's tab comes to the front and goes to the line, so a second
@@ -519,7 +521,8 @@ With that, Moonglow gives these commands:
 
 **Errors as you type**: Half a second after you stop typing, Moonglow compiles
 the script (an include needs no `main`), with includes as saved, like Compile.
-The first error's line gets a red wavy underline. Point at it to see the error.
+The first error's line gets a red wavy underline under the
+text on the line. Point at it to see the error.
 An error at the end of the file, on a blank line, underlines the nearest line
 above with text. An error in an include underlines the `#include` line that names
 it, and the tooltip says which include and line.
@@ -676,9 +679,9 @@ The parts of a script field work like this:
   field's object was deleted or the field changed meanwhile, Moonglow leaves the
   field and the log says so. The module's Save leaves out an untitled script.
   Closing one with typed text asks Save, Don't Save, or Cancel, and Save asks the
-  name first. If the name is a script open elsewhere with unsaved changes, **Save
-  Resource** asks first, with a **Replace** button that saves over it and closes
-  the other editor, so the script has one tab.
+  name first. If the name is a script open elsewhere with unsaved changes,
+  **Save Resource** asks first. Its **Replace** button saves over that script
+  and closes the other editor, so the script has one tab.
 - **Edit on a game's or a hak's script** warns that saving makes a module copy that
   is used in its place (Aurora's words for a game script, and naming the hak for a
   hak's). **Never warn again** stops the warning, and Tools › Options › Script
