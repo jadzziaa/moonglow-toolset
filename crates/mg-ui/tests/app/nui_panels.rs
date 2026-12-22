@@ -1938,6 +1938,25 @@ fn the_source_group_opens_beside_the_design_and_keeps_its_switch() {
     }
 }
 
+/// Move from the start of the focused editor to the end of `prefix`.
+/// Send repeated Right events together. Repainting the entire designer
+/// twice per character only tested the input queue.
+fn source_cursor(h: &mut Harness<'_, Moonglow>, prefix: &str) {
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.key_press(egui::Key::ArrowLeft);
+    h.run();
+    let key = egui::Key::ArrowRight;
+    h.input_mut().events.extend(prefix.chars().enumerate().map(|(i, _)| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: i > 0,
+        modifiers: egui::Modifiers::NONE,
+    }));
+    h.key_up(key);
+    settle(h);
+}
+
 /// What is typed in the source is the module's when its field is left:
 /// by the switch moved, by a press on the design, by the group closed with
 /// the keyboard still in it, each one Undo step; the canvas shows it as it
@@ -1970,14 +1989,7 @@ fn typed_source_is_set_as_it_is_left_and_the_keys_are_the_active_group_s() {
         let at = text.find("Hear ye").unwrap() + "Hear ye".len();
         h.get_by_label(nui_names::SOURCE_TEXT).click();
         settle(&mut h);
-        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-        h.run();
-        h.key_press(egui::Key::ArrowLeft);
-        h.run();
-        for _ in 0..text[..at].chars().count() {
-            h.key_press(egui::Key::ArrowRight);
-        }
-        h.run();
+        source_cursor(&mut h, &text[..at]);
         h.get_by_label(nui_names::SOURCE_TEXT).type_text("!");
         h.run();
         assert!(h.query_by_label("Canvas Label · Hear ye!").is_some(), "{what}: shown as typed");
@@ -2110,32 +2122,18 @@ fn the_design_and_the_source_follow_each_other() {
     assert_eq!(field.accesskit_node().description().as_deref(), Some(line.as_str()));
     // A click in the text: the control it is in, then the keys go on.
     let at = text.find("\"Hear ye\"").unwrap();
-    let to_start = |h: &mut Harness<'_, Moonglow>| {
-        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-        h.run();
-        h.key_press(egui::Key::ArrowLeft);
-        h.run();
-    };
-    let right = |h: &mut Harness<'_, Moonglow>, n: usize| {
-        for _ in 0..n {
-            h.key_press(egui::Key::ArrowRight);
-        }
-        settle(h);
-    };
     h.get_by_label(nui_names::SOURCE_TEXT).click();
     settle(&mut h);
     let clicked = chosen(&h);
     assert_ne!(clicked, "/root/children/2/children/1", "the click chose its control");
-    to_start(&mut h);
-    right(&mut h, text[..at].chars().count());
+    source_cursor(&mut h, &text[..at]);
     assert_eq!(chosen(&h), "/root/children/0", "the keys go on choosing");
     // Chosen on the canvas, the text given the keyboard without a click:
     // reading with the keys does not replace it.
     choose(&mut h, "Button · Cancel");
     h.get_by_label(nui_names::SOURCE_TEXT).focus();
     settle(&mut h);
-    to_start(&mut h);
-    right(&mut h, text[..at].chars().count());
+    source_cursor(&mut h, &text[..at]);
     assert_eq!(chosen(&h), "/root/children/2/children/1", "the canvas's choice kept");
     // Several chosen in Layers: neither the keys nor a click let them go.
     layer(&h, "Button · Send").click();
@@ -2147,7 +2145,8 @@ fn the_design_and_the_source_follow_each_other() {
     assert_eq!(several.len(), 2, "two chosen");
     h.get_by_label(nui_names::SOURCE_TEXT).focus();
     settle(&mut h);
-    right(&mut h, 3);
+    h.key_press(egui::Key::ArrowRight);
+    settle(&mut h);
     assert_eq!(h.state().nui_chosen_many(&key()), several, "the keys keep them");
     h.get_by_label(nui_names::SOURCE_TEXT).click();
     settle(&mut h);
