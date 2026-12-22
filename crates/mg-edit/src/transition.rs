@@ -232,12 +232,18 @@ pub fn linked_in(area: ResRef, git: &Struct) -> Vec<Linked> {
 /// two of one tag the first in this order is the one the game takes. An
 /// area the list does not name comes after every other (the game does not
 /// load it); with no list at all, the areas are taken by ResRef.
-fn game_order(a: &Placed, b: &Placed, areas: &[ResRef]) -> std::cmp::Ordering {
-    let at = |p: &Placed| {
-        let listed = areas.iter().position(|r| *r == p.area);
-        (areas.is_empty() || listed.is_some(), listed.unwrap_or(0), p.area, p.index)
-    };
-    at(b).cmp(&at(a))
+fn game_order(objects: &mut [&Linked], areas: &[ResRef]) {
+    if objects.len() < 2 {
+        return;
+    }
+    let mut order = std::collections::HashMap::with_capacity(areas.len());
+    for (i, area) in areas.iter().enumerate() {
+        order.entry(*area).or_insert(i);
+    }
+    objects.sort_by_cached_key(|o| {
+        let p = o.object;
+        std::cmp::Reverse((order.get(&p.area).copied(), p.area, p.index))
+    });
 }
 
 /// Whether the game loads the area of `object`: the module's list of areas
@@ -264,7 +270,7 @@ pub fn destinations<'a>(
         .iter()
         .filter(|o| o.object.kind == kind && o.tag == tag && !except.contains(&o.object))
         .collect();
-    out.sort_by(|a, b| game_order(&a.object, &b.object, areas));
+    game_order(&mut out, areas);
     out
 }
 
@@ -276,10 +282,12 @@ pub fn destination<'a>(
     areas: &[ResRef],
     except: &[Placed],
 ) -> Option<&'a Linked> {
-    destinations(linked, flags, all, areas, except)
-        .into_iter()
-        .next()
-        .filter(|o| game_loads(&o.object, areas))
+    game_pick(&destinations(linked, flags, all, areas, except), areas)
+}
+
+/// The game's choice from an ordered list returned by [`destinations`].
+pub fn game_pick<'a>(found: &[&'a Linked], areas: &[ResRef]) -> Option<&'a Linked> {
+    found.first().copied().filter(|o| game_loads(&o.object, areas))
 }
 
 /// The doors and triggers of `all` that lead to `to` (the way back): those
@@ -291,17 +299,19 @@ pub fn leading_to<'a>(to: &Linked, all: &'a [Linked], areas: &[ResRef]) -> Vec<&
     let mut out: Vec<&Linked> = all
         .iter()
         .filter(|o| o.leads() && leads_to(&o.linked, o.flags) == Some((kind, &tag)))
-        .filter(|o| {
-            destination(&o.linked, o.flags, all, areas, &[o.object]).is_some_and(|d| {
-                if to.object.kind == ObjectKind::Trigger {
-                    d.tag == tag
-                } else {
-                    d.object == to.object
-                }
-            })
-        })
         .collect();
-    out.sort_by(|a, b| game_order(&a.object, &b.object, areas));
+    // All these links have the same target kind and tag. Rank the targets once.
+    // A door linking to its own tag skips itself and takes the next match.
+    let Some(one) = out.first() else { return out };
+    let mut targets = destinations(&one.linked, one.flags, all, areas, &[]);
+    targets.retain(|d| game_loads(&d.object, areas));
+    out.retain(|o| {
+        targets
+            .iter()
+            .find(|d| d.object != o.object)
+            .is_some_and(|d| to.object.kind == ObjectKind::Trigger || d.object == to.object)
+    });
+    game_order(&mut out, areas);
     out
 }
 
@@ -1224,5 +1234,15 @@ mod tests {
         assert!(back(&all[5]).is_empty(), "a duplicate the game does not take");
         assert!(back(&all[7]).is_empty());
         assert!(back(&all[8]).is_empty(), "a door's link (flags 1) is not to a waypoint");
+
+        let same = linked(&[
+            ("inn", Door, "D", "D", 1),
+            ("road", Door, "D", "D", 1),
+            ("yard", Door, "D", "D", 1),
+        ]);
+        let from = |i: usize| leading_to(&same[i], &same, &areas);
+        assert!(from(0).is_empty());
+        assert_eq!(from(1), [&same[2]]);
+        assert_eq!(from(2), [&same[1], &same[0]]);
     }
 }

@@ -72,19 +72,26 @@ pub(crate) fn read_gits<T: Send>(
 
 /// The module's doors, triggers and waypoints as transitions see them, as
 /// the module was at one revision.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Links {
     pub(crate) all: Vec<Linked>,
     /// The module's list of areas (`Mod_Area_list`), in its order.
     pub(crate) areas: Vec<ResRef>,
-    /// Each object's name, as the module tree shows it, and where it
-    /// stands (meters), to tell several in one area apart.
-    seen: HashMap<Placed, (String, [f32; 2])>,
+    /// Where each object stands (meters), to tell several in one area apart.
+    at: HashMap<Placed, [f32; 2]>,
     /// Each area as tabs name it (its ResRef, or its name).
     area_labels: HashMap<ResRef, String>,
-    /// What it was read for: the workspace, its revision, and whether
-    /// areas go by name.
-    of: (u64, u64, bool),
+    /// What it was read for: the workspace, its revision and resource set,
+    /// whether areas go by name, game talk tables, and the editing language.
+    of: LinksOf,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct LinksOf {
+    stamp: crate::tree::WorkspaceStamp,
+    area_names: bool,
+    game_names: (u64, u64),
+    language: u32,
 }
 
 impl Links {
@@ -92,58 +99,138 @@ impl Links {
         self.all.iter().find(|o| o.object == object)
     }
 
-    /// The objects `object` leads to, the game's first.
-    pub(crate) fn destinations(&self, object: Placed) -> Vec<&Linked> {
-        let Some(o) = self.get(object).filter(|o| o.leads()) else { return Vec::new() };
-        transition::destinations(&o.linked, o.flags, &self.all, &self.areas, &[object])
+    fn destinations(&self, from: &Linked) -> Vec<&Linked> {
+        transition::destinations(&from.linked, from.flags, &self.all, &self.areas, &[from.object])
+    }
+}
+
+/// Doors, triggers and waypoints of one area's GIT root, with each
+/// object's position in meters.
+fn read_git_entries(area: ResRef, root: &Struct) -> Vec<(Linked, [f32; 2])> {
+    let mut out = Vec::new();
+    for o in transition::linked_in(area, root) {
+        let Some(s) = root.list(o.object.kind.list()).and_then(|l| l.get(o.object.index)) else {
+            continue;
+        };
+        let at = match o.object.kind {
+            ObjectKind::Trigger => transition::waypoint_position(s),
+            kind => mg_module::instances::placement_of(kind.restype(), s).0.position,
+        };
+        out.push((o, [at[0], at[1]]));
+    }
+    out
+}
+
+/// Reads one area's doors, triggers and waypoints from the workspace (loaded
+/// document if open, else partial GIT parse from module bytes).
+fn read_one_git(ws: &mg_edit::Workspace, area: ResRef) -> Vec<(Linked, [f32; 2])> {
+    let key = ResKey::new(area, ResType::GIT);
+    match (ws.loaded(&key), ws.module.get(&key)) {
+        (Some(g), _) => read_git_entries(area, &g.root),
+        (None, Some(data)) => mg_gff::Gff::read_lists(data, &LISTS)
+            .map(|g| read_git_entries(area, &g.root))
+            .unwrap_or_default(),
+        (None, None) => Vec::new(),
+    }
+}
+
+/// The module's area list (`Mod_Area_list`), reading the open `module.ifo`
+/// document when loaded so unflushed edits are reflected.
+fn module_areas(ws: &mg_edit::Workspace) -> Vec<ResRef> {
+    let key = mg_module::Module::info_key();
+    match ws.loaded(&key) {
+        Some(info) => mg_module::areas_of(&info.root),
+        None => ws.module.areas().unwrap_or_default(),
+    }
+}
+
+/// Whether a GIT edit could have changed its doors, triggers or waypoints.
+fn touches_transition_list(t: &mg_edit::Touched) -> bool {
+    t.whole || LISTS.contains(&t.path.first().map_or(t.label.as_str(), mg_edit::Step::label))
+}
+
+/// Read the transition lists only for areas that could have changed.
+/// The first read and large or untracked edits use the parallel reader.
+pub(crate) fn links_in(
+    ws: &mg_edit::Workspace,
+    game: Option<&mg_rules::GameData>,
+    area_names: &mut crate::tree::AreaNames,
+    by_name: bool,
+    game_names: (u64, u64),
+    cache: &mut Option<Arc<Links>>,
+) -> Arc<Links> {
+    let now = LinksOf {
+        stamp: crate::tree::WorkspaceStamp::of(ws),
+        area_names: by_name,
+        game_names,
+        language: crate::text::edit_language().0,
+    };
+    if let Some(links) = cache.as_ref().filter(|l| l.of == now) {
+        return links.clone();
+    }
+    let changes = cache.as_ref().and_then(|l| l.of.stamp.changes(ws));
+    let mut update = std::collections::BTreeSet::new();
+    let mut list = false;
+    let mut labels = cache.as_ref().is_none_or(|l| LinksOf { stamp: now.stamp, ..l.of } != now);
+    for change in changes.iter().flatten() {
+        match change.key.restype {
+            ResType::GIT if touches_transition_list(change) => {
+                update.insert(change.key.resref);
+            }
+            ResType::ARE => labels |= by_name,
+            ResType::IFO => list = true,
+            _ => {}
+        }
     }
 
-    /// The doors and triggers that lead to `object`.
-    pub(crate) fn leading_to(&self, object: Placed) -> Vec<&Linked> {
-        let Some(o) = self.get(object) else { return Vec::new() };
-        transition::leading_to(o, &self.all, &self.areas)
+    let slot = cache.get_or_insert_with(Default::default);
+    let links = Arc::make_mut(slot);
+    let read = if changes.is_none() || update.len() > 8 {
+        links.all.clear();
+        links.at.clear();
+        labels = true;
+        list = true;
+        read_gits(ws, |key, root| read_git_entries(key.resref, root))
+    } else if update.is_empty() {
+        Vec::new()
+    } else {
+        links.all.retain(|o| !update.contains(&o.object.area));
+        links.at.retain(|p, _| !update.contains(&p.area));
+        for area in &update {
+            links.area_labels.remove(area);
+        }
+        update.iter().copied().flat_map(|area| read_one_git(ws, area)).collect()
+    };
+    for (o, at) in read {
+        links.at.insert(o.object, at);
+        links.all.push(o);
     }
+    if list {
+        links.areas = module_areas(ws);
+    }
+    if labels {
+        links.area_labels.clear();
+    }
+    if labels || !update.is_empty() {
+        for o in &links.all {
+            let area = o.object.area;
+            links
+                .area_labels
+                .entry(area)
+                .or_insert_with(|| area_names.label(ws, game, area, by_name));
+        }
+    }
+    links.of = now;
+    slot.clone()
 }
 
 /// [`Links`] of the module as it is now, read again only once it changes.
 pub(crate) fn links(app: &mut Moonglow) -> Option<Arc<Links>> {
-    let ws = app.ws.as_ref()?;
-    let of = (ws.identity(), ws.revision(), app.settings.area_names);
-    if let Some(l) = app.destination_links.as_ref().filter(|l| l.of == of) {
-        return Some(l.clone());
-    }
-    let game = app.game.clone();
-    let read = read_gits(ws, |key, root| {
-        let mut out = Vec::new();
-        for o in transition::linked_in(key.resref, root) {
-            let Some(s) = root.list(o.object.kind.list()).and_then(|l| l.get(o.object.index))
-            else {
-                continue;
-            };
-            let at = match o.object.kind {
-                ObjectKind::Trigger => transition::waypoint_position(s),
-                kind => mg_module::instances::placement_of(kind.restype(), s).0.position,
-            };
-            let name = crate::tree::blueprint_name(game.as_deref(), s).trim().to_string();
-            out.push((o, name, [at[0], at[1]]));
-        }
-        out
-    });
-    let areas = ws.module.areas().unwrap_or_default();
-    let mut links = Links { areas, of, ..Default::default() };
-    for (o, name, at) in read {
-        links.seen.insert(o.object, (name, at));
-        links.all.push(o);
-    }
-    let mut each: Vec<ResRef> = links.all.iter().map(|o| o.object.area).collect();
-    each.sort();
-    each.dedup();
-    for area in each {
-        links.area_labels.insert(area, crate::tabs::area_label(app, area));
-    }
-    let links = Arc::new(links);
-    app.destination_links = Some(links.clone());
-    Some(links)
+    let game_names = app.game_names();
+    let by_name = app.settings.area_names;
+    let Moonglow { ws, game, area_names, destination_links, .. } = app;
+    let ws = ws.as_ref()?;
+    Some(links_in(ws, game.as_deref(), area_names, by_name, game_names, destination_links))
 }
 
 /// Goes to a placed object: its area's view opened (or brought forward),
@@ -170,25 +257,25 @@ fn counted(n: usize, kind: ObjectKind) -> String {
 /// several of one kind share the area, its tag (`with_tag`) or else where
 /// it stands; the one the game takes (`games`) marked.
 fn lines(links: &Links, objects: &[&Linked], with_tag: bool, games: Option<Placed>) -> Vec<String> {
+    let mut counts = HashMap::new();
+    for o in objects {
+        *counts.entry((o.object.area, o.object.kind)).or_insert(0usize) += 1;
+    }
     objects
         .iter()
         .map(|o| {
             let p = o.object;
             let area =
                 links.area_labels.get(&p.area).cloned().unwrap_or_else(|| p.area.to_string());
-            let shared = objects
-                .iter()
-                .filter(|x| x.object.area == p.area && x.object.kind == p.kind)
-                .count()
-                > 1;
+            let shared = counts[&(p.area, p.kind)] > 1;
             let mut line = kind_title(p.kind);
-            let tag = crate::text::decode(&o.tag);
-            if with_tag && !tag.is_empty() {
+            let tag = if with_tag { crate::text::decode(&o.tag) } else { String::new() };
+            if !tag.is_empty() {
                 line = format!("{line} {tag}");
             }
             line = format!("{line} in {area}");
-            if shared && (!with_tag || tag.is_empty()) {
-                let at = links.seen.get(&p).map_or([0.0; 2], |s| s.1);
+            if shared && tag.is_empty() {
+                let at = links.at.get(&p).copied().unwrap_or([0.0; 2]);
                 line = format!("{line} at {:.0}, {:.0}", at[0], at[1]);
             }
             if games == Some(p) {
@@ -201,20 +288,19 @@ fn lines(links: &Links, objects: &[&Linked], with_tag: bool, games: Option<Place
 
 /// The list of several objects to go to (a submenu, or the Go To button's
 /// popup): a note above, then a line each. The one clicked, if any.
-fn list(
-    ui: &mut egui::Ui,
-    links: &Links,
-    note: String,
-    objects: &[&Linked],
-    with_tag: bool,
-    games: Option<Placed>,
-) -> Option<Placed> {
-    mg_uikit::menu_note(ui, note);
+fn list(ui: &mut egui::Ui, links: &Links, objects: &[&Linked], incoming: bool) -> Option<Placed> {
+    let games = if incoming {
+        mg_uikit::menu_note(ui, leading_note(objects));
+        None
+    } else {
+        mg_uikit::menu_note(ui, destinations_note(objects));
+        transition::game_pick(objects, &links.areas).map(|d| d.object)
+    };
     let mut to = None;
-    for (o, line) in objects.iter().zip(lines(links, objects, with_tag, games)) {
+    for (o, line) in objects.iter().zip(lines(links, objects, incoming, games)) {
         let mut b = ui.button(line);
         if games == Some(o.object) {
-            b = b.on_hover_text("The game takes this one: it is loaded last");
+            b = b.on_hover_text("The game uses the last object it loads with this tag");
         }
         if b.clicked() {
             to = Some(o.object);
@@ -280,23 +366,19 @@ fn item(
 /// waypoint), for `object`: the object to go to, once one is clicked.
 pub(crate) fn menu_items(ui: &mut egui::Ui, links: &Links, object: Placed) -> Option<Placed> {
     let mut to = None;
-    if let Some(o) = links.get(object).filter(|o| o.leads()) {
-        let found = links.destinations(object);
-        let games =
-            transition::destination(&o.linked, o.flags, &links.all, &links.areas, &[object])
-                .map(|d| d.object);
+    let current = links.get(object);
+    if let Some(o) = current.filter(|o| o.leads()) {
+        let found = links.destinations(o);
         let none = no_destination(&o.linked, o.flags);
-        let note = destinations_note(&found);
-        to = to.or(item(ui, "Go to Destination", &found, none, |ui| {
-            list(ui, links, note, &found, false, games)
-        }));
+        to = item(ui, "Go to Destination", &found, none, |ui| list(ui, links, &found, false));
     }
     if matches!(object.kind, ObjectKind::Door | ObjectKind::Trigger | ObjectKind::Waypoint) {
-        let found = links.leading_to(object);
+        let found = current
+            .map(|o| transition::leading_to(o, &links.all, &links.areas))
+            .unwrap_or_default();
         let none = format!("Nothing leads to this {}", object.kind.name());
-        let note = leading_note(&found);
         to = to.or(item(ui, "Go to What Leads Here", &found, none, |ui| {
-            list(ui, links, note, &found, true, None)
+            list(ui, links, &found, true)
         }));
     }
     to
@@ -337,13 +419,10 @@ pub(crate) fn go_to_button(
             b.clicked().then_some(one.object)
         }
         _ => {
-            let b = ui.button("Go To").on_hover_text("Pick which of them to go to");
-            let games = transition::destination(linked, flags, &links.all, &links.areas, except)
-                .map(|d| d.object);
-            let note = destinations_note(&found);
+            let b = ui.button("Go To").on_hover_text("Choose a destination");
             egui::Popup::menu(&b)
                 .style(mg_uikit::menu_style)
-                .show_menu(|ui| list(ui, links, note, &found, false, games))
+                .show_menu(|ui| list(ui, links, &found, false))
                 .and_then(|r| r.inner)
         }
     }
@@ -372,8 +451,8 @@ mod tests {
         let a = linked("yard", ObjectKind::Waypoint, 1, "WP_X");
         let b = linked("yard", ObjectKind::Waypoint, 0, "WP_X");
         let c = linked("road", ObjectKind::Waypoint, 0, "WP_X");
-        links.seen.insert(a.object, (String::new(), [18.0, 20.4]));
-        links.seen.insert(b.object, (String::new(), [26.0, 20.0]));
+        links.at.insert(a.object, [18.0, 20.4]);
+        links.at.insert(b.object, [26.0, 20.0]);
         links.area_labels.insert(a.object.area, "Courtyard".into());
         let objects = [&a, &b, &c];
         assert_eq!(
@@ -396,5 +475,70 @@ mod tests {
         assert_eq!(leading_note(&[&t]), "1 trigger leads here");
         assert_eq!(no_destination(b"WP_GATE", 2), "No waypoint has the tag WP_GATE");
         assert_eq!(no_destination(b"DOOR", 1), "No door has the tag DOOR");
+    }
+
+    #[test]
+    fn destination_order_follows_unsaved_area_and_waypoint_edits() {
+        use mg_edit::{Command, Edit, GffPath, Workspace};
+        use mg_gff::{Gff, Value};
+        let mut module = mg_module::Module::new();
+        let a = ResRef::from_str("yard").unwrap();
+        let b = ResRef::from_str("road").unwrap();
+        let mut area_list = Vec::new();
+        for area in [a, b] {
+            let mut e = Struct::new(6);
+            e.set("Area_Name", Value::resref(area));
+            area_list.push(e);
+            let mut wp = Struct::new(5);
+            wp.set("Tag", Value::String(b"WP_END".to_vec()));
+            let mut git = Gff::new(*b"GIT ");
+            git.root.set("WaypointList", Value::List(vec![wp]));
+            if area == a {
+                let mut door = Struct::new(8);
+                door.set("LinkedTo", Value::String(b"WP_END".to_vec()));
+                door.set("LinkedToFlags", Value::Byte(2));
+                git.root.set("Door List", Value::List(vec![door]));
+            }
+            module.set(ResKey::new(area, ResType::GIT), git.to_bytes().unwrap());
+        }
+        let info = mg_module::Module::info_key();
+        let mut ifo = Gff::new(*b"IFO ");
+        ifo.root.set("Mod_Area_list", Value::List(area_list.clone()));
+        module.set(info, ifo.to_bytes().unwrap());
+        let mut ws = Workspace::new(module);
+        let (mut names, mut cache) = (Default::default(), None);
+        let mut first = |ws: &Workspace| {
+            let links = links_in(ws, None, &mut names, false, (0, 0), &mut cache);
+            let door = links.get(Placed::new(a, ObjectKind::Door, 0)).unwrap();
+            links.destinations(door)[0].object.area
+        };
+        assert_eq!(first(&ws), b);
+        area_list.reverse();
+        let set = |key, path, label: &str, value| {
+            Command::new(
+                "Change",
+                vec![Edit::SetField { key, path, label: label.into(), value: Some(value) }],
+            )
+        };
+        ws.apply(set(info, GffPath::root(), "Mod_Area_list", Value::List(area_list))).unwrap();
+        assert_eq!(first(&ws), a);
+        let git = ResKey::new(a, ResType::GIT);
+        ws.apply(set(
+            git,
+            GffPath::root().item("WaypointList", 0),
+            "Tag",
+            Value::String(b"new".to_vec()),
+        ))
+        .unwrap();
+        assert_eq!(first(&ws), b);
+        ws.undo().unwrap();
+        assert_eq!(first(&ws), a);
+        ws.adopt(&[(git, None)]).unwrap();
+        assert!(
+            links_in(&ws, None, &mut names, false, (0, 0), &mut cache)
+                .all
+                .iter()
+                .all(|o| o.object.area == b)
+        );
     }
 }

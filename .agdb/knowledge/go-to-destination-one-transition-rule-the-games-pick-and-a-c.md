@@ -1,26 +1,28 @@
 ---
 type: Decision
-title: "Go to Destination: one transition rule, the game's pick, and a cached module read"
-description: "Where the transition destination rule lives, how the game's pick among duplicate tags is ordered, and why the module's doors, triggers and waypoints are cached by revision for the menus."
+title: "Go to Destination, the game's pick and cached module reads"
+description: "Which object a transition selects, how the menus handle duplicate tags and which edits refresh links and resource rows."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-06T15:23:19Z }
-touches: [crates/mg-edit/src/transition.rs, crates/mg-ui/src/destination.rs, "crates/mg-ui/src/blueprint/situated.rs:now_leads_to", "crates/mg-ui/src/tree.rs:menu_links"]
+generated: { by: agdb/0.3.0, at: 2026-12-22T09:23:50Z }
+touches: [crates/mg-edit/src/transition.rs, crates/mg-ui/src/destination.rs, "crates/mg-ui/src/blueprint/situated.rs:now_leads_to", "crates/mg-ui/src/tree.rs:WorkspaceStamp"]
 asks:
-  - "Which object does a door's or trigger's LinkedTo lead to, and where is that rule in the code?"
-  - "Which of several objects with the same tag does the game take, and does Moonglow have a function for it?"
-  - "Why does the Outliner's Go to Destination item appear a frame after the menu opens?"
-  - "Why not use TagIndex places() order for the game's tag pick?"
-fingerprint: v2-2df37e06045b6132
+  - "Which object does a door's or trigger's LinkedTo lead to?"
+  - Which of several objects with the same tag does the game take?
+  - When do Go to Destination and the resource tree read changed GITs?
+  - "Why can't TagIndex::places supply the game's order?"
+fingerprint: v3-d2c601be53239bc9.c74b85b3c4569b28/43ee0c3341d7cf96/d02ce0067d3d65c0.2b41f900f1ed2f66.180923d579814e51/cd7ddaa7126011fb/a1d3c5d1a1bbb95c.12cc1ad17ac6abc3
 created: 2026-12-06
 author: augustaugur
 ---
-## Decided
-- The rule is `mg_edit::transition::leads_to` (flags 1 a door of the tag, any other a waypoint; a trigger is reached through its `WP_`+tag waypoint), with `destinations` (all matches, game's first), `destination` (the game's), and `leading_to` (the way back: objects whose *game's* destination is this one; a trigger counts what reaches its `WP_` waypoint). Setup Area Transition's `now_leads_to` calls it and then maps a `WP_X` waypoint back to trigger X, because its window lists triggers, not their waypoints.
-- The game's pick (`game_order`): the object loaded last = the area later in `Mod_Area_list` (`Module::areas()`), then the higher index in its GIT list. An area the list leaves out sorts last and is never the pick; no list at all falls back to ResRef order.
-- The module's doors/triggers/waypoints are read by `destination::read_gits` (also Setup Area Transition's reader now) and kept on `Moonglow::destination_links`, keyed by (workspace identity, revision, area-names setting). A context menu redraws every frame while open; reading every GIT per frame cost 20 ms on every core in a 300-area module.
-- Tree/Outliner rows have no `app` in their menu closure: `tree::menu_links` reads the links only when `egui::Popup::is_any_open`, so the items appear on the frame after the right-click. UI tests `settle` after opening the menu.
+## Transition rules
 
-## Watch out
-- `TagIndex::places` (and `TagView::to_index`) order by sorted `ResKey`, i.e. area ResRef alphabetically, not by the module's area list: do not take `.last()` of it as the game's pick.
-- Comparisons are byte-for-byte on the raw tag (`Linked::tag`), not decoded strings.
+* `mg_edit::transition::leads_to` reads `LinkedToFlags`. A value of 1 means a door. Other values mean a waypoint. Compare the raw tag bytes. A trigger is reached by its `WP_` plus tag waypoint. Setup Area Transition's `now_leads_to` maps it back to the trigger for display.
+* `destinations` orders matches by game load order, last first. The later area in `Mod_Area_list` wins, then the higher index in its GIT list. Unlisted areas sort last and are ineligible. With no list, use ResRef order. `game_pick` takes the winner from an ordered list. `destination` combines the two operations. `TagIndex::places` sorts alphabetically by resource key and cannot give the game's pick.
+* `leading_to` ranks the matching targets once for all incoming links. Each source skips itself. A door linked to its own tag may therefore take the second door. Preserve this when optimizing for many links to one object.
+
+## Refreshing the menus
+
+* Tree and Outliner menus ask for links when the transition items are drawn. A right-click can show them immediately. An unrelated popup needs no module scan.
+* `destination::links_in` reads the transition lists from loaded GITs or module bytes. Refresh changed lists and positions, the area order from the open IFO and labels as needed. A first read or a large or untracked change uses the parallel reader.
+* The resource tree and the link cache share `WorkspaceStamp`. Use `Workspace::touched_since` to handle edits, Undo and Redo, and fall back to a full read on a new workspace, unknown history or unexplained resource name changes. A script body edit need not reorder or refilter a tree row.

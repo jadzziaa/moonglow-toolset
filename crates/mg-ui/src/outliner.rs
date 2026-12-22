@@ -632,15 +632,26 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         moved: std::mem::take(&mut app.outliner.cursor_moved),
         menu: Some(outliner_keys),
         fold: app.outliner.fold.take(),
-        links: tree::menu_links(app, ui),
         ..Default::default()
     };
     let mut go = None;
     let read_only = crate::claims::read_only(app, area).is_some();
-    let Moonglow { ws, game, area_contents, area_names, outliner, .. } = app;
+    let game_names = app.game_names();
+    let by_name = app.settings.area_names;
+    let Moonglow { ws, game, area_contents, area_names, outliner, destination_links, .. } = app;
     let chosen = (outliner.chosen.len() > 1).then_some(&outliner.chosen);
     let Some(ws) = ws.as_ref() else { return };
     let contents = tree::fresh_contents(area_contents, area_names, ws, game.as_deref(), area);
+    let mut load_links = || {
+        crate::destination::links_in(
+            ws,
+            game.as_deref(),
+            area_names,
+            by_name,
+            game_names,
+            destination_links,
+        )
+    };
 
     let mut rows =
         egui::ScrollArea::vertical().id_salt("outliner-rows").auto_shrink(false).show(ui, |ui| {
@@ -650,8 +661,19 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
             let look = Look::Outliner { shown, fold };
             let commands = &menu_commands;
             tree::contents_ui(
-                ui, area, contents, None, &mut go, in_hand, chosen, &mut keys, commands, look,
-                read_only, start,
+                ui,
+                area,
+                contents,
+                None,
+                &mut go,
+                in_hand,
+                chosen,
+                &mut keys,
+                commands,
+                look,
+                read_only,
+                start,
+                &mut load_links,
             )
         });
     let went = rows.inner;

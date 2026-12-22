@@ -250,21 +250,45 @@ fn go_to_destination_from_the_outliner() {
             .is_some_and(|o| o.query_by_label_contains("tag DOOR_A").is_some())
     });
     settle(&mut h);
-    let row = |h: &Harness<'_, Moonglow>| {
-        h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("tag DOOR_A").rect().center()
-    };
-    h.hover_at(row(&h));
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton {
-            pos: row(&h),
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
+    let open_door_menu = |h: &mut Harness<'_, Moonglow>| {
+        let pos =
+            h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("tag DOOR_A").rect().center();
+        h.hover_at(pos);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        until(h, "Go to Destination in the row's menu", |h| {
+            h.query_all_by_label("Go to Destination").any(|n| in_menu(&n))
         });
-    }
-    until(&mut h, "Go to Destination in the row's menu", |h| {
-        h.query_all_by_label("Go to Destination").any(|n| in_menu(&n))
-    });
+    };
+
+    // Change DOOR_A's destination to WP_NONE: Go to Destination becomes disabled.
+    let git = ResKey::new(area, ResType::GIT);
+    let edit = mg_edit::Edit::SetField {
+        key: git,
+        path: mg_edit::GffPath::root().item("Door List", 0),
+        label: "LinkedTo".into(),
+        value: Some(text("WP_NONE")),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Retarget", vec![edit])));
+    settle(&mut h);
+
+    open_door_menu(&mut h);
+    assert!(popup_item(&h, "Go to Destination").accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    closed(&mut h);
+
+    // Undo restores WP_GATE: Go to Destination is enabled and navigates to yard.
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+
+    open_door_menu(&mut h);
+    assert!(!popup_item(&h, "Go to Destination").accesskit_node().is_disabled());
     let items = menu_items(&h, "Properties");
     let at = items.iter().position(|i| i == "Find in Palette").unwrap();
     assert_eq!(items[at + 1..at + 3], ["Go to Destination", "Go to What Leads Here"], "{items:?}");
