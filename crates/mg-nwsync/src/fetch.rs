@@ -45,14 +45,17 @@ pub const UNKNOWN_SIZE_LIMIT: u64 = 256 << 20;
 pub const MAX_FILE_SIZE: u32 = 256 << 20;
 /// How many data files are downloaded at once, unless told.
 pub const JOBS: usize = 8;
-/// How many times a data file is asked for before it is given up.
-const TRIES: u32 = 3;
 
 /// What makes the requests.
 pub trait Fetch: Send + Sync {
     /// `GET` of the address: its body, at most `limit` bytes; `Ok(None)`
     /// where the server has no such file (404).
     fn get(&self, url: &str, limit: u64) -> Result<Option<Vec<u8>>, String>;
+
+    /// Wait before trying a failed request again.
+    fn backoff(&self, delay: Duration) {
+        std::thread::sleep(delay);
+    }
 }
 
 /// Answers made up by `answer` (a URL's body, none for 404, or why there
@@ -62,6 +65,9 @@ pub fn from_fn(
 ) -> Arc<dyn Fetch> {
     struct Answers<F>(F);
     impl<F: Fn(&str) -> Result<Option<Vec<u8>>, String> + Send + Sync> Fetch for Answers<F> {
+        // Scripted test responses are ready immediately.
+        fn backoff(&self, _: Duration) {}
+
         fn get(&self, url: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
             let body = (self.0)(url)?;
             if body.as_ref().is_some_and(|b| b.len() as u64 > limit) {
@@ -364,25 +370,26 @@ pub fn download(
     let failed = Mutex::new(Vec::new());
     let stopped = AtomicBool::new(false);
     let work = || {
-        loop {
+        'requests: loop {
             if stop() {
-                stopped.store(true, Ordering::Relaxed);
-                return;
+                break;
             }
             let i = next.fetch_add(1, Ordering::Relaxed);
             let Some((sha, size)) = files.get(i) else { return };
-            let mut got = Err(String::new());
-            for attempt in 0..TRIES {
-                got = one(fetch, url, sha, *size, cache);
-                match &got {
-                    Ok(_) => break,
-                    Err(_) if *size > MAX_FILE_SIZE => break,
-                    Err(e) if e == "the server doesn't have it" => break,
-                    Err(_) if attempt + 1 < TRIES && !stop() => {
-                        std::thread::sleep(Duration::from_millis(500 << attempt));
-                    }
-                    Err(_) => {}
+            let mut got = one(fetch, url, sha, *size, cache);
+            for delay in [500, 1000] {
+                let Err(error) = &got else { break };
+                if *size > MAX_FILE_SIZE || error == "the server doesn't have it" {
+                    break;
                 }
+                if stop() {
+                    break 'requests;
+                }
+                fetch.backoff(Duration::from_millis(delay));
+                if stop() {
+                    break 'requests;
+                }
+                got = one(fetch, url, sha, *size, cache);
             }
             match got {
                 Ok(n) => {
@@ -400,6 +407,7 @@ pub fn download(
                 received: received.load(Ordering::Relaxed),
             });
         }
+        stopped.store(true, Ordering::Relaxed);
     };
     std::thread::scope(|s| {
         for _ in 0..o.jobs.clamp(1, 64).min(files.len().max(1)) {

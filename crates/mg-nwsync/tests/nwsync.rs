@@ -385,6 +385,21 @@ fn bad_and_missing_data_is_given_up_and_said() {
     assert_eq!(asked.iter().filter(|p| **p == path(&tex)).count(), 3);
     assert_eq!(asked.iter().filter(|p| **p == path(&sound)).count(), 1);
 
+    // Cancel during the first failed request. No retry or second file.
+    let before = server.data_asked();
+    let bad = sha1(content.bytes("pw_tex", ResType::TGA));
+    let stopped = fetch::download(
+        &*server.fetch(),
+        URL,
+        &[(bad, 0), (bad, 0)],
+        &cache,
+        Options { jobs: 1, most: None },
+        &|_| {},
+        &|| server.data_asked() != before,
+    );
+    assert!(stopped.stopped);
+    assert_eq!(server.data_asked(), before + 1);
+
     let cache = Cache::new(dir.join("sample"));
     let server = Server::of(&content);
     let sample = Options { jobs: 4, most: Some(2) };
