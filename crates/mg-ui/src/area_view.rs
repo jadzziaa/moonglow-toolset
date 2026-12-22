@@ -10125,7 +10125,7 @@ fn edit_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
         }
     });
     if menu::row_if(ui, any, "Lock").is_some_and(|r| {
-        r.on_hover_text("Skip locked objects during selection. Use Unlock All to include them.")
+        r.on_hover_text("Skip locked objects when selecting (Unlock All includes them again)")
             .clicked()
     }) {
         let chosen = view.selection.clone();
@@ -10173,7 +10173,7 @@ fn kind_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
     if placeables.iter().any(|p| p.1)
         && ui
             .button("Make Dynamic")
-            .on_hover_text("Clear Static to tilt or scale. Static placeables draw faster.")
+            .on_hover_text("Clear Static to tilt or scale this placeable")
             .clicked()
     {
         let fixed = placeables.iter().filter(|p| p.1);
@@ -10185,7 +10185,7 @@ fn kind_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Op
         && ui
             .button("Make Static")
             .on_hover_text(
-                "Set Static for noninteractive scenery. Removes the visual transform and prevents tilting or scaling.",
+                "Make scenery static and remove its visual transform, disabling tilt and scale",
             )
             .clicked()
     {

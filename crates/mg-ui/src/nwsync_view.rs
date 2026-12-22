@@ -496,7 +496,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             let foot = crate::widgets::Foot::new()
                 .main("Publish", !busy)
                 .button("Remove Unused Data", !busy)
-                .tip("Remove old manifests first. Delete unreferenced data older than two weeks.")
+                .tip("Delete unused data older than two weeks after removing old manifests")
                 .button("Upload", !busy && command.is_some())
                 .tip(upload_tip);
             ((), foot)

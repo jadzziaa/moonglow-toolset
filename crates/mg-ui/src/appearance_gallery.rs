@@ -793,7 +793,6 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
     );
     strip.set_clip_rect(inner.intersect(ui.clip_rect()));
     let (what, n) = words;
-    let them = if n == 1 { "it" } else { "them" };
     let mut used = false;
     // (Its words cut with an ellipsis where the tab is narrow, all of them
     // in the tooltip: never past the tab's edge. Use the Selection keeps
@@ -824,16 +823,14 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
         }
         Mode::PlaceGive => {
             let words = format!(
-                "Click to place a new object. Right-click for Give to the Selection ({}).",
+                "Click to place a new object or right-click for Give to the Selection ({})",
                 kind.noun(n)
             );
             say(&mut strip, words, false, 0.0);
         }
         Mode::Selection => {
-            let words = format!(
-                "{} selected in the area. A click gives {them} the appearance.",
-                kind.noun(n)
-            );
+            let words =
+                format!("Click to apply this appearance to the area selection ({})", kind.noun(n));
             say(&mut strip, words, false, 0.0);
         }
         Mode::Place => {
@@ -842,7 +839,7 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
         }
         Mode::Look => {
             let words = format!(
-                "Select {} in an area, then click a picture to give them its appearance.",
+                "Select {} in the area and click a picture to apply its appearance",
                 kind.name().to_lowercase()
             );
             say(&mut strip, words, true, 0.0);

@@ -981,7 +981,7 @@ pub(crate) fn table_homes(app: &Moonglow, ui: &mut Ui, key: ResKey) -> Option<Ed
         for (name, path) in haks_with(app, key) {
             let open = app.haks.iter().any(|d| d.hak.path.as_deref() == Some(&path));
             let tip = match open {
-                true => "Update the table in the hak. Save the hak to write it.",
+                true => "Edit the table here and save the hak to write it",
                 false => "Open the hak editor and save the table in the hak",
             };
             if ui.button(format!("The Table of {name}.hak")).on_hover_text(tip).clicked() {

@@ -360,7 +360,7 @@ pub(super) fn resize_handles(
                 vertical: y,
             });
         }
-        response.on_hover_text("Drag to resize, Esc to cancel. One Undo restores the size.");
+        response.on_hover_text("Drag to resize, Esc to cancel, or Undo to restore the size");
     }
 }
 

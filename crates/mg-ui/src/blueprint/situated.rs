@@ -178,6 +178,8 @@ pub(crate) fn object_factions(names: Vec<String>) -> Vec<Choice> {
 
 /// What a faction field shows for an object of the PC faction, which its
 /// file keeps until the builder picks another.
+pub(crate) const PC_FACTION_HOVER: &str =
+    "Choose another faction because the game assigns creatures in PC (0) to Hostile";
 pub(crate) const PC_FACTION_SHOWN: &str = "PC (not for objects)";
 
 /// A faction field: the module's factions but the PC faction.
@@ -187,10 +189,7 @@ pub(super) fn faction(f: &mut Form<'_>, ui: &mut Ui, what: &str, label: &str) {
     let current = f.int(label);
     let mut list = crate::widgets::row_choice(f.id(label), &choices, current).width(220.0);
     if current == mg_rules::objects::PC_FACTION {
-        list = list.shown(PC_FACTION_SHOWN).hover_text(
-            "Faction 0 is the players' own: the game puts a creature of it in Hostile. Pick \
-             another.",
-        );
+        list = list.shown(PC_FACTION_SHOWN).hover_text(PC_FACTION_HOVER);
     }
     if let Some(v) = list.show(ui) {
         f.set_int(what, label, v, FieldType::Dword);

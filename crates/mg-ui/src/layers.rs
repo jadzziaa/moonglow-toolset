@@ -714,7 +714,7 @@ pub(crate) fn rows(ui: &mut egui::Ui, view: &mut AreaView) {
             let mut on = line.on;
             let check = ui.push_id(&line.key, |ui| {
                 ui.add(mg_uikit::Checkbox::new(&mut on, "Show"))
-                    .on_hover_text("Off, the view leaves these models out")
+                    .on_hover_text("Turn off to hide these models")
             });
             if check.inner.changed() {
                 match on {

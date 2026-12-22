@@ -295,15 +295,12 @@ pub(super) fn corner(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
                     &ctx,
                 )),
                 FOCUS_SELECTION => {
-                    let tip = app.keymap.titled(
-                        "Focus Selection: frame the selection in the view",
-                        Cmd::FocusSelection,
-                        &ctx,
-                    );
-                    let tip = match has_selection {
-                        true => tip,
-                        false => format!("{tip}. Select something first."),
+                    let help = if has_selection {
+                        "Focus Selection: frame the selection in the view"
+                    } else {
+                        "Focus Selection: select something first"
                     };
+                    let tip = app.keymap.titled(help, Cmd::FocusSelection, &ctx);
                     ViewButton::new(Icon::Frame, FOCUS_SELECTION).tip(tip).enabled(has_selection)
                 }
                 VIEW_WHOLE_AREA => {

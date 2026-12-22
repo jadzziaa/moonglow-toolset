@@ -958,7 +958,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             .button("Take the Files'", true)
             .tip("Reload files and discard your unsaved changes to them")
             .leave("Later")
-            .tip("Keep Moonglow's changes for now. Save skips these files.");
+            .tip("Keep Moonglow's changes for now and skip these files on save");
         ((), foot)
     });
     if let Some(f) = footed {

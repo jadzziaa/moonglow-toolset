@@ -2170,9 +2170,7 @@ fn groups(app: &mut Moonglow, ui: &mut Ui, d: &mut TilesetDoc) {
         let tile = d.tile;
         if ui
             .button("Add Group")
-            .on_hover_text(
-                "Create a one-tile group from the Tiles page selection. Expand it below.",
-            )
+            .on_hover_text("Start a group with the selected tile and expand it below")
             .clicked()
         {
             let mut n = 0;

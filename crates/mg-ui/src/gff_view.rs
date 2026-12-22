@@ -281,7 +281,7 @@ fn struct_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, s: &Struct, path: &GffPath) {
                                         Some(warn),
                                         text,
                                     )
-                                    .on_hover_text(PC_FACTION_HOVER);
+                                    .on_hover_text(crate::blueprint::situated::PC_FACTION_HOVER);
                                 }
                             });
                         }
@@ -312,8 +312,6 @@ fn label_cell(ui: &mut Ui, label: &str, project: Option<&str>) {
 /// Beside an object's faction field of 0 (what Verify's `pc-faction`
 /// warns of).
 const PC_FACTION_WARNING: &str = "The PC faction: the players' alone";
-const PC_FACTION_HOVER: &str = "Faction 0 is the players' own: the game puts a creature of it in \
-                                Hostile. Pick another.";
 
 /// Beside a number that stands for something: its name, in a list to
 /// choose another by name (a row of the table, a faction, an animation);

@@ -333,7 +333,7 @@ pub(super) fn textures(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         if row.of_model.is_none() {
                             ui.weak(format!("({NOT_IN_THE_MODEL})")).on_hover_text(
-                                "The models lack this texture. The replacement stays unchanged.",
+                                "Keep the replacement even though the models lack this texture",
                             );
                         } else if plt.is_some() {
                             ui.weak("PLT").on_hover_text(PLT_WHY);
@@ -823,9 +823,8 @@ fn gallery(f: &mut Form<'_>, ui: &mut Ui) -> Option<(Option<usize>, String, ResR
                 true => "Listing the textures…".to_owned(),
                 false => format!("{} of {} textures", shown.len(), textures.count(state.interface)),
             };
-            ui.weak(counted).on_hover_text(
-                "Choose DDS or TGA textures from game, haks, or module. PLTs excluded.",
-            );
+            ui.weak(counted)
+                .on_hover_text("Choose a DDS or TGA from the game, haks, or module (no PLTs)");
             let interface = ui.check_box(&mut state.interface, "Interface textures too");
             if interface
                 .on_hover_text("Include icons, portraits, load screens, and other interface images")

@@ -770,7 +770,7 @@ fn text(app: &mut Moonglow, ui: &mut Ui) {
             labeled(ui, "Find what", 200.0, |ui, w| {
                 let r = field(ui, &mut d.find, "", w, true, &mut focus, &mut asked);
                 r.on_hover_text(
-                    "Search module names, descriptions, conversations, and journals in all languages, excluding the game talk table. Select other fields below.",
+                    "Search module text in all languages, excluding the game's talk table",
                 );
             });
             labeled(ui, "Replace with", 200.0, |ui, w| {
@@ -779,7 +779,7 @@ fn text(app: &mut Moonglow, ui: &mut Ui) {
             ui.check_box(&mut d.options.match_case, "Match case");
             ui.check_box(&mut d.options.whole_word, "Whole words");
             ui.check_box(&mut d.options.regex, "Regular expression").on_hover_text(
-                "Search with a regular expression. Use groups in replacements ($1, ${name}).",
+                "Search with a regular expression and use $1 or ${name} in replacements",
             );
         });
         let mut tick = |ui: &mut Ui, k: TextKind, hover: Option<&str>| {
@@ -802,9 +802,9 @@ fn text(app: &mut Moonglow, ui: &mut Ui) {
             }
             for k in TextKind::ALL.into_iter().filter(|k| !k.players()) {
                 let hover = match k {
-                    TextKind::Tag => "Search object and area tags. Renaming warns of duplicates.",
+                    TextKind::Tag => "Find object and area tags (renaming warns about duplicates)",
                     TextKind::ResRef => {
-                        "Search script, blueprint, or conversation references. Rename… changes the resource name."
+                        "Find resource references (use Rename… to change the resource name)"
                     }
                     TextKind::Variable => "Local variables' names and string values",
                     _ => "Search other text fields, including Linked To, key tags, and comments",

@@ -517,9 +517,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     chosen.is_some() && typed.is_some(),
                     egui::Button::new("Name by StrRef"),
                 )
-                .on_hover_text(
-                    "Use a talk-table name in each player's language",
-                )
+                .on_hover_text("Use a talk-table name in each player's language")
                 .clicked()
                 && let (Some(path), Some(n)) = (&chosen, typed)
             {
@@ -621,9 +619,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         let foot = crate::widgets::Foot::new()
             .main("OK", w.changed)
             .button("Use the Game's Categories", w.own)
-            .tip(
-                "Remove custom categories. Blueprints in categories the game lacks leave the palette.",
-            )
+            .tip("Removing custom categories can hide their blueprints from the palette")
             .cancel();
         ((), foot)
     });

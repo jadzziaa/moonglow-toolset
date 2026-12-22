@@ -452,14 +452,14 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                         Some(mg_resman::Listed::Missing) => {
                             let warn = ui.visuals().warn_fg_color;
                             ui.colored_label(warn, "not found").on_hover_text(
-                                "Missing hak. The game cannot load this module without it.",
+                                "The game needs this missing hak to load the module",
                             );
                         }
                         Some(mg_resman::Listed::OtherCase(file)) => {
                             let warn = ui.visuals().warn_fg_color;
                             ui.colored_label(warn, format!("not found: the file is {file}.hak"))
                                 .on_hover_text(format!(
-                                    "Hak names must match exactly. Rename {file}.hak to {h}.hak or attach {file}."
+                                    "Match the name exactly by renaming {file}.hak to {h}.hak or attaching {file}"
                                 ));
                         }
                         Some(mg_resman::Listed::Found) | None => {}
@@ -822,7 +822,7 @@ fn typed_lines(app: &mut Moonglow, ui: &mut Ui) {
             (None, _) => "Save the module first to store the range in its project file".into(),
             (_, Err(e)) => e.clone(),
             (Some(_), Ok(_)) => {
-                format!("Shared in {file} ([talk] lines). Leave blank to append to the table.")
+                format!("Leave blank to append to the table (shared in {file} under [talk])")
             }
         };
         if ui

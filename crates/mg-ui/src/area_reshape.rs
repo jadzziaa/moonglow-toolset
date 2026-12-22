@@ -90,9 +90,7 @@ fn resize_window(app: &mut Moonglow, ctx: &egui::Context) {
                 crate::widgets::dropdown("resize-edges")
                     .selected_text(EDGES[usize::from(d.edges % 4)])
                     .show(ui, &mut d.edges, &edges, |e| EDGES[usize::from(*e % 4)])
-                    .on_hover_text(
-                        "Choose which edges move. Contents stay anchored to the other edges.",
-                    );
+                    .on_hover_text("Choose the edges to move and keep the opposite edges fixed");
             });
             let foot =
                 crate::widgets::Foot::new().main("OK", true).tip("Accept changes").cancel_discard();
@@ -377,8 +375,8 @@ fn tileset_window(app: &mut Moonglow, ctx: &egui::Context) {
             if !d.hidden.is_empty() {
                 let label = format!("Show hidden tilesets ({})", d.hidden.len());
                 ui.check_box(&mut d.show_hidden, label).on_hover_text(
-                "Hide tilesets listed in the project's moonglow.toml. Existing areas still open.",
-            );
+                    "Hide tilesets listed in moonglow.toml without affecting existing areas",
+                );
             }
             ui.weak(
                 "The area's tiles are laid anew in this tileset, its layout kept where the tileset \

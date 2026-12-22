@@ -2609,7 +2609,7 @@ fn group_pictures(ui: &mut egui::Ui, groups: &[(&str, usize)], at: &mut Place) {
                 if let Some(Some(id)) = made {
                     ui.image(egui::load::SizedTexture::new(id, egui::vec2(180.0, 180.0)));
                 }
-                ui.weak("Click or drag to place. Right-click to rotate.");
+                ui.weak("Click or drag to place, or right-click to rotate");
             });
         })
     });

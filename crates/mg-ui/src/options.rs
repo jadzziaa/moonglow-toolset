@@ -1354,11 +1354,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Show the turning and tilt rings around selected objects",
                 )
                 .on_hover_text(
-                    "Rotate the selection. Hold Shift for tilt rings and movement arrows.",
+                    "Rotate the selection (hold Shift for tilt rings and movement arrows)",
                 );
                 ui.check_box(&mut draft.middle_drag_moves, "Middle drag moves the view")
                     .on_hover_text(
-                        "Pan with middle drag or Ctrl+drag. Rotate with Alt+middle drag.",
+                        "Pan with middle drag or Ctrl+drag and rotate with Alt+middle drag",
                     );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Graphics");
@@ -1371,7 +1371,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 anti_aliasing_choice(ui, &mut draft.anti_aliasing, &sample_counts);
                 ui.check_box(&mut draft.animate_unfocused, "Keep animating behind other windows")
                     .on_hover_text(
-                        "Keep animations running in the background. Turn off to reduce GPU use.",
+                        "Turn off background animations to reduce GPU use",
                     );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Editing");
@@ -1389,7 +1389,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Allow editing tiles of groups and features",
                 )
                 .on_hover_text(
-                    "Edit individual group or feature tiles. Repairs can be difficult.",
+                    "Allow single-tile edits that can break groups and features",
                 );
                 if draft.edit_group_tiles {
                     let warn = ui.visuals().warn_fg_color;
@@ -1457,7 +1457,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Open conversations as tabs of one window",
                 )
                 .on_hover_text(
-                    "Group conversations as tabs in one window. Otherwise, use separate windows.",
+                    "Show conversations as tabs in one window",
                 );
                 ui.horizontal(|ui| {
                     ui.check_box(
@@ -1554,7 +1554,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 )
                 .on_hover_text("Store a .ndb with each compiled script, for debuggers");
                 ui.check_box(&mut draft.live_check, "Check for errors as you type").on_hover_text(
-                    "Compile as you type. Show the first error in the Status Bar.",
+                    "Show the first compiler error in the Status Bar as you type",
                 );
                 crate::widgets::field_label(ui, "External Script Compiler");
                 ui.horizontal(|ui| {
@@ -1612,7 +1612,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 });
                 ui.check_box(&mut draft.scripts_together, "Open scripts as tabs of one window")
                     .on_hover_text(
-                        "Group scripts as tabs in one window. Otherwise, use separate windows.",
+                        "Show scripts as tabs in one window",
                     );
                 ui.check_box(&mut draft.symbol_tips, "Show declarations in tips").on_hover_text(
                     "Show the declaration and first comment line at the pointer or cursor",
@@ -1629,7 +1629,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ),
                 )
                 .on_hover_text(
-                    "Also open scripts externally. Moonglow picks up changes when you save.",
+                    "Open scripts externally too and reload them when you save",
                 )
                 .on_disabled_hover_text("Choose an external script editor first");
                 ui.add_enabled(
@@ -1759,7 +1759,7 @@ pub(crate) fn shadow_quality_choice(
         .on_hover_text("Use fast shadow maps with stepped edges up close");
     let high = ui
         .radio_choice(quality, ShadowQuality::High, "High")
-        .on_hover_text("Draw sharp stencil shadows. Large areas may draw more slowly.");
+        .on_hover_text("Draw sharp stencil shadows (may slow large areas)");
     fast.changed() || high.changed()
 }
 
@@ -1829,7 +1829,7 @@ fn anti_aliasing_choice(ui: &mut Ui, samples: &mut Option<u8>, offered: &[u32]) 
         crate::widgets::dropdown("anti-aliasing")
             .selected_text(name(&shown))
             .show(ui, samples, &choices, name)
-            .on_hover_text("Smooth edges in 3D views. Lower this on slower GPUs.");
+            .on_hover_text("Smooth edges in 3D views (lower on slower GPUs)");
     });
 }
 
@@ -1852,9 +1852,7 @@ fn graphics_backend(
             .width(150.0)
             .selected_text(draft.graphics_backend.name())
             .show(ui, &mut draft.graphics_backend, &offered, |b| b.name())
-            .on_hover_text(
-                "Choose a graphics backend. Automatic selects and tests one at startup.",
-            );
+            .on_hover_text("Choose Automatic to select and test a graphics backend at startup");
         say_name(&r, "Graphics backend");
     });
     // (The notes in the value column, under the dropdown: the board's.)
@@ -2503,11 +2501,11 @@ fn editors(ui: &mut Ui, draft: &mut OptionsDraft) {
     ui.add_space(4.0);
     ui.label(egui::RichText::new("Floating windows").color(mg_uikit::tokens(ui.ctx()).text_2));
     ui.check_box(&mut draft.properties_together, "Open Properties as tabs of one window")
-        .on_hover_text("Group Properties tabs in one window. Otherwise, use separate windows.");
+        .on_hover_text("Show Properties tabs in one window");
     ui.check_box(&mut draft.close_cancels, "Closing a window cancels its changes (as Aurora)")
         .on_hover_text(CLOSE_CANCELS_TIP);
     ui.check_box(&mut draft.drag_windows_anywhere, "Move windows by dragging anywhere in them")
-        .on_hover_text("Drag outside controls to move windows. Otherwise, drag the tab bar.");
+        .on_hover_text("Allow dragging windows by empty space as well as the tab bar");
 }
 
 /// Options › General, in sections: Aurora's options first in each, in its
@@ -2830,7 +2828,7 @@ fn general_section(
                 &mut draft.categories_by_name,
                 "List a blueprint's categories alphabetically",
             )
-            .on_hover_text("Sort categories alphabetically. Otherwise, use palette order.");
+            .on_hover_text("Sort categories alphabetically instead of using palette order");
             ui.check_box(&mut draft.palette_cr, "Show challenge ratings in the creature palette");
             ui.check_box(&mut draft.armor_on_woman, "Show armor and cloaks on a woman")
                 .on_hover_text(
@@ -3083,7 +3081,7 @@ fn questions(ui: &mut Ui, draft: &mut OptionsDraft) {
         say_name(&r, "Equipping without the feats");
     });
     ui.check_box(&mut draft.ask_before_delete, "Ask before deleting from the module")
-        .on_hover_text("Confirm every deletion in the module tree. Otherwise, confirm only for referenced resources.");
+        .on_hover_text("Confirm every tree deletion, even for resources with no references");
     ui.check_box(&mut draft.ask_before_closing, "Ask before the window is closed")
         .on_hover_text("Ask before closing Moonglow, even with nothing unsaved");
 }

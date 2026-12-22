@@ -4200,7 +4200,7 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
                         let r = ui
                             .selectable_label(w.selected.contains(&key), key.resref.to_string())
                             .on_hover_text(
-                                "Double-click to open. Ctrl+click and Shift+click select more.",
+                                "Double-click to open or use Ctrl+click or Shift+click to select more",
                             );
                         match from {
                             ScriptFrom::Module => {}

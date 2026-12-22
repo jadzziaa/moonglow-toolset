@@ -2195,7 +2195,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
             .tip("Strings as text: show talk-table text while editing its number"),
     );
     let hidden_tip = match hidden_names.is_empty() {
-        true => "No hidden columns. Use Hide Column or the column's eye to hide one.".to_string(),
+        true => "Hide a column with its eye icon or Hide Column".to_string(),
         false => format!("Hidden from view: {}", hidden_names.join(", ")),
     };
     let mut h = EditorHeader::new(TABLE_HEADER)
@@ -2277,7 +2277,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, at: usize, has_copies: bool, wrong: u
         .right(
             Item::toggle(None, COMPACT, &mut compact)
                 .in_more()
-                .tip("Separate cells with one space on save. Otherwise, align columns."),
+                .tip("Separate cells with one space instead of aligning columns on save"),
         )
         .right(
             Item::button(Icon::Eye, SHOW_HIDDEN)
@@ -3279,11 +3279,11 @@ pub(crate) fn grid_in(
                         r.on_hover_text(match read_only {
                             true => {
                                 about
-                                    + " Drag the right edge to resize or double-click to fit. Right-click to hide."
+                                    + "\nDrag the right edge to resize, double-click to fit, or right-click to hide"
                             }
                             false => {
                                 about
-                                    + " Drag to move or drag the right edge to resize. Right-click for more."
+                                    + "\nDrag to move, drag the right edge to resize, or right-click for more"
                             }
                         });
                         // (On top of the name: its right end is the edge's.)

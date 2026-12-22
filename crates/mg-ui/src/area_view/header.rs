@@ -553,7 +553,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         if shown(names::TOGETHER) {
             let tip = keyed(
                 Toggle::Together,
-                "Together: rotate the selection around its center. Otherwise, rotate each object in place.",
+                "Together: rotate around the selection center (off rotates each object in place)",
             );
             has_placing = true;
             if !layout.toggles {
@@ -582,7 +582,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         if shown(names::STICK_TO_GROUND) {
             let tip = keyed(
                 Toggle::StickToGround,
-                "Stick to Ground: drag placeables, doors, items, and stores along the floor. Hold Space to reverse.",
+                "Stick to Ground: drag objects along the floor (hold Space to reverse)",
             );
             let icon = crate::icons::STICK_TO_GROUND;
             has_placing = true;
@@ -1473,12 +1473,12 @@ const NO_SKY_TIP: (&str, &str) = (
     "Sky: this area has no skybox, so Sky changes nothing here",
 );
 const SHADERS_TIP: (&str, &str) = (
-    "Use game shaders in all 3D views. Otherwise, use Moonglow's shaders.",
-    "Shaders: use game shaders in all 3D views. Otherwise, use Moonglow's shaders.",
+    "Switch all 3D views between game shaders and Moonglow's shaders",
+    "Shaders: use game shaders in all 3D views (off uses Moonglow's)",
 );
 const MINIMAP_TIP: (&str, &str) = (
-    "Show the map in a corner. Click or drag to look around.",
-    "Minimap: show the corner map. Click or drag to look around.",
+    "Click or drag on the corner map to look around",
+    "Minimap: show the corner map and click or drag to look around",
 );
 const GROUND_TIP: &str = "Show the ground's walkmesh, walkable faces in green";
 const OBJECTS_TIP: &str = "Show blocked areas in orange for placeables and blue for doors";
@@ -1500,7 +1500,7 @@ const LIGHTING_ARROW_TIP: &str = "Lighting settings: Fog and Player's Light";
 const OVERLAYS_ARROW_TIP: &str =
     "Overlays: adjust the grid, minimap, guides, traps, and sound ranges";
 const OVERLAYS_TIP: &str = "Overlays: show or hide every overlay at once";
-const GRID_TIP: &str = "Grid: show the tile grid. Hold or right-click to subdivide it.";
+const GRID_TIP: &str = "Grid: show the tile grid (hold or right-click to subdivide)";
 const WALKMESH_TIP: &str = "Walkmesh: show or hide the last selected walkmeshes";
 const WALKMESH_ARROW_TIP: &str = "Walkmesh: choose ground and object walkmeshes";
 

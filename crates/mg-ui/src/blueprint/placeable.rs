@@ -165,7 +165,7 @@ fn illumination(f: &mut Form<'_>, ui: &mut Ui) {
     } else if lit {
         r.on_hover_text("Turn on the placeable's light at load time (placeables.2da LightColor)")
     } else {
-        r.on_hover_text("This appearance has no light. Keep this setting for a future light.")
+        r.on_hover_text("Keep this setting for an appearance with a light")
     };
     if r.changed() {
         f.set_int(&shown.name, LIGHT_STATE, i64::from(on), FieldType::Byte);

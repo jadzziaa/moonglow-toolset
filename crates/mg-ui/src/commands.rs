@@ -666,7 +666,7 @@ impl Id {
             Id::InstallPlugin => (
                 "install-plugin",
                 "Install Plugin from File…",
-                "Install a plugin from a zip archive. It starts disabled.",
+                "Install a plugin from a ZIP file and leave it disabled",
             ),
             Id::Manual => ("manual", "User Manual", ""),
             Id::AreaViewTour => {

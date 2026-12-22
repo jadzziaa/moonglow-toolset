@@ -1759,7 +1759,7 @@ fn header(
         .separator()
         .check(
             PopCheck::new(&mut on_screen, "Preview on screen")
-                .tip("Preview at the chosen screen size. Drag the title to reposition."),
+                .tip("Preview at this screen size (drag the title to move)"),
         )
         .custom(|ui| {
             let sizes =
@@ -3052,7 +3052,9 @@ fn property(
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     let tip = match s.bindings.contains_key(&name) {
                         true => "Open Property Binding to change or remove this bind",
-                        false => "Missing bind. Click to choose another in Property Binding.",
+                        false => {
+                            "Choose another bind in Property Binding to replace the missing one"
+                        }
                     };
                     // (Named by its own words, "Bound to NAME": egui 0.37's
                     // `labelled_by` would name it by the property's label

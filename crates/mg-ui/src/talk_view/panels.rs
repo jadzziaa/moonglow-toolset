@@ -174,20 +174,13 @@ pub(crate) fn string(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
         crate::side_doc::note_pointer(app, ui, &Tab::TalkTable);
     }
     let focus = begin_panel(app, ui, crate::palette_view::Keys::TalkString);
-    // (Read-only: where it is kept, and where Moonglow edits tables.)
+    // Explain why the table is read-only.
     let why = match which {
-        Which::Game => Some(
-            "Read-only: the game's own talk table. Moonglow edits tables in the user folder's \
-             tlk and in the module."
-                .to_string(),
-        ),
+        Which::Game => Some("The game's talk table is read-only".to_string()),
         Which::Module => app.talk.as_ref().filter(|t| !t.editable()).map(|t| {
             let source = t.feminine.iter().map(|(s, _)| s).find(|s| !s.writable());
             let source = source.filter(|_| t.source.writable()).unwrap_or(&t.source);
-            format!(
-                "Read-only: this table is in {source}: change it where that is built (Moonglow \
-                 edits tables in the user folder's tlk and in the module)."
-            )
+            format!("This table is read-only here because it comes from {source}")
         }),
     };
     let scroll =

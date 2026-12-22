@@ -1149,7 +1149,7 @@ pub(crate) fn sets_window<T: Clone + Send + Sync + 'static>(
                     }
                     if ui
                         .small_button("Delete")
-                        .on_hover_text("Delete the set file. Undo Delete restores it.")
+                        .on_hover_text("Delete the set file (Undo Delete restores it)")
                         .clicked()
                     {
                         match shelf.delete(Some(&dir), name) {
@@ -1228,7 +1228,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ))
                     .on_disabled_hover_text(match others {
                         true => format!(
-                            "Remove text in other languages first. It would override the {name} line."
+                            "Remove text in other languages so it won't override the {name} line"
                         ),
                         false => format!("The string has no {name} text to move"),
                     })
@@ -2178,14 +2178,12 @@ pub(crate) fn loc_shown(
         .flatten()
         .filter(|t| !t.is_empty());
     if let Some(text) = table {
-        let why = "This text is the talk table's, not its own: typing here gives it text of \
-                   its own in its place";
+        let why = "Type here to override the talk table for this field only";
         return (text, Some((format!("StrRef {}", ls.strref.0), why)));
     }
     match crate::text::elsewhere(ls) {
         Some((language, text)) => {
-            let why = "This text is in another language. Typing here gives it text in the one \
-                       edited.";
+            let why = "Type here to give the text a translation in this language";
             (text, Some((language.name().unwrap_or("another language").to_string(), why)))
         }
         // (A StrRef the talk table lacks is still named.)

@@ -583,7 +583,7 @@ pub(super) fn page(
                     !module_images.is_empty(),
                     egui::Button::new(format!("Move Module Images into {named}")),
                 )
-                .on_hover_text("Move this window's pictures into the hak. Undo restores them.")
+                .on_hover_text("Move the window's pictures into the hak (Undo restores them)")
                 .on_disabled_hover_text("None of this window's pictures is in the module")
                 .clicked()
                 && let Some(path) = chosen_hak(app, name, &state.images_hak)

@@ -1066,7 +1066,12 @@ fn premium_campaigns_find_their_talk_tables_in_the_install() {
     // (Said in the String panel, its line chosen, M4's U17.)
     h.state_mut().talk_view.go_to_line(0);
     settle(&mut h);
-    assert!(h.query_by_label_contains("Read-only: this table is in the game's files").is_some());
+    assert!(
+        h.query_by_label_contains(
+            "This table is read-only here because it comes from the game's files"
+        )
+        .is_some()
+    );
 }
 
 /// A drag selecting cells past the grid's foot scrolls the table on, the

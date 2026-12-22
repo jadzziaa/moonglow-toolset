@@ -123,7 +123,7 @@ fn edit_srgba_with(
         .unwrap_or_else(|| Hsva::from(*srgba));
     let mut button = show_color_button(ui, *srgba, open);
     if ui.style().explanation_tooltips {
-        button = button.on_hover_text("Click to edit the color. Ctrl+V pastes one.");
+        button = button.on_hover_text("Click to edit the color or press Ctrl+V to paste one");
     }
     let mut pasted = if open || button.hovered() { take_paste(ui) } else { None };
     // (Its own id: egui's for a context menu is the picker's, which kept

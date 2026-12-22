@@ -184,7 +184,7 @@ pub(crate) fn panel(
             d.spec.priority = p.clamp(1, 5) as u8;
             ui.end_row();
             crate::widgets::field_label(ui, "Flicker")
-                .on_hover_text("Set the flicker pattern. Flickering lights cost more to draw.");
+                .on_hover_text("Set the flicker pattern (flicker costs more to draw)");
             crate::widgets::dropdown("custom-light-flicker")
                 .selected_text(d.spec.flicker.name())
                 .width(110.0)
@@ -206,7 +206,7 @@ pub(crate) fn panel(
             ui.end_row();
             ui.label("");
             boxed(ui, &mut d.spec.lights_objects, "Lights creatures and placeables too")
-                .on_hover_text("Set affectdynamic. Turn off to light only the ground.");
+                .on_hover_text("Turn off affectdynamic to light only the ground");
             ui.end_row();
         });
         ui.weak(format!("Its light ends {} m out.", (d.spec.reach() * 100.0).round() / 100.0));

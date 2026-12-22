@@ -4497,7 +4497,7 @@ impl Tree<'_> {
                             let (text, tip) = match n {
                                 1 => (
                                     "Update Instances".to_string(),
-                                    "Rebuild placed instances. Ctrl+click selects multiple blueprints.",
+                                    "Rebuild placed instances (Ctrl+click selects multiple blueprints)",
                                 ),
                                 n => (
                                     format!("Update Instances of {n}"),
@@ -4951,7 +4951,7 @@ fn about(app: &Moonglow, key: ResKey) -> Vec<String> {
                 out.push(format!("Spawns {}", listed(creatures)));
             }
             out.push(format!(
-                "{} to {} creatures; {}",
+                "{} to {} creatures ({})",
                 int("RecCreatures"),
                 int("MaxCreatures"),
                 if on("SpawnOption") { "spawns once" } else { "spawns again" }
@@ -5090,7 +5090,7 @@ fn prefabs_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                         Ok(holds) => ui.label(holds),
                         Err(e) => ui.colored_label(ui.visuals().error_fg_color, e),
                     };
-                    ui.weak("Click, then click in the area to place it. Right-click for more.");
+                    ui.weak("Click here and then in the area to place it, or right-click for more");
                 });
                 list.seen(ui, slot, r.rect, None, false);
                 if r.clicked() {

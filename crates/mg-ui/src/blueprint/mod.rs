@@ -899,8 +899,9 @@ pub(crate) fn entry_mark(ui: &mut Ui, having: usize, total: usize) {
         return;
     }
     let text = format!("{MIXED} {having} of {total}");
-    ui.colored_label(ui.visuals().warn_fg_color, text)
-        .on_hover_text(format!("{having} of {total} have it. Edit those or add to the rest."));
+    ui.colored_label(ui.visuals().warn_fg_color, text).on_hover_text(format!(
+        "{having} of {total} have this field (edit those or add to the rest)"
+    ));
 }
 
 /// Shows something of a 2DA row (a picture) in a choice's list.
@@ -1249,7 +1250,7 @@ impl Form<'_> {
     pub(crate) fn gallery_button(&mut self, ui: &mut Ui, kind: crate::appearance_gallery::Kind) {
         if ui
             .button("Gallery…")
-            .on_hover_text("Browse pictures from this appearance onward. Click to apply one.")
+            .on_hover_text("Browse from this appearance and click a picture to apply it")
             .clicked()
         {
             let gallery = crate::appearance_gallery::Gallery::of(kind, self.key, self.path.clone());
@@ -1276,17 +1277,14 @@ impl Form<'_> {
             let text = egui::RichText::new(problem.to_string()).color(ui.visuals().error_fg_color);
             let why = match kind {
                 _ if problem.problem.is_part() => {
-                    "The game draws the rest without it. Pick another part, or add its model to a \
-                     hak."
+                    "Add the missing part's model to a hak or choose another part"
                 }
                 // (The game draws no waypoint: its flag is the toolset's.)
                 mg_rules::ObjectKind::Waypoint => {
-                    "The area view draws no flag. Pick another appearance or add the model to a \
-                     hak."
+                    "Restore the flag by changing its appearance or adding the model to a hak"
                 }
                 _ => {
-                    "The game draws nothing for it, and Aurora may crash. Pick another, or add the \
-                     model."
+                    "Add the model or change appearances to prevent invisible objects and possible Aurora crashes"
                 }
             };
             ui.add(egui::Label::new(text).wrap()).on_hover_text(why);
@@ -4095,7 +4093,7 @@ pub(crate) fn mixed_mark(ui: &mut Ui, tip: impl Into<egui::WidgetText>) -> egui:
 }
 
 /// The tip of [`MIXED`].
-const MIXED_TIP: &str = "Values differ. The first value appears here and edits apply to all.";
+const MIXED_TIP: &str = "Only the first value appears here, but edits apply to all";
 
 /// The look of a form that can't be changed (the game's blueprint, opened
 /// by View): its fields are flat and dim, and don't answer the pointer.

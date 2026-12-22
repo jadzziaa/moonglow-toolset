@@ -195,8 +195,9 @@ pub(crate) fn var_columns(
 pub(crate) fn hidden_note(ui: &mut Ui, hidden: &[Hidden]) {
     let Some(text) = hidden_text(hidden) else { return };
     ui.add_space(6.0);
-    ui.add(egui::Label::new(egui::RichText::new(text).small().weak()))
-        .on_hover_text("The project's moonglow.toml hides them. Their values are kept.");
+    ui.add(egui::Label::new(egui::RichText::new(text).small().weak())).on_hover_text(
+        "The project's moonglow.toml hides these fields without changing their values",
+    );
 }
 
 /// Items in a list with the serial comma: "a", "a and b", "a, b, and c".

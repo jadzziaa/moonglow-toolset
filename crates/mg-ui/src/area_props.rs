@@ -1366,7 +1366,7 @@ fn advanced_fields(f: &mut Form<'_>, ui: &mut Ui, grid: bool) {
     // The flags past the three, for custom shaders (their `areaFlags`
     // uniform): kept by the game (`engine_ee_fields.rs`).
     crate::widgets::field_label(ui, "Shader Flags")
-        .on_hover_text("Set areaFlags for custom shaders. Stock shaders ignore these flags.");
+        .on_hover_text("Set areaFlags for custom shaders only");
     // Rows of their own (a wrapped row would run over the next one: the
     // form's grid sizes its rows before the wrap).
     let per_row = if grid { 7 } else { 4 };
@@ -2363,7 +2363,7 @@ fn chooser_ui(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, view: f32) {
                             .hint_text("any")
                             .desired_width(field),
                     )
-                    .on_hover_text("Its value (* as in tags). Empty: any.");
+                    .on_hover_text("Use * as a wildcard or leave blank to match any value");
                     ui.end_row();
                 }
             }

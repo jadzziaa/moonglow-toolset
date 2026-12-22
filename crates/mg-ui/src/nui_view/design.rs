@@ -534,7 +534,7 @@ pub const BINDS_TABLE: &str = "Name, Initial Value, Watch";
 /// Delivery, what each does in its tip.
 pub(super) fn window_settings(ui: &mut Ui, s: &mut Settings) {
     ui.add_space(form::ROW_GAP);
-    let tip = "ID for NuiCreate and NuiFindWindow. Blank uses the window name without renaming the resource.";
+    let tip = "ID for NuiCreate and NuiFindWindow (blank uses the window name)";
     form::row(ui, "Custom window ID", Some(tip), |ui, lead| {
         let width = ui.available_width();
         // (One set is edited where it is, as every field of the form: set
@@ -564,9 +564,8 @@ pub(super) fn window_settings(ui: &mut Ui, s: &mut Settings) {
             }
         }
     });
-    ui.check_box(&mut s.from_resref, "Load JUI from the client by resource name").on_hover_text(
-        "Requires a client JUI from a hak or NWSync. Otherwise, the opener sends the layout.",
-    );
+    ui.check_box(&mut s.from_resref, "Load JUI from the client by resource name")
+        .on_hover_text("Load the JUI from a client hak or NWSync instead of sending the layout");
     ui.check_box(&mut s.event_function, "Events go to the module's event script")
         .on_hover_text("Build an include for the module's OnNuiEvent script to call");
 }

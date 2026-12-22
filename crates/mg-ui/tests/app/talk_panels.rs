@@ -211,7 +211,7 @@ fn dialog_tlk_opens_read_only_and_numbered_by_its_strrefs() {
     header.get_by_label("Close");
     assert!(header.query_by_label("OK").is_none() && header.query_by_label("Cancel").is_none());
     choose(&mut h, Which::Game, 7);
-    h.get_by_label_contains("Read-only: the game's own talk table");
+    h.get_by_label_contains("The game's talk table is read-only");
     assert!(shows(&h, "Text", "Well met, traveler."), "its text shown");
     string_field(&h, "Text").click();
     settle(&mut h);

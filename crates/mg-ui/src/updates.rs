@@ -233,17 +233,11 @@ impl Updates {
             return Some(format!("This copy is updated by {}: {}.", i.name(), i.how()));
         }
         let Some(package) = self.kind.package(&release.version) else {
-            return Some(
-                "Moonglow doesn't update this copy itself (a build of your own, or a \
-                 distribution's package): install the new release as you installed this one."
-                    .into(),
-            );
+            return Some("Update this copy the same way you installed it.".into());
         };
         if self.key.is_none() {
             return Some(
-                "This build of Moonglow has no key to check a download against, so it doesn't \
-                 install updates: download the new release from its page."
-                    .into(),
+                "Download the release manually because this build has no verification key.".into(),
             );
         }
         if self.http.is_none() {
@@ -254,9 +248,7 @@ impl Updates {
         // user of the machine writes to.)
         if self.cache.is_none() {
             return Some(
-                "Moonglow found no cache folder of yours to download an update into: download \
-                 the new release from its page."
-                    .into(),
+                "Download the release manually because Moonglow found no cache folder.".into(),
             );
         }
         if release.asset(&package).is_none() {

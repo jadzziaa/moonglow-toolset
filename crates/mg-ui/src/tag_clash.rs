@@ -324,7 +324,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 if ui
                     .check_box(&mut dont, "Don't warn again")
                     .on_hover_text(
-                        "Disable duplicate tag warnings. Restore them in Options › General.",
+                        "Hide duplicate tag warnings until restored in Options › General",
                     )
                     .changed()
                 {

@@ -1571,7 +1571,7 @@ pub(crate) fn rename_window(app: &mut Moonglow, ctx: &egui::Context) {
                     ),
                 )
                 .on_hover_text(
-                    "Script strings such as ExecuteScript(\"name\") may be unrelated. Check Find References.",
+                    "Check Find References for unrelated strings such as ExecuteScript(\"name\")",
                 );
             }
             match &problem {

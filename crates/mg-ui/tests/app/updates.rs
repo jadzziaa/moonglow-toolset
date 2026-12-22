@@ -607,7 +607,7 @@ fn an_update_with_a_bad_signature_is_refused() {
     h.get_by_label("Release Page");
     click_in_sight(&mut h, "What's New…");
     h.run_steps(2);
-    h.get_by_label_contains("has no key to check a download against");
+    h.get_by_label_contains("has no verification key");
 }
 
 /// With no cache folder of the user's, nothing is downloaded: the page
@@ -629,7 +629,7 @@ fn an_update_is_not_downloaded_without_a_cache_folder() {
     h.get_by_label("Release Page");
     click_in_sight(&mut h, "What's New…");
     h.run_steps(2);
-    h.get_by_label_contains("found no cache folder of yours to download an update into");
+    h.get_by_label_contains("Moonglow found no cache folder");
     let asked = server.asked();
     assert!(!asked.iter().any(|p| p.starts_with("/download/")), "{asked:?}");
     assert_eq!(std::fs::read(&image).unwrap(), b"the AppImage running");

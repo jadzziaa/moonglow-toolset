@@ -658,9 +658,7 @@ const FIND_IN_PALETTE_TIP: &str = "Choose the item's blueprint in the item palet
 pub(super) fn find_in_palette_button(ui: &mut Ui, found: bool) -> bool {
     ui.add_enabled(found, egui::Button::new(menu::labels::FIND_IN_PALETTE))
         .on_hover_text(FIND_IN_PALETTE_TIP)
-        .on_disabled_hover_text(
-            "Neither palette lists this blueprint. It may be missing or in an unused hak.",
-        )
+        .on_disabled_hover_text("Check for a missing blueprint or an unattached hak")
         .clicked()
 }
 

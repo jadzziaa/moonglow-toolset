@@ -1368,7 +1368,7 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
         )
         .right(Item::button(Icon::Link, LINK_SOURCE).in_more().enabled(source.can_link).tip(
             match &source.linked {
-                Some(dir) => format!("Linked to {dir}. Choose another source folder for the hak."),
+                Some(dir) => format!("Choose a different source folder (currently {dir})"),
                 None => "Link a source folder for Save to update".to_string(),
             },
         ))
@@ -1388,7 +1388,7 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
             Item::button(Icon::Table, EDIT_TABLE)
                 .in_more()
                 .enabled(table)
-                .tip("Edit the selected 2DA. Save the hak to write your changes."),
+                .tip("Edit the selected 2DA and save the hak to write your changes"),
         );
     let out =
         crate::widgets::header_with_ok_cancel(ui, header, None, crate::side_doc::OK_CANCEL_TIPS);
@@ -1829,7 +1829,9 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
                         if key.restype == ResType::TWODA
                             && ui
                                 .button(EDIT_TABLE)
-                                .on_hover_text("Edit this 2DA. Save the hak to write your changes.")
+                                .on_hover_text(
+                                    "Edit this 2DA and save the hak to write your changes",
+                                )
                                 .clicked()
                         {
                             asked.edit_table = Some(key);

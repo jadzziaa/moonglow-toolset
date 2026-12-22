@@ -325,7 +325,7 @@ fn corners(ui: &mut Ui, room: Rect, state: &mut State, assets: &skin::Assets, sa
         (false, false) => format!("Preview · game skin unavailable · UI scale {scale}%"),
     };
     let tip = match state.preview_interactive {
-        true => "Try controls here. Edits reset them and handlers run only in game.".to_string(),
+        true => "Try controls until the next edit (handlers run only in game)".to_string(),
         false => format!(
             "{} × {}: game resources, local layout preview",
             said.size.x as u32, said.size.y as u32

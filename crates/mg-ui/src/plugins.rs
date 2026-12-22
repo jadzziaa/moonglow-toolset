@@ -2973,9 +2973,8 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
         // wizard's Finish may take.
         ui.horizontal(|ui| {
             let mut seconds = app.plugin_event_budget().as_secs() as u32;
-            crate::widgets::field_label(ui, "Time within a save or a paste").on_hover_text(
-                "Limit plugin time on save, paste, or wizard Finish. The operation continues after timeout.",
-            );
+            crate::widgets::field_label(ui, "Time within a save or a paste")
+                .on_hover_text("Limit how long save, paste, and wizard Finish wait for plugins");
             let r = ui
                 .add(egui::DragValue::new(&mut seconds).range(1..=MOST_EVENT_SECONDS).suffix(" s"));
             if r.changed() {
@@ -2988,7 +2987,7 @@ pub(crate) fn tab(app: &mut Moonglow, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             install = ui
                 .add_enabled(app.plugin_dir.is_some(), egui::Button::new("Install from File…"))
-                .on_hover_text("Install a plugin from a zip archive. It starts disabled.")
+                .on_hover_text("Install a plugin from a ZIP file and leave it disabled")
                 .clicked();
             reload = ui
                 .button("Reload")
@@ -3381,7 +3380,7 @@ pub(crate) fn project_window(app: &mut Moonglow, ctx: &egui::Context) {
                 // (Never past the application's window: the modal holds it.)
                 ui.set_width(ui.available_width().min(520.0));
                 ui.label(format!(
-            "Its folder {}/ holds plugins the team shares. None of their code runs until you \
+            "The team shares plugins in {}/. None of their code runs until you \
              allow it, and what you allow is each plugin as it is now: if it changes (a pull \
              brings another version), you are asked again. Your answers are yours alone, kept \
              in Moonglow's own settings, never in the project.",
@@ -3424,7 +3423,7 @@ pub(crate) fn project_window(app: &mut Moonglow, ctx: &egui::Context) {
                         ui.horizontal(|ui| {
                             if ui
                                 .button("Allow")
-                                .on_hover_text("Its code runs: as it is now")
+                                .on_hover_text("Allow this version of the plugin to run")
                                 .clicked()
                             {
                                 answers.push((m.id.clone(), true));
@@ -3452,7 +3451,7 @@ pub(crate) fn project_window(app: &mut Moonglow, ctx: &egui::Context) {
                     true => foot
                         .main("Allow All", true)
                         .no_enter()
-                        .tip("Each one's code runs: as it is now")
+                        .tip("Allow the current versions of these plugins to run")
                         .leave("Decide Later"),
                     false => foot.leave("Decide Later"),
                 };
@@ -3552,7 +3551,7 @@ pub(crate) fn settings_window(app: &mut Moonglow, ctx: &egui::Context) {
                             note.on_hover_text(mg_plugin::settings::scope_words(d.scope));
                         } else {
                             note.on_hover_text(
-                                "Open a project to save this setting. A .mod alone has none.",
+                                "Open a project to save this setting",
                             );
                         }
                         ui.end_row();
@@ -3592,7 +3591,7 @@ pub(crate) fn settings_window(app: &mut Moonglow, ctx: &egui::Context) {
                 .main("Save", can_save)
                 .tip(save_tip)
                 .button("Defaults", true)
-                .tip("Restore the plugin defaults. Choose Save to keep them.")
+                .tip("Restore the plugin defaults and choose Save to keep them")
                 .cancel();
             ((), foot)
         });

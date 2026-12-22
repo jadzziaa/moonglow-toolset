@@ -782,7 +782,7 @@ fn row_picker_in<'c>(
         }
         let mut n = row.unwrap_or(0);
         ui.add_enabled(on, egui::DragValue::new(&mut n).range(0..=65535))
-            .on_hover_text("Row number only. Load game data to see its name.");
+            .on_hover_text("Load game data to see the name for this row");
         *row = on.then_some(n);
         return;
     }
@@ -1665,8 +1665,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
 }
 
 /// Add where missing's tip.
-pub const ADD_TIP: &str = "Also gives the field to those without it, where their kind of object \
-     has it, instead of the game's default";
+pub const ADD_TIP: &str = "Set this value on objects that support the field but use its default";
 
 /// Skill's "At least" field's suffix: " rank" for one, " ranks" else.
 fn rank_suffix(n: u8) -> &'static str {
