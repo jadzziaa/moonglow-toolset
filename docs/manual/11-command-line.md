@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: How to use mg for files, game resources, modules, the server, locks, and editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:51Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 sources:
   - { id: plugin-list, resource: apps/mg/src/plugins.rs }
   - { id: server, resource: "crates/mg-serve/src/lib.rs, crates/mg-serve/src/window.rs, apps/mg/src/serve.rs" }
@@ -15,13 +15,13 @@ sources:
 
 # Command-line tools
 
-`mg` is Moonglow's command-line tool. It does the terminal work that
-scripts and build pipelines need: archives, GFF files, the game's
-resources, and building modules. Every Moonglow package includes it:
+Every Moonglow package includes `mg`. Use it at the command line or in
+scripts to build modules, manage archives, edit GFF files, and look up
+game resources.
 
 | Package | Running `mg` |
 | --- | --- |
-| AppImage | Make a link named `mg` to the AppImage. Started through this link, it runs `mg` and not the GUI: `ln -s ~/Applications/Moonglow-*.AppImage ~/.local/bin/mg` |
+| AppImage | Make a link named `mg` to the AppImage to start the command-line tool. For example, if you have one image, use `ln -s ~/Applications/Moonglow-*.AppImage ~/.local/bin/mg`. |
 | Flatpak | Run `flatpak run --command=mg io.github.moonglow_toolset.Moonglow …` |
 | Windows | Run `mg.exe` in the installation folder. For an installation for your user only, this folder is `%LOCALAPPDATA%\Programs\Moonglow Toolset`. |
 | macOS | Run `/Applications/Moonglow Toolset.app/Contents/MacOS/mg` |
@@ -49,7 +49,9 @@ These options apply to all commands:
   and other folders, as the switch in Options › Folders does.
 - `--json` prints the result as JSON (see below).
 
-`mg COMMAND --help` describes each command.
+Use `mg --version` to check the installed version and `mg COMMAND --help`
+for command options. Most commands with `-o` also accept `--output`.
+For `mg nui render`, use `-o` or `--out`.
 
 ## Archives and files
 
@@ -1112,39 +1114,36 @@ farewell = { text = "Farewell, sir.", feminine = "Farewell, my lady." }
 
 ## JSON output
 
-With `--json`, every command prints one JSON object on standard output and
-nothing on standard error, for scripts, build pipelines, and tools, including
-an AI assistant's tools:
-- **The result:** the command's result, as fields. `mg find` gives a `found`
-  list (each with `kind`, `type`, `resref`, `tag`, `name`, and for placed
-  objects `area`, `index`, and `position`). `mg verify` gives `errors`,
-  `warnings`, `missing`, `findings`, and `unused`. An unused resource has its
-  `resource`, its files' `names`, and `files` (`both`, `compiled`, or `source`
-  for a script, and null otherwise). A finding's `fix` is null, or the offered
-  fix: its `label` and `command`, an edit file that `mg apply` takes. With
-  `--fix`, `fixes` lists those `made` and `refused`. `mg plugin test` gives
-  `tests` (each with `file`, `name`, `passed`, `problems`, and `notes`),
-  `passed`, `failed`, and `noted` (how many passed with notes). `mg refs`
-  gives `uses`, `script_strings`, `tables` (each with `table` and `at`), and
-  `marked`. `mg used` gives `scripts`, `conversations`, `blueprints`, and
-  `file`. `mg compile` gives `scripts` (how many were compiled), `unchanged`
-  (how many were skipped), `failed`, `errors` (each with `script`, `line`, and
-  `message`), and `warnings`. Each warning is given once, however many scripts
-  met it, with `script`, `line`, `message`, and `scripts` (how many). One
-  warning is a function's return type declared one way and defined another, as
-  in the base game's `x2_inc_cutscene`, which compiles as in Aurora. Another is
-  an include's own `main` that Aurora compiles in place of the script's. See
-  [Scripts](07-scripts.md). Other commands give their results the same way.
-- **Notes:** warnings and summaries, which otherwise go to standard error, are
-  in `notes`.
-- **Errors:** a failed command prints `{"error": "…"}` and exits with an
-  error. `mg verify` prints its result and exits with an error if it found
-  errors.
-- **What does not change:** `mg gff` prints the GFF's JSON as without `--json`
-  (the same values, with floats in serde's notation) and nothing else. Its
-  notes go to standard error in both cases, so the output reads back as the
-  GFF. `mg cat` gives the resource's `text`, or its bytes as `hex`. `mg lsp`
-  already speaks JSON and refuses `--json`.
+Use `--json` in a script, build pipeline, or other tool. You get one JSON
+object on standard output. Warnings and summaries go in `notes`, leaving
+standard error empty. A failed command prints `{"error": "…"}` and exits
+with an error. If `mg verify` finds errors, it prints its results and
+returns an error status.
+
+| Command | Result fields |
+| --- | --- |
+| `mg find` | Each item in `found` has `kind`, `type`, `resref`, `tag`, and `name`. Placed objects also have `area`, `index`, and `position`. |
+| `mg verify` | `errors`, `warnings`, `missing`, `findings`, and `unused`. With `--fix`, `fixes` lists changes `made` and `refused`. |
+| `mg plugin test` | `tests`, `passed`, `failed`, and `noted` (how many passed with notes). Each test has `file`, `name`, `passed`, `problems`, and `notes`. |
+| `mg refs` | `uses`, `script_strings`, `tables` (each with `table` and `at`), and `marked`. |
+| `mg used` | `scripts`, `conversations`, `blueprints`, and `file`. |
+| `mg compile` | `scripts` (count compiled), `unchanged` (count skipped), `failed`, `errors`, and `warnings`. |
+| `mg cat` | The resource's `text` or its bytes as `hex`. |
+
+In `mg verify`, each unused entry gives the `resource` and its file `names`.
+For scripts, `files` is `both`, `compiled`, or `source`. Otherwise it is null.
+A finding's `fix` is null or contains a `label` and a `command` for `mg apply`.
+
+In `mg compile`, each error has a `script`, `line`, and `message`. Warnings
+have the same fields plus `scripts`, the number of scripts affected. Each
+warning appears once. For example, a function in the game's `x2_inc_cutscene`
+declares one return type and defines another. It compiles as in Aurora.
+An include's `main` can also replace the script's own `main`. See
+[Scripts](07-scripts.md).
+
+Two commands differ. `mg gff` still prints only the GFF's JSON, with floats
+in serde's notation, and sends notes to standard error. You can read the
+output back as a GFF. `mg lsp` already uses JSON and refuses `--json`.
 
 ```text
 mg --json verify mymodule.mod | jq '.findings[] | select(.severity == "error")'

@@ -3,23 +3,21 @@ type: Manual Page
 title: Conversations
 description: The Conversation Editor (tree, line Data, Search, bookmarks, Test), writing conversations elsewhere, the Script Wizard, and backups.
 tags: [manual, conversations]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:36:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 ---
 
 # Conversations
 
-**Tools › New Conversation** makes a conversation (`.dlg`). To open it in
-the **Conversation Editor**, double-click it in the module tree. The editor
-has these parts:
+Choose **Tools › New Conversation** to create a conversation (`.dlg`).
+To open it in the **Conversation Editor**, double-click it in the module tree.
 
-- The header, over the tree, holds the commands for lines, then the
-  commands for how lines look, and then OK and Cancel.
-- The tree is under the header.
-- The Right Dock beside the editor shows the chosen line, the
-  conversation's Search, and the conversation's settings. In a conversation
-  window of its own, these are in the window's right pane.
-- The Outliner under the Left Dock's tabs shows the bookmarks. In a
-  conversation window of its own, the Outliner is at the window's left.
+- Above the tree, the header has commands to edit lines and change how
+  they look, followed by **OK** and **Cancel**.
+- The Right Dock shows the selected line, Search, and conversation settings.
+- The Outliner below the Left Dock tabs lists bookmarks.
+
+In a separate conversation window, the Outliner is on the left. The
+selected line, Search, and settings share the right pane.
 
 ## The tree
 

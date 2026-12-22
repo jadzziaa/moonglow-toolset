@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -16,29 +16,29 @@ sources:
 
 ## Opening and saving
 
-Moonglow opens these kinds of module:
+You can open a `.mod` archive, an unpacked module folder, a
+[nasher project](#nasher-projects-version-control), or a game campaign
+(`.nwm`) as a module.
 
-- `.mod` archives.
-- Module folders (a module unpacked into a directory).
-- [nasher projects](#nasher-projects-version-control).
-- The game's campaign files (`.nwm`), read as modules.
+- For a file, choose **File › Open Module…** (Ctrl+O).
+- For a module folder or nasher project, choose **File › Open Folder…**
+  or **Open Folder…** on the welcome page. On Linux, **Open** in the file
+  dialog stays disabled if you select a folder.
+- To return to a module, choose **File › Recent Modules**.
+- From the command line, use `moonglow path/to/module.mod`. Add
+  `--user-dir FOLDER` to use a different user folder for this run.
 
-**To open a module**, use one of these:
-
-- **File › Open Module…** (Ctrl+O).
-- **File › Open Folder…** (or the welcome page's button), for a module folder or a nasher project. Use it for folders: the Open Module… dialog picks files, and on Linux its Open button stays grayed out on a folder.
-- **File › Recent Modules**.
-- The command line: `moonglow path/to/module.mod`. With `--user-dir FOLDER`, Moonglow uses another user folder for that run.
-
-**A module opens with the tabs it had when it was closed.** These are:
+**Moonglow restores the following tabs when you reopen a module.**
 
 - Areas, scripts, blueprints, conversations, and placed objects' Properties.
 - Editors of files outside the module (a hak, a 2DA, or a tileset), opened again by their files, and a hak's copy of a resource.
 - Module Properties, the Faction and Journal editors, the Talk Table, and Advanced Search.
-- The Options, the Plugins tab, the User Manual, the Appearance Gallery, and a tile's view.
+- Options, Plugins, the User Manual, the Appearance Gallery, and the tile view.
 - References, which searches again.
 
-The tabs open in the same order and places: the main pane, a pane split off it, or a window. Each window opens where it was, with the same tabs and panes. The tab that was in front in each pane is in front again, and the tab that had the keys gets them.
+Moonglow restores the tab order and positions in the main pane, split panes,
+and separate windows. Each window returns to its previous position. Each pane
+shows its last active tab, and the same tab regains keyboard focus.
 
 Each tab shows what it showed before:
 

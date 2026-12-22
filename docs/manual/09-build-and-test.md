@@ -3,17 +3,17 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:35:35Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 ---
 
 # Build, verify and test
 
 ## Build Module
 
-**Build › Build Module** prepares and checks the module for play, like Aurora's
-Build. Its tasks are **Unused**, **Missing Resources**, **Compile**, and **Spell
-Check** (grayed, as Moonglow has no dictionary). **Advanced Controls** gives
-each item under a task its own check box:
+Choose **Build › Build Module** to prepare the module for play, as in
+Aurora. Select any combination of **Unused**, **Missing Resources**, and **Compile**.
+**Spell Check** stays disabled because Moonglow has no dictionary.
+Open **Advanced Controls** to select individual checks within each task.
 
 - **Compile**:
   - **Scripts**: also makes debug files if **Generate Debug Information When
@@ -32,13 +32,13 @@ each item under a task its own check box:
 - **Unused**: **Scripts**, **Conversations**, and **Blueprints** that nothing
   uses (see [What counts as used](#what-counts-as-used)).
 
-By default, Compile and Missing Resources are on, Unused is off, every kind
-under the tasks is on, and Advanced Controls is closed. Choices are saved as you
-make them, however you close the window, and apply to all modules, also after a
-restart. (Aurora keeps them in the `[Build Module]` section of `nwtoolset.ini`,
-Moonglow in its own settings.)
+By default, **Compile** and **Missing Resources** are on, **Unused** is
+off, and **Advanced Controls** is closed. All items within each task
+are on. Your choices apply to all modules. Moonglow saves them as you
+make them, even if you cancel or restart. Aurora uses the `[Build Module]`
+section of `nwtoolset.ini`. Moonglow uses its own settings.
 
-The window's foot has:
+The buttons are at the bottom of the window.
 
 - **Build**: the main button (Enter).
 - **Mark as Used**: for the Unused result chosen in Problems

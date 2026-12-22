@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:35:35Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -24,11 +24,12 @@ sources:
 
 # Blueprints
 
-A **blueprint** is a template for an object: a creature (`.utc`), door
-(`.utd`), encounter (`.ute`), item (`.uti`), store (`.utm`), placeable
-(`.utp`), sound (`.uts`), trigger (`.utt`), or waypoint (`.utw`). When you
-place a blueprint in an area, you make an **instance**. An instance is a
-copy that you can change on its own.
+A **blueprint** is an object template. When you place one in an area,
+you make an **instance**, a copy you can change independently.
+
+Blueprints include creatures (`.utc`), doors (`.utd`), encounters (`.ute`),
+items (`.uti`), stores (`.utm`), placeables (`.utp`), sounds (`.uts`),
+triggers (`.utt`), and waypoints (`.utw`).
 
 ## Palettes
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Install, allow, and use plugins, with their permissions and limits.
 tags: [manual, plugins]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T08:16:14Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 sources:
   - id: providers
     resource: crates/mg-ui/src/preview_values/mod.rs
@@ -21,28 +21,19 @@ sources:
 
 # Plugins
 
-A plugin adds something that a team or a builder needs and that Moonglow
-does not have. For example, it can add these:
+Plugins add **commands** and **checks** to Moonglow. A command can edit
+many resources, generate content, or produce a report. A check can enforce
+your server's naming rules when you run Verify Module. A plugin can also
+change [shader values in previews](#shader-values-in-previews).
 
-- **commands**, such as a batch edit, a report, or a generator
-- **checks** that run with Verify Module, such as the naming rules of a
-  server
+You can [write a plugin](16-writing-plugins.md) with a few text files.
+Most plugins run scripts in a sandbox. Since API 0.17, a plugin can run an
+[external program](#external-programs) with your full permissions, outside
+the sandbox. Moonglow asks you about each program separately.
 
-A plugin is a folder with a few text files. Anyone can
-[write one](16-writing-plugins.md).
-
-Most plugins are scripts, and a script runs in a sandbox. Since API 0.17,
-a plugin can be an **external program** instead. A program has no sandbox
-and runs with your rights. Thus Moonglow asks about each program
-separately ([External programs](#external-programs)).
-
-**Plugins are experimental.** The plugin API (version 0.18) may change in a
-later release, as plugin writers try it.
-
-- A plugin for an older API version runs. Each version only adds to the
-  one before it.
-- A plugin for a newer API version than this Moonglow has does not run.
-  The Plugins tab tells you so. Update Moonglow or the plugin.
+**Plugins are experimental.** The current API is 0.18. Plugins for earlier
+versions still run. If a plugin needs a newer version, the Plugins tab
+tells you. Update Moonglow or use a compatible version of the plugin.
 
 Tell us on the [issue
 tracker](https://github.com/jadzziaa/moonglow-toolset/issues) what you

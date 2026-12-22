@@ -3,27 +3,25 @@ type: Manual Page
 title: Writing plugins
 description: Build, test, and share plugins in Luau or as external programs.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:49:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 ---
 
 # Writing plugins
 
-A plugin is a folder with a manifest and scripts. The manifest,
-`plugin.cfg`, says who the plugin is and what it adds. The scripts are in
-[Luau](https://luau.org), a small, fast variant of Lua with optional types.
-This chapter builds one plugin and explains how plugins work. The
-[Plugin API reference](17-plugin-api.md) lists everything that a plugin can
-call. [Plugins](15-plugins.md) explains plugins to the people who use them.
+You need Moonglow and a text editor. A script plugin is a folder with a
+manifest (`plugin.cfg`) and [Luau](https://luau.org) scripts. The manifest
+names the plugin and lists what it adds. Luau is a small, fast variant of
+Lua with optional types. You can run the scripts without a build step.
 
-You need a text editor and Moonglow. You do not compile or build anything.
+This chapter walks you through your first plugin. See the
+[Plugin API reference](17-plugin-api.md) for available calls and
+[Plugins](15-plugins.md) for installation and use.
 
-Since API 0.17, a plugin's code can instead be its own program. A program is
-not sandboxed, and the person who installs it is asked before it runs. Most
-plugins stay scripts. [Programs](#programs) says when to choose a program
-and how to write one.
+Since API 0.17, a plugin can run a separate [program](#programs) outside
+the sandbox. Moonglow asks the user for permission first.
 
-The plugin API is **experimental** (version 0.18). It may change in a later
-release. [Versions](#versions) says what that means for a plugin.
+The plugin API is **experimental** (version 0.18). See [Versions](#versions)
+for how changes can affect your plugin.
 
 ## A first plugin
 

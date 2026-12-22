@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:35:24Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -25,18 +25,16 @@ sources:
 
 # The main window
 
-From top to bottom, the main window has these parts:
-
-| Part | What it holds |
+| Part | What you can find there |
 | --- | --- |
-| **Top Bar** | The menus, the common commands, and the **Quick Open** field, in one row. |
-| **Left Dock** | The **Module** (module tree) and **Resources** (resource browser) tabs. Beside an area, the [Outliner](#the-outliner) is under them and lists what the area holds. Some other editors have their own Outliner. |
-| Tabs | The editors, in the middle. |
-| **Right Dock** | The panels of the editor in front. Beside an area: **Palette**, **Preview**, and **Properties**. See [The docks](#the-docks). |
-| Bottom Dock | The **log**, **Problems**, **Search Results**, and the panels of some editors. See [The Bottom Dock](#the-bottom-dock). |
-| **Status Bar** | The Bottom Dock switches, key hints, counts, the running job, the module name, and the game folder. See [The Status Bar](#the-status-bar). |
+| **Top Bar** | Menus, common commands, and **Quick Open**. |
+| **Left Dock** | The module tree (**Module**) and resource browser (**Resources**). The [Outliner](#the-outliner) below them lists the objects in the current area. Other editors can have their own Outliner. |
+| Tabs | Open editors in the center of the window. |
+| **Right Dock** | Panels for the active editor. An area has **Palette**, **Preview**, and **Properties**. See [The docks](#the-docks). |
+| **Bottom Dock** | The **Log**, **Problems**, **Search Results**, and panels for some editors. See [The Bottom Dock](#the-bottom-dock). |
+| **Status Bar** | Switches for the Bottom Dock, key hints, counts, the current job, the module name, and the game folder. See [The Status Bar](#the-status-bar). |
 
-The Top Bar buttons are icons, Moonglow's own drawings. From left to right:
+The Top Bar uses icons for buttons. Its controls appear in this order, from left to right.
 
 - The menus.
 - **New**, **Open**, and **Save**, then **Undo** and **Redo**.

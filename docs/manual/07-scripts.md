@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: The script editor, finding your way in code, the compiler, and script fields.
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:36:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
 sources:
   - id: nwnsc-115
     resource: "https://github.com/nwneetools/nwnsc/releases/tag/v1.1.5"
@@ -17,10 +17,9 @@ sources:
 
 # Scripts
 
-Scripts are NWScript source files (`.nss`). Moonglow compiles them into the
-bytecode that the game runs (`.ncs`). To open a script in the **script
-editor**, double-click it in the module tree. **Tools › New Script…** asks a
-name and makes a script in the module.
+Double-click a script in the module tree to open the **script editor**.
+To create a script, choose **Tools › New Script…** and enter its name.
+Moonglow compiles NWScript source (`.nss`) into bytecode (`.ncs`) for the game.
 
 **Tools › Script Editor** (Ctrl+Alt+S) opens the editor without a name or a
 tree script, as in the Aurora Toolset. Use it to search the module's scripts
@@ -166,19 +165,16 @@ not change it, so Help keeps showing the function you double-clicked while you
 type its arguments. A completion (F2), a click in the text, and the cursor keys
 also leave it.
 
-A script brings three panels of its own to the **Bottom Dock** under the editor
-area, before **Problems**, **Search Results**, and the **Log** (there whatever
-is in front). They are **Compiler**, **Help**, and **Bookmarks**. Each panel has
-a Status Bar switch (Log, Problems, Compiler, Help, Bookmarks, Search Results)
-that opens the dock on the panel or closes it. The panels follow the script in
-front, or, with two side by side, the one whose group you work in. A script in
-its own window has Compiler, Help, Bookmarks, and Search Results on its
-window's **bottom pane**, under the text and beside Reference. The pane takes at
-most a third of the window's height, however far you drag, so the text keeps the
-rest in a small window. Moonglow keeps the width of the window's Reference pane
-and the height of its bottom pane that you drag to. The next script window opens
-with them, even after a restart. Every kind of window keeps its own (see [The
-main window](02-main-window.md#floating-windows)).
+The **Bottom Dock** adds **Compiler**, **Help**, and **Bookmarks** before
+the usual **Problems**, **Search Results**, and **Log** panels. Use each
+panel's Status Bar switch to open or close it. If two scripts are side
+by side, the panels follow the active group.
+
+A separate script window puts Compiler, Help, Bookmarks, and Search Results
+in its **bottom pane**, below the text and beside Reference. You can drag
+the pane up to a third of the window height. Moonglow remembers this height
+and the width of Reference for the next script window, even after a restart.
+Each type of window keeps its own sizes. See [The main window](02-main-window.md#floating-windows).
 
 - **Compiler** shows these rows:
   - First, if checking as you type (below) found an error, a **Found as you
