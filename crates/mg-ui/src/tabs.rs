@@ -13,6 +13,44 @@ use crate::{
     module_props, script_view,
 };
 
+type ObjectPath = (mg_core::ResRef, mg_edit::GffPath);
+
+/// Immutable paths in a multi-object Properties tab. Docking, focus and
+/// saved positions all use the tab as a key, often in the same frame.
+/// Hash the paths once and still compare the full list on a match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instances {
+    paths: std::sync::Arc<[ObjectPath]>,
+    hash: u64,
+}
+
+impl<T: Into<std::sync::Arc<[ObjectPath]>>> From<T> for Instances {
+    fn from(paths: T) -> Self {
+        let paths = paths.into();
+        Self { hash: egui::util::hash(&paths), paths }
+    }
+}
+
+impl FromIterator<ObjectPath> for Instances {
+    fn from_iter<I: IntoIterator<Item = ObjectPath>>(paths: I) -> Self {
+        Self::from(paths.into_iter().collect::<std::sync::Arc<_>>())
+    }
+}
+
+impl std::ops::Deref for Instances {
+    type Target = [ObjectPath];
+
+    fn deref(&self) -> &[ObjectPath] {
+        &self.paths
+    }
+}
+
+impl std::hash::Hash for Instances {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u64(self.hash);
+    }
+}
+
 /// A tab in the central area.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -73,7 +111,7 @@ pub enum Tab {
     /// Several objects of one type placed in areas (one or several),
     /// edited together: each its area and its path in the area's GIT (an
     /// object in a GIT list, or an item one holds).
-    Instances { objects: std::sync::Arc<[(mg_core::ResRef, mg_edit::GffPath)]> },
+    Instances { objects: Instances },
     /// An object placed in an area (its entry in the area's GIT), in its
     /// Properties editor.
     Instance { area: mg_core::ResRef, path: mg_edit::GffPath },
@@ -915,7 +953,10 @@ impl Viewer<'_> {
             Tab::Nui(k) => crate::nui_view::ui(self.app, ui, *k),
             Tab::NuiSource(k) => crate::nui_view::source::ui(self.app, ui, *k),
             Tab::Gff(k) => gff_view::ui(self.app, ui, *k),
-            Tab::Blueprint(k) => crate::blueprint::ui(self.app, ui, *k),
+            Tab::Blueprint(_)
+            | Tab::Blueprints(_)
+            | Tab::Instance { .. }
+            | Tab::Instances { .. } => crate::blueprint::ui(self.app, ui, tab),
             Tab::Factions => faction_view::ui(self.app, ui),
             Tab::Journal => journal_view::ui(self.app, ui),
             Tab::TalkTable => crate::talk_view::ui(self.app, ui),
@@ -945,22 +986,6 @@ impl Viewer<'_> {
             Tab::AreasProperties(areas) => {
                 let (first, rest) = areas.split_first().expect("at least one");
                 crate::area_props::ui(self.app, ui, *first, rest);
-            }
-            Tab::Instances { objects } => {
-                let git = |area: &mg_core::ResRef| ResKey::new(*area, ResType::GIT);
-                let ((area, first), rest) = objects.split_first().expect("at least one");
-                let rest = rest.iter().map(|(a, p)| (git(a), p.clone())).collect();
-                crate::blueprint::edit_many(self.app, ui, git(area), first.clone(), rest);
-            }
-            Tab::Blueprints(keys) => {
-                let (first, rest) = keys.split_first().expect("at least one");
-                let root = mg_edit::GffPath::root();
-                let rest = rest.iter().map(|k| (*k, root.clone())).collect();
-                crate::blueprint::edit_many(self.app, ui, *first, root, rest);
-            }
-            Tab::Instance { area, path } => {
-                let git = ResKey::new(*area, ResType::GIT);
-                crate::blueprint::edit(self.app, ui, git, path.clone());
             }
             Tab::Manual => crate::manual::ui(self.app, ui),
             Tab::References => crate::references::ui(self.app, ui),
@@ -1475,11 +1500,11 @@ pub(crate) fn icon(tab: &Tab) -> mg_uikit::Icon {
 /// files, a resource's own, Module Properties' `module.ifo`; none for a
 /// tab with a document of its own ([`own_unsaved`]) or none at all (a
 /// placed object's Properties edit its area's, whose tab shows it).
-fn resources_of(app: &Moonglow, tab: &Tab) -> Vec<ResKey> {
+fn resources_of<'a>(app: &Moonglow, tab: &'a Tab) -> std::borrow::Cow<'a, [ResKey]> {
     let area = |r: mg_core::ResRef, types: &[ResType]| -> Vec<ResKey> {
         types.iter().map(|t| ResKey::new(r, *t)).collect()
     };
-    match tab {
+    std::borrow::Cow::Owned(match tab {
         Tab::Area(r) => area(*r, &[ResType::ARE, ResType::GIT, ResType::GIC]),
         Tab::AreaProperties(r) => area(*r, &[ResType::ARE, ResType::GIT]),
         Tab::AreasProperties(areas) => {
@@ -1489,11 +1514,11 @@ fn resources_of(app: &Moonglow, tab: &Tab) -> Vec<ResKey> {
             // (The game's blueprint, looked at: nothing of the module's.)
             if app.ws.as_ref().is_some_and(|ws| ws.is_viewed(k)) { Vec::new() } else { vec![*k] }
         }
-        Tab::Blueprints(keys) => keys.clone(),
+        Tab::Blueprints(keys) => return std::borrow::Cow::Borrowed(keys),
         Tab::ModuleProperties => ResKey::parse("module", ResType::IFO).into_iter().collect(),
         Tab::Factions | Tab::Journal => tab.tree_key().into_iter().collect(),
         _ => Vec::new(),
-    }
+    })
 }
 
 /// Whether an editor with a document of its own (a script's text, the talk
@@ -1811,7 +1836,7 @@ pub(crate) fn prepare(app: &mut Moonglow, ctx: &egui::Context) {
     cache.titles = titles;
     if cache.open_sig != Some(open_sig) {
         let open: std::collections::HashSet<ResKey> =
-            looks.keys().flat_map(|t| resources_of(app, t)).collect();
+            looks.keys().flat_map(|t| resources_of(app, t).into_owned()).collect();
         cache.resources.retain(|k, _| open.contains(k));
         // (And the saved copies read to compare them.)
         if let Some(ws) = &app.ws {

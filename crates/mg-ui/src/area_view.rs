@@ -1555,7 +1555,7 @@ impl AreaView {
         self.refused = None;
     }
 
-    fn new(area: ResRef) -> AreaView {
+    pub(crate) fn new(area: ResRef) -> AreaView {
         AreaView {
             area,
             model: None,
@@ -6146,8 +6146,10 @@ const OWN_SELECTED_WIDTH: f32 = 2.5;
 
 /// Which objects of the selection `selection` are selected, by kind and
 /// place (a set of 5,000 was hashed each frame a drag posed them).
-fn chosen_of(selection: &[(ObjectKind, usize)]) -> [Vec<bool>; ObjectKind::ALL.len()] {
-    let mut chosen: [Vec<bool>; ObjectKind::ALL.len()] = Default::default();
+pub(crate) type Chosen = [Vec<bool>; ObjectKind::ALL.len()];
+
+pub(crate) fn chosen_of(selection: &[(ObjectKind, usize)]) -> Chosen {
+    let mut chosen = Chosen::default();
     for &(kind, index) in selection {
         let of = &mut chosen[kind.index()];
         if of.len() <= index {

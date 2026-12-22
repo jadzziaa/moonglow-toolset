@@ -1679,10 +1679,11 @@ mod tests {
             Tab::instances(area, vec![path.clone(), GffPath::root().item("Door List", 0)]),
             // (Of several areas, each object its area's: a held item too.)
             Tab::Instances {
-                objects: std::sync::Arc::from([
+                objects: [
                     (area, path.clone()),
                     (ResRef::from_str("cave").unwrap(), path.item("ItemList", 2)),
-                ]),
+                ]
+                .into(),
             },
             Tab::Tile { tileset: ResRef::from_str("ttr01").unwrap(), tile: 12 },
         ];

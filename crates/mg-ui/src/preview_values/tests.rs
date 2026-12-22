@@ -151,6 +151,22 @@ fn providers_read_the_object_once_and_only_edits_of_that_object_run_them_again()
     assert_eq!((ws.revision(), ws.undo_depth(), ws.redo_depth()), (revision, 0, 0));
     assert_eq!(ws.module.get(&town).unwrap(), original);
 
+    // A placed model can stay open when its area is covered. Only an
+    // actual change in membership affects the provider's selected input.
+    let area = town.resref;
+    let mut v = crate::area_view::AreaView::new(area);
+    v.selection = vec![(ObjectKind::Creature, 0), (ObjectKind::Creature, 1)];
+    app.area_views.insert(area, v);
+    settle(&mut app, &sources);
+    assert_eq!(app.previews.runs, 5);
+    let version = app.previews.cache.version;
+    app.area_views.get_mut(&area).unwrap().selection.reverse();
+    settle(&mut app, &sources);
+    assert_eq!(app.previews.cache.version, version);
+    app.area_views.get_mut(&area).unwrap().selection.clear();
+    settle(&mut app, &sources);
+    assert_eq!(app.previews.runs, 7);
+
     apply(
         &mut app,
         Edit::SetField {
@@ -162,7 +178,7 @@ fn providers_read_the_object_once_and_only_edits_of_that_object_run_them_again()
     );
     settle(&mut app, &sources);
     assert_eq!(values(&app, &actor(0)), [Param::Int(9)]);
-    assert_eq!(app.previews.runs, 4);
+    assert_eq!(app.previews.runs, 8);
     apply(
         &mut app,
         Edit::RemoveItem {

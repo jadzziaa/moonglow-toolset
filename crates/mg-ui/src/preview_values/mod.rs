@@ -56,7 +56,6 @@ pub(crate) struct Previews {
     tables: Arc<Tables>,
     views: Views,
     seen: Views,
-    selected: HashSet<Target>,
     cache: Cache,
     worker: Option<Worker>,
     logged: HashSet<Arc<str>>,
@@ -171,7 +170,6 @@ impl Previews {
                 self.cache.clear();
                 self.views = Views::default();
                 self.seen = Views::default();
-                self.selected.clear();
                 self.tables = Arc::default();
                 self.logged.clear();
             }
@@ -236,12 +234,10 @@ impl Previews {
         }
         let mut seen = std::mem::take(&mut self.seen);
         seen.include_loaded(app);
-        let selected = seen.selected(app);
-        let plan = self.replan || self.views != seen || self.selected != selected;
+        let plan = self.replan || self.views != seen;
         self.views = seen;
-        self.selected = selected;
         if plan {
-            self.cache.plan(&self.providers, self.views.targets(app, &self.selected));
+            self.cache.plan(&self.providers, self.views.targets(app));
             self.replan = false;
         }
         let received = self.receive(app);

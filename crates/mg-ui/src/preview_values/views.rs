@@ -38,24 +38,32 @@ impl Previews {
         }
     }
 
-    pub(crate) fn selection_note(&self, view: &AreaView) -> String {
-        if self.cache.rows.is_empty() {
-            return String::new();
+    pub(crate) fn selection_note<'a>(&self, view: &'a mut AreaView) -> &'a str {
+        if self.cache.rows.is_empty() || view.selection.is_empty() {
+            return "";
         }
-        let ids: BTreeSet<_> = view
-            .selection
-            .iter()
-            .filter_map(|&(k, i)| self.cache.rows.get(&Target::Object(view.area, k, i)))
-            .flat_map(Row::ids)
-            .collect();
-        if ids.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "\nMaterial previews for the selection by {}",
-                ids.into_iter().collect::<Vec<_>>().join(", ")
-            )
+        // A tooltip for the same selection and the same provider answers
+        // should not visit every selected object on every frame.
+        let note = &mut view.materials.note;
+        let selection = crate::area_view::chosen_of(&view.selection);
+        if note.as_ref().is_none_or(|(v, s, _)| *v != self.cache.version || *s != selection) {
+            let ids: BTreeSet<_> = view
+                .selection
+                .iter()
+                .filter_map(|&(k, i)| self.cache.rows.get(&Target::Object(view.area, k, i)))
+                .flat_map(Row::ids)
+                .collect();
+            let text = if ids.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\nMaterial previews for the selection by {}",
+                    ids.into_iter().collect::<Vec<_>>().join(", ")
+                )
+            };
+            *note = Some((self.cache.version, selection, text));
         }
+        &note.as_ref().unwrap().2
     }
 }
 
@@ -83,7 +91,8 @@ pub(crate) struct Applied {
     checked: Option<u64>,
     model: Option<u64>,
     camera: Option<(Option<Orbit>, egui::Rect)>,
-    selection: Vec<(ObjectKind, usize)>,
+    selection: crate::area_view::Chosen,
+    note: Option<(u64, crate::area_view::Chosen, String)>,
 }
 
 impl Applied {
@@ -109,9 +118,11 @@ pub(crate) fn area(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context)
     };
     let previews = &mut app.previews;
     let edited = previews.revision != app.ws.as_ref().map_or(0, Workspace::revision);
-    let selection_changed = applied.selection != view.selection;
+    let mut selection_changed = false;
     if active {
         previews.seen.areas.insert(view.area);
+        let chosen = crate::area_view::chosen_of(&view.selection);
+        selection_changed = applied.selection != chosen;
         let camera = (view.orbit, view.rect);
         let changed = applied.model != Some(view.model_gen);
         if changed
@@ -126,11 +137,13 @@ pub(crate) fn area(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context)
         applied.camera = Some(camera);
         applied.model = Some(view.model_gen);
         if selection_changed {
-            applied.selection.clone_from(&view.selection);
+            applied.selection = chosen;
         } else if !edited && !changed && applied.checked == Some(previews.cache.version) {
             return;
         }
     }
+    // The scene and the preview cache can disagree for one frame after
+    // a selection change. Withdraw only the affected answers, in one pass.
     let row = |i: usize| {
         let o = &model.objects[i];
         if !active
@@ -142,7 +155,9 @@ pub(crate) fn area(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context)
         }
         let row = previews.cache.rows.get(&Target::Object(view.area, o.kind, o.index))?;
         if row.stamp == 0
-            || selection_changed && row.selected != view.selection.contains(&(o.kind, o.index))
+            || selection_changed
+                && row.selected
+                    != applied.selection[o.kind.index()].get(o.index).copied().unwrap_or(false)
         {
             return None;
         }

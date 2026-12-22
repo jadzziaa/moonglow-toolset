@@ -2,7 +2,7 @@
 //! The index is good only within its GIT list's current binding. A splice,
 //! wholesale replacement or unknown edit drops every affected binding.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use mg_core::{ResRef, ResType};
@@ -157,6 +157,8 @@ pub(super) struct Views {
     pub areas: BTreeSet<ResRef>,
     pub models: HashSet<Target>,
     behind: BTreeSet<ResRef>,
+    chosen: BTreeMap<ResRef, crate::area_view::Chosen>,
+    blueprints: HashSet<Target>,
 }
 
 impl Views {
@@ -168,31 +170,37 @@ impl Views {
             if area.scene.is_some() && self.areas.insert(key) {
                 self.behind.insert(key);
             }
-        }
-    }
-
-    pub(super) fn selected(&self, app: &Moonglow) -> HashSet<Target> {
-        let mut selected = HashSet::new();
-        for (&area, view) in &app.area_views {
-            let open = self.areas.contains(&area);
-            if open || !self.models.is_empty() {
-                selected.extend(view.selection.iter().filter_map(|&(k, i)| {
-                    let target = Target::Object(area, k, i);
-                    (open || self.models.contains(&target)).then_some(target)
-                }));
+            // Selection matters even in a covered area and when only its
+            // model tab is open. Store membership, independent of order.
+            if !area.selection.is_empty()
+                && (self.areas.contains(&key)
+                    || self.models.iter().any(|t| matches!(t, Target::Object(a, ..) if *a == key)))
+            {
+                self.chosen.insert(key, crate::area_view::chosen_of(&area.selection));
             }
         }
-        if !self.models.is_empty() {
+        if self.models.iter().any(|t| matches!(t, Target::Model(..))) {
             for s in app.plugin_selection() {
                 if let mg_plugin::Selected::Blueprint(key) = s
                     && let Some(t) = Target::model(&Source::Resource(key))
                     && self.models.contains(&t)
                 {
-                    selected.insert(t);
+                    self.blueprints.insert(t);
                 }
             }
         }
-        selected
+    }
+
+    fn selected(&self, target: &Target) -> bool {
+        match target {
+            Target::Object(area, kind, index) => self
+                .chosen
+                .get(area)
+                .and_then(|s| s[kind.index()].get(*index))
+                .copied()
+                .unwrap_or(false),
+            Target::Model(..) => self.blueprints.contains(target),
+        }
     }
 
     /// Model views first, then selected objects, then those in the last
@@ -201,33 +209,40 @@ impl Views {
     pub(super) fn targets<'a>(
         &'a self,
         app: &'a Moonglow,
-        selected: &'a HashSet<Target>,
     ) -> impl Iterator<Item = (Target, bool)> + 'a {
-        let focused = self.models.iter().map(|t| (t.clone(), selected.contains(t)));
-        let placed = (0..4).flat_map(move |priority| {
-            self.areas.iter().filter_map(|a| app.area_views.get(a)).flat_map(move |view| {
-                view.model.iter().flat_map(|model| &model.objects).filter_map(move |o| {
-                    if o.preview.is_none() || o.is_static && o.kind == ObjectKind::Placeable {
-                        return None;
-                    }
-                    let target = Target::Object(view.area, o.kind, o.index);
-                    if self.models.contains(&target) {
-                        return None;
-                    }
-                    let chosen = selected.contains(&target);
-                    let rank = if self.behind.contains(&view.area) {
-                        3
-                    } else if chosen {
-                        0
-                    } else if view.in_sight(o.position) {
-                        1
-                    } else {
-                        2
-                    };
-                    (rank == priority).then_some((target, chosen))
-                })
-            })
-        });
+        let focused = self.models.iter().map(|t| (t.clone(), self.selected(t)));
+        // Classify each placed object once. Keep compact references in
+        // the four queues and construct full targets only as they are used.
+        let mut placed = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        for area in &self.areas {
+            let Some(view) = app.area_views.get(area) else { continue };
+            let Some(model) = &view.model else { continue };
+            let behind = self.behind.contains(area);
+            for o in &model.objects {
+                if o.preview.is_none() || o.is_static && o.kind == ObjectKind::Placeable {
+                    continue;
+                }
+                let target = Target::Object(*area, o.kind, o.index);
+                if self.models.contains(&target) {
+                    continue;
+                }
+                let chosen = self.selected(&target);
+                let rank = if behind {
+                    3
+                } else if chosen {
+                    0
+                } else if view.in_sight(o.position) {
+                    1
+                } else {
+                    2
+                };
+                placed[rank].push((area, o, chosen));
+            }
+        }
+        let placed = placed
+            .into_iter()
+            .flatten()
+            .map(|(a, o, chosen)| (Target::Object(*a, o.kind, o.index), chosen));
         focused.chain(placed)
     }
 }

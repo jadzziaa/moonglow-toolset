@@ -53,13 +53,11 @@ pub(crate) fn selected(app: &Moonglow, area: ResRef) -> Selected {
     let Some(&(kind, _)) = view.selection.first() else {
         return Selected::Nothing(view.start_selected);
     };
-    if view.selection.iter().all(|(k, _)| *k == kind) {
-        return Selected::Objects(kind, view.selection.len());
+    let kinds = view.selection.iter().fold(0u16, |bits, (k, _)| bits | (1 << k.index()));
+    match kinds.count_ones() {
+        1 => Selected::Objects(kind, view.selection.len()),
+        n => Selected::Mixed(view.selection.len(), n as usize),
     }
-    let mut kinds: Vec<ObjectKind> = view.selection.iter().map(|(k, _)| *k).collect();
-    kinds.sort_by_key(|k| k.index());
-    kinds.dedup();
-    Selected::Mixed(view.selection.len(), kinds.len())
 }
 
 /// The area the editor `editor` is (the active docked one, or the floating
@@ -126,9 +124,23 @@ fn window_of(app: &Moonglow, area: ResRef) -> Option<Tab> {
 /// as the frame began where the dock is out of reach: a dragged out
 /// area's window draws its panel while the editor area is drawn.)
 fn open_on(app: &Moonglow, area: ResRef, paths: &[GffPath]) -> Option<Tab> {
+    let chosen = std::cell::OnceCell::new();
     let theirs = |t: &Tab| match t {
         Tab::Instance { area: a, path } => *a == area && paths.contains(path),
-        Tab::Instances { objects } => objects.iter().any(|(a, p)| *a == area && paths.contains(p)),
+        Tab::Instances { objects } => objects.iter().any(|(a, p)| {
+            if *a != area {
+                return false;
+            }
+            if paths.first() == Some(p) {
+                return true;
+            }
+            if paths.len() <= 8 || objects.len() <= 8 {
+                return paths.contains(p);
+            }
+            chosen
+                .get_or_init(|| paths.iter().collect::<std::collections::HashSet<_>>())
+                .contains(p)
+        }),
         _ => false,
     };
     let docked = app.dock.iter_all_tabs().map(|(_, t)| t);

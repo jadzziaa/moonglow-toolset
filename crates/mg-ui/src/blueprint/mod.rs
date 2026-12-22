@@ -3120,11 +3120,6 @@ pub(crate) fn rename(app: &mut Moonglow, from: ResKey, to: ResRef) {
     app.rename_resource(from, to, false);
 }
 
-/// A blueprint editor tab.
-pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
-    edit(app, ui, key, GffPath::root());
-}
-
 /// The blueprint type of the object at `path` in a GIT (its list's).
 pub(crate) fn instance_type(path: &GffPath) -> Option<ResType> {
     // An item held by a placed object (in its inventory, or equipped) is
@@ -3469,28 +3464,28 @@ pub(crate) fn fit(ui: &Ui, want: f32) -> f32 {
     }
 }
 
-/// The Properties of the object at `path` in the document `key` (a
-/// blueprint at the root, or an object placed in an area's GIT).
-pub(crate) fn edit(app: &mut Moonglow, ui: &mut Ui, key: ResKey, path: GffPath) {
-    edit_many(app, ui, key, path, Vec::new());
-}
-
-/// The Properties of several objects or blueprints of one type at once
-/// (Aurora's multi-editor for placed objects): shown as the first, each
-/// field changed set on all.
-pub(crate) fn edit_many(
-    app: &mut Moonglow,
-    ui: &mut Ui,
-    key: ResKey,
-    path: GffPath,
-    also: Vec<(ResKey, GffPath)>,
-) {
+/// A Properties window uses all its paths for Cancel and those after
+/// the first for the form. Both lists belong to the tab. Rebuild them
+/// only when the objects change, including a move in the GIT.
+pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, tab: &Tab) {
+    let (targets, also) =
+        kept_for_key(ui.ctx(), ui.scope_id().with("property-targets"), tab, || {
+            let git = |area| ResKey::new(area, ResType::GIT);
+            let all: Vec<_> = match tab {
+                Tab::Instance { area, path } => vec![(git(*area), path.clone())],
+                Tab::Instances { objects } => {
+                    objects.iter().map(|(a, p)| (git(*a), p.clone())).collect()
+                }
+                Tab::Blueprint(key) => vec![(*key, GffPath::root())],
+                Tab::Blueprints(keys) => keys.iter().map(|k| (*k, GffPath::root())).collect(),
+                _ => unreachable!("not a Properties window"),
+            };
+            let also = Arc::new(all[1..].to_vec());
+            (Arc::new(all), also)
+        });
+    let (key, path) = targets[0].clone();
     let Some(root) = object_now(app, ui, &key, &path) else { return };
     let restype = instance_type(&path).unwrap_or(key.restype);
-    // The window this is, and the objects it edits.
-    let targets: Vec<(ResKey, GffPath)> =
-        std::iter::once((key, path.clone())).chain(also.iter().cloned()).collect();
-    let tab = tab_of(key, &path, &also);
     let (held, is_viewed) = looked_at(app, &key);
     // (Named, for a screen reader and the tests: the Properties panel
     // draws the same fields.)
@@ -3501,8 +3496,8 @@ pub(crate) fn edit_many(
         true => format!("{kind} blueprint header"),
         false => format!("{kind} properties header"),
     };
-    let title = Title { header, icon: crate::tabs::icon(&tab), name: &name, sub: &sub };
-    let pop_in = !path.0.is_empty() && app.docked_instance_tabs.contains(&tab);
+    let title = Title { header, icon: crate::tabs::icon(tab), name: &name, sub: &sub };
+    let pop_in = !path.0.is_empty() && app.docked_instance_tabs.contains(tab);
     let (pressed, popped_in) =
         ok_cancel_header_with(ui, &title, is_viewed || held.is_some(), OK_CANCEL_TIPS, pop_in);
     if popped_in {
@@ -3516,7 +3511,7 @@ pub(crate) fn edit_many(
         crate::plugin_pages::with_titled_pages(app, pages, titles, restype, &path);
     let page_key = (key, path.clone());
     let asked = app.blueprint_pages.get(&page_key).copied();
-    let page = asked.or_else(|| app.open_tabs.page(&tab, &pages)).unwrap_or(pages[0]);
+    let page = asked.or_else(|| app.open_tabs.page(tab, &pages)).unwrap_or(pages[0]);
     let mut top = pages.iter().position(|p| *p == page).unwrap_or(0);
     // (The pages one after another on one scroll, the list at their left:
     // `blueprint_pages` keeps the page at the top, and a page put there
@@ -3535,7 +3530,7 @@ pub(crate) fn edit_many(
     let shown = FormShown {
         key,
         path,
-        also: Arc::new(also),
+        also,
         root,
         restype,
         page,
@@ -3552,7 +3547,7 @@ pub(crate) fn edit_many(
         true => _ = app.blueprint_pages.insert(page_key, pages[top]),
         false => ui.ctx().request_repaint(),
     }
-    window_drawn(app, pending, &tab, &targets, pressed);
+    window_drawn(app, pending, tab, &targets, pressed);
 }
 
 /// What a Properties window's header calls what it edits (its name, and

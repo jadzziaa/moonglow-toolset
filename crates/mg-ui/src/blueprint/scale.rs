@@ -44,13 +44,15 @@ pub(super) fn row(f: &mut Form<'_>, ui: &mut Ui) -> bool {
         return false;
     }
     let Some(shown) = f.field("Scale", ROW) else { return false };
-    let all_static = f.list_targets().iter().all(|t| is_static(&t.at));
+    let scales = selection(f, ui.ctx());
     let mut label = shown.label(ui);
     // (The project's own tip, where it has one, is already on the name.)
     if shown.tip.is_none() {
         label = label.on_hover_text(DRAWN);
     }
-    ui.add_enabled_ui(!all_static, |ui| field(f, ui, &shown.name, label.id));
+    ui.add_enabled_ui(scales.fixed < scales.count, |ui| {
+        field(f, ui, &shown.name, label.id, scales)
+    });
     true
 }
 
@@ -65,12 +67,55 @@ const AXES: [&str; 3] = ["ScaleX", "ScaleY", "ScaleZ"];
 const ONE_LINE: f32 = 540.0;
 
 /// What the row's names say on hover.
-const DRAWN: &str = "The game draws ScaleX on all three axes, not ScaleY or ScaleZ.";
+const DRAWN: &str = "The game uses ScaleX for all three axes";
 
-/// Whether the lock is on as the row opens: each object edited has its
-/// three axes alike.
-fn opens_locked(mut scales: impl Iterator<Item = Vec3>) -> bool {
-    scales.all(|s| s.x == s.y && s.y == s.z)
+/// The row and its note need only the transforms, not copies of every
+/// selected object's fields and inventory. Read the others once per edit.
+#[derive(Clone, Copy)]
+struct Scales {
+    first: Vec3,
+    count: usize,
+    fixed: usize,
+    shaped: usize,
+    locked: bool,
+    mixed: [bool; 3],
+}
+
+impl Scales {
+    fn new(first: Vec3) -> Self {
+        Self { first, count: 0, fixed: 0, shaped: 0, locked: true, mixed: [false; 3] }
+    }
+
+    fn add(&mut self, fixed: bool, transform: Option<mg_area::VisualTransform>) {
+        self.count += 1;
+        self.fixed += usize::from(fixed);
+        self.shaped += usize::from(fixed && transform.is_some_and(|v| !v.is_identity()));
+        let scale = transform.map_or(Vec3::ONE, |v| v.scale);
+        self.locked &= scale.x == scale.y && scale.y == scale.z;
+        for axis in 0..3 {
+            self.mixed[axis] |= scale[axis] != self.first[axis];
+        }
+    }
+}
+
+fn selection(f: &mut Form<'_>, ctx: &egui::Context) -> Scales {
+    let first = mg_area::VisualTransform::read(&f.root);
+    let fixed = is_static(&f.root);
+    let mut scales = Scales::new(first.map_or(Vec3::ONE, |v| v.scale));
+    scales.add(fixed, first);
+    if f.also.is_empty() {
+        return scales;
+    }
+    let id = f.id("scale-selection");
+    let Some(ws) = f.app.ws.as_mut() else { return scales };
+    super::kept_for(ctx, id, &f.also, &(ws.identity(), ws.revision(), first, fixed), || {
+        for (key, path) in f.also.iter() {
+            if let Some(at) = ws.doc(key).ok().and_then(|g| path.get(&g.root)) {
+                scales.add(is_static(at), mg_area::VisualTransform::read(at));
+            }
+        }
+        scales
+    })
 }
 
 /// What an object's scales `now` become with `axis` set to `value`:
@@ -115,10 +160,8 @@ struct Lock {
 /// it is dragged) with the lock, and the three numbers, set on each of the
 /// objects edited together, the rest of its own transform left. A static
 /// placeable takes none.
-fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id) {
-    let targets = f.list_targets();
-    let current = mg_area::edit::scale_axes_of(&f.root);
-    let scales = || targets.iter().map(|t| mg_area::edit::scale_axes_of(&t.at));
+fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id, scales: Scales) {
+    let current = scales.first;
     // (Kept while the row stays drawn for the same objects: opened again,
     // it takes what their scales say.)
     let id = f.id("scale-lock");
@@ -126,7 +169,7 @@ fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id) {
     let mut locked = ui
         .data(|d| d.get_temp::<Lock>(id))
         .filter(|l| l.frame + 1 >= frame && l.also == f.also)
-        .map_or_else(|| opens_locked(scales()), |l| l.on);
+        .map_or(scales.locked, |l| l.on);
     let range = 0.01..=100.0f32;
     // (The axis set, and its value.)
     let mut asked = None;
@@ -179,7 +222,7 @@ fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id) {
         let mut number = |f: &mut Form<'_>, ui: &mut Ui, axis: usize| {
             let name = AXES[axis];
             crate::widgets::field_label(ui, name).on_hover_text(DRAWN);
-            f.mark_if(ui, name, scales().any(|s| s[axis] != current[axis]));
+            f.mark_if(ui, name, scales.mixed[axis]);
             let drawn = held.filter(|_| axis == 0 || locked);
             let shown = drawn.unwrap_or(current[axis]);
             let spun = crate::widgets::spin_with(ui, shown, range.clone(), 0.1, |d| {
@@ -216,7 +259,7 @@ fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id) {
     let mut out = mg_edit::lists::Outcome::default();
     let (restype, placed) = (f.restype(), f.is_instance());
     let resref = mg_rules::ObjectKind::resref_field_of(restype);
-    for t in targets.iter() {
+    for t in f.list_targets().iter() {
         let blueprint = || {
             let r = t.at.resref(resref).filter(|r| placed && !r.is_empty())?;
             let key = ResKey::new(r, restype);
@@ -265,15 +308,13 @@ pub(super) fn note(f: &mut Form<'_>, ui: &mut Ui) {
     if !offered(f) {
         return;
     }
-    let targets = f.list_targets();
-    let fixed = targets.iter().filter(|t| is_static(&t.at));
-    let shaped = |t: &&mg_edit::lists::Target| {
-        mg_area::VisualTransform::read(&t.at).is_some_and(|v| !v.is_identity())
-    };
-    let (count, kept) = (fixed.clone().count(), fixed.filter(shaped).count());
-    if let Some(said) =
-        crate::area_tools::static_said(targets.len(), count, kept, "Uncheck Static to set one.")
-    {
+    let scales = selection(f, ui.ctx());
+    if let Some(said) = crate::area_tools::static_said(
+        scales.count,
+        scales.fixed,
+        scales.shaped,
+        "Uncheck Static to set one.",
+    ) {
         weak(ui, said);
     }
     let Some(v) = mg_area::VisualTransform::read(&f.root) else { return };
@@ -313,13 +354,23 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_opens_on_only_where_each_object_s_axes_are_alike() {
-        let alike = Vec3::splat(2.0);
-        assert!(opens_locked([alike, Vec3::ONE].into_iter()), "each its own size");
-        for odd in [Vec3::new(2.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 2.0)] {
-            assert!(!opens_locked([odd].into_iter()), "{odd}");
-            assert!(!opens_locked([alike, odd].into_iter()), "any of them: {odd}");
-        }
+    fn the_lock_and_mixed_axes_include_every_object() {
+        let mut s = Scales::new(Vec3::splat(2.0));
+        let add =
+            |s: &mut Scales, a, b, c| s.add(true, mg_area::VisualTransform::read(&scaled(a, b, c)));
+        add(&mut s, 2.0, 2.0, 2.0);
+        assert!(s.locked);
+        assert_eq!(s.mixed, [false; 3]);
+        add(&mut s, 2.0, 2.0, 1.0);
+        assert!(!s.locked);
+        assert_eq!(s.mixed, [false, false, true]);
+        assert_eq!((s.fixed, s.shaped), (2, 2));
+        let mut s = Scales::new(Vec3::ONE);
+        s.add(false, None);
+        add(&mut s, 2.0, 2.0, 2.0);
+        assert!(s.locked, "each object's own three axes agree");
+        assert_eq!(s.mixed, [true; 3]);
+        assert_eq!((s.count, s.fixed, s.shaped), (2, 1, 1));
     }
 
     #[test]
