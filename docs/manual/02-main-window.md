@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: The main window
-description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
+description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:12:57Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1318,53 +1318,51 @@ questions, the talk table question, and Before Saving dim what is behind.
 
 ### Escape
 
-**Escape** closes the front window:
+Press **Escape** to dismiss the front dialog or cancel an edit. If a menu,
+list, picker, or Quick Open is open, Escape closes it first. For example,
+closing a picker leaves its Properties window open.
 
-- A dialog, like its Cancel or close button. A picker opened from a Properties
-  window closes alone.
-- A window with **OK** and **Cancel** (Properties, Options), like **Cancel**,
-  as in Aurora: its changes are undone.
-- A model window, while the pointer is over it.
+In **Properties** and **Options**, Escape acts like **Cancel**. This
+also works in a docked tab at the front of its group in either editor
+mode. A floating model window closes when the pointer is over it.
+Escape leaves ordinary tabs open, including scripts, conversations,
+side editors, and docked model views.
 
-A **docked tab with OK and Cancel** (Module Properties, which opens docked, a
-Properties tab, or Options as a tab) is canceled the same way, in either editor
-mode, while in front of its group.
+**Which editor responds?** Look first at keyboard focus. A field you
+clicked or reached with Tab has focus. Otherwise, the last click
+determines which editor handles Escape.
 
-**The keyboard decides first.** Escape goes to the field with the keys (clicked
-or Tabbed to). If none, to where you last clicked, not to what the pointer is
-over. A window there keeps Escape: a floating script with the keys takes it, and
-no docked tab under the pointer is canceled. A docked OK/Cancel tab there is
-canceled, not the one under the pointer. The tab under the pointer gets Escape
-only when nothing with the keyboard takes it (last click on a dock, bar, or tab
-without OK and Cancel, and no focused field).
+- If a floating script has focus, a Properties tab under the pointer
+  stays open.
+- If a docked Properties tab has focus, Escape cancels that tab even
+  with the pointer over a different tab.
+- The pointer picks the docked tab only when no field has focus and
+  the last click went to a dock, a bar, or a tab without OK and Cancel.
+  A window in front can still take Escape first.
 
-Escape goes first to what is open over the tab or has the keys:
+**While typing**. In a text or number field, Escape cancels the window
+or tab immediately and discards what you typed. To keep the change,
+click elsewhere or press Tab in a single-line field.
 
-- An open menu or list.
-- Quick Open.
-- A dialog.
-- A front OK/Cancel window, when the keyboard is not in the tab.
-- A search or filter field (module tree Filter, inventory Find).
+- A search or filter field handles Escape first. Examples include the
+  module tree's Filter and the inventory's Find.
+- In Properties, Escape clears a search and leaves the field. Press
+  Escape again to cancel the window.
+- In a dialog or list, Escape clears the search. Press it again to
+  close the dialog or list. This applies to Open Script, wizard Find,
+  Open 2DA, the Area chooser, Command Palette, and Filter in long lists.
 
-Nothing happens while a mouse button is held (a drag). Escape never closes a
-tab without OK and Cancel (script, conversation, side editor, or docked model
-view).
+**While placing or dragging**. With the pointer over the area, Escape
+drops a blueprint, paste, or terrain brush and keeps the window open.
+While you hold a mouse button down, Escape cannot close the editor.
 
-**Fields.** In a text or number field, Escape cancels the window or tab at
-once, as in Aurora, discarding what you typed. To keep it, click elsewhere, or
-press Tab in a one-line field. In a Properties search field (inventory or list
-Find), Escape clears and leaves the field, and the next Escape is the window's.
-In a dialog search field (Open Script name, wizard Find, Open 2DA, Area
-chooser, Command Palette, long dropdown Filter), Escape clears, and the next
-closes the dialog or list. With something in hand in the area (a blueprint to
-place, a paste, a terrain brush) and the pointer over the area, Escape drops it
-and keeps the window open.
-
-**Log.** When Escape undoes changes, the log says so (the Status Bar shows it
-while the log is closed): "Escape canceled Module Properties: its changes are
-set back. Edit › Undo brings them back." One **Edit › Undo** restores a
-Properties tab or window (also Module and Area Properties). Unapplied Options
-changes are dropped. Unchanged, nothing is logged.
+**Recovering a change**. One **Edit › Undo** restores a canceled
+Properties edit, including Module and Area Properties. Unapplied
+Options changes are lost. If Escape undoes changes, the log tells
+you what happened. With the log closed, look in the Status Bar for
+a message such as "Escape canceled Module Properties: its changes
+are set back. Edit › Undo brings them back." If nothing changed,
+there is no message.
 
 ### Closing tabs
 

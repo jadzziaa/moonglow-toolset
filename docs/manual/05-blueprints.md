@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:38:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -19,7 +19,7 @@ sources:
   - { id: visuals, resource: crates/mg-ui/src/blueprint/visuals.rs }
   - { id: shader-values, resource: crates/mg-render/src/game.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
-  - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
+  - { id: inventory, resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list" }
 ---
 
 # Blueprints

@@ -1,307 +1,276 @@
 ---
 type: Manual Page
 title: Coming from Aurora
-description: For builders who know Aurora - the Aurora problems Moonglow does not have, the habits to change, what is easy to miss, and going back to Aurora.
+description: Find familiar commands, learn the new shortcuts, and move a module between Aurora and Moonglow.
 tags: [manual, aurora]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T04:53:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T06:06:04Z }
+sources:
+  - { id: commands, resource: crates/mg-ui/src/commands.rs }
+  - { id: controls, resource: crates/mg-ui/src/area_view/controls.rs }
+  - { id: keyboard, resource: crates/mg-ui/src/keys.rs }
+  - { id: editors, resource: crates/mg-ui/src/options.rs }
+  - { id: parity, resource: docs/parity/aurora-ui-inventory.md }
 ---
 
 # Coming from Aurora
 
-Moonglow is meant to feel like Aurora. The palettes, property pages,
-fields, wizards, and mouse bindings are Aurora's. What Moonglow writes is
-what Aurora writes. A module that you save in one toolset opens in the
-other. Thus you can switch back and forth with the same game version. Or
-you can try Moonglow on a copy first.
+You can open the same module in Aurora and Moonglow. Use the same game
+version in both. To try Moonglow first, work on a copy.
 
-For builders who know Aurora, this chapter tells you:
-- which of Aurora's familiar problems Moonglow does not have;
-- what works differently;
-- where to find the things that are easy to miss.
+The palettes, fields, wizards, and mouse controls should feel familiar.
+For a command you cannot find, press **Ctrl+Shift+P** and type its
+Aurora name. See [Where Aurora's Toolbars Went](#where-auroras-toolbars-went)
+for a quick guide.
 
 ## Problems you can leave behind
 
-Each item first tells you what Aurora does. Then it tells you what
-Moonglow does instead.
+### Installation and graphics
 
-- **Windows only.** On Linux and macOS, Aurora runs through Wine, Proton,
-  or CrossOver, and an update can break it. Moonglow runs natively on
-  Linux, Windows, and macOS.
-- **32-bit.** Aurora can run out of memory on big modules and big areas.
-  It does not read haks past 2 GB. Moonglow is 64-bit. It stays quick with
-  hundreds of areas, thousands of blueprints, and dozens of haks. The game
-  itself reads nothing past 2 GiB into a hak. Thus Verify names what a hak
-  of that size holds past the mark.
-- **Graphics crashes.** Aurora's area view uses OpenGL, and some graphics
-  drivers and overlays make OpenGL crash. Moonglow's area view uses
-  Vulkan, Metal, or Direct3D 12. It uses OpenGL only if none of them is
-  there. If the graphics card cannot draw, only the area view and the
-  previews are not available. Every editor still works.
-- **Error boxes that keep coming back** until you end the program.
-  Moonglow writes problems to the **Log** and continues. The Log is a tab
-  of the Bottom Dock. The Log switch at the left of the Status Bar opens
-  it. While the Log is closed, the switch shows its last line. Build and
-  Verify also list their problems in **Problems**, beside the Log.
-  **Build › Verify Module** finds most of what makes Aurora crash in
-  custom content:
-  - the counts of a tileset;
-  - a missing tile model;
-  - two 2DA rows that run together;
-  - an object on a 2DA row that is not there.
+- **Platforms**. Moonglow runs natively on Linux, Windows, and macOS.
+  On Linux and macOS, Aurora needs Wine, Proton, or CrossOver.
+- **Updates**. Aurora updates with the game. Moonglow has its own
+  releases, and you choose when to update.
+- **Large modules**. Moonglow is 64-bit. Aurora is 32-bit and can run
+  out of memory on large areas or modules. Both Aurora and the game
+  have trouble with large haks. The game cannot read resources beyond
+  2 GiB in a hak. Verify identifies the affected resources.
+- **Graphics**. Aurora uses OpenGL, which can conflict with drivers
+  or overlays. Moonglow tries Vulkan, Metal, or Direct3D 12 before
+  OpenGL. If the GPU cannot draw the area or previews, you can still
+  use the editors.
+- **Display size**. Moonglow uses your system's display scaling.
+  Press Ctrl + plus or Ctrl + minus to change it. Choose a dark or
+  light theme in **Tools › Options › General**.
 
-  Verify names the hak, the file, and the row (see [Build, verify
-  and test](09-build-and-test.md)).
-- **`temp0`.** Aurora unpacks the module into a `temp0` folder.
-  Antivirus software and file locks can disturb this folder. Crash
-  recovery from it can damage the module. Moonglow keeps the module in
-  memory. When you save, Moonglow writes a new file beside the old one.
-  Then it replaces the old file, and keeps the previous version as a
-  `.bak`. Recovery copies of unsaved work are separate files. Moonglow
-  offers them back at the next start (see [Modules](03-modules.md)).
-- **Lost data.** When Aurora saves, it drops the fields that it does not
-  know, for example EE's texture replacements and animation replacements.
-  Also, a talk-table name can become plain text. Moonglow saves everything
-  that it does not edit exactly as it read it.
-- **EE data with no field.** For these, you needed a GFF editor or a
-  script:
-  - texture, animation, and shader replacements, highlight colors,
-    cursors, and text bubbles (the **Visuals** page of an editor);
-  - area flags other than interior, underground, and natural;
-  - the colors of each part of an armor;
-  - a creature's familiar, animal companion, domains, and school;
-  - stacks larger than the limit of the base item.
+### Finding problems
 
-  Moonglow has fields for all of them. Each field is checked against what
-  the game reads (see [Blueprints](05-blueprints.md)). Moonglow keeps the
-  replacement texture of a tile (`Tile_ReplaceTex`, a field that BioWare
-  did not use). You edit it among the raw fields of the area.
-- **One modal dialog at a time.** In Aurora, a dialog can open behind the
-  main window. Moonglow's editors are tabs. You can keep a script, a
-  conversation, and the area open together. Put them side by side in
-  editor groups (**View › Split Editor**, Ctrl+\\), or in windows of their
-  own (see [The main window](02-main-window.md)).
-- **Limited undo.** Aurora's undo has a fixed number of levels. You
-  cannot undo changes to conversation nodes. Moonglow's undo is unlimited.
-  It covers every change in every editor: a field, a node, a tile, or a
-  moved object. Edit › Undo names what it will undo.
-- **The wheel zooms the area** while you scroll a palette. In Moonglow,
-  the wheel scrolls whatever is under the pointer.
-- **Game patches break the toolset**, because Aurora updates with the
-  game. Moonglow has releases of its own, and you choose when to update.
-- **Small text and icons** on high-resolution screens, and no dark mode.
-  Moonglow follows the display scaling of the system. It has a dark theme
-  and a light theme (Tools › Options › General). Ctrl + plus and Ctrl +
-  minus make everything larger or smaller.
-- **Testing.** Aurora's F9 has problems that the wiki warns about. It
-  always picks the first character. To see a changed hak, you must
-  restart it. Moonglow starts the game in the way that the wiki
-  recommends. It offers **Test Module, Choose Character** (Shift+F9) and
-  **Test › Test From Here** (in the right-click menu of the area view). It
-  reloads changed haks and 2DAs while you work.
-- **Outside editors.** With Aurora, you must copy scripts that you edit in
-  a different editor into `temp0`. Moonglow's **External Editor** (in the
-  header of the script) opens the script in your editor. The saves of
-  your editor come straight back into the module.
+Click **Log** on the left of the Status Bar to open the Bottom Dock.
+When the log is closed, the Status Bar shows its last line. You can
+keep working while Moonglow records errors there. Build and Verify
+also list findings in **Problems** beside the log.
+
+Before you open custom content in Aurora, run **Build › Verify Module**.
+Look for incorrect tileset counts, missing tile models, joined 2DA rows,
+and objects that refer to missing rows. Verify names the hak, file,
+and row where possible. See [Build, verify and test](09-build-and-test.md).
+
+### Saving your work
+
+Aurora unpacks modules in `temp0`, where file locks, antivirus
+software, and recovery after a crash can interfere. Moonglow keeps
+the module in memory. When you save a `.mod`, it writes a new file
+beside the old one, replaces the original, and keeps a `.bak`.
+It stores recovery copies separately and offers them the next time
+you start. See [Modules](03-modules.md).
+
+Moonglow preserves fields you leave untouched. Aurora can drop
+Enhanced Edition fields such as animation and texture replacements,
+or turn a talk-table reference into plain text.
+
+**Edit › Undo** names the change it will reverse. Module Undo has no
+fixed limit and covers fields, tiles, moved objects, and conversation
+nodes. Aurora limits the number of Undo steps and cannot undo changes
+to conversation nodes.
+
+### Enhanced Edition fields
+
+You can edit these values without a separate GFF editor or a script.
+
+- Texture, animation, and shader replacements, highlight colors,
+  cursors, and text bubbles on **Visuals**.
+- Area flags beyond interior, underground, and natural.
+- Colors for individual armor parts.
+- A creature's familiar, animal companion, domains, and school.
+- Stacks larger than the base item's limit.
+
+See [Blueprints](05-blueprints.md). To edit an individual tile's
+replacement texture, use `Tile_ReplaceTex` in the area's raw fields.
+Moonglow preserves this field even though BioWare did not use it.
 
 ## Habits to change
 
-- **A change applies as you make it.** To take a change back, use Undo
-  (Ctrl+Z), as many times as you need. The **OK** and **Cancel** of the
-  editors, at the right end of their header, work as Aurora's do.
-  [Differences from Aurora](12-differences.md) tells you what each does.
-- **A placed object's properties are in the Right Dock.** Select an
-  object in the area, and its **Properties** show in the Right Dock. They
-  show under the Palette, or in a narrower window as a tab beside it. Each
-  change applies at once, as a step of Undo. **Open in Tab** at the top of
-  the Properties opens them in a tab of their own, with OK and Cancel.
-  Properties in the right-click menu of the object does the same.
-- **A form's pages are icons at its left, not tabs across its top.**
-  Aurora's row of page tabs is Moonglow's page rail: a column of icons.
-  The tooltip of each icon gives the name of its page. The pages stand one
-  after another on one scroll. Thus the wheel goes from one page into the
-  next. A click on an icon brings its page to the top.
-- **Save writes everything**: the module, and every script that you
-  edited. The **Compile** button of a script saves and compiles that
-  script. F7 compiles all the scripts.
-- **Editors open as tabs** beside the tab of the area. To see two editors
-  side by side, drag a tab to a side of the editor area, or use
-  **View › Split Editor** (Ctrl+\\). You can have editors over the area in
-  windows of their own, as in Aurora. To do this, set **Tools › Options ›
-  General › Open editors** to As Floating Windows. Areas stay tabs. In
-  that mode, editors of one kind (Properties, scripts, conversations) open
-  as tabs of one window. An option in General, in Script Editor, and in
-  Conversation Editor each turns this off for its kind.
-- **The Welcome tab** replaces Aurora's start dialog. A module folder
-  opens with File › Open Folder. [Differences from
-  Aurora](12-differences.md) tells you how Moonglow opens a `.mod` with
-  its folder beside it.
-- **The camera** also moves with W, A, S, and D, and a right drag turns
-  it. The other bindings are Aurora's (see [Areas](04-areas.md)).
-- **Settings are Moonglow's own.** Moonglow does not read Aurora's
-  `nwtoolset.ini`. Moonglow finds a Steam installation by itself. If it
-  does not, set the game's folder once in Tools › Options › Folders.
+### Open and arrange editors
 
-[Differences from Aurora](12-differences.md) lists every departure that
-Moonglow makes on purpose. It also lists the few Aurora features that are
-not done yet.
+**Welcome** replaces Aurora's startup dialog. Choose **File › Open
+Folder…** for a module folder. If a folder and `.mod` share a name,
+you can [choose which to open](12-differences.md).
+
+Editors open as tabs. Keep a conversation, its scripts, and an area
+open together. To put two editors side by side, drag a tab to an edge
+of the editor area or choose **View › Split Editor** (Ctrl+\\).
+See [The main window](02-main-window.md).
+
+For floating windows, set **Tools › Options › General › Open editors**
+to **As Floating Windows**. Areas stay in tabs. Properties, scripts,
+and conversations each share a window with other editors of the same
+kind. To separate them, change the grouping in **General**, **Script
+Editor**, or **Conversation Editor**, respectively.
+
+Moonglow keeps its own settings and ignores `nwtoolset.ini`. It finds
+most Steam installations automatically. If it misses yours, set the
+game folder under **Tools › Options › Folders**.
+
+### Edit properties and save
+
+1. Select a placed object. Look for **Properties** below the Palette
+   in the Right Dock or, in a narrow window, on the tab beside it.
+2. Change a field. The change takes effect immediately. Press Ctrl+Z
+   to undo it.
+3. For **OK** and **Cancel**, choose **Open in Tab** at the top of
+   Properties or right-click the object and choose **Properties**.
+   See [Differences from Aurora](12-differences.md).
+
+The icons on the left of a form replace Aurora's page tabs. Hover over
+an icon for the page name. Click it to jump to that page, or scroll
+through all the pages. The wheel scrolls whichever pane is under the
+pointer, so scrolling the palette leaves the camera alone.
+
+**Save** writes the module and your changes to named scripts.
+**Compile** in a script's header saves and compiles that script.
+Press F7 to compile all scripts. **External Editor** in the header
+opens the script in your editor. Moonglow picks up its saves without
+a manual copy to `temp0`.
+
+### Move around and test
+
+Use W, A, S, and D to move the camera. Right-drag to turn it. See
+[Areas](04-areas.md) for the other mouse controls.
+
+F9 uses your first character. For another one, choose **Test Module,
+Choose Character** (Shift+F9). To start at a specific point, right-click
+the area and choose **Test › Test From Here**. Moonglow can reload
+changed haks and 2DAs while you work.
 
 ## Where Aurora's Toolbars Went
 
-Aurora has five toolbars in one bar: File, Display, Selection Mode,
-Object Filters, and Preview. Moonglow has every command of them, in
-other places. The table tells you where each one is. Quick Open (Ctrl+P,
-then `>`) also finds each command by its Aurora name, for example
-"Select Terrain", "Show Merchants", or "Render AABB Nodes".
+Aurora groups five toolbars in one bar. Look for their commands in the
+Top Bar, the area header, the tool shelf, and the docks. You can also
+press Ctrl+P and type `>` followed by an Aurora name such as "Select
+Terrain", "Show Merchants", or "Render AABB Nodes".
 
-| Aurora | Moonglow |
-|---|---|
-| File: New, Open, Save, Undo, Redo | The Top Bar (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Z). |
-| Display: Go to Start Location, Reorient Camera | The buttons under the compass, at the top right of the view. Focus Selection and View the Whole Area are there too. |
-| Selection Mode: Select Terrain, Select Objects | The tool shelf, at the left of the view: **Select Tiles** (F10) and **Select Objects**. |
-| Object Filters: Show Creatures … Show Waypoints, Show Merchants, Show Start Location, Show All, Show None | **Show**, the first control of the header's right group: **Show Creatures** … **Show Waypoints**, **Show Stores** (Aurora's Show Merchants), **Show Start Location**, **Show All**, and **Show None**. |
-| Preview: Display Shadows, Fog, Use Area Lighting | The **Lighting** popover: **Shadows**, **Fog**, and **Use Area Lighting**. In a wide window, **Shadows** is a switch with its own arrow, as Lighting is. |
-| Preview: Play Ambient Sound, Play Ambient Music, Play Placed Sounds | The **Audio** popover: **Play Ambient Sound**, **Play Ambient Music**, and **Play Placed Sounds**. |
-| Preview: Show Preview Window | The **Preview** tab of the Right Dock. |
-| Environment menu: Display Grid, Fade Geometry, Render AABB Nodes | The **Overlays** popover: **Grid**. The **Walkmesh** button: **Ground Walkmesh**. The **Lighting** popover: **Fade Geometry**. |
-| The palette's Paint Terrain | The tool shelf: **Terrain**. |
+| Aurora | Where to look in Moonglow |
+| --- | --- |
+| File | Top Bar. New (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Undo (Ctrl+Z), and Redo (Ctrl+Y). |
+| Display | Below the compass at the top right. **Go to Start Location**, **Reorient Camera**, **Focus Selection**, and **View the Whole Area**. |
+| Selection Mode | Tool shelf on the left. **Select Tiles** (F10) replaces Select Terrain. Use **Select Objects** for objects. |
+| Object Filters | **Show** at the start of the header's right group. **Show Creatures** through **Show Waypoints**, **Show Stores** (Show Merchants), **Show Start Location**, **Show All**, and **Show None**. |
+| Preview lighting | **Lighting**. Use **Shadows**, **Fog**, and **Use Area Lighting**. In wide windows, Shadows has its own switch and arrow. |
+| Preview sound | **Audio**. Use **Play Ambient Sound**, **Play Ambient Music**, and **Play Placed Sounds**. |
+| Show Preview Window | **Preview** in the Right Dock. |
+| Environment › Display Grid | **Overlays › Grid**. |
+| Environment › Fade Geometry | **Lighting › Fade Geometry**. |
+| Environment › Render AABB Nodes | **Walkmesh › Ground Walkmesh**. |
+| Paint Terrain on the palette | **Terrain** on the tool shelf. |
 
-Each of these controls is a command. In Aurora, these commands have no
-keys. In Moonglow, they also have no keys at first. To give one a key,
-use **Tools › Options › Keyboard**. To hide a control that you do not
-use, right-click it and choose **Hide** (see [The header's
-menus](04-areas.md#the-headers-menus)).
+Assign shortcuts in **Tools › Options › Keyboard**. To hide a control,
+right-click it and choose **Hide**. See [The header's menus](04-areas.md#the-headers-menus).
 
 ## Easy to miss
 
-Some of these are in Aurora too, but builders often do not see them. The
-others are Moonglow's own.
+### Finding things
 
-- **Quick Open**: The field in the Top Bar (Ctrl+P) goes to an area, a
-  blueprint, a script, or any resource, by a few letters of its name. It also runs a command by a few letters
-  of its name. Ctrl+Shift+P (or `>` first) looks only among the
-  commands.
-- **The Status Bar's hints**: At the bottom of the window, key caps show
-  what the mouse and keys do where the pointer is. The hints change with
-  the tool in hand.
-- **The Outliner**, under the Module panel, lists what the editor in front
-  holds:
-  - the objects of an area, by kind. A click selects an object in the
-    view. The eye of each kind shows or hides that kind.
-  - the bookmarks of a conversation;
-  - the columns of a 2DA.
-- **Completion in the script editor**: F2 or Ctrl+Space completes
-  functions, constants, and variables from `nwscript.nss`, from the
-  script, and from its includes.
-- **Code navigation**: F12 (or Ctrl+click) goes to the definition of a
-  name. Shift+F12 lists its uses. Ctrl+Shift+R renames it everywhere.
-  Errors show while you type. `mg lsp` brings the same features to
-  VS Code, Neovim, and other editors (see [Scripts](07-scripts.md)).
-- **Find In Files** searches every script in the module. It can replace
-  in all of them, including scripts with unsaved edits.
-- **Compiler messages** (the **Compiler** tab of the Bottom Dock): Click a
-  message to go to its line, even if the line is in an include.
-- **Palette search**: The search field at the top of a palette finds
-  blueprints by name, ResRef, or tag. If nothing matches exactly, it finds
-  close matches. Hover over a blueprint for a picture. Favorites and
-  Recent are at the top of the palette. You can drag custom blueprints
-  between categories.
-- **Edit › Find Instance** lists every object placed in the module, in
-  **Search Results** in the Bottom Dock. Double-click an object to go to
-  it.
-- **Tile variants**: Shift + right-click steps the tile under the pointer
-  through its variants.
-- **Unused resources**: Build › Build Module can list the resources that
-  nothing in the module uses. **Unused** is off by default.
-  - The list names a script once, with the files that it has.
-  - A script that the game's 2DAs run (the script of a spell, or of an area
-    of effect) counts as used.
-  - A script that a string in a script names counts as used.
-  - Sometimes a script runs a different script by a name that it makes
-    while it runs. You can mark the script that it runs as used in the
-    project file. Aurora leaves the project file alone
-    ([What counts as used](09-build-and-test.md#what-counts-as-used)).
-- **Hak conflicts**: Module Properties › Custom Content › Check for
-  Conflicts lists, in a tab of the Bottom Dock:
-  - the resources that several haks provide, and which one the game uses;
-  - the game's resources that the haks replace.
-- **The resource browser** is the Resources tab of the Left Dock. Tools ›
-  Resource Browser shows it.
-  - It shows any resource in the game, the haks, or the module, and where
-    the resource comes from.
-  - Models open in the model viewer.
-  - A 2DA shows its StrRefs as text, which hak each row comes from, and
-    what a hak changed.
-  - **Edit…** in the browser opens the table in the
-    [2DA editor](03-modules.md#the-2da-editor). It opens the module's
-    table, a hak's table, or a copy. **Edit Table**, in More in the hak
-    editor, also opens the table there.
-- **Talk tables**: Tools › Talk Table edits the module's own talk table.
-  **Move to Talk Table** in String Edit puts a text there, by StrRef.
-- **Tilesets**: Tools › Tilesets edits `.set` files, which is the job of
-  the Set File Editor. It also makes their palettes and renders their
-  minimap pictures.
-- **NWSync**: Build › Publish to NWSync (and `mg nwsync`) writes the
-  repository that the players of a server download its haks from.
-- **Keys**: You can change the keys (Tools › Options › Keyboard). At
-  first they are Aurora's.
-- **Area visibility**:
-  - **Object Walkmeshes** (in the Walkmesh popover of the area header)
-    shows where placeables and doors keep creatures out. It is beside
-    **Ground walkmesh**.
-  - **Export Minimap…** saves the map of an area as a PNG. It is under
-    Export in the right-click menu of an area in the module tree. It can
-    save the maps of several areas at once. It can mark their map notes,
-    as the game's map marks them.
-- **Haks**: Tools › Haks builds a hak from a folder. It also opens a hak,
-  so that you can add, rename, extract, and remove files. This is the job
-  of nwhak, but without nwhak's cut-short names. Module Properties ›
-  Custom Content › **Add Haks and Talk Table…** attaches downloaded
-  content in one step. Hak changes apply without reopening the module.
-- **Placing and arranging** (see [Areas](04-areas.md)):
-  - snapping to a grid and to angles;
-  - Q and E to turn, and G to drop to the ground;
-  - lining up, spacing out, and mirroring;
-  - locking objects so that they are out of the way;
-  - prefabs (in the right-click menu of an area, and Edit › Prefabs);
-  - the position of the pointer, to the centimeter.
-- **Conversations** (see [Conversations](06-conversations.md)):
-  - Lines name their scripts and journal updates.
-  - Test follows the conditions as the game does. You switch each
-    condition TRUE or FALSE.
-  - Export goes to plain text, CSV, Twine, or Ink. File › Import
-    Conversation imports from Twine or Ink.
-- **Loose files in**: File › Import Files and Import Folder… bring
-  scripts, blueprints, areas, and the rest into the module as files, not
-  only from an `.erf`. Files that you drop onto the window do the same.
-  Where the module already has a file, Moonglow replaces it if you check
-  it (see [Modules](03-modules.md#import-and-export)).
-- **Bulk edits** (see [Blueprints](05-blueprints.md) and
-  [Modules](03-modules.md)):
-  - Ctrl+click several custom blueprints to edit them together, or to
-    update all their instances at once. The right-click menu of a category
-    does this for the whole category.
-  - **Edit › Edit Areas Together** (a tab, or a section of the Right Dock) sets the
-    lighting, fog, weather, music, scripts, and variables of the areas that
-    you check (see [Areas](04-areas.md)).
-  - You can save variable sets, and sets of the parameters of a
-    conversation script.
-  - **Edit › Find and Replace Text** (Ctrl+H) works across names,
-    descriptions, conversations, and the journal.
-- **Find References and Rename** (in the right-click menu of the module
-  tree): Find References shows where a script, area, conversation,
-  blueprint, or tag is used. Rename renames a resource everywhere in one
-  step (see [Modules](03-modules.md)).
-- **Version control**: **File › Save As nasher Project** keeps the module
-  as text files for git. Moonglow opens and saves these files in place
-  (see [Modules](03-modules.md)).
-- **Command line**: `mg` packs, unpacks, verifies, and compiles from a
-  terminal or a build pipeline. `mg find` and `mg info` answer questions
-  about a module. Every `mg` command answers in JSON with `--json` (see
-  [Command-line tools](11-command-line.md)).
+- **Quick Open** (Ctrl+P) finds areas, blueprints, scripts, other
+  resources, and commands from a few letters. Ctrl+Shift+P searches
+  only commands.
+- **Status Bar** hints change with the tool and pointer position.
+- **Outliner** below Module shows area objects by kind, conversation
+  bookmarks, or 2DA columns. Click an object to select it. Click the
+  eye beside its kind to show or hide that kind.
+- **Palette** search accepts names, ResRefs, and tags and can find
+  close matches. Hover for a picture. Favorites and Recent appear
+  first. Drag custom blueprints between categories.
+- **Edit › Find Instance…** lists placed objects under **Search
+  Results** in the Bottom Dock. Double-click a result to go there.
+- In the module tree, right-click and choose **Find References**
+  for a script, area, conversation, blueprint, or tag. **Rename**
+  updates references in one step.
+
+### Editing scripts and conversations
+
+| Task | Command |
+| --- | --- |
+| Complete a function, constant, or variable | F2 or Ctrl+Space. Names come from `nwscript.nss`, the script, and its includes. |
+| Go to a definition | F12 or Ctrl+click. |
+| Find uses | Shift+F12. |
+| Rename a symbol everywhere | Ctrl+Shift+R. |
+| Search and replace across scripts, including unsaved edits | **Find In Files**. |
+| Go to a compiler error, including one in an include file | Click the message on the **Compiler** tab in the Bottom Dock. |
+
+Errors appear as you type. Use `mg lsp` for similar help in VS Code,
+Neovim, or other editors. See [Scripts](07-scripts.md).
+
+[Conversation](06-conversations.md) lines show their scripts and
+journal updates. In **Test**, switch each condition to TRUE or FALSE
+to follow the game's choices. Export to plain text, CSV, Twine, or Ink.
+Use **File › Import Conversation** to bring text back from Twine or Ink.
+
+### Working in areas
+
+- Shift + right-click a tile to cycle through variants.
+- Snap to a grid or angle. Turn with Q and E and drop to the ground
+  with G. The pointer position shows centimeters.
+- Align, space, mirror, or lock objects. Save a group as a prefab
+  from the area's right-click menu and place it with **Edit › Prefabs**.
+- Use **Walkmesh › Object Walkmeshes** to see where placeables and
+  doors block movement. **Ground Walkmesh** is beside it.
+- In the module tree, right-click one or more areas and choose
+  **Export › Export Minimap…**. You can include map notes in the PNGs.
+
+### Editing several resources
+
+- Ctrl+click custom blueprints to edit them or update their instances
+  together. Right-click a category to update the whole category.
+- **Edit › Edit Areas Together…** sets lighting, fog, weather, music,
+  scripts, and variables for the areas you check. You can move the tab
+  to the Right Dock.
+- Save variable sets and sets of conversation script parameters for reuse.
+- **Edit › Find and Replace Text…** (Ctrl+H) covers names, descriptions,
+  conversations, and the journal.
+
+### Resources and custom content
+
+**Tools › Resource Browser** opens **Resources** in the Left Dock.
+Check where a module, hak, or game resource came from. Models open in
+the model viewer. For 2DAs, you can read StrRefs as text, see which hak
+provides each row, and check what changed.
+
+- **Edit…** opens the module table, a hak table, or a copy in the
+  [2DA editor](03-modules.md#the-2da-editor). In the hak editor, use
+  **More › Edit Table**.
+- **Tools › Talk Table** edits the module's talk table. Use **Move
+  to Talk Table** in String Edit to store text there by StrRef.
+- **Tools › Tilesets** edits `.set` files, builds their palettes,
+  and renders their minimaps. It covers the work of the Set File Editor.
+- **Tools › Haks** builds a hak from a folder and lets you add, rename,
+  extract, and remove files without the name truncation of nwhak.
+- In **Module Properties › Custom Content**, use **Add Haks and Talk
+  Table…** to attach downloaded content. Changes apply without reopening
+  the module. **Check for Conflicts** lists shared resources, which copy
+  wins, and which game resources the haks replace in the Bottom Dock.
+- **File › Import Files…** and **Import Folder…** bring loose files
+  into the module. You can also drop files on the window. Check the
+  existing resources you want to replace. See
+  [Import and export](03-modules.md#import-and-export) for `.erf`
+  archives and individual files.
+
+### Building and sharing
+
+- Turn on **Unused** in **Build › Build Module** to list unused resources.
+  It starts off. Each script appears once with its files. Scripts named
+  in spell or area-of-effect 2DAs or in script strings count as used.
+  For names built at runtime, mark scripts as used in the project file.
+  Aurora leaves it alone. See [What counts as used](09-build-and-test.md#what-counts-as-used).
+- **Build › Publish to NWSync** and `mg nwsync` write the repository
+  from which players download the server's haks.
+- **File › Save As nasher Project** saves text files for Git. Moonglow
+  opens and edits them in place. See [Modules](03-modules.md).
+- Use `mg` to pack, unpack, verify, and compile in a terminal or build
+  pipeline. Use `mg find` and `mg info` to inspect a module and `--json`
+  for machine-readable output. See [Command-line tools](11-command-line.md).
 
 ## Going back to Aurora
 
-Nothing that Moonglow writes locks you in. Moonglow writes the same files
-that Aurora would write. Thus a module that you save in either toolset
-opens in the other, and the game sees the same module. Use the same game
-version in both, because Aurora updates with the game.
+Save the module with the same game version you use in Aurora. Keep a
+backup before saving from Aurora, especially if you use Enhanced
+Edition fields. See [Differences from Aurora](12-differences.md)
+for the fields Aurora can discard.

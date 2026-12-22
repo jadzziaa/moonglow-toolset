@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:34:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -1903,6 +1903,8 @@ same applies to a corner removal that would cross, and to a corner less than
 5 cm from the next. An outline that already crosses accepts every change, so
 that you can untangle it.
 
+### Find Instance
+
 **Edit › Find Instance…** opens the Bottom Dock on **Search Results**. The
 panel's header is the search form: **Search For** (the kinds), **In Area**,
 **From Blueprint**, and **With Tag**, with **Search** (main button) and
@@ -1929,6 +1931,8 @@ the area. The Status Bar shows its keys.
 If objects were added to or removed from a hit's area since the search, going to
 it searches again instead, the log says so, and the list shows the area as it is
 now. Closing the module clears the search.
+
+### Prefabs
 
 **Prefabs** are groups of placed objects saved under a name, such as a camp, a
 market stall, or a furnished room, and are the way to copy a group of
@@ -2797,13 +2801,15 @@ doors on the tile's hooks (separate objects, with textures on the door's Visuals
 The tileset editor reads the model from the game data, as its Preview does (module haks,
 override, development), not a model only beside the `.set`.
 
+### Resize Area
+
 **Edit › Resize Area…** grows or shrinks the area at the north and east edges, as
 Aurora does, or at two edges you choose there: east and south, south and west, or west
 and north.
 
 - Contents keep their place against the two unchanged edges, objects staying on their
   tiles, edge ones included (a door in an outer wall). Coordinates start at the
-  south-west corner, so rows added south move everything north, 10 m a row, and columns
+  southwest corner, so rows added south move everything north, 10 m a row, and columns
   added west move it east. The view moves too, keeping the same tiles on screen, on
   **Undo** and **Redo** as well.
 - When shrinking, objects (and hook doors) on removed tiles are deleted, as in Aurora.
@@ -2813,9 +2819,13 @@ and north.
 - The start location moves with its tile. If its tile goes, it stays put, and the log
   asks you to place it again.
 
+### Rotate Area
+
 **Edit › Rotate Area…** turns the area and objects in 90° steps. A start marker in the
 area turns with its tile, keeping its height and facing relative to the scenery. One
 **Undo** restores both.
+
+### Change Tileset
 
 **Edit › Change Tileset…** lays the area in another tileset, keeping its objects,
 sounds, lighting, variables, scripts, and size. Choose the tileset. The window lists
@@ -2830,6 +2840,8 @@ each.
   pieces) became plain terrain, and which doors changed: old hook doors go, and new
   tiles bring theirs, as with painting.
 - It is one **Undo** step. To try a tileset and keep the area, **Edit Copy…** it first.
+
+### Area Statistics
 
 **Build › Area Statistics** counts tiles, objects, and model memory, in the **Resources
 Used** tab of the Bottom Dock ([Build and test](09-build-and-test.md#area-statistics)).

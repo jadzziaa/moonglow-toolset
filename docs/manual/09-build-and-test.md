@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:35:07Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T06:27:10Z }
 ---
 
 # Build, verify and test
@@ -653,30 +653,27 @@ test, and says what it wrote and how long it took. It has these options:
 
 ### Cleaning up the cache
 
-**Clean Up Cache…** in the window says which parts of Moonglow's cache no
-kept manifest needs: data files, written haks, and older manifests and
-their files. **Remove** removes them, and **Keep Everything** leaves the
-cache as it is. The Status Bar shows each step while it runs. **Cancel**
-stops either step before the next file. Closing the module stops it too.
-The look at what is here, when the window opens, stops in the same way,
-and so does a Sync. A stopped clean-up leaves the cache whole. It removes
-the manifests that it does not keep before their haks and data, so every
-manifest still in the cache has all that it had, and the rest goes with
-the next clean-up. The window and the log say what it removed until then.
-A stopped look for what would go offers nothing to remove.
+Choose **Clean Up Cache…** to see which manifests, haks, talk tables, and
+data files Moonglow can remove. Choose **Remove** or **Keep Everything**.
+The game's NWSync storage stays intact.
 
-These are kept:
+Moonglow keeps the module's manifest, its pinned manifest, the latest
+manifest from each server, and the last three you used. Change `keep`
+under `[nwsync]` in the project file to keep a different number.
 
-- the module's manifest, and the pinned one.
-- the newest manifest that each server named.
-- the three manifests last used. `[nwsync] keep` in the project file
-  changes the number.
+Files changed in the last hour stay, so a download can finish. A manifest
+you just used also keeps the older files it needs. If Moonglow cannot
+read the module's manifest or its pinned one, it keeps all data files.
+It skips and reports other recent manifests it cannot read.
 
-What changed in the last hour stays, whatever it is, because a download
-may be under way. If Moonglow cannot read a kept manifest's resources
-here, it removes no data file. `mg nwsync-cache-prune [MODULE]` does the
-same (`--dry-run` to see first, `--keep N`, `--min-age HOURS`). It is not
-`mg nwsync-prune`, which tidies a server's repository.
+**Cancel** or closing the module stops the scan, cleanup, or sync before
+the next file. A canceled scan offers nothing to remove. Cleanup removes
+old manifests first, so the remaining manifests keep their files. Check
+the log for what went and run cleanup again to finish.
+
+On the command line, run `mg nwsync-cache-prune [MODULE] --dry-run` to
+preview the list. Omit `--dry-run` to remove the files. To clean a
+server's repository, use `mg nwsync-prune`.
 
 ## Long work
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:19:50Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -1794,27 +1794,74 @@ A family description (`tables`) also applies there to tables without their own. 
 
 ### Exporting
 
-**File › Export…** writes chosen resources to an `.erf`.
+**File › Export…** writes selected resources to an `.erf` archive.
+The first export opens the `erf` folder set in `nwn.ini`. Later,
+Export, Export as Blueprint, and Import share the last folder you
+used, even after a restart.
 
-- Its dialog opens in the user folder's `erf` folder (where `nwn.ini` puts it), as Aurora's, then in the folder of the last export or import, shared with Export as Blueprint and Import… and remembered between sessions.
-- Options add what the chosen resources use (an area's blueprints, scripts, and conversations, or a conversation's scripts) and move creatures from module factions to standard ones.
-- From the tree, right-click **Export › Export…**, choosing several with Ctrl and Shift. A placed object's **Export as Blueprint…** writes it as a blueprint ([Areas](04-areas.md)).
-- An area's `.are` always takes its `.git` and `.gic`, or Import would bring an empty area.
-- The window lists areas, conversations, scripts, blueprints, then the rest by extension. **Kind** lists one kind, **Filter** matches names, **Select the N Listed** and **Clear Them** act on what is listed. Its foot has **Export N…**, **Export N as Files…** (N checked), and **Cancel**.
-- For an existing archive it asks as Aurora does: **Append** (Aurora's Yes: adds, replacing same names, keeping the rest and description), **Overwrite** (No: replaces the file), or **Cancel**. **Always do this** sets Tools › Options › General › **Exporting to an archive there** (the log says which each time). Set it back to Ask to be asked. The file dialog can ask about replacing the file first, and this question comes after it.
+1. Choose the resources to export. The list shows areas, conversations,
+   scripts, and blueprints first, then other resources by extension.
+   Use **Kind** and **Filter** to narrow it. **Select the N Listed**
+   and **Clear Them** affect only the visible list.
+2. Choose whether to include resources they use, such as an area's
+   blueprints and scripts or a conversation's scripts. You can also
+   move creatures from module factions to standard factions.
+3. Check the count at the bottom. Choose **Export N…** for an archive
+   or **Export N as Files…** for separate files. **Cancel** closes
+   the window.
 
-**File › Export Changed Resources…** opens the same window with what changed since the module opened checked, for a builder sending changes to a team.
+In the module tree, select resources with Ctrl or Shift, then right-click
+and choose **Export › Export…**. For a placed object, use **Export as
+Blueprint…** ([Areas](04-areas.md)). An area's `.are` always includes
+its `.git` and `.gic` so the area has its contents when imported.
 
-- It counts this run's changes from opening (or creating) until close or another module, saved or not, by content through any route (editors, module-wide tools, Import, new or copied resources, plugins, outside changes read in, or save output such as compiled scripts and custom palettes). Undone or hand-restored edits do not count.
-- An area's `.git` and `.gic` and a script's compiled script are checked with it.
-- A changed `module.ifo` is listed unchecked (adding an area changes it), because importing it would replace the other module's areas, haks, and start.
-- Removed resources cannot be exported, and the window counts them.
-- The top line says what is checked ("12 resources changed since the module was opened"). Adjust, then export as usual. **Include the resources they use** starts off. The command is grayed with no changes. **Select Changed** does the same in any Export window.
-- A warning names open scripts and 2DAs with unsaved changes, which export as last saved.
+#### Exporting to an existing archive
 
-**An export says what it was made from.** After the description, the archive holds a stamp with these:
+The file dialog may ask to replace the file first. Moonglow then
+offers three choices.
 
-- The git commit, if the module is in a checkout (a nasher project, a module folder, or a `.mod`'s folder), and whether files were uncommitted.
+| Choice | Result |
+| --- | --- |
+| **Append** (Yes in Aurora) | Add the selected resources and **replace matching names**. Keep everything else, including the description. |
+| **Overwrite** (No in Aurora) | Replace the entire archive. |
+| **Cancel** | Leave the archive unchanged. |
+
+**Always do this** saves your choice. The log reports it each time.
+To see the question again, set **Tools › Options › General › Exporting
+to an archive there** to **Ask**.
+
+#### Exporting changes
+
+Use **File › Export Changed Resources…** to send your changes to
+another builder. It opens Export with the changes selected. **Select
+Changed** does the same in an open Export window. The command is
+disabled if nothing changed.
+
+Moonglow compares content with the module as you opened or created it.
+The comparison lasts until you close the module or open another one.
+It includes saved and unsaved edits, imports, new and copied resources,
+module-wide changes, plugin edits, outside changes loaded into the
+module, and generated files such as compiled scripts and custom palettes.
+Undoing an edit or restoring the original content removes it from the list.
+
+Check the count at the top, such as "12 resources changed since the
+module was opened". Adjust the selection before exporting.
+
+- A selected area includes its `.git` and `.gic`. A selected script
+  includes its compiled copy.
+- **Review `module.ifo` before including it.** It starts unchecked,
+  even if adding an area changed it. Importing it would replace the
+  other module's area list, haks, and start location.
+- Removed resources count separately. You cannot export them.
+- **Include the resources they use** starts off.
+- A warning lists open scripts and 2DAs with unsaved changes.
+  Export uses the last saved versions.
+
+#### Identifying the source module
+
+After the archive description, Moonglow records the following details.
+
+- The Git commit, if the module is in a checkout (a nasher project, a module folder, or a `.mod`'s folder), and whether files were uncommitted.
 - Moonglow's version.
 - The module's name and tag.
 
@@ -1845,21 +1892,32 @@ A module opened as a folder or nasher project already has its resources as files
 
 ### Importing
 
-**File › Import…** adds an `.erf`'s resources to the module.
+Choose the source under **File**.
 
-- You check which existing resources to overwrite. None is overwritten until you check it. **Select All** and **Select None** work as on Aurora's Overwrite page, and a count shows how many will be overwritten.
-- The window can be resized, for archives of hundreds of resources.
-- It lists what the imported resources refer to that neither the module nor the game has.
-- For an archive that Moonglow made, the window and log warn when your git checkout has moved on. **Older work** means that the module is that many commits further on, so copying the archive in undoes later changes: import it on a branch from the commit it names, and merge. The warning can also say **other work** or an unknown commit, or that the archive had uncommitted changes.
+- **Import…** reads an `.erf` archive.
+- **Import Files…** reads loose files by name and extension, such as
+  `guard.utc`. You can edit scripts, blueprints, conversations, areas,
+  the journal, or 2DAs in other tools and bring them back without
+  repacking.
+- **Import Folder…** also reads subfolders. It skips dot files and
+  file manager data such as `Thumbs.db`. Both loose-file dialogs
+  start in the last **Export as Files** folder.
 
-`mg import` says the same.
+In the resizable Import window, check the existing resources you want
+to **replace**. None start checked. Use **Select All** or **Select
+None** and review the overwrite count. A name that differs only in
+capitalization identifies the same resource. Moonglow keeps the
+module's spelling.
 
-**File › Import Files…** and **File › Import Folder…** bring loose files (scripts, blueprints, conversations, areas, journal, 2DAs, and more) in by name and extension (`guard.utc`), as Export as Files writes them. A builder asked for this, to change a few files elsewhere (nasher, another toolset, or an editor) without repacking.
+The window lists references missing from both the module and the game.
+New areas join the area list. One **Undo** reverses the import.
 
-- Import Folder includes subfolders and skips file-manager files (`Thumbs.db`, dot files).
-- Both open the Import… window. Existing resources are listed to check (none by default), unresolved references listed, new areas join the area list, and the import is one Undo step.
-- A capitalized name is the same resource as lower case (the game finds either) and replaces under the module's spelling.
-- Dialogs start where Export as Files last wrote.
+**Check the archive's origin**. For an archive made by Moonglow, the
+window, log, and `mg import` warn about a different Git revision.
+**Older work** tells you how many commits your checkout has advanced.
+Importing over your files can undo those changes. Import on a branch
+from the named commit, then merge it. The warning can also identify
+**other work**, an unknown commit, or uncommitted changes.
 
 **Files dropped on the window** import as Import Files does, into the open module, with a hint while dragging. A lone `.erf` imports as Import…, a lone `.mod` opens (asking about unsaved work), and a hak opens in the hak editor. With no module open nothing imports, and the log says so. Under Wayland on Linux, winit (the windowing library) does not yet receive drops: run `WAYLAND_DISPLAY= moonglow` for an X11 window that does.
 
