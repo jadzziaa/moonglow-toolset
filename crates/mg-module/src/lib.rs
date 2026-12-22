@@ -889,8 +889,20 @@ impl Module {
             match known {
                 None => foreign.push(name.as_str()),
                 Some(known) if !known.knows(key) => {}
-                Some(known) if disk(&path)?.as_deref() == known.as_read(key) => remove.push(path),
-                Some(_) => conflicts.push(path),
+                Some(known) => {
+                    // Deleting a resource removes every spelling. Each
+                    // must match its own bytes, even if another was newer.
+                    let read = if known.path(key) == Some(&path) {
+                        known.as_read(key)
+                    } else {
+                        known.others.get(&path).map(AsRef::as_ref)
+                    };
+                    if disk(&path)?.as_deref() == read {
+                        remove.push(path);
+                    } else {
+                        conflicts.push(path);
+                    }
+                }
             }
         }
         if !foreign.is_empty() {
@@ -1910,8 +1922,24 @@ mod tests {
             let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
             let f = std::fs::File::options().write(true).open(folder.join("BREAD.uti")).unwrap();
             f.set_modified(before).unwrap();
-            let m = Module::open(&folder).unwrap();
+            let mut m = Module::open(&folder).unwrap();
             assert_eq!(m.get(&key("bread", ResType::UTI)), Some(&b"newer"[..]));
+            m.remove(&key("bread", ResType::UTI));
+            let other = folder.join("BREAD.uti");
+            std::fs::write(&other, b"edited outside").unwrap();
+            assert!(
+                matches!(m.save(), Err(ModuleError::ChangedOnDisk(p)) if p == [other.as_path()])
+            );
+            assert_eq!(names(&folder).len(), 2);
+            std::fs::write(&other, b"older").unwrap();
+            let added = folder.join("BREAD.UTI");
+            std::fs::write(&added, b"newer").unwrap();
+            assert!(
+                matches!(m.save(), Err(ModuleError::ChangedOnDisk(p)) if p == [added.as_path()])
+            );
+            std::fs::remove_file(added).unwrap();
+            m.save().unwrap();
+            assert!(names(&folder).is_empty());
         }
     }
 
