@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:26:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T12:12:04Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -55,7 +55,12 @@ The tabs are kept in Moonglow's data folder, never in the module, in an `open-ta
 
 At first, Moonglow reads and draws only the area in front. It reads the others when you choose their tabs. A module opened from its recovery copy (Recover Unsaved Work) opens with its tabs too.
 
-No tabs open the first time you open a module, or when **Open a module with the tabs it had when it was closed** (Tools › Options › General) is off. The module then opens on the area you opened last in it. The first time, or if that area is gone, it opens on the first area the module tree lists. **Open a module on the area opened last** (Tools › Options › General) switches this off.
+If there are no tabs to restore, Moonglow opens the last area you used.
+If that area is gone or this is your first visit, it opens the first area
+in the module tree. Two settings in **Tools › Options › General** control
+this behavior. Clear **Open a module with the tabs it had when it was closed**
+to skip the tabs. Clear **Open a module on the area opened last**
+to skip the automatic area selection.
 
 ### A `.mod` with its folder beside it
 
@@ -66,7 +71,13 @@ This is a pair such as `modules/mymodule.mod` and `modules/mymodule/`, where the
 
 Moonglow asks wherever you open the `.mod` (Open Module…, Recent Modules, or the command line), and Recent Modules remembers your choice. **A .mod with its folder beside it** (Tools › Options › General) can ask, always open the folder (as Aurora's Always open module directories does), or always open the `.mod`.
 
-Moonglow saves into the folder you opened. With **Write a .mod beside a module folder on save** (Tools › Options › General, on), it also writes the folder as the `.mod`, as Aurora does, because the game and its server load the `.mod`, never the folder. Moonglow finds the folder by name in any case, as Aurora does on Windows. On Linux, for example, it finds `Mymodule/` beside `mymodule.mod` and saves that folder as that `.mod`.
+Moonglow saves to the folder you opened. The game and server need a
+`.mod`, so Moonglow also writes one by default, as Aurora does.
+To turn this off, clear **Write a .mod beside a module folder on save**
+in **Tools › Options › General**.
+
+Moonglow matches names regardless of case, even on Linux. For example,
+it finds `Mymodule/` beside `mymodule.mod` and saves that folder to that file.
 
 On the welcome page, Recent Modules end a folder's name in `/`. Each entry names the containing folder (`mymodule/ in modules`, `mymodule.mod in modules`) and when you last opened it. Hover over an entry to see the whole path, as in the File menu.
 
@@ -202,7 +213,14 @@ With several conditions, **Find objects** offers:
 - **meeting all of the conditions**, as above.
 - **meeting any of the conditions**, which lists what each finds, resource by resource. Rows read **Or**, the button **Or…**, and a place found by two conditions is listed once with both matches.
 
-**Not** beside a condition (the row reads **Not**) leaves out exactly the objects an And of it would keep: "Fighters, not with Alertness" is fighters without the feat. An object holding what a Not finds, or held by it, is left out too (fighters not carrying an item with a property, creatures not in an area with a variable, a blueprint not carrying such an item). Not works with "any" too ("Fighters or rogues, not with Alertness"). The first condition is what you search for and has no Not. Aurora's Find Instance has neither "any" nor Not.
+Select **Not** beside a condition to exclude its matches. For example, you can find fighters
+without Alertness. The exclusion works in both directions. You can leave
+out fighters or blueprints that carry an item with a given property, or
+creatures in an area with a given variable.
+
+You can combine **Not** with **meeting any of the conditions** to find fighters or rogues without
+Alertness. The first condition sets the search target and has no **Not**.
+Aurora's Find Instance offers neither choice.
 
 **Look at** limits the search to one kind of object (items include those in inventories, equipment, and stores), or to blueprints or placed objects.
 
@@ -235,7 +253,15 @@ Each module result is checked. Uncheck those to leave out (**Check All**, **Chec
 - **Set a variable**: adds it, or replaces its type and value. An area's variable goes to its GIT, where the game reads it.
 - **Remove a variable**.
 - **Set an event's script**: on the events the objects have. For a found conversation script, sets that script.
-- **Set a field**: by label, typing the value as the field reads it. It sets the field where the search found it (a class's level), else the object's own. After an appearance search, Moonglow offers an appearance field. **Add where missing** also adds the field to objects without it, where that kind of object has it in the game's files, with that type (a placed chest's Useable, but not an area's). The game reads a missing field as its default, so the box is off unless checked, and without it Moonglow leaves such objects and says so.
+- **Set a field** by label. Enter the value in the field's format.
+  Moonglow sets the field where the search found it, such as a class's
+  level. Otherwise it sets the object's own field. An appearance search
+  suggests an appearance field.
+
+  The game uses a default for missing fields. Moonglow skips those
+  objects and reports them unless you select **Add where missing**.
+  It then adds the field with the game's type where the object supports
+  it, such as Useable on a placed chest. Areas lack that field.
 - **Add a feat** and **Remove a feat**.
 - **Add a class** (at a level) and **Remove a class**.
 - **Add an item property** and **Remove an item property**: choose type, subtype, value, and parameter as for a condition. Remove takes a property matching the parts you chose, or any property if you chose none.
@@ -297,12 +323,22 @@ Put it in the target's own `[target.sources]`, not in `[package.sources]`: a hak
 
 ### Changes made elsewhere
 
-While the project is open, the system (inotify on Linux, FSEvents on macOS, ReadDirectoryChangesW on Windows) tells Moonglow which source files another program changed, added, or deleted. Such a program can be an editor, a `git checkout` that discards a change, or a `git pull`. With **Reload haks, override and development when they change** (Tools › Options › Folders), Moonglow reads only those files a moment after they are written. The log names them, and open editors show them.
+While the project is open, Moonglow tracks files that an editor,
+`git checkout`, or `git pull` adds, changes, or removes. It uses inotify
+on Linux, FSEvents on macOS, and ReadDirectoryChangesW on Windows.
+With **Reload haks, override and development when they change** on
+(**Tools › Options › Folders**), Moonglow reloads only those files
+shortly after the change. The log lists them and open editors update.
 
 - If the system cannot tell Moonglow (no watches are left, or a folder cannot be watched), Moonglow checks every file every few seconds. Even when it can, it checks all files every half minute, to catch a missed change (for example on a network share, written by another machine).
 - A file moved within the project is read from its new place.
 - These changes are not unsaved work. If the undo history had changes to such a file, Moonglow clears the history, because Undo could not take them back from the new file.
-- A large pull does not stop the window. Moonglow waits for a burst of changes to end, then reads the files in the background while you work, with *Reading files changed outside Moonglow…* in the Status Bar. They come into the module all at once. On a project of 21,000 files, a pull of nearly a thousand files is in the module 2 s after it starts, with no frame over the 144 fps budget. A pull of 2,870 files takes about 5 s, with a frame or two a few milliseconds over.
+- After a large pull, Moonglow waits for the changes to stop. It reads
+  the files in the background and applies them together. The Status Bar
+  shows *Reading files changed outside Moonglow…*. On a project with
+  21,000 files, nearly 1,000 changes took 2 s from the start of the pull.
+  Every frame met the 144 fps budget. With 2,870 changes, the pull took
+  about 5 s and one or two frames ran a few milliseconds over.
 - A file saved, or deleted and put back, while Moonglow reads it is left for the next look. A file written again meanwhile is read again then.
 
 If you have unsaved changes to a file that also changed elsewhere, Moonglow keeps yours and **Changed Outside Moonglow** asks:
@@ -382,7 +418,13 @@ Change the text, or keep GFF as JSON. A field with no label (BioWare's tileset p
 
 ## Merging in git
 
-Git merges text line by line, which suits module files badly: two builders who each place an object or add an area change the same lines of `.git.json` or `module.ifo.json`, and git reports a conflict. A `.mod`'s GFF files (`.are`, `.git`, `.utc`…) are binary and git cannot merge them. `mg merge-gff` merges them by content: object by object, area by area, and field by field. Git can run it as a *merge driver* on every merge of the files you assign.
+Git merges text by line. If two builders place objects or add areas,
+their edits can conflict on the same lines of `.git.json` or
+`module.ifo.json`. Git cannot merge binary GFF files such as `.are`,
+`.git`, and `.utc` from a `.mod`.
+
+`mg merge-gff` merges by object, area, and field. Set it up as a
+*merge driver* so Git runs it whenever it merges the files you choose.
 
 **Set it up once per clone.** Commit this in the repository's `.gitattributes`:
 
@@ -452,7 +494,15 @@ An object both moved *and* retagged counts as removed plus added. If the other s
 - **Inventories** merge by item (blueprint and grid place). Items put in different places are both kept, and overlaps are not checked. A store's panes merge by pane, an encounter's creatures by blueprint, item properties by property and subtype, and special abilities by spell.
 - **Every other list** (tiles, skills) merges by place. Items added at one place on both sides conflict.
 
-A list changed on only one side is taken as is, with its order. When both changed a list merged item by item, the driver keeps the order one side gave the base's items, and puts new items after the item they followed (ours first if both followed the same one). If both reordered the base's items differently, that is an order **conflict** (`CONFLICT /Mod_HakList/(order)`), for every list, because some orders matter to the game (the hak order decides which wins). `--prefer` takes that side's order.
+If only one side changed a list, the driver takes it in that order.
+For an item-by-item merge, it keeps the order if only one side moved the original items.
+It inserts each new item after its predecessor, ours first if both sides
+chose the same spot.
+
+Two different orders for the original items cause an order **conflict**
+(`CONFLICT /Mod_HakList/(order)`). This applies to all lists because
+order can matter to the game. For example, it sets hak priority.
+Use `--prefer` to choose one side's order.
 
 **Conversation lines** (NPC entries and PC replies) are numbered by their place, and links use the numbers.
 
@@ -462,11 +512,24 @@ A list changed on only one side is taken as is, with its order. When both change
 - Replacing a line with entirely new wording looks like rewriting it. If only text changed, it is treated as a rewrite, so check the translations.
 - Matched lines merge field by field, and links by the line they lead to. New lines keep your numbers, and theirs are numbered after yours with links updated. Even with `--prefer ours`, their additions stay in a successful merge.
 - A second merge, rebase, or Aurora save can renumber a line. To match it, the driver also needs list positions as struct IDs and a word count agreeing with the file's stored text (talk-table words can prevent a match). On-screen reply order can differ from storage order.
-- If lines or links cannot be matched safely, the lines are one **conflict**, `/(lines)`. For example, one builder rewrote a greeting and added replies while another added a script to a reply: applying the script by number could hit a different reply. Take one side's lines and links together with `--prefer` and add the other changes by hand. End scripts and delays still merge separately. If only one side changed lines, its lines are taken, including deletions.
+- When a match is uncertain, the lines form one **conflict** at
+  `/(lines)`. A script added to a reply by number could land on the
+  wrong reply after another builder rewrites a greeting and adds replies.
+  Use `--prefer` to take one side's lines and links together. Apply the
+  remaining changes by hand. End scripts and delays merge separately.
+  If only one side changed lines, the driver takes those lines, including
+  deletions.
 
 ### Results and conflicts
 
-The driver writes the merge over your file (`%A`) in the file's own form: GFF as GFF, and JSON and NWNT as `nasher unpack` writes them (keys sorted, floats to the project's places, project codepage). It takes those settings from the nasher project the file is in (above `--path`, else your file), else from the project of the working folder (git runs the driver at the repository's top). `--project DIR` names a project elsewhere. A merge equal to your file leaves it untouched byte for byte, and one equal to theirs gives their file.
+The driver writes the result to your file (`%A`) in its original format.
+GFF stays binary. For JSON and NWNT, the driver follows `nasher unpack`
+for key order, decimal places, and codepage. It looks for a nasher project
+above `--path` or your file, then in the working folder (the repository
+root for Git). Use `--project DIR` to specify another project.
+
+If the result matches your file, the driver leaves its bytes intact.
+If it matches theirs, you get their file.
 
 **On a conflict**, the command exits with an error, leaves your file as it was, and prints each conflict with its path, for example `CONFLICT /Placeable List[plc_chest "CHEST" at 10, 4.5]/Tag: "CHEST" -> ours "RED", theirs "BLUE"`. Git marks the file unmerged.
 
@@ -512,7 +575,15 @@ Or take one side's whole file (`git checkout --ours FILE` or `--theirs`), or mak
 
 ### The claims table driver
 
-[Claimed areas](#claimed-areas) have their own driver, `mg merge-claims`, which merges the table area by area. Two builders claiming new areas each add a line with the same number at the end, which git calls a conflict. The driver keeps both, yours first and theirs renumbered after it. A row changed on one side (claimed, released, handed on, merged, or removed) is taken. Different changes to one area (including two builders claiming it again) conflict as `CONFLICT kz_square: … -> ours …, theirs …`, settled with `--prefer ours` or `--prefer theirs`. The three tables need the same columns.
+For [Claimed areas](#claimed-areas), `mg merge-claims` merges the table
+by area.
+All three tables need the same columns. If two new claims share the last
+row number, the driver keeps yours and renumbers theirs. It takes any
+one-sided change, including a release, handoff, merge, or removal.
+
+Different changes to one area conflict, even if both builders reclaim it.
+For `CONFLICT kz_square: … -> ours …, theirs …`, choose `--prefer ours`
+or `--prefer theirs`.
 
 Set it up like the GFF driver, with the table's path from the project file's `[claims] file`:
 
@@ -530,7 +601,14 @@ git config merge.mg-claims.driver "mg merge-claims %O %A %B --path %P"
 
 A team keeps its Moonglow rules with its module, in version control, in a `moonglow.toml` file: beside `nasher.cfg` in a nasher project, or at the root of a module folder. Moonglow reads it when the module opens and again when it changes, even with Tools › Options › Folders' reloading off, and says so in the log. An open window (Setup Store) follows the new rules.
 
-A `.mod` keeps its own file beside it, named for the module (the folder holds other modules too): `krezk.moonglow.toml` and `krezk.variables.toml` (below) beside `krezk.mod`. For such a file, Moonglow ignores what belongs to a checkout or builder and says so: `[claims]`, `[commands]`, `[plugins]`, `[haks]`, `[builder]`, `[nwsync]`'s `upload`, `cache`, and sign-in, and `.moonglow/user.toml`. It reads the rest of `[nwsync]` (`source`, `manifest`, `keep`), so a `.mod` shared with its file opens with its NWSync content, kept in Moonglow's cache.
+A `.mod` shares its folder with other modules, so its files use its name.
+For `krezk.mod`, use `krezk.moonglow.toml` and `krezk.variables.toml`.
+
+Moonglow reports and ignores `[claims]`, `[commands]`, `[plugins]`,
+`[haks]`, `[builder]`, `.moonglow/user.toml`, and the `upload`,
+`cache`, and sign-in settings in `[nwsync]`. It uses `source`, `manifest`, and `keep`
+from `[nwsync]`. Share the settings file with the module so others can
+open it with its NWSync content in Moonglow's cache.
 
 Without the file, Moonglow behaves as for any module.
 
@@ -688,11 +766,25 @@ Names are matched by globs, ignoring case: `*` any characters, `?` one character
 
 See [Make Placeables Static](04-areas.md#static-placeables-many-at-once), [Duplicate tags](04-areas.md#duplicate-tags), [Setup Store](04-areas.md#setup-store), [claimed areas](#claimed-areas), and [the project's commands](#the-projects-commands).
 
-**What Moonglow does not understand** in the file (an unknown key or section, or a value of the wrong kind) is reported in the log (and by `mg`) by file and line, and the rest is read: `moonglow.toml:12: "colour" is not a key of [store]`. A file that is not TOML is an error by line, and its rules are ignored until repaired. A file it names (claims table, talk map, grouping `from`, bake rows) must be inside the project: an absolute path or one with `..` is reported and neither read nor written.
+Moonglow and `mg` report unknown keys, unknown sections, and wrong
+value types by file and line, as in `moonglow.toml:12: "colour" is not a key of [store]`.
+They read the rest. If TOML syntax is invalid, Moonglow ignores the
+file until you fix the indicated line.
+
+Keep the claims table, talk map, grouping `from`, and bake rows inside
+the project. Moonglow reports absolute paths and paths with `..` and
+refuses to read or write them.
 
 ### Your own settings and plugin permissions
 
-Each builder's settings go in `.moonglow/user.toml` in the same folder, never in the shared file. Moonglow makes the folder with a `.gitignore` holding `*`, so it stays out of version control (a hand-made `.moonglow` without one is warned about). It holds `[builder] code` (below) and plugin settings of scope `user-project` (`[plugins."<plugin id>"]`). A team section there, or `[builder]` in the team's file, is reported and ignored. Which project commands you [allowed](#the-projects-commands) is never kept in project files.
+Keep your `[builder] code` and `user-project` plugin settings
+(`[plugins."<plugin id>"]`) in `.moonglow/user.toml`. Moonglow creates
+`.moonglow` with `*` in its `.gitignore` and warns if you made the folder
+without one. It reports and ignores team sections in your file and
+`[builder]` in the shared file.
+
+Moonglow stores the project commands you [allowed](#the-projects-commands)
+outside the project files.
 
 ```toml
 # .moonglow/user.toml
@@ -1157,7 +1249,14 @@ With your code set (**Edit › Builder Code…**):
 - Commit the table with your work so others see it.
 - Another builder's claim is theirs to release. Without a builder code, Claim is off.
 
-**Edit › Claims Table…** opens the **Claims Table** tab of the Bottom Dock: every area in the table and module, whose each is and since when, whether it is merged or protected, and areas the module lacks. Click a column head (Area, Whose, Notes) to sort, again to reverse. After a click in it, arrow keys move and Ctrl+C copies the row. **Close Report** (end of the tab bar, or the command palette) closes it. Beside each area:
+Choose **Edit › Claims Table…** to open **Claims Table** in the Bottom
+Dock. It lists the areas in the table and module, who claimed each and
+when, which are merged or protected, and which the module lacks.
+
+Click **Area**, **Whose**, or **Notes** to sort. Click again to reverse.
+Click in the table, then use the arrow keys to move and Ctrl+C to copy
+a row. Choose **Close Report** on the tab bar or in the command palette
+to close the tab. The actions depend on who owns the claim.
 
 - **Claim** a free area.
 - **Release** or **Hand To…** one of yours (type another builder's code).
@@ -1220,7 +1319,14 @@ Choosing a command does this:
    - Moonglow keeps allowances in its settings (your configuration folder), by project folder full path, command name, and exact text, never in project files. An `[allowed_commands]` in `moonglow.toml` or `.moonglow/user.toml` is ignored with a log note. The project in another folder asks again.
    - A command runs on module open only if `on_open` names it ([below](#a-command-as-the-module-opens)), after the same question.
    - The question does not block editing. If you change something while it is open, **Allow and Run** asks about it (Save, Don't Save, Cancel) first. It closes with its project.
-3. **Lets go of the project's files.** It stops watching them and closes the module's haks so the command can overwrite them (Windows refuses to replace an open file). Moonglow keeps no other project file open. If the game data is still in use, haks stay open and the log says so. With `writes = false` or `releases_haks = false` they stay open, so areas are not redrawn after. While haks are closed, each area view keeps its picture rather than redraw without them (an area on a hak's tileset would show only its grid), and areas are reread after.
+3. **Releases the project files.** Moonglow stops the file watch and
+   closes the module's haks so the command can replace them on Windows.
+   It holds no other project files open. Area views keep their pictures
+   until Moonglow reads the areas again.
+
+   If a job still uses the game data, the haks stay open and the log
+   tells you why. With `writes = false` or `releases_haks = false`,
+   haks stay open and Moonglow skips the redraw.
 4. **Runs it** in the project folder by the system's shell (`sh -c` on Linux and macOS, `cmd /S /C` on Windows), so a command starting with a quoted program (`"%MOONGLOW_MG%" tlk-alloc "my module"`) runs as written.
    - It sets `MOONGLOW_PROJECT` (folder), `MOONGLOW_BUILDER` (your code, if any), and `MOONGLOW_MG` (the full path of Moonglow's `mg`, `mg.exe` on Windows, whose installer does not add it to `PATH`, for scripts such as a merge driver with `mg merge-gff`). With `view_picture = true` it may also get `MOONGLOW_VIEW_PNG`.
    - Output goes to the log (errors in warning color) and the running window, which follows the last line. An unfinished line (`Continue? [y/N] `) shows at once.
@@ -1299,7 +1405,19 @@ Custom Content haks are searched before the game's files, in order, as the game 
 
 ### While the game data is in use
 
-Haks and the module are layers of the game data, which changes on opening or closing a module, after edits, before a build or check, when the hak list or talk table changes, and on **Tools › Reload Resources**. If something (an area being read, or a job) is still reading it, Moonglow waits a few seconds, then keeps the change and applies it once the data is free. The log says "The game data is still in use (read on another thread, or by a job): the module's haks and resources will be updated once it is free", the Status Bar says *Waiting for the game data to be free…*, and then the log says "The game data is free again: … updated". A module opened meanwhile gets its own haks in order, none of the last one's, and its areas are redrawn. A [project command](#the-projects-commands) that would close haks leaves them open instead, and the log says so.
+Moonglow refreshes game data when you open, edit, or close a module,
+change the hak list or talk table, or choose **Tools › Reload Resources**.
+It also refreshes the data before a build or check.
+
+If an area or job still uses the data, Moonglow waits a few seconds.
+It keeps the change and applies it as soon as the data is free.
+The Status Bar shows *Waiting for the game data to be free…*. Look for "The game
+data is still in use" and "The game data is free again" in the log.
+
+If you open another module in the meantime, Moonglow loads only that
+module's haks, in order, and redraws its areas. A
+[project command](#the-projects-commands) that would close haks leaves
+them open and reports this in the log.
 
 ### Languages without game letters
 
@@ -1308,7 +1426,16 @@ A hak's `encoding.2da` gives the Unicode character for each of the 256 bytes of 
 - Names, tags, descriptions, conversations, journal, scripts, and talk table show its letters.
 - A typed letter is saved as its byte. One with no byte becomes "?", or is refused where a field says so.
 
-The table must be in a listed hak (the game ignores one in the module), or in the user folder's `override`. A byte with no row takes the game language's letter (Windows-1250 for Polish). Without a table, Moonglow reads Windows-1252, and Polish as Windows-1250. Plugin text follows the table, and so do `mg set`, `apply`, `find`, `info`, `areas`, `replace`, `dialog-export`, `dialog-import`, the name `nwsync` publishes, and `gff` and `lsp` with `--module`, given the game installation to find the hak. `mg gff` on a lone file without `--module` uses Windows-1252. nasher sources follow `nasher.cfg` (`--nwn-encoding`), as nasher's tools do.
+Put the table in a listed hak or the user folder's `override`.
+The game ignores a copy in the module. For missing rows or a missing
+table, Moonglow uses the game language's encoding (Windows-1252, or
+Windows-1250 for Polish).
+
+Plugin text follows the table. With the game installation available to
+locate the hak, so do `mg set`, `apply`, `find`, `info`, `areas`, `replace`,
+`dialog-export`, `dialog-import`, the name `nwsync` publishes, and `gff`
+and `lsp` with `--module`. On a lone file, `mg gff` uses Windows-1252.
+nasher sources follow `--nwn-encoding` in `nasher.cfg`.
 
 ### The hak list
 
@@ -1327,7 +1454,12 @@ Editing the list:
 - **Remove** (or Delete) takes them off.
 - After a click in the list, with the pointer over it, Up and Down choose rows (Shift extends), Home and End go to the ends.
 - Each move or removal is one Undo step.
-- **Add hak…** lists unused haks in your hak folders, adding one at the bottom (click, or click the box and press Down, then Up, Down, and Enter). A list of more than 30 haks has a **Filter** field: open with a click and type, and only names containing every word (any case) stay. In the field, Enter adds the first, Down goes into the list (letters still go to the field), and Escape clears the field, then closes the list.
+- **Add hak…** lists unused haks from your hak folders. Click one to
+  add it at the bottom, or press Down to open the list, use the arrows,
+  and press Enter. With more than 30 haks, type in **Filter** to match
+  every word in any case. Enter adds the first match. Down moves into
+  the list, where typing still filters it. Escape clears the filter,
+  then closes the list.
 
 **Add Haks and Talk Table…** attaches downloaded content:
 
@@ -1337,13 +1469,27 @@ Editing the list:
 
 A window shows progress by bytes with **Cancel**, which copies nothing and leaves the module as it was, because files are written beside their places and moved only when all are written. Undo takes back the module changes but the copies stay. `mg attach` does this from the command line.
 
-A custom talk table (`.tlk`) holds strings from 16,777,216 up. The game looks in the module's haks, then the module, then the user folder's `tlk`. Moonglow also looks in the game's `data/tlk` (premium campaigns). The feminine `<name>f.tlk` is found the same way. A named table the game cannot find stops the module loading, which Verify reports. Name it without `.tlk`, in lower case (Linux needs an exact match). The name is its file's bytes, as for haks.
+Custom talk tables (`.tlk`) start at StrRef 16,777,216. The game searches
+the module's haks, the module, then the user folder's `tlk`. Moonglow
+also checks the game's `data/tlk` for premium campaigns. The same order
+applies to `<name>f.tlk`, the feminine table.
+
+Use lowercase and omit `.tlk`. As with haks, the name uses the file
+name's bytes. Linux requires an exact match. A missing named table
+prevents the game from loading the module. Verify reports it.
 
 ### What the module uses of its haks
 
 `mg haks MODULE --usage` says, per hak, which resources the module reaches and which it does not, so you can cut a release (or player download) to what is used.
 
-**Check for Conflicts…** (Module Properties › Custom Content) runs the Hak Pak Conflict Analysis as a job, in a Bottom Dock tab with **Conflicts (n)**, **Overrides (n)**, **All (n)**, and **Haks (n)**. **What the Module Uses** adds a view with the `--usage` report on the module as it is, unsaved changes too. **Copy Report** copies it all, a column head sorts, arrows and Ctrl+C move and copy after a click, and **Close Report** closes the tab. The report has one line per hak and one total:
+In **Module Properties › Custom Content**, choose **Check for Conflicts…**
+to run Hak Pak Conflict Analysis. The Bottom Dock shows **Conflicts (n)**,
+**Overrides (n)**, **All (n)**, and **Haks (n)**. **What the Module Uses**
+adds the `--usage` report, including unsaved edits.
+
+Click a column heading to sort. Click in the report to use the arrows
+and Ctrl+C. **Copy Report** copies all rows. **Close Report** closes
+the tab. The report has one row per hak and a total.
 
 ```
 tdod_p_n2e	129 of 4882 used (80.4 MB of 650.1 MB); 4753 unused, 0 shadowed, 0 not judged
@@ -1405,7 +1551,16 @@ On The Domains of Dread's module and 143 haks (29.5 GB), it takes about 5 second
 
 ### The talk table editor
 
-**Tools › Talk Table** (or **Edit…** beside Custom TLK) edits the module's talk table. The header holds, in order, **Find**, **Go to**, **Add Line**, **Remove Last Line**, **Save**, and **Find References**. At the right are **Only lines with text**, **Export** (CSV and JSON), and **More** (**Import CSV…**, **Import JSON…**, **Open File…**, **New File…**, and, with another table shown, **Module's Table**), then **OK** and **Cancel**, or **Close** for a read-only table. In a narrow editor, buttons lose their words, then move into More (Find and Go to last).
+Open **Tools › Talk Table** or **Edit…** beside Custom TLK.
+The header starts with **Find**, **Go to**, **Add Line**, **Remove Last Line**,
+**Save**, and **Find References**. It ends with **Only lines with text**,
+**Export** (CSV or JSON), **More**, and **OK** and **Cancel** (**Close**
+for read-only tables).
+
+Use **More** for **Import CSV…**, **Import JSON…**, **Open File…**,
+**New File…**, and **Module's Table** when another table is open.
+In narrow windows, buttons lose their labels, then move into **More**.
+**Find** and **Go to** move last.
 
 The chosen line's fields are in the Right Dock's **String** panel, its users in **References**, and table facts in **Talk Table**. A floating editor has them in its right pane, and under 1400 points they share one tab bar.
 
@@ -1437,7 +1592,17 @@ Editing and files:
 - **Open File…** edits any `.tlk` (with a same-named feminine file ending in `f` beside it), and **New File…** makes one, with or without a module open. **Module's Table** returns to the module's.
 - **Save** saves the table, as does saving the module. **OK** saves and closes. **Cancel** closes.
 
-Closing the tab with unsaved changes made in the editor asks once (**Save**, **Don't Save**, or **Cancel**), as for a hak or 2DA tab, whether by ×, Ctrl+W, the tab menu's Close, Close Others, and Close All, a floating window's close button, or the header's Cancel or Close. It also asks while `dialog.tlk` is shown over the table, naming the hidden table, and Save saves that. For the module's table, **Save** puts the lines into the module (the module's Save writes them) and **Don't Save** takes back lines changed in the editor. It does not ask about lines typed only for fields in other editors (a blueprint's name): they stay, and the module's Undo takes them back. Closing or switching modules, or quitting, asks only the module's question, which counts the table's lines.
+If you close the tab with unsaved edits, choose **Save**, **Don't Save**,
+or **Cancel**. As with hak and 2DA tabs, Moonglow asks once, even if `dialog.tlk` hides the table.
+The question names the table to save. This applies to ×, Ctrl+W,
+**Close**, **Close Others**, **Close All**, the floating window's close
+button, and the header's **Cancel** or **Close**.
+
+For the module's table, **Save** puts the lines in the module. Save the
+module to write them to disk. **Don't Save** undoes only table edits.
+Lines from other editors, such as a blueprint name, stay until you use
+the module's **Undo**. If you switch modules, close the module, or quit,
+the module's save question includes the table.
 
 With no talk table, the Talk Table panel's **Module's Table** section makes one:
 
@@ -1451,9 +1616,23 @@ A `.tlk` kept in the module is edited and saved into the module (the module's Sa
 
 #### The game's dialog.tlk
 
-`dialog.tlk` opens read-only in the Talk Table tab from its Resources panel row (layer `lang:en`, the game data's language) or Quick Open. An open tab comes forward. The module's table waits behind it as you left it, with its unsaved lines, Undo steps, chosen line, and typing. **Module's Table** in More brings it back. If a file opened with Open File… waits with unsaved changes, it brings that file back instead, as the tooltip says. Every other route (Tools › Talk Table, Module Properties' Edit… or New…, a 2DA cell's Talk Table) shows the module's table.
+Open `dialog.tlk` from its Resources row (`lang:en` for English) or
+Quick Open. The read-only table comes to the front. Moonglow keeps the
+module's unsaved lines, Undo steps, selection, and typing behind it.
 
-It is the installation's `lang/<language>/data/dialog.tlk`, masculine (as Aurora shows lines), not a user-folder or `override` copy. Lines are numbered by their StrRefs from 0 (line 18608 is StrRef 18608). Nothing changes it: Add Line, Remove Last Line, Save, and imports are off, String's fields are read-only (you can copy from them), the header ends with Close alone, and the Status Bar says "112228 lines, read-only". Find, Go to, Only lines with text, and exports work as usual.
+Choose **Module's Table** in **More** to go back. If a file from **Open File…**
+has unsaved edits, that file returns instead, as the tooltip explains.
+**Tools › Talk Table**, **Edit…** or **New…** in Module Properties, and
+**Talk Table** from a 2DA cell always show the module's table.
+
+Moonglow reads the masculine `lang/<language>/data/dialog.tlk` from the
+installation, as Aurora does. It ignores user-folder and `override`
+copies. Lines start at 0 and match StrRefs (line 18608 is StrRef 18608).
+
+You can search, go to a line, filter for text, copy from String fields,
+and export. You cannot add or remove lines, save, or import. The header
+ends with **Close**. The Status Bar shows the count, such as
+"112228 lines, read-only".
 
 - Undo and Redo are the module's (the table has no steps). Ctrl+S still writes the waiting table's unsaved lines, and closing asks about them first (the dot on the title shows there are some).
 - A waiting table's Find References search continues. The Talk Table panel names the shown table.
@@ -1464,7 +1643,14 @@ It is the installation's `lang/<language>/data/dialog.tlk`, masculine (as Aurora
 
 #### Move to Talk Table
 
-In String Edit (**…** beside a name or description), **Move to Talk Table** adds the text as a new line and puts its StrRef in the string, on **OK** (Cancel adds nothing). Use it for translation and often-sent server text. It takes the next free typed-text line (below), else the table's end. It is not offered for a string with text in another language, because the game shows any text of a string's own before its talk-table line, to every player. Remove that text first.
+In String Edit (**…** beside a name or description), choose
+**Move to Talk Table** for translations or text the server sends often.
+**OK** adds the text to the next free typed-text line or the end of the
+table and puts its StrRef in the string. **Cancel** adds nothing.
+
+If the string has text in another language, remove it first to see the
+command. The game gives the string's own text priority over its talk
+table line for every player.
 
 ### Text typed into the talk table
 
@@ -1497,7 +1683,15 @@ ab = "100000-109999"
 cd = "110000-119999"
 ```
 
-**Module Properties › Custom Content › Typed text lines** sets `lines`, writing it into the project file and keeping the rest. It shows which builders have parts, the next free line, and how many are left. Without `lines`, lines are added at the table's end. The next free line is your first that is past the end or empty and not named by [`mg tlk-alloc`](11-command-line.md#strings-by-name)'s map. A builder with a part uses only it, and one without uses `lines` past every part, so two builders in their own checkouts never give one line two texts. `mg tlk-alloc` also skips the typed-text lines.
+**Module Properties › Custom Content › Typed text lines** changes only
+`lines` in the project file. It shows assignments, the next free line,
+and the remaining count.
+
+Moonglow uses your assigned range. If you have none, it uses `lines`
+outside all assignments, or the end of the table if `lines` is absent.
+It takes the first empty line or one past the end, skipping lines that
+the [`mg tlk-alloc`](11-command-line.md#strings-by-name) map or **Redo**
+reserves. `mg tlk-alloc` skips typed-text lines.
 
 **Verify** (`talk-range`) warns when a tenth of your lines is left (an error when none is). It also warns when the map's lines are inside the range, when builders' parts overlap, and when others have parts and you have none.
 
@@ -1605,7 +1799,12 @@ A hak without a link saves as before. [`mg update-project`](11-command-line.md) 
 
 You edit a 2DA where it lives, and Moonglow never changes the game's own tables:
 
-- **A module hak's table:** open it in the resource browser (Left Dock's Resources tab, or Tools › Resource Browser, typing its name in Name) and choose **Edit… › The Table of *name*.hak**: the hak opens in the hak editor and the table in the 2DA editor. (In an open hak editor, right-click the `.2da` and choose **Edit Table**.) Save puts it into the hak as a hak Undo step, the hak's own **Save** writes the file, and **Tools › Reload Resources** shows it to the module. The game's haks are not offered.
+- **A module hak's table.** Find it by Name in **Tools › Resource Browser**
+  or the Left Dock's Resources tab. Choose **Edit… › The Table of *name*.hak**.
+  This opens both editors. In an open hak, right-click the `.2da` and
+  choose **Edit Table**. Save the table to add a hak Undo step.
+  Use **Save** in the hak editor to write the file. Choose **Tools › Reload Resources** to update the
+  module. You cannot use this command on game haks.
 - **The module's table, or a copy of any table the game reads:** **Edit…** offers the module's own, or a copy in the module, an open hak, or a file. A copy exists only once saved.
 - **Project, folder, or other files:** **Tools › 2DA File…** lists the module's 2DAs and every `.2da` of its nasher project or module folder (including hak sources in the repository), with a name field (Enter opens the first). **Browse…** takes any file (such as in `override` or `development`). With no module, it asks for the file at once.
 
@@ -1634,7 +1833,12 @@ The other parts of the editor are in these places:
 
 The Status Bar shows how many cells are selected (if more than one), the rows and columns, and where the table is kept. While the grid has the keys, it also shows them: **Enter** Type, **Shift + Click** Select to, **Delete** Empty, **Ctrl + C** Copy, **Ctrl + V** Paste, **Tab** Next column, **F5** Bookmark, **Esc** Leave grid.
 
-The grid has the keys while its table is the editor that you pressed last. A press in another editor (in the main window or a floating one), in a dock's panel, or in a dialog takes the keys away. A click on a cell gives them back. The cell with the keys is filled in the accent color and ringed, and other chosen cells are tinted. Its column name is in the accent color. Its row is banded, with a brighter number. With several cells chosen, the band stays on that row.
+Click a cell to give the grid the keyboard. A click in another editor,
+a floating editor, a dock panel, or a dialog takes it away.
+
+The active cell has a ring and an accent fill. Its column name uses the
+accent color. A band and a brighter number mark its row. If you select
+more cells, they get a tint and the band stays on the active row.
 
 - A click selects a cell. A double-click, Enter, or F2 starts to type in it. A letter or digit replaces the cell, as in a spreadsheet. Enter keeps the text and goes down, and Escape restores the cell. Delete empties it (`****`). The arrows, Tab, Page Up, Page Down, Home, and End move.
 - Select a rectangle with Shift and the arrows, a Shift+click, or a drag. A drag past the edge scrolls the grid. Delete empties the selection in one step.
@@ -1701,7 +1905,14 @@ The panel also shows the column's name, kind, and choosers:
 - Fields of the module's blueprints, areas, and placed objects that hold the row: appearance, classes, feats, spells, skills, base item, an item property's subtype and value, a placeable's or door's appearance, and an area's music and load screen.
 - Script lines that name the row, by an `nwscript` constant (`SPELL_FIREBALL` for row 58 of `spells.2da`, `FEAT_`, `CLASS_TYPE_`, `APPEARANCE_TYPE_`, `VFX_`…) or by `Get2DAString` at the row (with a number or a constant).
 
-A click on a place in the module goes there. These places would point at nothing if you emptied the row. Rows that a script works out as it runs are not found. References searches on its own thread and says **Looking through the game's tables and the module…**. It stops if you choose another row or change the table. It shows **In the game's tables** and **In the module** with counts, or says that nothing names the row.
+Click a module reference to go there. If you clear the row, those
+references lose their target. The search misses row numbers that a
+script calculates at run time.
+
+While **Looking through the game's tables and the module…** appears,
+you can keep working. A row change or table edit stops the search.
+**In the game's tables** and **In the module** show counts. The panel
+also tells you if nothing refers to the row.
 
 ### Take Rows and saving
 
@@ -1772,7 +1983,16 @@ require = "Cures"               # ...where another says so
 | `strref` | a talk-table string's number | there is no such string |
 | `script` | a script's name. A script reads the cell (`Get2DAString`) and runs it, so [Unused](09-build-and-test.md#what-counts-as-used) counts the scripts that the module's table names as used | it cannot be the name of a resource |
 
-**List values:** `values = { NAME = 1, OTHER = 2 }` (a value in the table's own form is quoted, `"0x0010"`), or `constants` (a script) with `prefix`, or both, written values first and overriding same-named constants. Runs of whole numbers are sorted by value, and text and fractions keep their places. The script is the project's (any folder) or the game's, with its `#include`d constants, read when the table opens so the list is current. Constants built from constants (`A | B`, `1 << 3`) are worked out. A global from a function (`int X = GetX();`, which no `const` can be) is left out, and Moonglow says so. A cell with several flags shows each name, not one combined name.
+**List values.** Use `values = { NAME = 1, OTHER = 2 }`, a `constants`
+script with `prefix`, or both. Quote a literal such as `"0x0010"`.
+Explicit values come first and override constants by name. Runs of
+integers sort by value. Text and fractions keep their places.
+
+When the table opens, Moonglow reads the project script from any folder
+or uses the game script. It reads `#include` files and evaluates constant
+expressions such as `A | B` and `1 << 3`. It skips and reports globals
+that call functions, such as `int X = GetX();`.
+These cannot be `const`. A cell with several flags shows each name.
 
 - **`rows`** says the table parallels another row for row (AI facts beside `spells.2da`). The other row is shown with the cell, and a row past its end is wrong.
 - **A rule** requires a cell when another holds a value (name or value).
@@ -1780,7 +2000,18 @@ require = "Cures"               # ...where another says so
 - **`tables`** makes a family description: `tables = ["loot_*"]` in a `loot.2da.toml` or any `*.2da.toml` describes every matching table there without its own (`*` any run, `?` one letter). The closer pattern wins (`loot_gold*` over `loot_*`).
 - Moonglow ships descriptions of `spells.2da` and `baseitems.2da` from nwn.wiki: schools, ranges, metamagic and target types, talent categories, master and sub-radial spell rows, worn slots, model type, wielding, damage type and size, store panel, required feats, and more. A copy of these with none of yours is held to them with names shown, and values equal to the game's are not marked wrong.
 
-In the editor, a described table says so under its buttons. Wrong cells are marked and counted with the others. List and flags columns show names (**Values as names**, on by default, value in the tooltip and in typing). Choose from a list, check flags, or pick another table's row by name (no flags is an empty cell, and values keep their hex or decimal form). **Find** searches names and values. The description is reread when it changes, so write them side by side. A mistake (a mistyped `kind`, a list without values) is shown by line (`line 12: column Damage: "flag" is no kind…`) and that column or rule is skipped. Verify Module and `mg 2da-check` report each by line (`2da-described`, once each) and check the rest. A plugin's `mg.twoda.describe` stops at the first.
+The editor identifies a described table below the buttons and counts
+and marks invalid cells. **Values as names** shows list and flag names
+by default. Point to a cell or edit it to see the value. **Find** searches
+both. Choose a list entry, select flags, or pick a row by name.
+Clear all flags to empty the cell. Numbers keep their decimal or hex form.
+
+Moonglow reloads the description as you edit it. It reports errors such
+as an unknown `kind` or a list without values by line
+(`line 12: column Damage: "flag" is no kind…`) and skips the faulty
+column or rule. **Verify Module** and `mg 2da-check` report each problem
+once (`2da-described`) and check the rest. A plugin's `mg.twoda.describe`
+stops at the first error.
 
 Where the description is:
 
@@ -1792,7 +2023,15 @@ Where the description is:
 | A hak's, in a hak built from a folder | beside the table's file in that folder |
 | A hak's, otherwise | beside the hak's file |
 
-A family description (`tables`) also applies there to tables without their own. **Verify Module** (and `mg verify`) holds the module's and haks' (the copy the game reads) tables to their descriptions (`2da-described`). A hak table's description is beside the hak file, else beside the one such table with one in the module's project (the folder the hak is built from). `mg 2da-check` checks every described table of a folder, including hak sources ([Command-line tools](11-command-line.md)). A plugin reads one with `mg.twoda.describe` ([the plugin API](17-plugin-api.md)).
+A family description (`tables`) covers tables without their own.
+**Verify Module** and `mg verify` check the module and hak tables the
+game reads (`2da-described`). For a hak, Moonglow looks beside the hak
+file, then in the module project for a single matching table with a
+description beside it.
+
+`mg 2da-check` checks all described tables in a folder, including hak
+sources ([Command-line tools](11-command-line.md)). Plugins use
+`mg.twoda.describe` ([the plugin API](17-plugin-api.md)).
 
 ## Import and export
 
@@ -1875,7 +2114,16 @@ After the archive description, Moonglow records the following details.
   Module: The Domains of Dread (TDOD)
   ```
 
-A download `.mod` outside a checkout can name its base with a module string variable `moonglow_base` (the commit it was made from, written by the team's download script): the stamp is `Base: git 5f96447… (the module's moonglow_base)`, compared on Import like a checkout commit. A `.mod`'s variable beats the checkout it lies in (a download in a clone is the download's). A folder's or project's checkout beats its variable. The game and Aurora ignore the description (Aurora's Import shows it). `mg export` stamps too. Import says when the base is older than the module. Importing on a branch from that base and merging is git's job, as the warning says.
+A download script can put the source commit in the module string
+variable `moonglow_base`. The stamp then reads
+`Base: git 5f96447… (the module's moonglow_base)`. For a `.mod`, the
+variable takes priority over the checkout. For a folder or project,
+the checkout takes priority.
+
+`mg export` also stamps the description. Aurora shows it on Import.
+Neither Aurora nor the game uses it. If the base predates the module,
+Moonglow warns you on Import. To merge with Git, import on a branch
+from that base, then merge that branch.
 
 **Export as Files…** writes the current `name.ext` files, including unsaved
 edits. Choose **Export N as Files…** in the Export window or **Export › Export
@@ -1954,7 +2202,15 @@ from the named commit, then merge it. The warning can also identify
 
 Also:
 
-- **A script without its `.ncs`** is compiled on import, as are module scripts that include it (their compiled ones are now old), in the same Undo step. The window says which, and the log names failures (the game keeps running the module's old compiled script). This follows **Automatically Compile Scripts on Save** (Tools › Options › Script Editor): if off, nothing compiles and the window and log say so (Build › Compile All Scripts does). Over two dozen compile in the background afterwards. A script with its `.ncs` keeps it, as an archive's does.
+- **A script without its `.ncs`** compiles on import along with module
+  scripts that include it, in the same Undo step. The window lists them.
+  The log reports failures and the game keeps the old compiled script.
+  For more than 24 scripts,
+  Moonglow compiles in the background. An imported `.ncs` stays
+  with its script, as in an archive.
+
+  If **Automatically Compile Scripts on Save** is off in **Tools › Options › Script Editor**,
+  the window and log report the skip. Use **Build › Compile All Scripts**.
 - **Area files without the others** are named: an `.are` without a `.git` (among the files or in the module) comes in empty, and a `.git` or `.gic` without its `.are` belongs to no area.
 - **Editors with unsaved changes:** a blueprint, area, or conversation editor's changes are already the module's, so the import replaces them as its step (Undo restores). A script or 2DA editor keeps its unsaved text apart: the window marks the resource "(open, with unsaved changes)", and if checked warns that saving the editor writes over the import (the log repeats it). The same applies to Import….
 
