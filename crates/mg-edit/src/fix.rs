@@ -660,7 +660,7 @@ impl Guard {
         Guard { seen, removed: HashMap::new(), list_fields, replaced: HashSet::new() }
     }
 
-    fn preserves_indices(&self, fix: &Fix) -> bool {
+    fn preserves_indices(fix: &Fix) -> bool {
         fix.edits.iter().all(|e| matches!(e, Edit::SetField { .. } | Edit::RemoveItem { .. }))
     }
 
@@ -700,7 +700,8 @@ impl Guard {
                         .ok_or_else(|| gone(&key))?;
                     Edit::SetField { key, path, label: label.clone(), value: value.clone() }
                 }
-                Edit::RemoveItem { path, list, index, .. } => {
+                Edit::RemoveItem { path, list, index, .. }
+                | Edit::InsertItem { path, list, index, .. } => {
                     let ws_path = own
                         .map_path(&self.removed, &self.replaced, &key, path)
                         .ok_or_else(|| gone(&key))?;
@@ -714,33 +715,22 @@ impl Guard {
                         }
                         None => ((key, ws_path.clone(), list.clone()), None),
                     };
-                    let ws_idx = own.map_existing(rem, &at, *index).ok_or_else(|| gone(&key))?;
-                    own.0
-                        .entry(at)
-                        .or_default()
-                        .push(OwnOp::Remove { at_fix: *index, at_ws: ws_idx });
-                    Edit::remove_item(key, ws_path, list.clone(), ws_idx)
-                }
-                Edit::InsertItem { path, list, index, item, .. } => {
-                    let ws_path = own
-                        .map_path(&self.removed, &self.replaced, &key, path)
-                        .ok_or_else(|| gone(&key))?;
-                    let (at, rem) = match own.then_path_for_list(&key, path) {
-                        Some(then_path) => {
-                            let at = (key, then_path, list.clone());
-                            if self.replaced.contains(&at) {
-                                return Err(gone(&key));
-                            }
-                            (at, Some(&self.removed))
-                        }
-                        None => ((key, ws_path.clone(), list.clone()), None),
-                    };
-                    let ws_idx = own.map_insert(rem, &at, *index);
-                    own.0
-                        .entry(at)
-                        .or_default()
-                        .push(OwnOp::Insert { at_fix: *index, at_ws: ws_idx });
-                    Edit::insert_item(key, ws_path, list.clone(), ws_idx, item.clone())
+                    if let Edit::InsertItem { item, .. } = e {
+                        let ws_idx = own.map_insert(rem, &at, *index);
+                        own.0
+                            .entry(at)
+                            .or_default()
+                            .push(OwnOp::Insert { at_fix: *index, at_ws: ws_idx });
+                        Edit::insert_item(key, ws_path, list.clone(), ws_idx, item.clone())
+                    } else {
+                        let ws_idx =
+                            own.map_existing(rem, &at, *index).ok_or_else(|| gone(&key))?;
+                        own.0
+                            .entry(at)
+                            .or_default()
+                            .push(OwnOp::Remove { at_fix: *index, at_ws: ws_idx });
+                        Edit::remove_item(key, ws_path, list.clone(), ws_idx)
+                    }
                 }
                 Edit::SetResource { .. } => e.clone(),
             });
@@ -755,7 +745,7 @@ impl Guard {
     /// them.
     pub fn made(&mut self, ws: &mut Workspace, fix: &Fix) -> Made {
         let flushed = ws.flush().is_ok();
-        let follows = flushed && self.preserves_indices(fix);
+        let follows = flushed && Self::preserves_indices(fix);
         let mut made = Made::default();
         for key in fix.resources() {
             let was = if follows {

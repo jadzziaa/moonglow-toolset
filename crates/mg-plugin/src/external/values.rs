@@ -244,7 +244,7 @@ impl Values {
                 let mut indices = Vec::new();
                 let mut handle =
                     t.metatable().is_some_and(|meta| meta.contains_key("__fix").unwrap_or(false));
-                for pair in t.clone().pairs::<Value, Value>() {
+                for pair in t.pairs::<Value, Value>() {
                     let (key, v) = pair?;
                     if v.is_function() {
                         handle = true;

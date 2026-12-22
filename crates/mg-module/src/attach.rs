@@ -227,67 +227,7 @@ pub fn placements(
 /// place and moved there, so a failed copy leaves nothing half-written;
 /// an archive's are read from it in one pass.
 pub fn copy(placements: &[Placement], replace: bool) -> Result<usize, String> {
-    let go: Vec<&Placement> = placements
-        .iter()
-        .filter(|p| match p.there {
-            There::Nothing => true,
-            There::Different => replace,
-            There::Same => false,
-        })
-        .collect();
-    // (Each beside its place under the one name Moonglow writes files by:
-    // with the extension changed, `x.hak` and `x.erf` shared `x.part`.)
-    let part = |p: &Placement| crate::sibling(&p.to, crate::WRITING);
-    for p in &go {
-        let dir = p.to.parent().expect("in a folder");
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    let mut written = Ok(());
-    // Files as they are, then each archive's.
-    for p in go.iter().filter(|p| p.entry.is_none()) {
-        written = std::fs::copy(&p.from, part(p))
-            .map(|_| ())
-            .map_err(|e| format!("{}: {e}", p.to.display()));
-        if written.is_err() {
-            break;
-        }
-    }
-    let mut archives: BTreeMap<&Path, BTreeMap<String, PathBuf>> = BTreeMap::new();
-    for p in &go {
-        if let Some(entry) = &p.entry {
-            archives.entry(&p.from).or_default().insert(entry.clone(), part(p));
-        }
-    }
-    for (from, parts) in &archives {
-        if written.is_err() {
-            break;
-        }
-        let Some(kind) = archive::Kind::of(from) else {
-            written = Err(format!("{}: not an archive Moonglow reads", from.display()));
-            break;
-        };
-        let wanted: BTreeSet<String> = parts.keys().cloned().collect();
-        written = archive::extract(kind, from, &wanted, &mut |name| {
-            let to = &parts[name];
-            let f = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
-            Ok(Box::new(f))
-        });
-    }
-    if let Err(e) = written {
-        for p in &go {
-            let _ = std::fs::remove_file(part(p));
-        }
-        return Err(e);
-    }
-    for (i, p) in go.iter().enumerate() {
-        if let Err(e) = std::fs::rename(part(p), &p.to) {
-            for q in &go[i..] {
-                let _ = std::fs::remove_file(part(q));
-            }
-            return Err(format!("{}: {e}", p.to.display()));
-        }
-    }
-    Ok(go.len())
+    copy_files(placements, replace, None).map(|n| n.expect("a copy without progress cannot stop"))
 }
 
 /// [`copy`], saying how far it is and letting it be stopped: `step` is
@@ -303,6 +243,16 @@ pub fn copy_with(
     replace: bool,
     step: impl FnMut(u64, u64) -> bool + 'static,
 ) -> Result<Option<usize>, String> {
+    copy_files(placements, replace, Some(Box::new(step)))
+}
+
+type Progress = Box<dyn FnMut(u64, u64) -> bool>;
+
+fn copy_files(
+    placements: &[Placement],
+    replace: bool,
+    step: Option<Progress>,
+) -> Result<Option<usize>, String> {
     use std::cell::RefCell;
     use std::rc::Rc;
     let go: Vec<&Placement> = placements
@@ -313,6 +263,7 @@ pub fn copy_with(
             There::Same => false,
         })
         .collect();
+    // Changing just the extension would make x.hak and x.erf share x.part.
     let part = |p: &Placement| crate::sibling(&p.to, crate::WRITING);
     let mut archives: BTreeMap<&Path, BTreeMap<String, PathBuf>> = BTreeMap::new();
     for p in &go {
@@ -320,68 +271,75 @@ pub fn copy_with(
             archives.entry(&p.from).or_default().insert(entry.clone(), part(p));
         }
     }
-    // The bytes to copy: the files' sizes, and the archives' entries' as
-    // they list them.
-    let mut total = 0u64;
-    for p in go.iter().filter(|p| p.entry.is_none()) {
-        total +=
-            std::fs::metadata(&p.from).map_err(|e| format!("{}: {e}", p.from.display()))?.len();
-    }
-    for (from, parts) in &archives {
-        let Some(kind) = archive::Kind::of(from) else {
-            return Err(format!("{}: not an archive Moonglow reads", from.display()));
-        };
-        let listed = archive::list(kind, from, &|name| parts.contains_key(name))?;
-        total += listed.iter().filter(|l| parts.contains_key(&l.name)).map(|l| l.size).sum::<u64>();
-    }
-    let meter = Rc::new(RefCell::new(Meter {
-        done: 0,
-        seen: 0,
-        total,
-        step: Box::new(step),
-        stopped: false,
-    }));
-    if !meter.borrow_mut().ask() {
-        return Ok(None);
-    }
+    // Only a metered copy needs to list each archive before extracting it.
+    let meter = if let Some(step) = step {
+        // The bytes to copy: the files' sizes, and the archives' entries' as
+        // they list them.
+        let mut total = 0u64;
+        for p in go.iter().filter(|p| p.entry.is_none()) {
+            total +=
+                std::fs::metadata(&p.from).map_err(|e| format!("{}: {e}", p.from.display()))?.len();
+        }
+        for (from, parts) in &archives {
+            let Some(kind) = archive::Kind::of(from) else {
+                return Err(format!("{}: not an archive Moonglow reads", from.display()));
+            };
+            let listed = archive::list(kind, from, &|name| parts.contains_key(name))?;
+            total +=
+                listed.iter().filter(|l| parts.contains_key(&l.name)).map(|l| l.size).sum::<u64>();
+        }
+        let meter = Rc::new(RefCell::new(Meter { done: 0, seen: 0, total, step, stopped: false }));
+        if !meter.borrow_mut().ask() {
+            return Ok(None);
+        }
+        Some(meter)
+    } else {
+        None
+    };
     for p in &go {
         let dir = p.to.parent().expect("in a folder");
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let mut written = Ok(());
-    // Files as they are, then each archive's.
-    for p in go.iter().filter(|p| p.entry.is_none()) {
-        written =
-            copy_metered(&p.from, &part(p), &meter).map_err(|e| format!("{}: {e}", p.to.display()));
-        if written.is_err() {
-            break;
+    let written = (|| {
+        for p in go.iter().filter(|p| p.entry.is_none()) {
+            let to = part(p);
+            match &meter {
+                Some(m) => copy_metered(&p.from, &to, m),
+                None => std::fs::copy(&p.from, to).map(|_| ()),
+            }
+            .map_err(|e| format!("{}: {e}", p.to.display()))?;
         }
-    }
-    for (from, parts) in &archives {
-        if written.is_err() {
-            break;
+        for (from, parts) in archives {
+            let Some(kind) = archive::Kind::of(from) else {
+                return Err(format!("{}: not an archive Moonglow reads", from.display()));
+            };
+            let wanted = parts.keys().cloned().collect();
+            archive::extract_with(
+                kind,
+                from,
+                &wanted,
+                &mut |name| {
+                    let to = &parts[name];
+                    let f =
+                        std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
+                    Ok(match &meter {
+                        Some(m) => Box::new(Metered { to: Some(f), meter: m.clone() }),
+                        None => Box::new(f),
+                    })
+                },
+                &mut || match &meter {
+                    Some(m) => Box::new(Metered::<std::fs::File> { to: None, meter: m.clone() }),
+                    None => Box::new(std::io::sink()),
+                },
+            )?;
         }
-        let kind = archive::Kind::of(from).expect("listed above");
-        let wanted: BTreeSet<String> = parts.keys().cloned().collect();
-        let skipped = meter.clone();
-        written = archive::extract_with(
-            kind,
-            from,
-            &wanted,
-            &mut |name| {
-                let to = &parts[name];
-                let f = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
-                Ok(Box::new(Metered { to: Some(f), meter: meter.clone() }))
-            },
-            &mut || Box::new(Metered::<std::fs::File> { to: None, meter: skipped.clone() }),
-        );
-    }
-    // (Stopped before a failure: a stop said as an error by the archive's
-    // reader is a stop.)
-    let mut stopped = meter.borrow().stopped;
-    if !stopped && written.is_ok() {
-        stopped = !meter.borrow_mut().last();
-    }
+        Ok(())
+    })();
+    // A stop can surface as an archive error. It still counts as a stop.
+    let stopped = meter.is_some_and(|m| {
+        let mut m = m.borrow_mut();
+        m.stopped || (written.is_ok() && !m.last())
+    });
     if stopped || written.is_err() {
         for p in &go {
             let _ = std::fs::remove_file(part(p));
@@ -405,7 +363,7 @@ struct Meter {
     done: u64,
     seen: u64,
     total: u64,
-    step: Box<dyn FnMut(u64, u64) -> bool>,
+    step: Progress,
     stopped: bool,
 }
 

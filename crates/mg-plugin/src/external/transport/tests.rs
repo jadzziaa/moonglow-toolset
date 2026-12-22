@@ -49,11 +49,14 @@ def say(text):
 
 /// Python, or none: the test is skipped, or fails where skips are failures.
 fn python() -> Option<&'static str> {
-    let found = ["python3", "python"].into_iter().find(|name| {
-        Command::new(name)
-            .args(["-c", "import sys; print(sys.version_info[0])"])
-            .output()
-            .is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"3"))
+    static PYTHON: std::sync::OnceLock<Option<&str>> = std::sync::OnceLock::new();
+    let found = *PYTHON.get_or_init(|| {
+        ["python3", "python"].into_iter().find(|name| {
+            Command::new(name)
+                .args(["-c", "import sys; print(sys.version_info[0])"])
+                .output()
+                .is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"3"))
+        })
     });
     if found.is_none() {
         assert!(!mg_testkit::corpus_required(), "Python 3 not found");
@@ -176,26 +179,20 @@ assert read() is None, "the input is closed after the answer"
     assert_eq!(ran.log, ["starting"]);
 }
 
-/// A call's error goes to the program, which goes on.
+/// Both kinds of error reach the program. It can still make another call.
 #[test]
-fn a_method_the_host_does_not_know_is_an_error_to_the_program() {
+fn a_program_can_continue_after_an_unknown_method_or_oversize_result() {
     let body = r#"
 read()
-answer(call("ctx.nope")["error"]["message"])
+unknown = call("ctx.nope")["error"]["message"]
+big = call("ctx.big")["error"]["message"]
+answer([unknown, big, call("ctx.echo", "ok")["result"]])
 "#;
     let Some(ran) = ran(body) else { return };
-    assert_eq!(ran.result, Ok(json!("no ctx.nope in the API")));
-}
-
-#[test]
-fn a_result_too_big_to_send_is_an_error_to_the_program() {
-    let body = r#"
-read()
-answer(call("ctx.big")["error"]["message"])
-"#;
-    let Some(ran) = ran(body) else { return };
-    let text = ran.result.unwrap();
-    assert!(text.as_str().unwrap().starts_with("the result is too big"), "{text}");
+    let result = ran.result.unwrap();
+    assert_eq!(result[0], "no ctx.nope in the API");
+    assert!(result[1].as_str().unwrap().starts_with("the result is too big"), "{result}");
+    assert_eq!(result[2], json!(["ok"]));
 }
 
 /// Output that is not the protocol's fails the job at once, though the

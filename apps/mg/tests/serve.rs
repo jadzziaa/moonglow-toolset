@@ -175,6 +175,61 @@ fn a_module_of_sources_is_served_compiled() {
     assert!(ok, "{text}");
 }
 
+/// The first server gets a clean exit on restart. The next must also end
+/// if mg is killed before it can tell the server to exit.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_restarted_server_dies_with_mg() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use crate::plugin_signals::{alive, module, wait_for};
+    use crate::watch::{events_from, next};
+
+    let dir = mg_testkit::scratch_dir("mg-serve-parent");
+    let (root, user, _) = crate::plugins::bare_game(&dir);
+    let platform = if cfg!(target_arch = "aarch64") { "linux-arm64" } else { "linux-x86" };
+    let bin = root.join("bin").join(platform);
+    std::fs::create_dir_all(&bin).unwrap();
+    let server = bin.join("nwserver-linux");
+    // Closing the console alone doesn't stop the stand-in. Bound its life
+    // even if the test fails and leaves it without a parent.
+    std::fs::write(
+        &server,
+        "#!/bin/sh\necho 'Server: Module loaded'\n\
+         while read line; do if [ \"$line\" = exit ]; then echo ok > stopped; exit 0; fi; done\n\
+         exec sleep 5\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut mg = crate::mg_on(root, Some(&user))
+        .args(["--json", "serve"])
+        .arg(module(&dir))
+        .arg("--dir")
+        .arg(dir.join("served"))
+        .args(["--timeout", "30"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let events = events_from(&mut mg);
+    let ready = || {
+        let pid = next(&events, "started")["pid"].as_u64().unwrap();
+        next(&events, "ready");
+        u32::try_from(pid).unwrap()
+    };
+    let first = ready();
+    mg.stdin.as_mut().unwrap().write_all(b"/restart\n").unwrap();
+    let second = ready();
+    let restarted = bin.join("stopped").exists() && !alive(first) && alive(second);
+    mg.kill().unwrap();
+    mg.wait().unwrap();
+    assert!(restarted, "the first server should take exit before the next starts");
+    wait_for("server to end with mg", Duration::from_secs(2), || !alive(second));
+}
+
 /// Ctrl+C stops the server as `exit` on its console does (it closes its
 /// database and logs in order), not by its death with `mg`: the run ends
 /// well, and the server has gone. (Ctrl+C in a terminal goes to every

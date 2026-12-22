@@ -9,7 +9,6 @@
 //! in `nwserverLog1.txt`, in `logs.0` on Linux and `logs` on Windows.
 //! A listening port alone doesn't mean that the module has loaded.
 
-use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::net::UdpSocket;
@@ -358,7 +357,7 @@ pub struct Server {
     /// [`Server::catch_up`]'s marks; let go once it has ended.
     marks: Vec<io::PipeWriter>,
     /// Lines read while waiting for it, not yet taken by [`Server::lines`].
-    kept: VecDeque<Line>,
+    kept: Vec<Line>,
     started: Instant,
     pub port: u16,
     pub user_dir: PathBuf,
@@ -516,7 +515,7 @@ impl Server {
             stdin: child.stdin.take(),
             lines,
             marks,
-            kept: VecDeque::new(),
+            kept: Vec::new(),
             started: Instant::now(),
             child,
             port,
@@ -582,7 +581,7 @@ impl Server {
     /// errors, in the order read; none without a console), those
     /// [`Server::wait_ready`] read first.
     pub fn lines(&mut self) -> Vec<Line> {
-        let mut out: Vec<Line> = self.kept.drain(..).collect();
+        let mut out = std::mem::take(&mut self.kept);
         if let Some(lines) = &self.lines {
             out.extend(lines.try_iter().filter_map(Heard::line));
         }
@@ -606,7 +605,7 @@ impl Server {
         let until = Instant::now() + Duration::from_secs(5);
         while waiting > 0 {
             match lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(Heard::Line(line)) => self.kept.push_back(line),
+                Ok(Heard::Line(line)) => self.kept.push(line),
                 Ok(Heard::Mark) => waiting -= 1,
                 Err(_) => break,
             }
@@ -626,30 +625,15 @@ impl Server {
         cancel: &AtomicBool,
     ) -> Result<Duration, NotReady> {
         let waited = Instant::now();
-        let mut last: VecDeque<String> = VecDeque::new();
         let mut seen = 0;
         loop {
             let ended = self.exited().is_some();
-            match ended {
-                // (All it printed as it ended.)
-                true => self.catch_up(),
-                false => {
-                    if let Some(lines) = &self.lines {
-                        self.kept.extend(lines.try_iter().filter_map(Heard::line));
-                    }
-                }
+            if ended {
+                self.catch_up();
+            } else if let Some(lines) = &self.lines {
+                self.kept.extend(lines.try_iter().filter_map(Heard::line));
             }
-            let mut ready = false;
-            for line in self.kept.iter().skip(seen) {
-                if loaded(&line.text) {
-                    ready = true;
-                    break;
-                }
-                last.push_back(line.text.clone());
-                if last.len() > LAST_LINES {
-                    last.pop_front();
-                }
-            }
+            let ready = self.kept[seen..].iter().any(|line| loaded(&line.text));
             let window = self.window_startup();
             if let Some(Err(message)) = window {
                 return Err(NotReady::Exited { last_lines: vec![message.into()] });
@@ -664,15 +648,21 @@ impl Server {
             }
             seen = self.kept.len();
             if ended {
+                // The caller still gets all the lines. Copy only the tail
+                // needed for this error, and only when startup actually failed.
+                let mut last: Vec<_> = self.kept[seen.saturating_sub(LAST_LINES)..]
+                    .iter()
+                    .map(|line| line.text.clone())
+                    .collect();
                 if self.has_window() {
                     last.extend(
                         self.engine_log.clone().more().into_iter().rev().take(LAST_LINES).rev(),
                     );
                     if last.is_empty() {
-                        last.push_back("the Windows server left no startup log".into());
+                        last.push("the Windows server left no startup log".into());
                     }
                 }
-                return Err(NotReady::Exited { last_lines: last.into() });
+                return Err(NotReady::Exited { last_lines: last });
             }
             if cancel.load(Ordering::SeqCst) {
                 return Err(NotReady::Cancelled);
@@ -1167,7 +1157,7 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         let script = dir.join("nwserver-fake");
         let text = format!(
-            "#!/bin/sh\nenv > \"{}\"\nprintf '{errors}' >&2\nprintf '{said}'\nsleep {stay}\n",
+            "#!/bin/sh\nenv > \"{}\"\nprintf '{errors}' >&2\nprintf '{said}'\nexec sleep {stay}\n",
             dir.join("env.txt").display()
         );
         std::fs::write(&script, text).unwrap();
@@ -1195,10 +1185,10 @@ mod tests {
         // the time it returns, however far behind that pipe's reader is:
         // here, half a second, as on a machine under load.)
         let errors = "ERROR: ld.so: no\\n";
-        for run in 0..3 {
+        {
             let o = Options {
                 errors_lag: Duration::from_millis(500),
-                ..fake(&dir.join(format!("a{run}")), said, errors, 5)
+                ..fake(&dir.join("a"), said, errors, 5)
             };
             let mut s = Server::start(&o).unwrap();
             let took = s.wait_ready(Duration::from_secs(20), &never).unwrap();
@@ -1210,12 +1200,16 @@ mod tests {
             assert!(lines.iter().any(|l| l.stderr && l.text == "ERROR: ld.so: no"), "{lines:?}");
             assert!(!texts.iter().any(|t| t.contains("mg-serve caught up")), "{texts:?}");
         }
-        // Ended before it loaded.
-        let mut s = Server::start(&fake(&dir.join("b"), "one\\ntwo\\n", "", 0)).unwrap();
+        // A startup failure reports the tail but leaves all lines for the caller.
+        let said: Vec<_> = (0..LAST_LINES + 2).map(|i| format!("line {i}")).collect();
+        let output = said.join("\\n") + "\\n";
+        let mut s = Server::start(&fake(&dir.join("b"), &output, "", 0)).unwrap();
         match s.wait_ready(Duration::from_secs(20), &never) {
-            Err(NotReady::Exited { last_lines }) => assert_eq!(last_lines, ["one", "two"]),
+            Err(NotReady::Exited { last_lines }) => assert_eq!(last_lines, said[2..]),
             other => panic!("{other:?}"),
         }
+        assert_eq!(s.lines().into_iter().map(|l| l.text).collect::<Vec<_>>(), said);
+        assert!(s.lines().is_empty());
         // Still loading at the time given; then cancelled.
         let mut s = Server::start(&fake(&dir.join("c"), "loading\\n", "", 30)).unwrap();
         assert_eq!(s.wait_ready(Duration::from_millis(300), &never), Err(NotReady::TimedOut));

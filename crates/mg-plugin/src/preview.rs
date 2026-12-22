@@ -350,11 +350,7 @@ pub fn run_preview(
     let Some(decl) =
         m.preview.as_ref().filter(|d| !m.is_external() && d.kinds.contains(&input.kind))
     else {
-        return Err(PluginError::Unknown {
-            plugin: m.id.clone(),
-            kind: "preview for",
-            id: input.kind.name().to_string(),
-        });
+        return Err(plugin.unknown("preview for", input.kind.name()));
     };
     let who =
         format!("{} preview {:?} for {} {}", m.id, decl.id, input.kind.name(), input.resource);

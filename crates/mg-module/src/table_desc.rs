@@ -238,13 +238,25 @@ fn families_in(dir: &Path) -> Vec<(PathBuf, Vec<String>)> {
 /// would be): `name.2da.toml` beside it, else a family's in its folder
 /// (a `*.2da.toml` whose `tables` name it). `None`: neither is there.
 pub fn find_for(table: &Path) -> Option<PathBuf> {
-    let own = path_beside(table);
-    if own.is_file() {
-        return Some(own);
+    Families::default().find(table)
+}
+
+/// Verify asks for many tables in each folder. Read the family patterns
+/// once for that run, after checking for each table's own description.
+#[derive(Default)]
+pub(crate) struct Families(HashMap<PathBuf, Vec<(PathBuf, Vec<String>)>>);
+
+impl Families {
+    pub(crate) fn find(&mut self, table: &Path) -> Option<PathBuf> {
+        let own = path_beside(table);
+        if own.is_file() {
+            return Some(own);
+        }
+        let name = table.file_stem()?.to_string_lossy();
+        let dir = table.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let files = self.0.entry(dir.to_path_buf()).or_insert_with(|| families_in(dir));
+        family_of(&name, files).map(Path::to_path_buf)
     }
-    let name = table.file_stem()?.to_string_lossy().into_owned();
-    let dir = table.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    family_of(&name, &families_in(dir)).map(Path::to_path_buf)
 }
 
 /// Where the module's table would be on disk, for its description: its
@@ -283,15 +295,7 @@ pub fn game_description(name: &str) -> Option<&'static str> {
 /// or, for a module kept in one file, beside that file (`loot.2da.toml`
 /// in the folder `my.mod` is in).
 pub fn path_in_module(module: &crate::Module, key: &mg_resman::ResKey) -> Option<PathBuf> {
-    if let Some(file) = module.file_of(key) {
-        return Some(path_beside(file));
-    }
-    match &module.location {
-        Some(crate::ModuleLocation::Archive(path)) => {
-            Some(path_beside(&path.with_file_name(key.to_string())))
-        }
-        _ => None,
-    }
+    Some(path_beside(&table_in_module(module, key)?))
 }
 
 /// The folders a build fills, which the walk passes over.
@@ -403,7 +407,7 @@ impl Beside {
             .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("2da")))
         {
             let own = path_beside(p);
-            if self.files.contains(&own) {
+            if self.files.binary_search(&own).is_ok() {
                 out.push((p.clone(), own));
                 continue;
             }
@@ -422,7 +426,7 @@ impl Beside {
                 out.push((p.clone(), family.to_path_buf()));
             }
         }
-        out.sort();
+        // The walk is sorted and each table contributes at most one pair.
         out
     }
 }

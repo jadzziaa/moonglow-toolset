@@ -103,18 +103,12 @@ pub(crate) fn many(rm: &ResMan, asked: &Many<'_>) -> Result<Output> {
             (n, key, key.and_then(|k| rm.find(&k)))
         })
         .collect();
-    let existing: Vec<String> = (found.iter())
+    let names = found
+        .iter()
         .filter_map(|(_, key, at)| at.and(*key))
-        .filter_map(|k| k.path_in(dir).ok().filter(|p| p.exists()).map(|_| k.to_string()))
-        .collect();
-    if !existing.is_empty() && !asked.force && !asked.dry_run {
-        bail!(
-            "{} has {} of these files already ({}): --force writes over them",
-            dir.display(),
-            existing.len(),
-            existing.join(", ")
-        );
-    }
+        .filter(|k| k.resref.is_file_name())
+        .map(|k| k.to_string());
+    crate::check_overwrites(dir, names, asked.force || asked.dry_run)?;
     if !asked.dry_run {
         std::fs::create_dir_all(dir).with_context(|| path_text(dir))?;
     }

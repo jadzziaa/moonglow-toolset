@@ -178,22 +178,40 @@ impl PartialEq for Patterns {
 }
 
 impl Patterns {
-    /// The globs, each as nasher reads one; a glob that can't be read is
-    /// said, and left out.
+    /// Compile each glob as nasher reads it, returning the first error.
     pub fn new(globs: &[&str]) -> Result<Patterns, String> {
         let mut p = Patterns::default();
-        let mut bodies = Vec::new();
         for g in globs {
-            let rx = crate::nasher::glob::to_regex(g, true)?;
-            p.regexes.push(Regex::new(&rx).map_err(|e| format!("{g}: {e}"))?);
-            p.globs.push(g.to_string());
-            // (Each is `^(?i)...$`: the parts between, joined.)
-            bodies.push(format!("(?:{})", &rx["^(?i)".len()..rx.len() - 1]));
+            p.push(g)?;
         }
-        if p.globs.len() > 1 {
-            p.any = Regex::new(&format!("^(?i)(?:{})$", bodies.join("|"))).ok();
-        }
+        p.combine();
         Ok(p)
+    }
+
+    fn push(&mut self, glob: &str) -> Result<(), String> {
+        let rx = crate::nasher::glob::to_regex(glob, true)?;
+        self.regexes.push(Regex::new(&rx).map_err(|e| format!("{glob}: {e}"))?);
+        self.globs.push(glob.to_string());
+        Ok(())
+    }
+
+    fn combine(&mut self) {
+        if self.regexes.len() > 1 {
+            // Each is anchored and case insensitive. Keep the individual
+            // expressions if their union exceeds the regex limit.
+            let mut union = String::from("^(?i)(?:");
+            for (i, regex) in self.regexes.iter().enumerate() {
+                if i > 0 {
+                    union.push('|');
+                }
+                let rx = regex.as_str();
+                union.push_str("(?:");
+                union.push_str(&rx["^(?i)".len()..rx.len() - 1]);
+                union.push(')');
+            }
+            union.push_str(")$");
+            self.any = Regex::new(&union).ok();
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -208,13 +226,15 @@ impl Patterns {
     /// The indices of the globs a name matches, in their order.
     pub fn hits<'a>(&'a self, name: &'a str) -> impl Iterator<Item = usize> + 'a {
         let maybe = self.any.as_ref().is_none_or(|any| any.is_match(name));
-        (self.regexes.iter().enumerate())
-            .filter(move |(_, r)| maybe && r.is_match(name))
-            .map(|(i, _)| i)
+        let candidates = if maybe { &self.regexes[..] } else { &[] };
+        candidates.iter().enumerate().filter(move |(_, r)| r.is_match(name)).map(|(i, _)| i)
     }
 
     pub fn matches(&self, name: &str) -> bool {
-        self.matching(name).is_some()
+        match &self.any {
+            Some(any) => any.is_match(name),
+            None => self.regexes.iter().any(|r| r.is_match(name)),
+        }
     }
 }
 
@@ -964,24 +984,31 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub(crate) fn patterns(&mut self, (key, value): Entry) -> Option<Patterns> {
+    pub(crate) fn extend_patterns(&mut self, (key, value): Entry, out: &mut Patterns) -> bool {
         let DeValue::Array(items) = value.get_ref() else {
             let message = format!("{} is to be a list of names: [\"A_*\", \"B\"]", key.get_ref());
             self.warn(value.span().start, message);
-            return None;
+            return false;
         };
-        let mut globs = Vec::new();
         for item in items.iter() {
             match item.get_ref() {
-                DeValue::String(s) => match Patterns::new(&[s]) {
-                    Ok(_) => globs.push(s.to_string()),
-                    Err(e) => self.warn(item.span().start, e),
-                },
+                DeValue::String(s) => {
+                    if let Err(e) = out.push(s) {
+                        self.warn(item.span().start, e);
+                    }
+                }
                 _ => self.warn(item.span().start, format!("{}: not text", key.get_ref())),
             }
         }
-        let globs: Vec<&str> = globs.iter().map(String::as_str).collect();
-        Some(Patterns::new(&globs).expect("each read"))
+        out.combine();
+        true
+    }
+
+    fn patterns(&mut self, entry: Entry, slot: &mut Patterns) {
+        let mut out = Patterns::default();
+        if self.extend_patterns(entry, &mut out) {
+            *slot = out;
+        }
     }
 
     /// `[verify] skip`: a list of what Verify leaves out
@@ -1511,21 +1538,9 @@ impl ProjectFile {
                 ("make_static", false) => {
                     for e in r.section(entry) {
                         match e.0.get_ref().as_ref() {
-                            "keep_variables" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.make_static.keep_variables = p;
-                                }
-                            }
-                            "keep_tags" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.make_static.keep_tags = p;
-                                }
-                            }
-                            "keep_resrefs" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.make_static.keep_resrefs = p;
-                                }
-                            }
+                            "keep_variables" => r.patterns(e, &mut self.make_static.keep_variables),
+                            "keep_tags" => r.patterns(e, &mut self.make_static.keep_tags),
+                            "keep_resrefs" => r.patterns(e, &mut self.make_static.keep_resrefs),
                             _ => r.unknown(section, e),
                         }
                     }
@@ -1533,16 +1548,8 @@ impl ProjectFile {
                 ("tags", false) => {
                     for e in r.section(entry) {
                         match e.0.get_ref().as_ref() {
-                            "unique" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.tags.unique = p;
-                                }
-                            }
-                            "unique_in_area" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.tags.unique_in_area = p;
-                                }
-                            }
+                            "unique" => r.patterns(e, &mut self.tags.unique),
+                            "unique_in_area" => r.patterns(e, &mut self.tags.unique_in_area),
                             "paste_warning" => match r.text(e).as_deref() {
                                 Some("custom") => {
                                     self.tags.paste_warning = Some(PasteWarning::Custom);
@@ -1698,9 +1705,7 @@ impl ProjectFile {
                                 continue;
                             }
                         };
-                        if let Some(p) = r.patterns(e) {
-                            *slot = p;
-                        }
+                        r.patterns(e, slot);
                     }
                 }
                 ("verify", false) => {
@@ -1718,11 +1723,7 @@ impl ProjectFile {
                 ("tilesets", false) => {
                     for e in r.section(entry) {
                         match e.0.get_ref().as_ref() {
-                            "hidden" => {
-                                if let Some(p) = r.patterns(e) {
-                                    self.hidden_tilesets = p;
-                                }
-                            }
+                            "hidden" => r.patterns(e, &mut self.hidden_tilesets),
                             _ => r.unknown(section, e),
                         }
                     }
@@ -2144,11 +2145,7 @@ impl ProjectFile {
                     ),
                     None => {}
                 },
-                "protected" => {
-                    if let Some(p) = r.patterns(e) {
-                        rules.protected = p;
-                    }
-                }
+                "protected" => r.patterns(e, &mut rules.protected),
                 _ => r.unknown("claims", e),
             }
         }

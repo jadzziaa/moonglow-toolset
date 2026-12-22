@@ -20,7 +20,8 @@ use std::rc::Rc;
 use mlua::{Function, LuaSerdeExt, Table, Value as LuaValue};
 
 use crate::runtime::{
-    Shared, This, about, context, fail, failed, form_field, form_fields, handler, shared, start,
+    Shared, This, about, context, fail, failed, form_field, form_fields, handler, label_of, shared,
+    start,
 };
 use crate::{
     Answer, ExporterDecl, FieldKind, FolderWrite, FormField, Host, ImporterDecl, Input, Level,
@@ -44,16 +45,6 @@ pub const MAX_TEXT: usize = 1000;
 /// is refused.
 pub const MAX_CHOICES: usize = MAX_ELEMENTS;
 
-/// What a handler returned to call its change by (`{ label = … }`, or the
-/// text alone).
-fn label_of(made: LuaValue) -> mlua::Result<Option<String>> {
-    Ok(match made {
-        LuaValue::Table(t) => t.get::<Option<String>>("label")?,
-        LuaValue::String(s) => Some(s.to_str()?.to_string()),
-        _ => None,
-    })
-}
-
 /// A title as a step of Undo or the log names it: without its `…`.
 fn plain(title: &str) -> &str {
     title.trim_end_matches('…').trim_end_matches("...").trim()
@@ -63,20 +54,6 @@ fn plain(title: &str) -> &str {
 /// not do.
 pub(crate) fn changed(sh: &Shared) -> bool {
     !sh.edits.borrow().is_empty() || !sh.haks.borrow().is_empty() || !sh.folders.borrow().is_empty()
-}
-
-/// The outcome of a job that edits: its edits and what it wrote outside
-/// the module.
-fn outcome(sh: &Shared, label: String) -> Outcome {
-    Outcome {
-        label,
-        edits: sh.edits.take(),
-        haks: sh.haks.take(),
-        folders: sh.folders.take(),
-        settings: sh.settings_set.take(),
-        claims: sh.claims.take(),
-        said: Vec::new(),
-    }
 }
 
 /// Files by name, and their bytes.
@@ -169,7 +146,7 @@ pub(crate) fn run_export(
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf),
     };
     let files = files.take();
-    let mut done = outcome(&sh, plain(&decl.title).to_string());
+    let mut done = sh.outcome(plain(&decl.title).to_string());
     if !files.is_empty() {
         done.folders.push(FolderWrite { dir, files });
     }
@@ -223,7 +200,7 @@ pub(crate) fn run_import(
         return Err(PluginError::Canceled(plugin.manifest.name.clone()));
     }
     let label = label.unwrap_or_else(|| format!("Import {}", plain(&decl.title)));
-    Ok(outcome(&sh, label))
+    Ok(sh.outcome(label))
 }
 
 /// A form field's default set to a value given before (going back, or
@@ -402,7 +379,7 @@ pub(crate) fn run_wizard(
         return Err(PluginError::Canceled(plugin.manifest.name.clone()));
     }
     let label = label.unwrap_or_else(|| plain(&decl.title).to_string());
-    Ok(outcome(&sh, label))
+    Ok(sh.outcome(label))
 }
 
 /// How a panel's text is shown.

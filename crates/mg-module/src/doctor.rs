@@ -768,7 +768,7 @@ impl Skip {
         if let Some(g) = Group::from_id(&word) {
             self.groups.insert(g);
         } else if Check::from_id(&word).is_some() || word.contains('/') {
-            self.checks.insert(word.clone());
+            self.checks.insert(word);
         } else if let Some(c) = word.strip_prefix("references:") {
             use crate::verify::Local;
             let locals: &[Local] = match c {
@@ -791,7 +791,7 @@ impl Skip {
             }
             self.sources.insert(format!("hak:{hak}"));
         } else if matches!(word.as_str(), "override" | "development") {
-            self.sources.insert(word.clone());
+            self.sources.insert(word);
         } else if let Some(key) =
             ResKey::from_filename(&word).filter(|k| k.restype != ResType::INVALID)
         {
@@ -1187,7 +1187,6 @@ impl Cache {
     }
 }
 
-/// Whether a layer holds custom content (the user's or the module's).
 /// The custom resources Verify looks at (tilesets, 2DAs, materials,
 /// models, shaders, and DDS textures), each with the index of the layer
 /// that gives it: those the load order takes from a custom layer that is
@@ -1241,6 +1240,7 @@ pub fn custom_labels(rm: &ResMan) -> Vec<String> {
         .collect()
 }
 
+/// Whether a layer holds custom content (the user's or the module's).
 fn is_custom(layer: &Layer) -> bool {
     matches!(
         layer.priority,
@@ -1303,6 +1303,24 @@ type ItemsRead = std::sync::Arc<std::sync::Mutex<HashMap<ResRef, Option<ItemWith
 static NOTHING: Skip = Skip::NONE;
 
 impl<'a> Doctor<'a> {
+    fn new(rm: &'a ResMan) -> Self {
+        Doctor {
+            rm,
+            tlk: TalkTables::default(),
+            shaders: None,
+            memo: None,
+            learned: Vec::new(),
+            skip: &NOTHING,
+            out: Vec::new(),
+            tables: HashMap::new(),
+            tables_read: TablesRead::default(),
+            models: HashMap::new(),
+            models_read: ModelsRead::default(),
+            items: HashMap::new(),
+            items_read: ItemsRead::default(),
+        }
+    }
+
     /// A doctor for one resource's checks, beside this one.
     fn beside(&self) -> Doctor<'a> {
         Doctor {
@@ -1499,21 +1517,7 @@ pub fn examine_groups(
         let custom = |i: usize| is_custom(&layers[i]) && !skip.source(&layers[i].label);
         timings.time("what earlier runs found", || Memo::load(&c.models, resman, custom))
     });
-    let mut d = Doctor {
-        rm: resman,
-        tlk,
-        shaders,
-        memo: memo.as_ref(),
-        learned: Vec::new(),
-        skip,
-        out: Vec::new(),
-        tables: HashMap::new(),
-        tables_read: TablesRead::default(),
-        models: HashMap::new(),
-        models_read: ModelsRead::default(),
-        items: HashMap::new(),
-        items_read: ItemsRead::default(),
-    };
+    let mut d = Doctor { tlk, shaders, memo: memo.as_ref(), skip, ..Doctor::new(resman) };
     let custom = timings.time("the custom resources", || custom_resources(resman, skip));
     if runs(&[ErfSize]) {
         timings.time("archives' sizes", || {
@@ -1548,38 +1552,29 @@ pub fn examine_groups(
         (custom.iter()).filter(|(k, _)| checked(k.restype)).map(|(k, l)| (k, *l)).collect();
     let started = Instant::now();
     // (A 2DA is read once a run, for every worker.)
-    let tables_read = d.tables_read.clone();
     let found: Vec<(ResKey, Vec<Finding>, Learned, Duration)> = each
         .par_iter()
-        .map_init(HashMap::new, |tables, &(key, layer)| {
-            let started = Instant::now();
-            let mut d = Doctor {
-                rm: resman,
-                tlk,
-                shaders,
-                memo: memo.as_ref(),
-                learned: Vec::new(),
-                skip,
-                out: Vec::new(),
-                tables: std::mem::take(tables),
-                tables_read: tables_read.clone(),
-                models: HashMap::new(),
-                models_read: ModelsRead::default(),
-                items: HashMap::new(),
-                items_read: ItemsRead::default(),
-            };
-            let source = &layers[layer].label;
-            match key.restype {
-                ResType::SET => tileset(&mut d, source, *key, layer),
-                ResType::TWODA => two_da(&mut d, source, *key, layer),
-                ResType::MTR => material(&mut d, source, *key, layer),
-                ResType::DDS => texture(&mut d, source, *key, layer),
-                ResType::MDL => model_text(&mut d, source, *key, layer),
-                _ => {}
-            }
-            *tables = d.tables;
-            (*key, d.out, d.learned, started.elapsed())
-        })
+        .map_init(
+            || d.beside(),
+            |worker, &(key, layer)| {
+                let started = Instant::now();
+                let source = &layers[layer].label;
+                match key.restype {
+                    ResType::SET => tileset(worker, source, *key, layer),
+                    ResType::TWODA => two_da(worker, source, *key, layer),
+                    ResType::MTR => material(worker, source, *key, layer),
+                    ResType::DDS => texture(worker, source, *key, layer),
+                    ResType::MDL => model_text(worker, source, *key, layer),
+                    _ => {}
+                }
+                (
+                    *key,
+                    std::mem::take(&mut worker.out),
+                    std::mem::take(&mut worker.learned),
+                    started.elapsed(),
+                )
+            },
+        )
         .collect();
     timings.add("each tileset, 2DA, material and model (in parallel)", started.elapsed());
     // Of each type: how many, their time added up, the longest.
@@ -2068,28 +2063,13 @@ fn past_read_limit(d: &mut Doctor, layer: usize) {
 /// Error" and access violations when opening or painting an area).
 fn tileset(d: &mut Doctor, source: &str, key: ResKey, layer: usize) {
     let Ok(data) = d.rm.get_in(layer, &key) else { return };
-    let data = data.into_owned();
     tileset_data(d, source, key, &data);
 }
 
 /// A tileset being made (in the tileset editor, not yet in a hak): its
 /// problems, its models looked for in `resman`.
 pub fn examine_tileset(resman: &ResMan, key: ResKey, data: &[u8]) -> Vec<Finding> {
-    let mut d = Doctor {
-        rm: resman,
-        tlk: TalkTables::default(),
-        shaders: None,
-        memo: None,
-        learned: Vec::new(),
-        skip: &NOTHING,
-        out: Vec::new(),
-        tables: HashMap::new(),
-        tables_read: TablesRead::default(),
-        models: HashMap::new(),
-        models_read: ModelsRead::default(),
-        items: HashMap::new(),
-        items_read: ItemsRead::default(),
-    };
+    let mut d = Doctor::new(resman);
     tileset_data(&mut d, "tileset", key, data);
     d.out
 }
@@ -2688,7 +2668,9 @@ fn shaders(d: &mut Doctor, custom: &BTreeMap<ResKey, usize>) {
                     [(Some(_), ..), (Some(_), ..)] => {
                         for (name, stage, field) in named {
                             let name = name.expect("named");
-                            wanted.entry((name, stage)).or_insert((source.clone(), *key, field));
+                            wanted
+                                .entry((name, stage))
+                                .or_insert_with(|| (source.clone(), *key, field));
                         }
                     }
                     // One alone: the game draws the mesh with its stock
@@ -2701,7 +2683,7 @@ fn shaders(d: &mut Doctor, custom: &BTreeMap<ResKey, usize>) {
             }
             Asks::Shader(Some(stage)) => {
                 let name = key.resref.to_lowercase().to_string();
-                wanted.entry((name, stage)).or_insert((source.clone(), *key, ""));
+                wanted.entry((name, stage)).or_insert_with(|| (source.clone(), *key, ""));
             }
             Asks::Shader(None) => replaces_stock |= rm.find_where(key, |l| !is_custom(l)).is_some(),
         }
@@ -3344,21 +3326,21 @@ fn two_da(d: &mut Doctor, source: &str, key: ResKey, layer: usize) {
     // (Its layer's copy, the one the game reads: for placeables.2da the
     // pending baked rows' layer may be over it.)
     let Ok(data) = d.rm.get_in(layer, &key) else { return };
-    let data = data.into_owned();
     let name = key.resref.to_string().to_ascii_lowercase();
     // Tables the game has are the ones it and Aurora read; others are read
     // only by scripts, which may keep marker lines in them.
     let game_table = d.rm.find_where(&key, |l| !is_custom(l)).is_some();
-    for (row, cells) in overlong_rows(&data, Codepage::default()).into_iter().filter(|_| game_table)
-    {
-        d.push(
-            Error,
-            Check::TwoDaRow,
-            source,
-            key,
-            format!("row {row}"),
-            format!("has {cells} cells, more than the table's columns: two rows run together?"),
-        );
+    if game_table && !d.skip.check(Check::TwoDaRow) {
+        for (row, cells) in overlong_rows(&data, Codepage::default()) {
+            d.push(
+                Error,
+                Check::TwoDaRow,
+                source,
+                key,
+                format!("row {row}"),
+                format!("has {cells} cells, more than the table's columns: two rows run together?"),
+            );
+        }
     }
     let Ok(table) = TwoDa::parse(&data, Codepage::default()) else {
         d.push(Error, Check::TwoDaRead, source, key, "", "can't be read");
@@ -3651,16 +3633,18 @@ fn spell_faults(
 /// (the folder a hak is built from): each cell that is not what its
 /// column is said to hold, and a description that cannot be read.
 fn described_tables(d: &mut Doctor, module: &Module) {
-    use crate::table_desc::{Beside, Description, description_in_module, find_for};
+    use crate::table_desc::{Beside, Description, Families, table_in_module};
+    let mut families = Families::default();
+    let mut walked = HashMap::new();
     let mut keys: Vec<ResKey> = module.keys_of(ResType::TWODA).copied().collect();
     keys.sort();
-    // Each table with its source (its layer's label), its description and
-    // its bytes: the module's, then the haks'.
-    let mut tables: Vec<(String, ResKey, std::path::PathBuf, Vec<u8>)> = Vec::new();
+    // Resolve descriptions before reading the tables. Only one table's
+    // data needs to be held at a time.
+    let mut tables = Vec::new();
     for key in keys {
-        let Some(path) = description_in_module(module, &key) else { continue };
-        let Some(data) = module.get(&key) else { continue };
-        tables.push(("module".to_string(), key, path, data.to_vec()));
+        if let Some(path) = table_in_module(module, &key).and_then(|t| families.find(&t)) {
+            tables.push((None, key, path));
+        }
     }
     // (The module's project, walked once, for a hak's table's sources.)
     let project = match &module.location {
@@ -3669,7 +3653,7 @@ fn described_tables(d: &mut Doctor, module: &Module) {
         Some(crate::ModuleLocation::Project { root, .. }) => Some(root.clone()),
         None => None,
     };
-    let mut sources: Option<Beside> = None;
+    let mut sources = None;
     let layers = d.rm.layers();
     let is_hak = |l: &Layer| {
         let file = l.container.watched().filter(|_| is_custom(l));
@@ -3686,28 +3670,35 @@ fn described_tables(d: &mut Doctor, module: &Module) {
         if crate::bake::layer_read(d.rm, &key) != Some(i) || module.contains(&key) {
             continue;
         }
-        let beside = find_for(&hak.with_file_name(key.to_string()));
-        let path = beside.or_else(|| {
+        let name = key.to_string();
+        let path = families.find(&hak.with_file_name(&name)).or_else(|| {
             let root = project.as_ref()?;
-            let files = sources.get_or_insert_with(|| Beside::of(root));
-            let mut found = files.described().into_iter().filter(|(t, _)| {
-                t.file_name()
-                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&key.to_string()))
+            let unique = sources.get_or_insert_with(|| {
+                let files = walked.entry(root.clone()).or_insert_with(|| Beside::of(root));
+                let mut unique = HashMap::new();
+                for (table, description) in files.described() {
+                    let Some(file) = table.file_name() else { continue };
+                    // Two sources with the same name would be a guess.
+                    unique
+                        .entry(file.to_string_lossy().to_ascii_lowercase())
+                        .and_modify(|v| *v = None)
+                        .or_insert(Some(description));
+                }
+                unique
             });
-            // (One of the name: two would be a guess.)
-            match (found.next(), found.next()) {
-                (Some((_, description)), None) => Some(description),
-                _ => None,
-            }
+            unique.get(&name).cloned().flatten()
         });
-        let (Some(path), Ok(data)) = (path, d.rm.get_in(i, &key)) else { continue };
-        tables.push((layer.label.clone(), key, path, data.into_owned()));
+        if let Some(path) = path {
+            tables.push((Some(i), key, path));
+        }
     }
-    // (The folders are walked once for the tables of each directory.)
-    let mut walked: HashMap<std::path::PathBuf, Beside> = HashMap::new();
-    for (source, key, path, data) in tables {
-        let source = source.as_str();
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for (layer, key, path) in tables {
+        let (source, data) = match layer {
+            Some(i) => (layers[i].label.as_str(), d.rm.get_in(i, &key).ok()),
+            None => ("module", module.get(&key).map(Cow::Borrowed)),
+        };
+        let Some(data) = data else { continue };
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
         let Ok(table) = TwoDa::parse(&data, Codepage::default()) else { continue };
         let root = Beside::root_of(&path.with_extension(""));
         let files = walked.entry(root.clone()).or_insert_with(|| Beside::of(&root));
@@ -3723,17 +3714,12 @@ fn described_tables(d: &mut Doctor, module: &Module) {
                 TwoDa::parse(&data, Codepage::default()).ok().map(|t| t.len())
             })
         };
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) => {
-                let message = format!("its description ({file}) can't be read: {e}");
-                d.push(Severity::Warning, Check::TwoDaDescribed, source, key, "", message);
-                continue;
-            }
-        };
+        let description = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Description::read(&text, &script));
         // Read as the 2DA editor does: each mistake is said by its line, and
         // the columns that read well are checked all the same.
-        match Description::read(&text, &script) {
+        match description {
             Err(e) => {
                 let message = format!("its description ({file}) can't be read: {e}");
                 d.push(Severity::Warning, Check::TwoDaDescribed, source, key, "", message);
@@ -3896,9 +3882,6 @@ struct OfOne {
 /// described variables' lists.
 #[derive(Default)]
 struct KeptOnce<'a> {
-    tables: HashMap<String, Option<std::sync::Arc<TwoDa>>>,
-    models: HashMap<ResKey, Option<String>>,
-    items: HashMap<ResRef, Option<ItemWithoutModel>>,
     replaced: HashMap<String, bool>,
     choices: HashMap<String, crate::var_desc::Choices>,
     lookup: Option<crate::var_desc::ModuleLookup<'a>>,
@@ -3974,68 +3957,72 @@ fn resources_once(
     let started = Instant::now();
     let found: Vec<Option<OfOne>> = keys
         .par_iter()
-        .map_init(KeptOnce::default, |kept, &key| {
-            let t = key.restype;
-            let mut took = [Duration::ZERO; Once::ALL.len() + 1];
-            let reading = Instant::now();
-            let Some(Ok(gff)) = module.gff(&key) else { return None };
-            took[Once::ALL.len()] = reading.elapsed();
-            let mut w = beside.beside();
-            w.tables = std::mem::take(&mut kept.tables);
-            w.models = std::mem::take(&mut kept.models);
-            w.items = std::mem::take(&mut kept.items);
-            // (Timed where it runs.)
-            let mut run = |o: Once, check: &mut dyn FnMut()| {
-                if asked(o, t) {
-                    let started = Instant::now();
-                    check();
-                    took[o as usize] += started.elapsed();
-                }
-            };
-            run(Once::Objects, &mut || objects(&mut w, key, &gff));
-            run(Once::PcFaction, &mut || pc_faction(&mut w, key, &gff));
-            run(Once::StaticTransforms, &mut || static_transforms(&mut w, key, &gff));
-            run(Once::StaticTints, &mut || static_tints(&mut w, key, &gff));
-            run(Once::TintsStored, &mut || tints_stored(&mut w, key, &gff));
-            run(Once::AppearanceRange, &mut || appearance_range(&mut w, key, &gff));
-            run(Once::AreaVariables, &mut || area_variables(&mut w, key, &gff));
-            run(Once::TileReplacements, &mut || {
-                tile_replacements(&mut w, key, &gff, &mut kept.replaced)
-            });
-            run(Once::TileSeams, &mut || tile_seams(&mut w, key, &gff, &indexes));
-            run(Once::AreaSounds, &mut || area_sounds(&mut w, key, &gff, &judged));
-            run(Once::MusicDelay, &mut || music_delay(&mut w, key, &gff));
-            run(Once::Transitions, &mut || {
-                transitions_hidden(&mut w, module, key, &gff, &mut kept.ground)
-            });
-            let mut tags = None;
-            run(Once::Tags, &mut || {
-                let index = tags.insert(crate::tags::TagIndex::default());
-                match t {
-                    ResType::ARE => index.add_area(key.resref, &gff.root),
-                    _ => index.add_git(key.resref, &gff.root),
-                }
-            });
-            let first = std::mem::take(&mut w.out);
-            // (A resource's variables, found once for both checks of them.)
-            let variables = (Once::ALL.iter())
-                .any(|o| o.said_after() && asked(*o, t))
-                .then(|| var_desc::variables_of(key, &gff));
-            let variables = variables.as_deref().unwrap_or(&[]);
-            let mut unlisted = Vec::new();
-            run(Once::Described, &mut || {
-                let lookup = (kept.lookup)
-                    .get_or_insert_with(|| var_desc::ModuleLookup::new(module, Some(rm)));
-                let lists = (lookup as &var_desc::ModuleLookup, &mut kept.choices);
-                let found = (key, &gff, variables);
-                described_variables(&mut w, module, found, lists, &module_tags, &mut unlisted);
-            });
-            run(Once::Read, &mut || variables_read(&mut w, module, key, &gff, variables, reads));
-            kept.tables = std::mem::take(&mut w.tables);
-            kept.models = std::mem::take(&mut w.models);
-            kept.items = std::mem::take(&mut w.items);
-            Some(OfOne { key, first, after: w.out, unlisted, tags, learned: w.learned, took })
-        })
+        .map_init(
+            || (beside.beside(), KeptOnce::default()),
+            |(w, kept), &key| {
+                let t = key.restype;
+                let mut took = [Duration::ZERO; Once::ALL.len() + 1];
+                let reading = Instant::now();
+                let Some(Ok(gff)) = module.gff(&key) else { return None };
+                took[Once::ALL.len()] = reading.elapsed();
+                // (Timed where it runs.)
+                let mut run = |o: Once, check: &mut dyn FnMut()| {
+                    if asked(o, t) {
+                        let started = Instant::now();
+                        check();
+                        took[o as usize] += started.elapsed();
+                    }
+                };
+                run(Once::Objects, &mut || objects(w, key, &gff));
+                run(Once::PcFaction, &mut || pc_faction(w, key, &gff));
+                run(Once::StaticTransforms, &mut || static_transforms(w, key, &gff));
+                run(Once::StaticTints, &mut || static_tints(w, key, &gff));
+                run(Once::TintsStored, &mut || tints_stored(w, key, &gff));
+                run(Once::AppearanceRange, &mut || appearance_range(w, key, &gff));
+                run(Once::AreaVariables, &mut || area_variables(w, key, &gff));
+                run(Once::TileReplacements, &mut || {
+                    tile_replacements(w, key, &gff, &mut kept.replaced)
+                });
+                run(Once::TileSeams, &mut || tile_seams(w, key, &gff, &indexes));
+                run(Once::AreaSounds, &mut || area_sounds(w, key, &gff, &judged));
+                run(Once::MusicDelay, &mut || music_delay(w, key, &gff));
+                run(Once::Transitions, &mut || {
+                    transitions_hidden(w, module, key, &gff, &mut kept.ground)
+                });
+                let mut tags = None;
+                run(Once::Tags, &mut || {
+                    let index = tags.insert(crate::tags::TagIndex::default());
+                    match t {
+                        ResType::ARE => index.add_area(key.resref, &gff.root),
+                        _ => index.add_git(key.resref, &gff.root),
+                    }
+                });
+                let first = std::mem::take(&mut w.out);
+                // (A resource's variables, found once for both checks of them.)
+                let variables = (Once::ALL.iter())
+                    .any(|o| o.said_after() && asked(*o, t))
+                    .then(|| var_desc::variables_of(key, &gff));
+                let variables = variables.as_deref().unwrap_or(&[]);
+                let mut unlisted = Vec::new();
+                run(Once::Described, &mut || {
+                    let lookup = (kept.lookup)
+                        .get_or_insert_with(|| var_desc::ModuleLookup::new(module, Some(rm)));
+                    let lists = (lookup as &var_desc::ModuleLookup, &mut kept.choices);
+                    let found = (key, &gff, variables);
+                    described_variables(w, module, found, lists, &module_tags, &mut unlisted);
+                });
+                run(Once::Read, &mut || variables_read(w, module, key, &gff, variables, reads));
+                Some(OfOne {
+                    key,
+                    first,
+                    after: std::mem::take(&mut w.out),
+                    unlisted,
+                    tags,
+                    learned: std::mem::take(&mut w.learned),
+                    took,
+                })
+            },
+        )
         .collect();
     let wall = started.elapsed();
     let mut seen = SeenOnce {
@@ -5697,21 +5684,7 @@ mod tests {
     #[test]
     fn a_table_is_read_once_for_the_doctors_beside() {
         let rm = resman(&[]);
-        let d = Doctor {
-            rm: &rm,
-            tlk: TalkTables::default(),
-            shaders: None,
-            memo: None,
-            learned: Vec::new(),
-            skip: &NOTHING,
-            out: Vec::new(),
-            tables: HashMap::new(),
-            tables_read: TablesRead::default(),
-            models: HashMap::new(),
-            models_read: ModelsRead::default(),
-            items: HashMap::new(),
-            items_read: ItemsRead::default(),
-        };
+        let d = Doctor::new(&rm);
         let (mut one, mut two) = (d.beside(), d.beside());
         let first = one.table_shared("placeables").unwrap();
         assert_eq!(first.len(), 1);
@@ -6802,6 +6775,28 @@ endmodelgeom fx\ndonemodel fx\n";
         let mut rm = ResMan::new();
         let erf = ErfContainer::open(&hak_path).unwrap();
         rm.add(priority::HAK_USER, "hak:my", LayerClass::Erf, erf);
+        // Only the three described tables need to be read by this check.
+        // An ambiguous name in the project doesn't select a description.
+        for dir in ["src/one", "src/two"] {
+            let dir = project.join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("plain.2da"), table).unwrap();
+            std::fs::write(dir.join("plain.2da.toml"), int).unwrap();
+        }
+        let recording = rm.record();
+        described_tables(&mut Doctor::new(&rm), &m);
+        let mut read = recording
+            .finish()
+            .into_iter()
+            .filter_map(|r| match r {
+                mg_resman::Read::Hit { key, part: mg_resman::Part::Whole, .. } => {
+                    Some(key.to_string())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        read.sort();
+        assert_eq!(read, ["loot.2da", "loot_gold.2da", "spawn.2da"]);
         let f = examine(&m, &rm, TalkTables::default());
         let described: Vec<(String, String, &str)> = f
             .iter()

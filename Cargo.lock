@@ -2912,6 +2912,7 @@ dependencies = [
  "rars",
  "rayon",
  "regex-lite",
+ "same-file",
  "serde_json",
  "sevenz-rust2",
  "thiserror 2.0.21",

@@ -38,7 +38,7 @@ fn python_there() -> bool {
 }
 
 /// A module with one creature, saved as an archive: its bytes are compared.
-fn module(dir: &Path) -> PathBuf {
+pub(super) fn module(dir: &Path) -> PathBuf {
     let mut m = Module::new();
     m.set_info(&Gff::new(*b"IFO ")).unwrap();
     let mut guard = Gff::new(*b"UTC ");
@@ -90,7 +90,7 @@ fn pin(plugin: &Path) -> String {
 }
 
 /// Whether a process is there and not a zombie (one left to the system's init).
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         // ("pid (name) S ...": the state follows the last bracket.)
         return !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z');
@@ -159,7 +159,7 @@ fn read_said(mg: &mut Child) -> String {
     text
 }
 
-fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+pub(super) fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
     let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < limit, "{what}: not within {limit:?}");

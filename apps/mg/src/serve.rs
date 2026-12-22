@@ -749,7 +749,9 @@ pub(crate) fn serve(
             clean_env: true,
             args: c.args.iter().map(Into::into).collect(),
             own_group: caught,
-            die_with_parent: false,
+            // This thread owns each server through exit or restart. If mg
+            // dies before it can send exit, Linux must stop the server too.
+            die_with_parent: true,
         })?;
         port = Some(server.port);
         passwords = Passwords {
@@ -787,7 +789,7 @@ pub(crate) fn serve(
         // The server prints a command's answer when it next reads its
         // console: an empty line a moment after a command brings it out.
         let mut nudge: Option<Instant> = None;
-        let end = loop {
+        let exited = loop {
             let mut events = Vec::new();
             for line in server.lines() {
                 events.extend(console_events(line, &mut heard));
@@ -864,43 +866,29 @@ pub(crate) fn serve(
                 break None;
             }
             if let Some(status) = server.exited() {
-                // (What it said last.)
-                server.catch_up();
-                drain_console(server.lines().into_iter(), &mut heard, each);
-                for line in engine.more().into_iter().filter(grave) {
-                    each(&Event::Engine(line));
-                }
-                for line in log.more() {
-                    each(&Event::Log(line));
-                }
-                if let Some(e) = window_event(&mut server, &mut heard, Duration::ZERO) {
-                    each(&e);
-                }
-                break Some(match (heard.failed, quit) {
-                    (true, _) => End::NotLoaded,
-                    (_, true) => End::Stopped,
-                    _ => End::Exited(status.code()),
-                });
+                break Some(status);
             }
             std::thread::sleep(Duration::from_millis(50));
         };
-        if let Some(end) = end {
-            return Ok(end);
-        }
-        if !quit
-            && !interrupted()
-            && flow == Flow::Stop
-            && let Some(e) = window_event(&mut server, &mut heard, Duration::from_millis(550))
-        {
-            each(&e);
-        }
-        // (What it said last: `stop` reads all it printed.)
-        server.stop(Duration::from_secs(5));
-        if window && !heard.failed && server.forced_stop() {
-            each(&Event::Note(
+        if exited.is_some() {
+            server.catch_up();
+        } else {
+            if !quit
+                && !interrupted()
+                && flow == Flow::Stop
+                && let Some(e) = window_event(&mut server, &mut heard, Duration::from_millis(550))
+            {
+                each(&e);
+            }
+            // (What it said last: `stop` reads all it printed.)
+            server.stop(Duration::from_secs(5));
+            if window && !heard.failed && server.forced_stop() {
+                each(&Event::Note(
                 "The Windows server did not close. Moonglow stopped its process. The last log or database writes may be missing.".into(),
             ));
+            }
         }
+        // Both a natural exit and a stop can leave final console and log messages.
         drain_console(server.lines().into_iter(), &mut heard, each);
         for line in engine.more().into_iter().filter(grave) {
             each(&Event::Engine(line));
@@ -910,6 +898,13 @@ pub(crate) fn serve(
         }
         if let Some(e) = window_event(&mut server, &mut heard, Duration::ZERO) {
             each(&e);
+        }
+        if let Some(status) = exited {
+            return Ok(match (heard.failed, quit) {
+                (true, _) => End::NotLoaded,
+                (_, true) => End::Stopped,
+                _ => End::Exited(status.code()),
+            });
         }
         drop(serving);
         if window && heard.failed {

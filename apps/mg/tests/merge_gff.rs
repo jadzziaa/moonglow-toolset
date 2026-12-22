@@ -8,6 +8,7 @@ use mg_core::ResType;
 use mg_gff::{Gff, Struct, Value};
 use mg_module::nasher::Conversion;
 
+use crate::git_driver::{git, ok};
 use crate::mg_json as mg;
 
 fn placeable(template: &str, tag: &str, x: f32) -> Struct {
@@ -199,34 +200,6 @@ fn what_is_no_gff_is_an_error() {
     let bad = put(&dir, "bad", "{\"__data_type\": 3}");
     assert!(!mg(&["merge-gff", &base, &bad, &base]).0);
     assert!(!mg(&["merge-gff", &base, &base, &base, "--prefer", "mine"]).0);
-}
-
-fn git(dir: &Path, args: &[&str]) -> std::process::Output {
-    let home = dir.parent().unwrap().join("git-home");
-    std::fs::create_dir_all(&home).unwrap();
-    Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", &home)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
-        .env("GIT_AUTHOR_NAME", "Builder")
-        .env("GIT_AUTHOR_EMAIL", "builder@example.com")
-        .env("GIT_COMMITTER_NAME", "Builder")
-        .env("GIT_COMMITTER_EMAIL", "builder@example.com")
-        .output()
-        .unwrap()
-}
-
-fn ok(dir: &Path, args: &[&str]) {
-    let out = git(dir, args);
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 /// Two builders' branches, each adding an object to one area and an area

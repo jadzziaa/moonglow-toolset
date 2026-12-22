@@ -824,8 +824,29 @@ fn parse_cfg(text: &[u8], env: &dyn Fn(&str) -> Option<String>) -> Result<Parsed
                 }
                 section = lower.rsplit('.').next().unwrap_or_default().to_string();
             }
-            Event::Pair(key, value) => match section.as_str() {
-                "package" | "target" => match key.as_str() {
+            Event::Pair(key, value) => match (section.as_str(), key.as_str()) {
+                ("package" | "target" | "sources", "include")
+                | ("package" | "target", "source") => {
+                    let spans = if context == "target" {
+                        &mut current_layout.includes
+                    } else {
+                        &mut package_includes
+                    };
+                    spans.push(IncludeSpan { end_line: end, raw_pattern: value.clone() });
+                    target.includes.push(value);
+                }
+                ("package" | "target" | "sources", "exclude") => {
+                    current_layout.has_own_exclude |= context == "target";
+                    target.excludes.push(value);
+                }
+                ("package" | "target" | "sources", "filter") => target.filters.push(value),
+                ("package" | "target" | "sources", "skipCompile") => {
+                    target.skip_compile.push(value)
+                }
+                ("sources", _) => {
+                    return Err(format!("line {line}: invalid key {key:?} in [{section}]"));
+                }
+                ("package" | "target", key_name) => match key_name {
                     "default" if section == "package" => default_name = value,
                     "default" => {
                         is_default = match value.to_ascii_lowercase().as_str() {
@@ -863,55 +884,12 @@ fn parse_cfg(text: &[u8], env: &dyn Fn(&str) -> Option<String>) -> Result<Parsed
                     "modDescription" => target.mod_description = value,
                     "group" => target.groups.push(value),
                     "flags" => target.flags.push(value),
-                    "source" | "include" => {
-                        if context == "target" {
-                            current_layout
-                                .includes
-                                .push(IncludeSpan { end_line: end, raw_pattern: value.clone() });
-                        } else {
-                            package_includes
-                                .push(IncludeSpan { end_line: end, raw_pattern: value.clone() });
-                        }
-                        target.includes.push(value);
-                    }
-                    "exclude" => {
-                        if context == "target" {
-                            current_layout.has_own_exclude = true;
-                        }
-                        target.excludes.push(value);
-                    }
-                    "filter" => target.filters.push(value),
-                    "skipCompile" => target.skip_compile.push(value),
                     "version" | "url" | "author" => {}
                     // Older packages put unpack rules here.
                     _ => target.rules.push((key, value)),
                 },
-                "sources" => match key.as_str() {
-                    "include" => {
-                        if context == "target" {
-                            current_layout
-                                .includes
-                                .push(IncludeSpan { end_line: end, raw_pattern: value.clone() });
-                        } else {
-                            package_includes
-                                .push(IncludeSpan { end_line: end, raw_pattern: value.clone() });
-                        }
-                        target.includes.push(value);
-                    }
-                    "exclude" => {
-                        if context == "target" {
-                            current_layout.has_own_exclude = true;
-                        }
-                        target.excludes.push(value);
-                    }
-                    "filter" => target.filters.push(value),
-                    "skipCompile" => target.skip_compile.push(value),
-                    _ => {
-                        return Err(format!("line {line}: invalid key {key:?} in [{section}]"));
-                    }
-                },
-                "rules" => target.rules.push((key, value)),
-                "variables" => target.variables.push((key, value)),
+                ("rules", _) => target.rules.push((key, value)),
+                ("variables", _) => target.variables.push((key, value)),
                 _ => {}
             },
         }

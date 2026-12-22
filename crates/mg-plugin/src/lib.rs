@@ -237,6 +237,21 @@ impl Plugin {
         self.frozen.is_some()
     }
 
+    /// Dispatch only to a handler named in the manifest.
+    fn declared<'a, D>(
+        &self,
+        kind: &'static str,
+        id: &str,
+        declarations: &'a [D],
+        name: impl Fn(&D) -> &str,
+    ) -> Result<&'a D, PluginError> {
+        declarations.iter().find(|d| name(d) == id).ok_or_else(|| self.unknown(kind, id))
+    }
+
+    fn unknown(&self, kind: &'static str, id: &str) -> PluginError {
+        PluginError::Unknown { plugin: self.manifest.id.clone(), kind, id: id.to_string() }
+    }
+
     /// A setting it declares.
     pub fn setting(&self, id: &str) -> Option<&SettingDecl> {
         self.manifest.settings.iter().find(|s| s.id == id)
@@ -934,13 +949,7 @@ pub fn run_command(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Outcome, PluginError> {
-    let decl = plugin.manifest.commands.iter().find(|c| c.id == command).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "command",
-            id: command.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("command", command, &plugin.manifest.commands, |d| &d.id)?;
     runtime::run_command(plugin, decl, input, host)
 }
 
@@ -953,13 +962,7 @@ pub fn run_event(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Outcome, PluginError> {
-    let decl = plugin.manifest.events.iter().find(|e| e.id == event).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "event",
-            id: event.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("event", event, &plugin.manifest.events, |d| &d.id)?;
     runtime::run_event(plugin, decl, happened, input, host)
 }
 
@@ -973,13 +976,7 @@ pub fn run_check(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Vec<Found>, PluginError> {
-    let decl = plugin.manifest.checks.iter().find(|c| c.id == check).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "check",
-            id: check.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("check", check, &plugin.manifest.checks, |d| &d.id)?;
     runtime::run_check(plugin, decl, input, host)
 }
 
@@ -993,13 +990,7 @@ pub fn run_export(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Outcome, PluginError> {
-    let decl = plugin.manifest.exporters.iter().find(|c| c.id == exporter).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "exporter",
-            id: exporter.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("exporter", exporter, &plugin.manifest.exporters, |d| &d.id)?;
     kinds::run_export(plugin, decl, to, input, host)
 }
 
@@ -1012,13 +1003,7 @@ pub fn run_import(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Outcome, PluginError> {
-    let decl = plugin.manifest.importers.iter().find(|c| c.id == importer).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "importer",
-            id: importer.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("importer", importer, &plugin.manifest.importers, |d| &d.id)?;
     kinds::run_import(plugin, decl, from, input, host)
 }
 
@@ -1031,13 +1016,7 @@ pub fn run_wizard(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Outcome, PluginError> {
-    let decl = plugin.manifest.wizards.iter().find(|c| c.id == wizard).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "wizard",
-            id: wizard.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("wizard", wizard, &plugin.manifest.wizards, |d| &d.id)?;
     kinds::run_wizard(plugin, decl, input, host)
 }
 
@@ -1049,13 +1028,7 @@ pub fn run_panel(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Shown, PluginError> {
-    let decl = plugin.manifest.panels.iter().find(|c| c.id == panel).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "panel",
-            id: panel.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("panel", panel, &plugin.manifest.panels, |d| &d.id)?;
     kinds::run_panel(plugin, decl, input, host)
 }
 
@@ -1069,13 +1042,7 @@ pub fn run_layer(
     input: Input,
     host: Rc<dyn Host>,
 ) -> Result<Layer, PluginError> {
-    let decl = plugin.manifest.layers.iter().find(|c| c.id == layer).ok_or_else(|| {
-        PluginError::Unknown {
-            plugin: plugin.manifest.id.clone(),
-            kind: "layer",
-            id: layer.to_string(),
-        }
-    })?;
+    let decl = plugin.declared("layer", layer, &plugin.manifest.layers, |d| &d.id)?;
     layer::run(plugin, decl, area, input, host)
 }
 

@@ -172,10 +172,11 @@ impl Claims {
                 ));
             }
         }
-        let mut rows = Vec::new();
-        for (row, cells) in table.rows.iter().enumerate() {
-            let line = table.data_line(row).map_or(0, |l| l + 1);
-            let at = |c: Option<usize>| c.and_then(|c| cells.get(c).cloned().flatten());
+        let mut rows = Vec::with_capacity(table.rows.len());
+        let mut seen = std::collections::HashSet::new();
+        for (row, cells) in table.rows.into_iter().enumerate() {
+            let line = table.first + row + 1;
+            let at = |c: Option<usize>| c.and_then(|c| cells[c].as_deref());
             let Some(area) = at(Some(table.area)) else {
                 // (A row of nothing: one left blank, or released by hand.)
                 if cells.iter().any(Option::is_some) {
@@ -183,7 +184,7 @@ impl Claims {
                 }
                 continue;
             };
-            let area = match ResRef::from_str(&area) {
+            let area = match ResRef::from_str(area) {
                 Ok(r) => r,
                 Err(e) => {
                     warnings.push(format!("{name}:{line}: {e}"));
@@ -200,17 +201,17 @@ impl Claims {
                      not merged)"
                 ));
             }
-            if rows.iter().any(|c: &Claim| c.area == area) {
+            if !seen.insert(area) {
                 warnings.push(format!("{name}:{line}: {area} has a row above: that one is read"));
             }
             rows.push(Claim {
                 area,
                 builder,
                 status,
-                date: at(table.date),
-                tag: at(table.tag),
+                date: at(table.date).map(str::to_owned),
+                tag: at(table.tag).map(str::to_owned),
                 row,
-                cells: cells.clone(),
+                cells,
             });
         }
         Ok(Claims { columns: table.names, rows })
@@ -318,27 +319,19 @@ pub fn change(
     date: &str,
     force: bool,
 ) -> Result<String, String> {
-    let made;
-    let text = if text.trim().is_empty() {
-        made = new_table();
-        made.as_str()
-    } else {
-        text
-    };
-    let table = Table::read(text)?;
-    let mut warnings = Vec::new();
-    let claims = Claims::parse("", text, &mut warnings)?;
-    let row = claims.of(area);
-    let holder = row.and_then(|c| c.builder.as_deref());
-    let merged = row.is_some_and(Claim::merged);
+    let table = Table::read_or_new(text)?;
+    let row = table.row_of(area.as_bytes());
+    let at = |column: usize| table.rows[row?][column].as_deref();
+    let builder = at(table.builder).map(str::to_ascii_lowercase);
+    let holder = builder.as_deref();
+    let merged = table.status.and_then(at).is_some_and(|s| s.eq_ignore_ascii_case("merged"));
     let (builder, status) = match change {
         Change::Claim(code) => {
             let code = code.to_ascii_lowercase();
             if let Some(other) = holder.filter(|h| *h != code && !force) {
                 return Err(format!(
                     "{area} is claimed by {other}{}: they release it first",
-                    row.and_then(|c| c.date.as_deref())
-                        .map_or(String::new(), |d| format!(" (since {d})"))
+                    table.date.and_then(at).map_or(String::new(), |d| format!(" (since {d})"))
                 ));
             }
             (Some(code), if merged { "merged" } else { "claimed" })
@@ -370,13 +363,7 @@ pub fn change(
     let mut set: Vec<(usize, Option<String>)> = vec![(table.builder, builder)];
     set.extend(table.status.map(|c| (c, Some(status.to_string()))));
     set.extend(table.date.map(|c| (c, Some(date.to_string()))));
-    match row {
-        Some(c) => table.with_row(c.row, &set),
-        None => {
-            set.push((table.area, Some(area.to_string().to_ascii_lowercase())));
-            table.with_new_row(&set)
-        }
-    }
+    table.with_area(area, row, set)
 }
 
 /// Claims or releases an area in the table at `path` (made, with its
@@ -408,13 +395,7 @@ pub fn set_cell(
     if value.is_some_and(|v| v.chars().any(char::is_control)) {
         return Err("a 2DA cell holds one line, with no tabs or control characters".into());
     }
-    let wanted = area.to_string();
-    let row = table.rows.iter().position(|cells| {
-        cells
-            .get(table.area)
-            .and_then(Option::as_deref)
-            .is_some_and(|a| a.eq_ignore_ascii_case(&wanted))
-    });
+    let row = table.row_of(area.to_string().as_bytes());
     let Some(row) = row else {
         return Err(format!("{area} has no row in the table"));
     };
@@ -498,10 +479,8 @@ pub struct Merge {
 /// each adding a claim add a line under the same number at the same
 /// place, which git's own merge can't settle.)
 pub fn merge(base: &str, ours: &str, theirs: &str, prefer: Side) -> Result<Merge, String> {
-    let empty = new_table();
     let base_made = base.trim().is_empty();
-    let base = if base_made { empty.as_str() } else { base };
-    let (b, o, t) = (Table::read(base)?, Table::read(ours)?, Table::read(theirs)?);
+    let (b, o, t) = (Table::read_or_new(base)?, Table::read(ours)?, Table::read(theirs)?);
     let same = |x: &Table<'_>| {
         x.names.len() == o.names.len()
             && x.names.iter().zip(&o.names).all(|(a, b)| a.eq_ignore_ascii_case(b))
@@ -548,9 +527,7 @@ pub fn merge(base: &str, ours: &str, theirs: &str, prefer: Side) -> Result<Merge
             }
         }
         let now = Table::read(&text)?;
-        let row = now.rows.iter().position(|c| {
-            c.get(now.area).cloned().flatten().is_some_and(|a| a.eq_ignore_ascii_case(&area))
-        });
+        let row = now.row_of(area.as_bytes());
         let all = |cells: &[Option<String>]| -> Vec<(usize, Option<String>)> {
             cells.iter().cloned().enumerate().collect()
         };
@@ -568,27 +545,12 @@ pub fn merge(base: &str, ours: &str, theirs: &str, prefer: Side) -> Result<Merge
 /// with the Tag it was merged with, its holder kept (a row added where it
 /// has none), every other line kept as written.
 pub fn merged(text: &str, area: ResRef, tag: &str, date: &str) -> Result<String, String> {
-    let made;
-    let text = if text.trim().is_empty() {
-        made = new_table();
-        made.as_str()
-    } else {
-        text
-    };
-    let table = Table::read(text)?;
-    let mut warnings = Vec::new();
-    let claims = Claims::parse("", text, &mut warnings)?;
+    let table = Table::read_or_new(text)?;
     let Some(status) = table.status else { return Err("the table has no Status column".into()) };
     let mut set = vec![(status, Some("merged".to_string()))];
     set.extend(table.tag.map(|c| (c, Some(tag.to_string()))));
     set.extend(table.date.map(|c| (c, Some(date.to_string()))));
-    match claims.of(area) {
-        Some(c) => table.with_row(c.row, &set),
-        None => {
-            set.push((table.area, Some(area.to_string().to_ascii_lowercase())));
-            table.with_new_row(&set)
-        }
-    }
+    table.with_area(area, table.row_of(area.as_bytes()), set)
 }
 
 /// The text of a table with no rows yet.
@@ -672,6 +634,32 @@ fn cells_of(line: &str) -> Vec<(usize, Option<String>)> {
 }
 
 impl<'t> Table<'t> {
+    fn read_or_new(text: &'t str) -> Result<Table<'t>, String> {
+        static EMPTY: std::sync::LazyLock<String> = std::sync::LazyLock::new(new_table);
+        Self::read(if text.trim().is_empty() { &EMPTY } else { text })
+    }
+
+    /// Table::read pads every row to the header width. The first matching
+    /// Area wins, including where the same area occurs in another case.
+    fn row_of(&self, area: &[u8]) -> Option<usize> {
+        self.rows.iter().position(|cells| {
+            cells[self.area].as_ref().is_some_and(|a| a.as_bytes().eq_ignore_ascii_case(area))
+        })
+    }
+
+    fn with_area(
+        &self,
+        area: ResRef,
+        row: Option<usize>,
+        mut set: Vec<(usize, Option<String>)>,
+    ) -> Result<String, String> {
+        if let Some(i) = row {
+            return self.with_row(i, &set);
+        }
+        set.push((self.area, Some(area.to_string().to_ascii_lowercase())));
+        self.with_new_row(&set)
+    }
+
     fn read(text: &'t str) -> Result<Table<'t>, String> {
         let mut lines = Vec::new();
         let mut at = 0;

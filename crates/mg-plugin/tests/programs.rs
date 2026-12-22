@@ -16,10 +16,13 @@ use mg_plugin::{
 };
 
 fn available() -> bool {
-    let found = Command::new("python3")
-        .args(["-c", "import sys; sys.exit(sys.version_info[0] != 3)"])
-        .status()
-        .is_ok_and(|s| s.success());
+    static PYTHON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let found = *PYTHON.get_or_init(|| {
+        Command::new("python3")
+            .args(["-c", "import sys; sys.exit(sys.version_info[0] != 3)"])
+            .status()
+            .is_ok_and(|s| s.success())
+    });
     assert!(
         found || std::env::var_os("MOONGLOW_REQUIRE_CORPUS").is_none(),
         "the program plugin tests need python3"

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::git_driver::{git, ok};
 use crate::mg_json as mg;
 
 const BASE: &str = "2DA V2.0\n\n    Area             Builder  Status   Date\n\
@@ -52,34 +53,6 @@ fn new_claims_merge_and_conflicts_are_said() {
     assert_eq!(std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(&theirs).unwrap());
     assert_eq!(std::fs::read_to_string(&ours).unwrap(), before, "-o leaves OURS be");
     assert!(!mg(&["merge-claims", &base, &ours, &theirs, "--prefer", "mine"]).0);
-}
-
-fn git(dir: &Path, args: &[&str]) -> std::process::Output {
-    let home = dir.parent().unwrap().join("git-home");
-    std::fs::create_dir_all(&home).unwrap();
-    Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", &home)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
-        .env("GIT_AUTHOR_NAME", "Builder")
-        .env("GIT_AUTHOR_EMAIL", "builder@example.com")
-        .env("GIT_COMMITTER_NAME", "Builder")
-        .env("GIT_COMMITTER_EMAIL", "builder@example.com")
-        .output()
-        .unwrap()
-}
-
-fn ok(dir: &Path, args: &[&str]) {
-    let out = git(dir, args);
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 /// Two builders' branches, each claiming a new area: git's own merge

@@ -45,15 +45,13 @@ struct Cli {
     /// Ignore the user directory (base game only).
     #[arg(long, global = true)]
     no_user_dir: bool,
-    /// Read the haks the user directory's userpatch.ini names, as the game
-    /// does (under the module and its haks, over override/), as Options ›
-    /// General's switch has the window read them.
+    /// Read the haks listed in the user directory's userpatch.ini, below
+    /// the module and its haks and above override/ (Options › Folders).
     #[arg(long, global = true)]
     userpatch: bool,
-    /// Read the Steam Workshop items subscribed to, as the game started
-    /// through Steam does (each one's override/ under the user's, its hak/
-    /// and tlk/ searched), as Options › General's switch has the window
-    /// read them.
+    /// Read subscribed Steam Workshop items as the game does through Steam
+    /// (Options › Folders). Search each item's override/ below the user's
+    /// and include its hak/ and tlk/ folders.
     #[arg(long, global = true)]
     workshop: bool,
     /// Don't follow the user directory's nwn.ini folder aliases (HAK=,
@@ -3345,12 +3343,7 @@ fn run(cli: &Cli) -> Result<Output> {
                     ..Default::default()
                 },
             };
-            let resman = |m: &Module, notes: &mut Vec<String>| {
-                let mut out = Output::default();
-                let rm = module_resman_as(&gi, m, &mut out, !*no_nwsync)?;
-                notes.append(&mut out.notes);
-                Ok(rm)
-            };
+            let resman = test_resman(&gi, !*no_nwsync);
             let ran = test::run(&gi, &config, resman, &mut |line| {
                 if *log {
                     eprintln!("{line}");
@@ -4205,7 +4198,6 @@ fn run(cli: &Cli) -> Result<Output> {
             out
         }
         Cmd::Minimap { .. } => cmd_minimap(cli)?,
-        Cmd::Find { palette_group, .. } if !palette_group.is_empty() => cmd_find_palette(cli)?,
         Cmd::Find { .. } => cmd_find(cli)?,
         Cmd::Nwsync { .. } => cmd_nwsync(cli)?,
         Cmd::NwsyncStatus { source, online } => nwsync_read::status(cli, source, *online)?,
@@ -4498,6 +4490,18 @@ fn cmd_pack(cli: &Cli, dir: &Path, archive: &Path, compile_models: bool) -> Resu
     Ok(out)
 }
 
+fn test_resman(
+    gi: &GameInstall,
+    nwsync: bool,
+) -> impl Fn(&Module, &mut Vec<String>) -> Result<ResMan> {
+    move |m, notes| {
+        let mut out = Output::default();
+        let rm = module_resman_as(gi, m, &mut out, nwsync)?;
+        notes.append(&mut out.notes);
+        Ok(rm)
+    }
+}
+
 fn cmd_watch(cli: &Cli) -> Result<Output> {
     use serde_json::json;
     let Cmd::Watch {
@@ -4611,12 +4615,7 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
                 ..Default::default()
             },
         };
-        let resman = |m: &Module, notes: &mut Vec<String>| {
-            let mut out = Output::default();
-            let rm = module_resman_as(&gi, m, &mut out, !*no_nwsync)?;
-            notes.append(&mut out.notes);
-            Ok(rm)
-        };
+        let resman = test_resman(&gi, !*no_nwsync);
         match test::run_on(&gi, &config, w.module().clone(), resman, &mut |_| {}) {
             Ok(ran) => {
                 let mut v = ran.json();
@@ -5206,6 +5205,27 @@ fn cmd_import(
     Ok(out)
 }
 
+/// Refuse a batch export before writing its first file. Avoid even probing
+/// the destination on a dry run or when overwriting was requested.
+fn check_overwrites<S: std::borrow::Borrow<str>>(
+    dir: &Path,
+    names: impl Iterator<Item = S>,
+    overwrite: bool,
+) -> Result<()> {
+    if !overwrite {
+        let existing: Vec<_> = names.filter(|name| dir.join(name.borrow()).exists()).collect();
+        if !existing.is_empty() {
+            bail!(
+                "{} has {} of these files already ({}): --force writes over them",
+                dir.display(),
+                existing.len(),
+                existing.join(", ")
+            );
+        }
+    }
+    Ok(())
+}
+
 fn cmd_minimap(cli: &Cli) -> Result<Output> {
     use mg_core::ResRef;
     use serde_json::json;
@@ -5276,16 +5296,7 @@ fn cmd_minimap(cli: &Cli) -> Result<Output> {
         if areas.is_empty() && failed.is_empty() {
             bail!("name the areas, or pass --all for every one");
         }
-        let existing: Vec<String> =
-            (areas.iter()).map(|a| format!("{a}.png")).filter(|f| dir.join(f).exists()).collect();
-        if !existing.is_empty() && !force {
-            bail!(
-                "{} has {} of these files already ({}): --force writes over them",
-                dir.display(),
-                existing.len(),
-                existing.join(", ")
-            );
-        }
+        check_overwrites(dir, areas.iter().map(|a| format!("{a}.png")), *force)?;
         std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
         let mut written = Vec::new();
         for area in areas {
@@ -5327,30 +5338,21 @@ fn cmd_minimap(cli: &Cli) -> Result<Output> {
     Ok(out)
 }
 
-fn cmd_find_palette(cli: &Cli) -> Result<Output> {
-    let Cmd::Find { module, types, name, resref, palette_group: specs, .. } = &cli.cmd else {
-        unreachable!()
-    };
-    let m = crate::open_module(module)?;
-    let types = parse_types(
-        types,
-        |t| mg_rules::ObjectKind::from_restype(t).is_some(),
-        "a blueprint type (utc, utp, …)",
-    )?;
-    let mut notes = Output::default();
-    let game = game_data_if_any(cli, &m, &mut notes)
-        .context("a palette group's blueprints are read from the palettes, with the game's data")?;
-    let mut out =
-        palette_group_found(&m, &game, specs, &types, name.as_deref(), resref.as_deref())?;
-    out.notes.splice(0..0, notes.notes);
-    project_file_notes(&m, &mut out);
-    Ok(out)
-}
-
 fn cmd_find(cli: &Cli) -> Result<Output> {
     use serde_json::json;
-    let Cmd::Find { module, types, tag, name, resref, area, placed, blueprints, fields, .. } =
-        &cli.cmd
+    let Cmd::Find {
+        module,
+        types,
+        tag,
+        name,
+        resref,
+        area,
+        placed,
+        blueprints,
+        fields,
+        palette_group,
+        ..
+    } = &cli.cmd
     else {
         unreachable!()
     };
@@ -5365,6 +5367,22 @@ fn cmd_find(cli: &Cli) -> Result<Output> {
     // none of its own, another language's where it has no English.)
     let mut notes = Output::default();
     let game = game_data_if_any(cli, &m, &mut notes);
+    if !palette_group.is_empty() {
+        let game = game.context(
+            "a palette group's blueprints are read from the palettes, with the game's data",
+        )?;
+        let mut out = palette_group_found(
+            &m,
+            &game,
+            palette_group,
+            &types,
+            name.as_deref(),
+            resref.as_deref(),
+        )?;
+        out.notes.splice(0..0, notes.notes);
+        project_file_notes(&m, &mut out);
+        return Ok(out);
+    }
     let cp = codepage_with(cli, &m, game.as_ref());
     let mut q = mg_module::query::Query {
         types,
@@ -6509,16 +6527,7 @@ fn model_files(
         (files.iter().filter(|f| every || !f.stock))
             .map(|f| (f.key.to_string(), f.origin.clone(), f.stock, None)),
     );
-    let existing: Vec<&str> =
-        chosen.iter().map(|f| f.0.as_str()).filter(|name| dir.join(name).exists()).collect();
-    if !existing.is_empty() && !force && !dry_run {
-        bail!(
-            "{} has {} of these files already ({}): --force writes over them",
-            dir.display(),
-            existing.len(),
-            existing.join(", ")
-        );
-    }
+    check_overwrites(dir, chosen.iter().map(|f| f.0.as_str()), force || dry_run)?;
     if !dry_run {
         std::fs::create_dir_all(dir)?;
     }
@@ -6595,16 +6604,7 @@ fn dialog_export_into(
         bail!("name the conversations (name.dlg), or pass --all for every one");
     }
     let file = |k: &ResKey| format!("{}.{}", k.resref, format.extensions()[0]);
-    let existing: Vec<String> =
-        keys.iter().map(file).filter(|name| dir.join(name).exists()).collect();
-    if !existing.is_empty() && !force {
-        bail!(
-            "{} has {} of these files already ({}): --force writes over them",
-            dir.display(),
-            existing.len(),
-            existing.join(", ")
-        );
-    }
+    check_overwrites(dir, keys.iter().map(file), force)?;
     std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
     let codepage = module_codepage(cli, m);
     let mut out = Output::default();

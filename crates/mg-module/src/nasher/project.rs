@@ -13,7 +13,7 @@ use mg_resman::ResKey;
 use mg_schema::{ExoString, StructExt, ifo};
 
 use super::{Conversion, Covers, Form, Package, Settings, Target, is_json_type};
-use crate::ModuleError;
+use crate::{ModuleError, disk};
 
 /// A resource's source file, as last read or written.
 #[derive(Debug, Clone)]
@@ -53,7 +53,7 @@ pub struct Project {
     /// Resources found in one folder under two spellings: the lower-case
     /// file, which the next save makes the resource's own (the other
     /// spelling's, read, written there), as nasher's pack does.
-    spellings: HashMap<ResKey, PathBuf>,
+    spellings: HashMap<ResKey, (PathBuf, Arc<[u8]>)>,
 }
 
 /// Adds the line `exclude` to the sources of the target named `target` in
@@ -341,14 +341,15 @@ impl Project {
             // them, in no fixed order: the first here.
             let mut twin = None;
             if let Some(had) = project.sources.get(&key) {
-                let (had, here) = (had.path.to_path_buf(), path.clone());
+                let (had, here, bytes) = (had.path.to_path_buf(), path.clone(), &had.file);
                 let one_folder = had.parent() == here.parent();
                 if one_folder && is_lower(&had) && !is_lower(&here) {
                     project.warnings.push(two_spellings(&key, &here, &had));
-                    twin = Some(had);
+                    twin = Some((had, bytes.clone()));
                 } else if one_folder && !is_lower(&had) && is_lower(&here) {
                     project.warnings.push(two_spellings(&key, &had, &here));
-                    project.spellings.insert(key, here);
+                    let file = std::fs::read(&here).map_err(io(&here))?;
+                    project.spellings.insert(key, (here, file.into()));
                     continue;
                 } else {
                     project.warnings.push(format!(
@@ -855,8 +856,10 @@ impl Project {
         let mut v: Vec<PathBuf> = self
             .sources
             .values()
-            .filter(|s| std::fs::read(&s.path).ok().as_deref() != Some(&s.file[..]))
-            .map(|s| s.path.to_path_buf())
+            .map(|s| (s.path.as_ref(), &s.file))
+            .chain(self.spellings.values().map(|(p, bytes)| (p.as_path(), bytes)))
+            .filter(|(path, bytes)| std::fs::read(path).ok().as_deref() != Some(&bytes[..]))
+            .map(|(path, _)| path.to_path_buf())
             .collect();
         v.sort();
         v
@@ -951,6 +954,11 @@ impl Project {
     /// from now on. (Whether the module takes its resource is the
     /// caller's: one that keeps its own will write it over the file.)
     pub fn took(&mut self, change: &Outside) {
+        // Once a move has been accepted, the previous pair of spellings
+        // no longer describes the source to save.
+        if self.source_path(&change.key).is_some_and(|p| p != change.path) {
+            self.spellings.remove(&change.key);
+        }
         match (&change.file, &change.resource) {
             (Some(file), Some(resource)) => {
                 self.sources.insert(
@@ -1073,7 +1081,6 @@ impl Project {
             Adopt(ResKey, PathBuf, Form, Vec<u8>),
         }
         let root = self.root().to_path_buf();
-        let disk = |p: &Path| std::fs::read(p).ok();
         let mut steps = Vec::new();
         let mut conflicts = Vec::new();
         // New files the target's sources don't take in: nasher won't pack
@@ -1088,11 +1095,20 @@ impl Project {
                 // (A compiled script kept without its source has one now:
                 // its file goes, below.)
                 _ if built(key, resources) => {}
-                Some(src) if src.resource[..] == bytes[..] => {}
+                Some(src) if src.resource[..] == bytes[..] => {
+                    // Even an unedited resource is rewritten to consolidate two spellings.
+                    if self.spellings.contains_key(key)
+                        && disk(&src.path)?.as_deref() != Some(&src.file[..])
+                    {
+                        conflicts.push(src.path.to_path_buf());
+                    }
+                }
                 Some(src) => {
                     let text = self.source_bytes(key, src.form, bytes, Some(&src.file))?;
-                    let current = disk(&src.path);
-                    if text[..] == src.file[..] || current.as_deref() == Some(&text[..]) {
+                    let current = disk(&src.path)?;
+                    if (text[..] == src.file[..] && !self.spellings.contains_key(key))
+                        || current.as_deref() == Some(&text[..])
+                    {
                         steps.push(Step::Adopt(*key, src.path.to_path_buf(), src.form, text));
                     } else if current.as_deref() != Some(&src.file[..]) {
                         conflicts.push(src.path.to_path_buf());
@@ -1117,7 +1133,7 @@ impl Project {
                         uncovered.push(path.clone());
                     }
                     let text = self.source_bytes(key, form, bytes, None)?;
-                    match disk(&path) {
+                    match disk(&path)? {
                         Some(existing) if existing == text => {
                             steps.push(Step::Adopt(*key, path, form, text))
                         }
@@ -1132,12 +1148,17 @@ impl Project {
             .collect();
         gone.sort_by(|a, b| a.1.path.cmp(&b.1.path));
         for (key, src) in gone {
-            match disk(&src.path) {
+            match disk(&src.path)? {
                 None => steps.push(Step::Remove(*key, src.path.to_path_buf())),
                 Some(d) if d[..] == src.file[..] => {
                     steps.push(Step::Remove(*key, src.path.to_path_buf()))
                 }
                 Some(_) => conflicts.push(src.path.to_path_buf()),
+            }
+        }
+        for (lower, read) in self.spellings.values() {
+            if disk(lower)?.is_some_and(|now| now[..] != read[..]) {
+                conflicts.push(lower.clone());
             }
         }
         if !conflicts.is_empty() {
@@ -1178,36 +1199,25 @@ impl Project {
         let wrote_uncovered = !uncovered.is_empty();
         let mut report = SaveReport::default();
         for step in steps {
+            let write = matches!(step, Step::Write(..));
             match step {
-                Step::Write(key, path, form, text) => {
-                    crate::write_replacing_one_of_many(&path, &text).map_err(io(&path))?;
-                    let resource = resources[&key].clone();
-                    let written_stamp = stamp(&path);
+                Step::Write(key, path, form, text) | Step::Adopt(key, path, form, text) => {
+                    if write {
+                        crate::write_replacing_one_of_many(&path, &text).map_err(io(&path))?;
+                    }
                     self.sources.insert(
                         key,
                         Source {
                             path: path.as_path().into(),
                             form,
                             file: Arc::from(text),
-                            resource,
-                            stamp: written_stamp,
+                            resource: resources[&key].clone(),
+                            stamp: stamp(&path),
                         },
                     );
-                    report.written.push(path);
-                }
-                Step::Adopt(key, path, form, text) => {
-                    let resource = resources[&key].clone();
-                    let kept_stamp = stamp(&path);
-                    self.sources.insert(
-                        key,
-                        Source {
-                            path: path.into(),
-                            form,
-                            file: Arc::from(text),
-                            resource,
-                            stamp: kept_stamp,
-                        },
-                    );
+                    if write {
+                        report.written.push(path);
+                    }
                 }
                 Step::Remove(key, path) => {
                     if path.exists() {
@@ -1221,14 +1231,16 @@ impl Project {
         // A resource read from one of two spellings in a folder: its file
         // is the lower-case one now, as nasher's pack leaves it, and the
         // other goes (both, for a resource the module no longer has).
-        let mut spellings: Vec<(ResKey, PathBuf)> = self.spellings.drain().collect();
+        let mut spellings: Vec<_> =
+            self.spellings.iter().map(|(&key, (p, _))| (key, p.clone())).collect();
         spellings.sort_by(|a, b| a.1.cmp(&b.1));
         for (key, lower) in spellings {
-            let Some(src) = self.sources.get(&key).filter(|s| *s.path != *lower) else {
+            let Some(src) = self.sources.get_mut(&key).filter(|s| *s.path != *lower) else {
                 if !self.sources.contains_key(&key) && lower.exists() {
                     std::fs::remove_file(&lower).map_err(io(&lower))?;
                     report.removed.push(lower);
                 }
+                self.spellings.remove(&key);
                 continue;
             };
             let other = src.path.to_path_buf();
@@ -1236,11 +1248,11 @@ impl Project {
             if other.exists() {
                 std::fs::remove_file(&other).map_err(io(&other))?;
             }
-            let src = self.sources.get_mut(&key).expect("looked up");
             src.path = lower.as_path().into();
             src.stamp = stamp(&lower);
             report.written.push(lower);
             report.removed.push(other);
+            self.spellings.remove(&key);
         }
         // (Now on disk where the include doesn't look: Build › Add Left-Out
         // Files to nasher.cfg can take them in.)
@@ -2746,6 +2758,71 @@ mod tests {
     fn tag_of(m: &Module, name: &str) -> String {
         let gff = m.gff(&key(name, ResType::UTI)).unwrap().unwrap();
         String::from_utf8_lossy(gff.root.string("Tag").unwrap()).into_owned()
+    }
+
+    #[test]
+    fn a_project_save_checks_every_spelling_before_writing() {
+        let root = scratch("outside-spelling");
+        module().save_as(&project_location(&root)).unwrap();
+        let src = root.join("src");
+        let taken = src.join("bread.UTI.json");
+        let lower = src.join("bread.uti.json");
+        std::fs::write(&taken, item_json("AURORA")).unwrap();
+        if lower.exists() {
+            return;
+        }
+        for path in [&taken, &lower] {
+            std::fs::write(&taken, item_json("AURORA")).unwrap();
+            std::fs::write(&lower, item_json("MOONGLOW")).unwrap();
+            let mut m = Module::open(&root).unwrap();
+            m.set(key("fresh", ResType::NSS), &b"new"[..]);
+            std::fs::write(path, item_json("EXTERNAL")).unwrap();
+            assert!(
+                matches!(m.save(), Err(ModuleError::ChangedOnDisk(p)) if p == [path.as_path()])
+            );
+            assert_eq!(std::fs::read_to_string(path).unwrap(), item_json("EXTERNAL"));
+            assert!(!src.join("fresh.nss").exists());
+            assert!(m.is_dirty());
+            assert_eq!(m.project.as_ref().unwrap().changed_on_disk(), [path.as_path()]);
+            let copy = root.join("elsewhere/saved.mod");
+            m.clone().save_as(&ModuleLocation::Archive(copy.clone())).unwrap();
+            assert_eq!(tag_of(&Module::open(&copy).unwrap(), "bread"), "AURORA");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), item_json("EXTERNAL"));
+
+            let changes = m.outside().unwrap().0;
+            let expected = if path == &taken {
+                // Take the outside change of the active source and retry.
+                assert_eq!(changes.len(), 1);
+                let c = &changes[0];
+                assert_eq!(c.path, taken);
+                m.set(c.key, c.resource.clone().unwrap());
+                m.took(c);
+                "EXTERNAL"
+            } else {
+                // The other spelling isn't an independent resource.
+                assert!(changes.is_empty());
+                std::fs::write(&lower, item_json("MOONGLOW")).unwrap();
+                "AURORA"
+            };
+            m.save().unwrap();
+            assert!(!taken.exists());
+            assert_eq!(tag_of(&Module::open(&root).unwrap(), "bread"), expected);
+            std::fs::remove_file(src.join("fresh.nss")).unwrap();
+        }
+        // The builder resolved the pair outside the toolset by moving the
+        // chosen item to its final spelling and editing it there.
+        std::fs::write(&taken, item_json("BEFORE")).unwrap();
+        let mut m = Module::open(&root).unwrap();
+        std::fs::rename(&taken, &lower).unwrap();
+        std::fs::write(&lower, item_json("MOVED")).unwrap();
+        let (changes, _) = m.outside().unwrap();
+        assert_eq!(changes.len(), 1);
+        let moved = &changes[0];
+        assert_eq!(moved.path, lower);
+        m.set(moved.key, moved.resource.clone().unwrap());
+        m.took(moved);
+        m.save().unwrap();
+        assert_eq!(tag_of(&Module::open(&root).unwrap(), "bread"), "MOVED");
     }
 
     /// One item in one folder under two spellings (`x.UTI.json`, as

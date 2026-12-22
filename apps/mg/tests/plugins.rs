@@ -1438,7 +1438,7 @@ fn a_plugin_sets_a_claim_on_the_command_line() {
 /// dialog.tlk) and a user folder, with a hak in each: `tdod_top` the
 /// user's, `xp1` the game's. The game's folder, the user's, and the
 /// hak's bytes.
-fn bare_game(dir: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+pub(super) fn bare_game(dir: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
     let root = dir.join("game");
     std::fs::create_dir_all(root.join("data/hk")).unwrap();
     let mut key = b"KEY V1  ".to_vec();

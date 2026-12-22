@@ -736,7 +736,7 @@ pub fn creature(
             s
         })
         .collect();
-    let mut fields: Vec<(&str, Value)> = vec![
+    let fields = [
         ("TemplateResRef", resref_value(spec.resref)),
         ("Race", Value::Byte(spec.race.min(255) as u8)),
         ("FirstName", name(&spec.first_name)),
@@ -765,47 +765,30 @@ pub fn creature(
         ("StartingPackage", Value::Byte(package.clamp(0, 255) as u8)),
         ("DecayTime", Value::Dword(5000)),
     ];
-    // A body of parts (appearance.2da MODELTYPE P) has its parts and
-    // colours; others have none.
-    let parts = game
-        .table("appearance")
-        .ok()
-        .and_then(|t| {
-            t.get(usize::from(spec.appearance), "MODELTYPE").map(|m| m.eq_ignore_ascii_case("P"))
-        })
-        .unwrap_or(false);
-    let twins: Vec<(String, String, u8)> =
-        CREATURE_PARTS.iter().map(|(l, v)| (l.to_string(), format!("x{l}"), *v)).collect();
     let mut g = Gff::new(*b"UTC ");
-    for (label, v) in fields.drain(..) {
+    for (label, v) in fields {
         g.root.set(label, v);
     }
-    for (l, x, v) in twins.iter().filter(|_| parts) {
-        g.root.set(l, Value::Byte(*v));
-        g.root.set(x, Value::Word(u16::from(*v)));
+    let appearance = game.table("appearance").ok();
+    let cell_of = |column: &str| appearance.as_ref()?.get(usize::from(spec.appearance), column);
+    // Only a body of parts (appearance.2da MODELTYPE P) has parts and colors.
+    if cell_of("MODELTYPE").is_some_and(|m| m.eq_ignore_ascii_case("P")) {
+        for (label, v) in CREATURE_PARTS {
+            g.root.set(label, Value::Byte(v));
+            g.root.set(&format!("x{label}"), Value::Word(u16::from(v)));
+        }
+        for label in ["Color_Skin", "Color_Hair", "Color_Tattoo1", "Color_Tattoo2"] {
+            g.root.set(label, Value::Byte(1));
+        }
     }
-    let abilities = ["Str", "Dex", "Con", "Int", "Wis", "Cha"];
-    let rest: Vec<(&str, Value)> = vec![
-        ("Color_Skin", Value::Byte(1)),
-        ("Color_Hair", Value::Byte(1)),
-        ("Color_Tattoo1", Value::Byte(1)),
-        ("Color_Tattoo2", Value::Byte(1)),
-    ];
-    for (label, v) in rest.into_iter().filter(|_| parts) {
-        g.root.set(label, v);
-    }
-    for a in abilities {
+    for a in ["Str", "Dex", "Con", "Int", "Wis", "Cha"] {
         g.root.set(a, Value::Byte(cell(a).clamp(0, 255) as u8));
     }
-    // The walk rate: creaturespeed.2da's row for the appearance's
-    // MOVERATE (a human NORM 4, a leopard FAST 5).
-    let walk = game
-        .table("appearance")
-        .ok()
-        .and_then(|t| t.get(usize::from(spec.appearance), "MOVERATE").map(str::to_owned))
+    // The walk rate: creaturespeed.2da's row for the appearance's MOVERATE.
+    let walk = cell_of("MOVERATE")
         .and_then(|m| {
             let speed = game.table("creaturespeed").ok()?;
-            (0..speed.len()).find(|&r| speed.get(r, "2DAName") == Some(m.as_str()))
+            (0..speed.len()).find(|&r| speed.get(r, "2DAName") == Some(m))
         })
         .unwrap_or(4);
     for (label, v) in [

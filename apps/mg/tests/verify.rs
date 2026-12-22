@@ -305,12 +305,11 @@ fn verify_warns_of_an_object_of_the_pc_faction() {
     let mut m = Module::open(&chess).unwrap();
     let git = ResKey::new(ResRef::from_str("chess").unwrap(), ResType::GIT);
     let mut g = m.gff(&git).unwrap().unwrap();
-    let mut creatures = g.root.list("Creature List").unwrap_or(&[]).to_vec();
+    let creatures = g.root.list_mut("Creature List").unwrap();
     let mut c = creatures.first().cloned().expect("a creature in the chess area");
     c.set("FactionID", Value::Word(0));
     c.set("Tag", Value::String(b"MG_PC_GUARD".to_vec()));
     creatures.push(c);
-    g.root.set("Creature List", Value::List(creatures));
     m.set_gff(git, &g).unwrap();
     let path = dir.join("pc-faction.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
@@ -328,8 +327,10 @@ fn verify_warns_of_an_object_of_the_pc_faction() {
     assert!(found[0]["at"].as_str().unwrap().contains("MG_PC_GUARD"), "{}", found[0]);
     let checks = crate::mg().args(["--json", "checks"]).output().unwrap();
     let checks: serde_json::Value = serde_json::from_slice(&checks.stdout).unwrap();
-    let check = checks["checks"].as_array().unwrap().iter().find(|c| c["id"] == "pc-faction");
-    assert!(check.is_some_and(|c| c["group"] == "objects"), "{checks}");
+    for id in ["pc-faction", "tag-unique"] {
+        let check = checks["checks"].as_array().unwrap().iter().find(|c| c["id"] == id);
+        assert!(check.is_some_and(|c| c["group"] == "objects"), "{id} in {checks}");
+    }
 }
 
 /// A tag the project's moonglow.toml wants unique, on two waypoints of a
@@ -364,11 +365,6 @@ fn verify_warns_of_a_unique_tag_on_two_objects() {
     assert_eq!(found[0]["severity"], "warning");
     assert_eq!(found[0]["at"], "waypoint 0 in chess, waypoint 1 in chess");
     assert_eq!(found[0]["fix"]["label"], "Retag the other as TDOD_START_KREZK_2");
-    let checks = crate::mg().args(["--json", "checks"]).output().unwrap();
-    let checks: serde_json::Value = serde_json::from_slice(&checks.stdout).unwrap();
-    let check = checks["checks"].as_array().unwrap().iter().find(|c| c["id"] == "tag-unique");
-    assert!(check.is_some_and(|c| c["group"] == "objects"), "{checks}");
-
     // The fix, said and not made (--dry-run), then made: the second
     // waypoint has a tag of its own, and Verify finds nothing.
     let fix = |more: &[&str]| {

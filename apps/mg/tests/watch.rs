@@ -24,8 +24,36 @@ fn mg(root: &Path, args: &[&str]) -> Command {
     c
 }
 
-/// The next event of `kind`, within a while.
-fn next(events: &Receiver<Value>, kind: &str) -> Value {
+/// JSON events from a running CLI command.
+pub(super) fn events_from(child: &mut std::process::Child) -> Receiver<Value> {
+    let out = child.stdout.take().unwrap();
+    let (send, events) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                let _ = send.send(v);
+            }
+        }
+    });
+    events
+}
+
+fn change_script(project: &Path) -> (String, std::path::PathBuf) {
+    let m = mg_module::Module::open(project).unwrap();
+    let script = (m.keys_of(mg_core::ResType::NSS))
+        .find(|k| m.get(k).is_some_and(mg_script::outline::has_entry_point))
+        .unwrap()
+        .resref
+        .to_string();
+    let file = project.join(format!("{script}.nss"));
+    let mut source = std::fs::read(&file).unwrap();
+    source.extend_from_slice(b"\n// changed\n");
+    std::fs::write(&file, source).unwrap();
+    bump_mtime(&file);
+    (script, file)
+}
+
+pub(super) fn next(events: &Receiver<Value>, kind: &str) -> Value {
     loop {
         let e = events
             .recv_timeout(Duration::from_secs(60))
@@ -65,15 +93,7 @@ fn changes_go_to_the_development_folder_or_build_the_module() {
     .stdout(Stdio::piped())
     .spawn()
     .unwrap();
-    let out = child.stdout.take().unwrap();
-    let (send, events) = channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let _ = send.send(v);
-            }
-        }
-    });
+    let events = events_from(&mut child);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let first = next(&events, "watching");
         assert!(first["compiled"].as_array().unwrap().len() > 10, "{first}");
@@ -81,17 +101,7 @@ fn changes_go_to_the_development_folder_or_build_the_module() {
         assert_eq!(std::fs::read_dir(&dev).unwrap().count(), 1, "nothing put out yet");
 
         // A script changes: it goes out compiled.
-        let m = mg_module::Module::open(&project).unwrap();
-        let script = (m.keys_of(mg_core::ResType::NSS))
-            .find(|k| m.get(k).is_some_and(mg_script::outline::has_entry_point))
-            .unwrap()
-            .resref
-            .to_string();
-        let file = project.join(format!("{script}.nss"));
-        let mut source = std::fs::read(&file).unwrap();
-        source.extend_from_slice(b"\n// changed\n");
-        std::fs::write(&file, source).unwrap();
-        bump_mtime(&file);
+        let (script, file) = change_script(&project);
         let synced = next(&events, "synced");
         let written: Vec<&str> =
             synced["written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -197,16 +207,8 @@ fn a_project_is_served_and_started_again_when_it_is_built_again() {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-    let out = child.stdout.take().unwrap();
     let mut typed = child.stdin.take().unwrap();
-    let (send, events) = channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let _ = send.send(v);
-            }
-        }
-    });
+    let events = events_from(&mut child);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         next(&events, "watching");
         let tag = || {
@@ -248,17 +250,7 @@ fn a_project_is_served_and_started_again_when_it_is_built_again() {
         next(&events, "ready");
         // The server's own development folder is where changes go.
         let dev = served.join("development");
-        let m = mg_module::Module::open(&project).unwrap();
-        let script = (m.keys_of(mg_core::ResType::NSS))
-            .find(|k| m.get(k).is_some_and(mg_script::outline::has_entry_point))
-            .unwrap()
-            .resref
-            .to_string();
-        let file = project.join(format!("{script}.nss"));
-        let mut source = std::fs::read(&file).unwrap();
-        source.extend_from_slice(b"\n// changed\n");
-        std::fs::write(&file, source).unwrap();
-        bump_mtime(&file);
+        let (script, _) = change_script(&project);
         let synced = next(&events, "synced");
         assert!(dev.join(format!("{script}.ncs")).is_file(), "{synced}");
 
@@ -325,16 +317,8 @@ fn tests_run_again_after_a_change() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let out = child.stdout.take().unwrap();
     let mut typed = child.stdin.take().unwrap();
-    let (send, events) = channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let _ = send.send(v);
-            }
-        }
-    });
+    let events = events_from(&mut child);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let first = next(&events, "tested");
         assert_eq!((&first["ok"], &first["passed"]), (&true.into(), &1.into()), "{first}");
@@ -407,15 +391,7 @@ fn the_tests_server_takes_nwnx() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let out = child.stdout.take().unwrap();
-    let (send, events) = channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                let _ = send.send(v);
-            }
-        }
-    });
+    let events = events_from(&mut child);
     let note = loop {
         let note = next(&events, "note");
         let text = note["note"].as_str().unwrap_or_default().to_string();
