@@ -1201,5 +1201,9 @@ mod tests {
             b"2DA V2.0\n\n A\xa0B C\xa0\n0 1 2\xa0\n\xa0 **** ****\n2 5 4\n"
         );
         assert_eq!(TwoDa::parse(&t.to_bytes(cp).unwrap(), cp).unwrap(), t);
+        // (The other ASCII blanks end a line too, and are text within it.)
+        let t = TwoDa::parse(b"2DA V2.0\x0b\nDEFAULT:\x0cx\n A B\x0b\n0 1 2\x0c\n", cp).unwrap();
+        assert_eq!((t.default.as_deref(), t.columns()[1].as_str()), (Some("\x0cx"), "B"));
+        assert_eq!(t.cell(0, 1), Some("2"));
     }
 }
