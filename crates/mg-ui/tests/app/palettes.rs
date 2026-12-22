@@ -1917,9 +1917,9 @@ fn the_palette_s_hover_tells_of_blueprints_without_a_model() {
     assert!(h.query_by_label_contains("Spawns ").is_none());
     h.hover_at(row);
     // (A tooltip waits a moment.)
-    h.run_steps(60);
-    assert!(h.query_by_label_contains("Spawns ").is_some(), "its creatures are named");
-    assert!(h.query_by_label_contains(" creatures; ").is_some());
+    h.run();
+    h.get_by_label_contains("Spawns ");
+    h.get_by_label_contains(" creatures (spawns ");
 }
 
 /// Prefabs are found where builders look: a button on the area's toolbar

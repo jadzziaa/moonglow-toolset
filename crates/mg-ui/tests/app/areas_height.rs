@@ -472,7 +472,7 @@ fn the_handle_s_menu_has_the_heights_and_open_out() {
     };
     let grip = handle(&h).expect("the handle");
     let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.contains("Drag to the bottom")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("drag to the bottom")), "{tip:?}");
     h.state_mut().settings.areas_height = AreasHeight::Rows(9);
     settle(&mut h);
     menu(&mut h, "As Dragged (9 Rows)");

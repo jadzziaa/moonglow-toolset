@@ -4093,7 +4093,7 @@ pub(crate) fn mixed_mark(ui: &mut Ui, tip: impl Into<egui::WidgetText>) -> egui:
 }
 
 /// The tip of [`MIXED`].
-const MIXED_TIP: &str = "Only the first value appears here, but edits apply to all";
+const MIXED_TIP: &str = "Values differ (showing the first, editing all)";
 
 /// The look of a form that can't be changed (the game's blueprint, opened
 /// by View): its fields are flat and dim, and don't answer the pointer.

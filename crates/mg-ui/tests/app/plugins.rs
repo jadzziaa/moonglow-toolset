@@ -1838,7 +1838,7 @@ fn a_project_s_plugins_are_asked_about_when_it_is_opened() {
     h.run();
     assert_eq!(h.state().plugins.project_asking, [id]);
     h.get_by_label("This Project Comes with Plugins");
-    h.get_by_label_contains("Its folder plugins/ holds plugins the team shares");
+    h.get_by_label_contains("The team shares plugins in plugins/");
     h.get_by_label("Builder tags 1.0.0");
     h.get_by_label("Command: Prefix Tags (right-click: creature, placeable)");
     h.get_by_label("Check: Tags begin with the team's prefix");

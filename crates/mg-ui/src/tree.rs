@@ -1746,8 +1746,7 @@ pub(crate) const AREAS_HEIGHT_MENU: &str = "Areas Group Height";
 /// The handle's name, for a screen reader (and the tests).
 pub(crate) const WELL_HANDLE: &str = "Resize the Areas Group";
 /// The handle's tip.
-const WELL_HANDLE_TIP: &str = "Drag to resize (double-click or drag to the bottom to expand)";
-/// Its tip while the areas are opened out.
+const WELL_HANDLE_TIP: &str = "Drag to resize (drag to the bottom or double-click to expand)";
 /// Its tip where what the Filter finds fits.
 const WELL_HANDLE_FITS_TIP: &str = "Double-click to hide the groups below.";
 /// The handle's tip while the groups under the areas are hidden.

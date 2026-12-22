@@ -3380,12 +3380,10 @@ pub(crate) fn project_window(app: &mut Moonglow, ctx: &egui::Context) {
                 // (Never past the application's window: the modal holds it.)
                 ui.set_width(ui.available_width().min(520.0));
                 ui.label(format!(
-            "The team shares plugins in {}/. None of their code runs until you \
-             allow it, and what you allow is each plugin as it is now: if it changes (a pull \
-             brings another version), you are asked again. Your answers are yours alone, kept \
-             in Moonglow's own settings, never in the project.",
-            folder.unwrap_or_else(|| "plugins".into())
-        ));
+                    "The team shares plugins in {}/. Each plugin needs your permission to run. \
+                     If it changes, Moonglow asks again. Your choices stay in your settings.",
+                    folder.unwrap_or_else(|| "plugins".into())
+                ));
                 if let Some(names) = &programs {
                     ui.colored_label(
                         ui.visuals().warn_fg_color,
