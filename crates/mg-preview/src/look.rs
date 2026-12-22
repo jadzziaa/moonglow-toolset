@@ -437,10 +437,7 @@ impl DressedLook {
     /// this, its items in its `Equip_ItemList` (the item structs
     /// themselves, as an area's creature has them).
     pub fn to_utc(&self) -> Struct {
-        let mut utc = Struct::new(0);
-        utc.set("Appearance_Type", Value::Word(self.appearance));
-        utc.set("Gender", Value::Byte(self.gender));
-        utc.set("Phenotype", Value::Int(i32::try_from(self.phenotype).unwrap_or(i32::MAX)));
+        let mut utc = self.rules_fields();
         set_part(&mut utc, "Appearance_Head", self.head);
         for ((_, field, _), n) in BODY_PARTS.iter().zip(self.body_parts) {
             set_part(&mut utc, field, n);
@@ -491,7 +488,6 @@ impl DressedLook {
 impl From<crate::CreatureLook> for DressedLook {
     /// The bare body [`crate::CreatureLook`] describes, wearing nothing.
     fn from(look: crate::CreatureLook) -> DressedLook {
-        let [skin, hair, tattoo1, tattoo2] = look.colors;
         DressedLook {
             appearance: look.appearance,
             gender: look.gender,
@@ -501,7 +497,7 @@ impl From<crate::CreatureLook> for DressedLook {
                 let bare = matches!(mdlname, "belt" | "shor" | "shol");
                 if bare { 0 } else { u16::from(look.body) }
             }),
-            colors: [skin, hair, tattoo1, tattoo2],
+            colors: look.colors,
             wings: look.wings,
             tail: look.tail,
             ..DressedLook::default()

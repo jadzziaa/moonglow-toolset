@@ -3,6 +3,8 @@
 //! bottom-left 24- and 32-bit files; 32-bit files that declare no alpha
 //! bits still carry alpha in the fourth byte, which is used.
 
+use std::borrow::Cow;
+
 use mg_core::bin::Reader;
 
 use crate::{ImageError, Rgba, Texture, check_size};
@@ -16,7 +18,7 @@ use crate::{ImageError, Rgba, Texture, check_size};
 /// (4 is 32, 30 is 246: `nui_readings_in_the_client` in `mg-corpus-tests`'
 /// `client_render.rs`), where its model textures take [`read`]'s.
 pub fn read_picture(data: &[u8]) -> Result<Rgba, ImageError> {
-    let mut rgba = read(data)?.to_rgba();
+    let (mut rgba, _) = decode(data)?;
     let (image_type, bits) = (data.get(2).copied(), data.get(16).copied());
     if matches!(image_type, Some(2 | 10)) && matches!(bits, Some(15 | 16)) {
         for p in rgba.data.as_chunks_mut::<4>().0 {
@@ -71,6 +73,11 @@ pub fn write(image: &Rgba, alpha: bool) -> Vec<u8> {
 
 /// Reads a TGA into a single RGBA level, rows bottom first.
 pub fn read(data: &[u8]) -> Result<Texture, ImageError> {
+    let (img, has_alpha) = decode(data)?;
+    Ok(img.into_texture(has_alpha))
+}
+
+fn decode(data: &[u8]) -> Result<(Rgba, bool), ImageError> {
     let mut r = Reader::new(data);
     let id_len = r.u8()?;
     let map_type = r.u8()?;
@@ -120,7 +127,7 @@ pub fn read(data: &[u8]) -> Result<Texture, ImageError> {
     let bpp = (bits as usize).div_ceil(8);
     let n = width as usize * height as usize;
     // The pixels as stored, before converting.
-    let raw: Vec<u8> = if rle {
+    let raw = if rle {
         let mut out = Vec::with_capacity(rle_capacity(n * bpp, r.remaining()));
         while out.len() < n * bpp {
             let head = r.u8()?;
@@ -135,9 +142,9 @@ pub fn read(data: &[u8]) -> Result<Texture, ImageError> {
             }
         }
         out.truncate(n * bpp);
-        out
+        Cow::Owned(out)
     } else {
-        r.bytes(n * bpp)?.to_vec()
+        Cow::Borrowed(r.bytes(n * bpp)?)
     };
     let mut img = Rgba::new(width, height);
     for (px, out) in raw.chunks_exact(bpp).zip(img.data.as_chunks_mut::<4>().0) {
@@ -167,7 +174,7 @@ pub fn read(data: &[u8]) -> Result<Texture, ImageError> {
         Kind::Grey => bpp == 2,
         Kind::Mapped => map_bits == 32,
     };
-    Ok(img.into_texture(has_alpha))
+    Ok((img, has_alpha))
 }
 
 /// What to reserve for run-length encoded pixels of `size` bytes from

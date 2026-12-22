@@ -4,9 +4,9 @@
 //! brush paints them, or with a block of tiles (a tile, a group, the
 //! copied tiles) repeated over them in one [`Grid::place_tiles`].
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 
-use super::{Grid, Refusal, cell_corners};
+use super::{Grid, Refusal, cell_corners, leave_blocked, targeted};
 use crate::{EAST, NE, NORTH, NW, Placement, SE, SOUTH, SW, Terrain, TileIndex, WEST};
 
 /// What a fill made of its target: the cells that changed and their new
@@ -116,12 +116,16 @@ impl Grid {
             return Ok(Filled::default());
         };
         // (The block from (0, 0): a group turned has offsets below it.)
-        let slots: Vec<((i64, i64), usize)> =
-            block.iter().enumerate().map(|(i, b)| ((b.0.0 - dx0, b.0.1 - dy0), i)).collect();
-        let bw = slots.iter().map(|s| s.0.0).max().unwrap_or(0) + 1;
-        let bh = slots.iter().map(|s| s.0.1).max().unwrap_or(0) + 1;
-        let slot = |c: i64, r: i64| slots.iter().find(|s| s.0 == (c, r)).map(|s| s.1);
-        let tile = |c: i64, r: i64| slot(c, r).and_then(|i| block[i].1);
+        let mut slots = HashMap::with_capacity(block.len());
+        for (i, &((x, y), _)) in block.iter().enumerate() {
+            slots.entry((x.abs_diff(dx0), y.abs_diff(dy0))).or_insert(i);
+        }
+        // A span wider than u32 cannot repeat on the grid. Check only
+        // seams present in the block, even across a large gap in offsets.
+        let bw = slots.keys().map(|s| s.0).max().unwrap_or(0).saturating_add(1);
+        let bh = slots.keys().map(|s| s.1).max().unwrap_or(0).saturating_add(1);
+        let slot = |c, r| slots.get(&(c, r)).copied();
+        let tile = |c, r| slot(c, r).and_then(|i| block[i].1);
         let Some(&(x0, _)) = targets.iter().min_by_key(|c| c.0) else {
             return Ok(Filled::default());
         };
@@ -129,9 +133,10 @@ impl Grid {
         let x1 = targets.iter().map(|c| c.0).max().unwrap_or(0);
         let y1 = targets.iter().map(|c| c.1).max().unwrap_or(0);
         let cell = |p: Option<Placement>| p.and_then(|p| index.cell(p));
-        if i64::from(x1 - x0) + 1 > bw {
-            for r in 0..bh {
-                if let (Some(w), Some(e)) = (cell(tile(0, r)), cell(tile(bw - 1, r)))
+        if u64::from(x1 - x0) + 1 > bw {
+            for &(c, r) in slots.keys() {
+                if c == 0
+                    && let (Some(w), Some(e)) = (cell(tile(0, r)), cell(tile(bw - 1, r)))
                     && (e.corners[SE] != w.corners[SW]
                         || e.corners[NE] != w.corners[NW]
                         || e.edges[EAST] != w.edges[WEST])
@@ -140,9 +145,10 @@ impl Grid {
                 }
             }
         }
-        if i64::from(y1 - y0) + 1 > bh {
-            for c in 0..bw {
-                if let (Some(s), Some(n)) = (cell(tile(c, 0)), cell(tile(c, bh - 1)))
+        if u64::from(y1 - y0) + 1 > bh {
+            for &(c, r) in slots.keys() {
+                if r == 0
+                    && let (Some(s), Some(n)) = (cell(tile(c, 0)), cell(tile(c, bh - 1)))
                     && (n.corners[NW] != s.corners[SW]
                         || n.corners[NE] != s.corners[SE]
                         || n.edges[NORTH] != s.edges[SOUTH])
@@ -157,35 +163,34 @@ impl Grid {
         let mut left = targets.clone();
         let mut out = Filled { height: Some(height), ..Filled::default() };
         while !left.is_empty() {
-            let inside: BTreeSet<(u32, u32)> = left.iter().copied().collect();
             let mut tiles = Vec::with_capacity(left.len());
             let mut from = Vec::with_capacity(left.len());
             for &(x, y) in &left {
-                let (ox, oy) = (i64::from(x - x0), i64::from(y - y0));
+                let (ox, oy) = (u64::from(x - x0), u64::from(y - y0));
                 let (c, r) = (ox % bw, oy % bh);
                 // (A group of the block this copy cuts: left out whole.)
-                let cut = tile(c, r).filter(|p| index.is_grouped(p.tile)).is_some_and(|_| {
-                    let at = |u: i64, v: i64| {
-                        (u >= 0 && v >= 0 && u < bw && v < bh).then(|| tile(u, v)).flatten()
-                    };
+                let source = slot(c, r);
+                let p = source.and_then(|i| block[i].1);
+                let cut = p.filter(|p| index.is_grouped(p.tile)).is_some_and(|_| {
+                    let at = |u: i64, v: i64| tile(u.try_into().ok()?, v.try_into().ok()?);
                     index.group_found_at(&at, c as u32, r as u32).is_some_and(|(_, group)| {
                         group.iter().any(|&(u, v)| {
-                            let (gx, gy) = (ox - c + i64::from(u), oy - r + i64::from(v));
-                            !inside.contains(&(
-                                x0.saturating_add(gx as u32),
-                                y0.saturating_add(gy as u32),
-                            ))
+                            let (gx, gy) = (ox - c + u64::from(u), oy - r + u64::from(v));
+                            !targeted(
+                                &left,
+                                (x0.saturating_add(gx as u32), y0.saturating_add(gy as u32)),
+                            )
                         })
                     })
                 });
-                let p = tile(c, r).filter(|_| !cut);
+                let p = p.filter(|_| !cut);
                 let p = p.map(|p| Placement { height: p.height + height - base, ..p });
                 if p.is_some()
-                    && let Some(i) = slot(c, r)
+                    && let Some(i) = source
                 {
                     from.push(((x, y), i));
                 }
-                tiles.push(((ox, oy), p));
+                tiles.push(((ox as i64, oy as i64), p));
             }
             if let Some(stroke) = self.place_tiles(index, &tiles, x0, y0) {
                 let mut g = self.clone();
@@ -202,39 +207,15 @@ impl Grid {
                 let group = blocked.iter().any(|&(x, y)| self.locked(index, x, y));
                 out.why = Some(if group { Refusal::Group } else { Refusal::NoTile });
             }
-            let before = left.len();
-            left.retain(|&cell| {
-                let near = |b: &(u32, u32)| {
-                    b.0.abs_diff(cell.0) <= 1 && b.1.abs_diff(cell.1) <= 1 && !inside.contains(b)
-                };
-                !blocked.contains(&cell) && !blocked.iter().any(near)
-            });
-            for b in blocked {
-                if !out.blockers.contains(&b) {
-                    out.blockers.push(b);
-                }
-            }
-            if left.len() == before {
-                left.clear();
-            }
+            leave_blocked(&mut left, &blocked, &mut out.blockers);
         }
-        out.kept = targets.iter().copied().filter(|c| !left.contains(c)).collect();
+        out.kept = targets.iter().copied().filter(|c| !targeted(&left, *c)).collect();
         out.filled = left;
         if out.kept.is_empty() {
             out.why = None;
         }
         self.blocked.borrow_mut().clone_from(&out.blockers);
         Ok(out)
-    }
-
-    /// The cells of `cells` inside the grid, each once, row by row from
-    /// the south-west.
-    fn targets(&self, cells: &[(u32, u32)]) -> Vec<(u32, u32)> {
-        let mut out: Vec<(u32, u32)> =
-            cells.iter().copied().filter(|&(x, y)| self.lattice.has_cell(x, y)).collect();
-        out.sort_unstable_by_key(|&(x, y)| (y, x));
-        out.dedup();
-        out
     }
 }
 
@@ -407,6 +388,10 @@ mod tests {
         let east_road = [((0, 0), tile(11))];
         assert_eq!(g.fill_block(&index, &column, &north_road, &mut rng()), Err(Seam::NorthSouth));
         assert_eq!(g.fill_block(&index, &row, &east_road, &mut rng()), Err(Seam::EastWest));
+        // Even a sparse block with its rows at opposite ends of
+        // the coordinate range has only two seams to check.
+        let sparse = [((0, i64::MIN), tile(0)), ((0, i64::MAX), tile(11))];
+        assert_eq!(g.fill_block(&index, &row, &sparse, &mut rng()), Err(Seam::EastWest));
         // Not repeated across that side: no seam to match.
         assert!(g.fill_block(&index, &row, &north_road, &mut rng()).is_ok());
         assert!(g.fill_block(&index, &column, &east_road, &mut rng()).is_ok());

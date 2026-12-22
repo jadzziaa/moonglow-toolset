@@ -119,16 +119,13 @@ impl Texture {
 
     /// The largest level as RGBA8 (alpha 255 where the texture has none).
     pub fn to_rgba(&self) -> Rgba {
-        let mut data = match self.format {
-            Format::Rgba8 => self.mips[0].clone(),
-            f => bc::decode(f, self.width, self.height, &self.mips[0]),
-        };
+        let mut image = self.stored_rgba();
         if !self.has_alpha {
-            for px in data.as_chunks_mut::<4>().0 {
+            for px in image.data.as_chunks_mut::<4>().0 {
                 px[3] = 255;
             }
         }
-        Rgba { width: self.width, height: self.height, data }
+        image
     }
 
     /// The largest level as RGBA8 with the alpha its data holds, where
@@ -146,7 +143,11 @@ impl Texture {
     /// Whether any texel of the largest level is less than opaque, as
     /// [`stored_rgba`](Self::stored_rgba) gives it.
     pub fn alpha_used(&self) -> bool {
-        self.stored_rgba().alpha_used()
+        if self.format == Format::Rgba8 {
+            self.mips[0].as_chunks::<4>().0.iter().any(|p| p[3] < 255)
+        } else {
+            self.stored_rgba().alpha_used()
+        }
     }
 }
 

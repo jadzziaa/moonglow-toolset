@@ -603,6 +603,52 @@ fn what_is_out_of_sight_is_not_posed_and_stays_drawn() {
     assert!((node_x(&scene.scene_live(&area, &v, &live), 1) - 1.25).abs() < 1e-4);
 }
 
+/// A door runs to the end of its one-shot out of sight. Its held pose
+/// should match the one it would have reached in sight.
+#[test]
+fn an_animation_held_at_its_end_out_of_sight_catches_up_once_seen() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area =
+        area(&game, vec![object(ObjectKind::Door, 5.0, look("tst_door", "closed"), Some(1))]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let camera = mg_render::Camera {
+        eye: Vec3::new(7.5, 4.0, 10.0),
+        target: Vec3::new(7.5, 5.0, 0.0),
+        fov_y: 0.6,
+        near: 0.1,
+        far: 100.0,
+    };
+    let away = mg_render::Camera { target: Vec3::new(7.5, 5.0, 30.0), ..camera };
+    let sight = mg_area::Sight::of(&away, 1.0);
+    let v = View { lit: false, ..view(&area, 0.0) };
+    let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
+    let mut draw = |live: &Live| {
+        let s = scene.scene_live(&area, &v, live);
+        r.render_image(&gpu, &game.resman, &s, &camera, 144, 96).data
+    };
+    let start = || {
+        let mut live = Live::default();
+        live.add(ObjectKey(1));
+        live.play(ObjectKey(1), Play::new("opening1", Mode::Once(Then::Hold)));
+        scene.step(&area, &mut live, 0.25);
+        live
+    };
+    let mut visible = start();
+    let opening = draw(&visible);
+    scene.step(&area, &mut visible, 1.0);
+    let open = draw(&visible);
+    assert!(opening != open, "the door must be visible and move");
+
+    let mut hidden = start();
+    scene.step_seen(&area, &mut hidden, 1.0, Some(&sight));
+    assert_eq!(scene.usage().posed, 0);
+    scene.step(&area, &mut hidden, 0.1);
+    assert!(draw(&hidden) == open, "the door is still partway open");
+    scene.step(&area, &mut hidden, 0.1);
+    assert_eq!(scene.usage().posed, 0, "a held pose catches up just once");
+}
+
 /// A time kept for days stays as fine as a minute's: a loop comes round at
 /// its length, every event heard once; a creature whose base lacks its
 /// idle and whose part has it (`invis_cr_030` carrying `c_cat`) comes

@@ -130,8 +130,7 @@ pub fn form(data: &[u8]) -> Option<Form> {
 /// `data` is no RIFF WAVE, has no `fmt ` before its `data`, or the chunk
 /// is too short to say (`data` may be the file's first bytes alone).
 pub fn wave_channels(data: &[u8]) -> Option<u16> {
-    let is_wave = data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WAVE";
-    if is_wave { WaveInfo::read(data).channels } else { None }
+    WaveInfo::of(data)?.channels
 }
 
 /// Why a sound could not be decoded.
@@ -283,6 +282,10 @@ struct WaveInfo {
 }
 
 impl WaveInfo {
+    fn of(data: &[u8]) -> Option<WaveInfo> {
+        (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE")).then(|| Self::read(data))
+    }
+
     /// Walks the chunks of a RIFF WAVE to `fmt ` and `data`.
     fn read(data: &[u8]) -> WaveInfo {
         let mut info = WaveInfo { format: None, channels: None, fmt_end: 0, data: None };
@@ -345,13 +348,16 @@ fn is_rf64(data: &[u8]) -> bool {
 /// range starts at its first frame (found, see [`find_mp3`]) and, inside a
 /// WAVE, ends with its `data` chunk. `None` for what is neither WAVE nor MP3.
 pub fn container(data: &[u8]) -> Option<(Container, std::ops::Range<usize>)> {
+    payload(data, WaveInfo::of(data).as_ref())
+}
+
+fn payload(data: &[u8], wave: Option<&WaveInfo>) -> Option<(Container, std::ops::Range<usize>)> {
     let len = data.len();
     if data.starts_with(BMU_HEADER) {
         let start = find_mp3(data, BMU_HEADER.len(), len).unwrap_or(BMU_HEADER.len());
         return Some((Container::Mp3, start..len));
     }
-    if len >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WAVE" {
-        let info = WaveInfo::read(data);
+    if let Some(info) = wave {
         if info.format == Some(WAVE_MPEGLAYER3) {
             let range = info.data_range(len);
             let start = find_mp3(data, range.start, range.end).unwrap_or(range.start);
@@ -525,23 +531,20 @@ impl std::fmt::Debug for Stream {
 #[cfg(feature = "decode")]
 impl Stream {
     /// Opens a game sound (`.wav` or `.bmu`) and decodes its first frames.
-    pub fn open(data: Arc<[u8]>) -> Result<Stream, AudioError> {
+    pub fn open(mut data: Arc<[u8]>) -> Result<Stream, AudioError> {
         if is_rf64(&data) {
             return Err(AudioError::Rf64);
         }
-        let (kind, range) = container(&data).ok_or(AudioError::Unknown)?;
-        let mut data = data;
-        if kind == Container::Wave {
-            let info = WaveInfo::read(&data);
+        let wave = WaveInfo::of(&data);
+        let (kind, range) = payload(&data, wave.as_ref()).ok_or(AudioError::Unknown)?;
+        if let Some(info) = wave.filter(|_| kind == Container::Wave) {
             if let Some(tag) = info.format.filter(|t| !SYMPHONIA_WAVE_TAGS.contains(t)) {
                 return Err(AudioError::WaveFormat(tag));
             }
             if info.riff_size_is_wrong(&data) {
                 // The size is not believed: Symphonia is given "unknown",
-                // what a tool writing to a pipe leaves (a copy, only here).
-                let mut fixed = data.to_vec();
-                fixed[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-                data = Arc::from(fixed);
+                // what a tool writing to a pipe leaves. Copy only if shared.
+                Arc::make_mut(&mut data)[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
             }
         }
         let source = Cursor::new(Bytes { data, start: range.start, end: range.end });
@@ -559,11 +562,11 @@ impl Stream {
         )?;
         let track = reader.first_track_known_codec(TrackType::Audio).ok_or(AudioError::NoTrack)?;
         let id = track.id;
-        let Some(CodecParameters::Audio(params)) = track.codec_params.clone() else {
+        let Some(CodecParameters::Audio(params)) = &track.codec_params else {
             return Err(AudioError::NoTrack);
         };
         let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
+            .make_audio_decoder(params, &AudioDecoderOptions::default())?;
         let mut s = Stream {
             reader,
             decoder,
@@ -645,7 +648,12 @@ impl Iterator for Stream {
 pub fn decode(data: &[u8]) -> Result<Pcm, AudioError> {
     let mut stream = Stream::open(Arc::from(data))?;
     let (rate, channels) = (stream.rate, stream.channels);
-    let samples: Vec<f32> = stream.by_ref().collect();
+    // Open decoded the first packet. Keep it and append subsequent packets
+    // with the same end-of-stream handling as the sample iterator.
+    let mut samples = std::mem::take(&mut stream.chunk);
+    while stream.refill().unwrap_or(false) {
+        samples.extend_from_slice(&stream.chunk);
+    }
     Ok(Pcm { rate, channels, samples })
 }
 

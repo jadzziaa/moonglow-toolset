@@ -1374,10 +1374,11 @@ impl Composed {
                 let Some(mesh) = gm.model.nodes.get(m.node).and_then(|n| n.mesh()) else {
                     continue;
                 };
-                let places = skinned_places(gm, m, nodes, to).unwrap_or_else(|| {
-                    let at = to * nodes.get(m.node).copied().unwrap_or(Mat4::IDENTITY);
-                    mesh.vertices.iter().map(|v| at.transform_point3(Vec3::from(*v))).collect()
-                });
+                let places: Vec<_> =
+                    skinned_places(gm, m, nodes, to).map(Iterator::collect).unwrap_or_else(|| {
+                        let at = to * nodes.get(m.node).copied().unwrap_or(Mat4::IDENTITY);
+                        mesh.vertices.iter().map(|v| at.transform_point3(Vec3::from(*v))).collect()
+                    });
                 each(mesh, &places);
             }
         }
@@ -1543,6 +1544,7 @@ impl Composed {
                 };
                 let triangles = mesh.triangles();
                 if let Some(places) = skinned_places(gm, m, nodes, to) {
+                    let places: Vec<_> = places.collect();
                     let corner = |i: u32| places.get(i as usize).copied();
                     for tri @ [a, b, c] in triangles {
                         if let (Some(a), Some(b), Some(c)) = (corner(a), corner(b), corner(c))
@@ -1589,35 +1591,29 @@ impl Composed {
     /// boxes' corners. Tighter than [`Composed::bounds_in`]'s one box: a
     /// view fits what it shows by them (the model viewer's Frame).
     pub fn reached_in(&self, animation: Option<&str>, t: f32) -> Vec<Vec3> {
-        self.reached_of(&self.stance(animation, t))
+        self.reached_of(&self.stance(animation, t)).collect()
     }
 
-    fn reached_of(&self, stance: &Stance) -> Vec<Vec3> {
-        // (Every point it reaches.)
-        let mut reached: Vec<Vec3> = Vec::new();
-        let mut add = |gm: &GpuModel, nodes: &[Mat4], to: Mat4| {
-            for m in &gm.meshes {
-                let node = nodes.get(m.node).copied().unwrap_or(Mat4::IDENTITY);
-                // A skinned mesh is where its bones put each vertex (as
-                // the renderer draws it), not where it was bound: a
-                // dragon's wings, bound spread out, are folded in its
-                // pause, and the box around the spread was several times
-                // the dragon.
-                if let Some(places) = skinned_places(gm, m, nodes, to) {
-                    reached.extend(places);
-                    continue;
-                }
-                let node = to * node;
-                reached
-                    .extend(mg_render::box_corners(m.min, m.max).map(|p| node.transform_point3(p)));
-            }
-        };
-        for (gm, nodes, to) in self.models_in(stance) {
-            add(gm, nodes, to);
-        }
+    fn reached_of<'a>(&'a self, stance: &'a Stance) -> impl Iterator<Item = Vec3> + 'a {
+        // Stream skinned vertices straight into the bounding box. Only
+        // picks and triangle areas need to index them more than once.
+        let mut reached = self
+            .models_in(stance)
+            .flat_map(|(gm, nodes, to)| {
+                gm.meshes.iter().flat_map(move |m| {
+                    let skin = skinned_places(gm, m, nodes, to);
+                    let corners = skin.is_none().then(|| {
+                        let at = to * nodes.get(m.node).copied().unwrap_or(Mat4::IDENTITY);
+                        mg_render::box_corners(m.min, m.max).map(|p| at.transform_point3(p))
+                    });
+                    skin.into_iter().flatten().chain(corners.into_iter().flatten())
+                })
+            })
+            .peekable();
         // (No mesh to draw, as a fog of particles alone: the box its
         // emitters' particles fill.)
-        if reached.is_empty() {
+        let mut particles = Vec::new();
+        if reached.peek().is_none() {
             for (gm, nodes, to) in self.models_in(stance) {
                 for (i, n) in gm.model.nodes.iter().enumerate() {
                     if !matches!(n.kind, mg_mdl::NodeKind::Emitter(_)) {
@@ -1625,13 +1621,13 @@ impl Composed {
                     }
                     let node = to * nodes.get(i).copied().unwrap_or(Mat4::IDENTITY);
                     let (low, high) = emitter_box(n);
-                    reached.extend(
+                    particles.extend(
                         mg_render::box_corners(low, high).map(|p| node.transform_point3(p)),
                     );
                 }
             }
         }
-        reached
+        reached.chain(particles)
     }
 }
 
@@ -1677,12 +1673,12 @@ fn skinned<'a>(gm: &'a GpuModel, m: &'a mg_render::model::GpuMesh) -> Option<Ski
 /// Where a skinned mesh's bones put each of its vertices, as the renderer
 /// draws them (`nodes`: its model's pose; `to`: from the model's space);
 /// `None` for a mesh that is not skinned.
-fn skinned_places(
-    gm: &GpuModel,
-    m: &mg_render::model::GpuMesh,
+fn skinned_places<'a>(
+    gm: &'a GpuModel,
+    m: &'a mg_render::model::GpuMesh,
     nodes: &[Mat4],
     to: Mat4,
-) -> Option<Vec<Vec3>> {
+) -> Option<impl Iterator<Item = Vec3> + 'a> {
     let (skin, weights, vertices) = skinned(gm, m)?;
     let node = nodes.get(m.node).copied().unwrap_or(Mat4::IDENTITY);
     let bones: Vec<Mat4> = skin
@@ -1693,7 +1689,7 @@ fn skinned_places(
         // is, as the renderer has it.)
         .map(|(&b, bind)| to * nodes.get(b).copied().unwrap_or(Mat4::IDENTITY) * *bind)
         .collect();
-    let place = |(v, weights): (&[f32; 3], &[(u16, f32); 4])| {
+    let place = move |(v, weights): (&[f32; 3], &[(u16, f32); 4])| {
         let v = Vec3::from(*v);
         let (mut at, mut total) = (Vec3::ZERO, 0.0);
         for &(bone, weight) in weights {
@@ -1705,7 +1701,7 @@ fn skinned_places(
         // (A vertex no bone holds stays with the mesh's node.)
         if total > 0.0 { at / total } else { (to * node).transform_point3(v) }
     };
-    Some(vertices.iter().zip(weights).map(place).collect())
+    Some(vertices.iter().zip(weights).map(place))
 }
 
 /// A camera looking at `points` from `yaw` and `pitch` (radians, as
@@ -1743,6 +1739,12 @@ pub fn framed_on(
 /// `min`..`max`, if it does: 0 from inside it (the slab test; the area
 /// view's picking takes it too).
 pub fn ray_box(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+    ray_box_range(origin, dir, min, max).map(|(near, _)| near)
+}
+
+/// The part of the ray inside the box, from entry to exit. The area's
+/// walkmesh traversal needs both ends of the same interval as [`ray_box`].
+pub fn ray_box_range(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<(f32, f32)> {
     let (mut near, mut far) = (f32::MIN, f32::MAX);
     for axis in 0..3 {
         if dir[axis].abs() < 1e-9 {
@@ -1756,7 +1758,7 @@ pub fn ray_box(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
         near = near.max(a.min(b));
         far = far.min(a.max(b));
     }
-    (near <= far && far >= 0.0).then_some(near.max(0.0))
+    (near <= far && far >= 0.0).then_some((near.max(0.0), far))
 }
 
 /// How far along a ray it meets a triangle (either face), ahead of its

@@ -246,6 +246,8 @@ pub(crate) struct Drawn {
     /// another look (the object re-dressed since) is not drawn.
     pub(crate) look: usize,
     pub(crate) pose: Pose,
+    /// Playback moved on out of sight while the pose stayed for shadows.
+    pub(crate) stale: bool,
     /// The animation played (after the object's replacements) and the
     /// time in it: what the meshes' state, its lights and its emitters
     /// take.

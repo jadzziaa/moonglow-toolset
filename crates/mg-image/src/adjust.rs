@@ -55,24 +55,20 @@ pub fn resize(image: &Rgba, width: u32, height: u32) -> Rgba {
         return Rgba::new(nw as u32, nh as u32);
     }
     // Five channels: color times weight, the weight, alpha.
-    let src: Vec<[f32; 5]> = image
-        .data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| {
+    let (wx, wy) = (weights(w, nw), weights(h, nh));
+    let mut across = vec![[0f32; 5]; nw * h];
+    let mut src = Vec::with_capacity(w);
+    for (y, row) in image.data.as_chunks::<4>().0.chunks_exact(w).take(h).enumerate() {
+        src.clear();
+        src.extend(row.iter().map(|p| {
             let wt = f32::from(p[3]) / 255.0 + 1.0 / 256.0;
             let c = |k: usize| f32::from(p[k]) * wt;
             [c(0), c(1), c(2), wt, f32::from(p[3])]
-        })
-        .collect();
-    let (wx, wy) = (weights(w, nw), weights(h, nh));
-    let mut across = vec![[0f32; 5]; nw * h];
-    for y in 0..h {
+        }));
         for (x, ws) in wx.iter().enumerate() {
             let mut acc = [0f32; 5];
             for &(sx, k) in ws {
-                let s = &src[y * w + sx];
+                let s = &src[sx];
                 acc.iter_mut().zip(s).for_each(|(a, s)| *a += s * k);
             }
             across[y * nw + x] = acc;

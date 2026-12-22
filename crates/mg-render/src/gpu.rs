@@ -79,6 +79,58 @@ pub(crate) fn software_gl(device: &wgpu::Device) -> bool {
     info.backend == wgpu::Backend::Gl && info.device_type == wgpu::DeviceType::Cpu
 }
 
+/// A 2D texture read by a fragment shader (the scene's color, depth or mask).
+pub(crate) fn texture_2d(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+    multisampled: bool,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled,
+        },
+        count: None,
+    }
+}
+
+/// A full-screen triangle with no vertex buffer. Its shader supplies both
+/// entry points and the pass chooses its attachments and sample count.
+pub(crate) fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    targets: &[Option<wgpu::ColorTargetState>],
+    depth_stencil: Option<wgpu::DepthStencilState>,
+    multisample: wgpu::MultisampleState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets,
+        }),
+        primitive: Default::default(),
+        depth_stencil,
+        multisample,
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl Gpu {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Gpu {
         Gpu::with_builtins(device, queue, Arc::new(BuiltinCache::default()))

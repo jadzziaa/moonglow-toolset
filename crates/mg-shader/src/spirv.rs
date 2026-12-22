@@ -93,6 +93,16 @@ fn bad(what: impl Into<String>) -> ShaderError {
     ShaderError::Spirv(what.into())
 }
 
+/// Keep the instructions in one module through all five passes. Only the
+/// shader cache and naga need the words again.
+pub(crate) fn passes(words: &[u32]) -> Result<(Vec<u32>, Vec<Io>), ShaderError> {
+    let m = split_samplers(Module::parse(words)?)?;
+    let m = index_lights(m)?;
+    let m = add_spare_blocks(m)?;
+    let m = add_draw_index(m)?;
+    assign_locations(m)
+}
+
 /// One instruction: its opcode and operands (the words after the first).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Inst {
@@ -357,8 +367,7 @@ fn split_sampler_arrays(m: &mut Module) -> Result<(), ShaderError> {
     Ok(())
 }
 /// Splits every combined image sampler into an image and a sampler.
-pub(crate) fn split_samplers(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
-    let mut m = Module::parse(words)?;
+fn split_samplers(mut m: Module) -> Result<Module, ShaderError> {
     split_sampler_arrays(&mut m)?;
     // Sampled-image types and their images.
     let mut sampled: HashMap<u32, u32> = HashMap::new();
@@ -373,7 +382,7 @@ pub(crate) fn split_samplers(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         }
     }
     if sampled.is_empty() {
-        return Ok(words.to_vec());
+        return Ok(m);
     }
     for inst in &m.insts {
         if inst.op == OP_TYPE_ARRAY && sampled.contains_key(&inst.arg(1)?) {
@@ -506,7 +515,7 @@ pub(crate) fn split_samplers(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         }
     }
     m.insts = out;
-    Ok(m.words())
+    Ok(m)
 }
 
 /// The engine's arrays of its lights' values, each a `vec4` a light
@@ -533,8 +542,7 @@ pub const LIGHT_TABLE: &str = "mg_light_table";
 /// that reads the arrays otherwise than an element at a time (a whole
 /// array copied), or whose arrays aren't of `vec4`s, is left as it is, as
 /// is one that reads neither.
-pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
-    let mut m = Module::parse(words)?;
+fn index_lights(mut m: Module) -> Result<Module, ShaderError> {
     // The one uniform block, its type and variable (as `add_spare_blocks`).
     let blocks = m.block_types()?;
     let mut vars: Vec<(u32, u32)> = Vec::new();
@@ -569,7 +577,7 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         .find(|&(b, _)| has_lights(b))
         .or_else(|| vars.iter().copied().find(|&(b, _)| is_default(b)))
         .or_else(|| (vars.len() == 1).then(|| vars[0]));
-    let Some((block, var)) = chosen else { return Ok(words.to_vec()) };
+    let Some((block, var)) = chosen else { return Ok(m) };
     // Its light arrays: member index, which (0 position, 1 colour), length.
     let mut consts: HashMap<u32, u32> = HashMap::new();
     let mut types: HashMap<u32, Inst> = HashMap::new();
@@ -590,7 +598,7 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
     let Some(st) =
         m.insts.iter().position(|i| i.op == OP_TYPE_STRUCT && i.args.first() == Some(&block))
     else {
-        return Ok(words.to_vec());
+        return Ok(m);
     };
     let member_types: Vec<u32> = m.insts[st].args[1..].to_vec();
     let is = |id: u32, op: u16, rest: &[u32]| {
@@ -602,7 +610,7 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         let Some(which) = LIGHT_ARRAYS.iter().position(|a| *a == name) else { continue };
         let ty = member_types.get(k as usize).copied().unwrap_or(0);
         let Some(t) = types.get(&ty).filter(|t| t.op == OP_TYPE_ARRAY) else {
-            return Ok(words.to_vec());
+            return Ok(m);
         };
         let (element, length) = (t.arg(1)?, t.arg(2)?);
         let vec4 = types.get(&element).is_some_and(|v| {
@@ -611,7 +619,7 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
                 && v.args.get(1).is_some_and(|&f| is(f, OP_TYPE_FLOAT, &[32]))
         });
         let Some(&length) = consts.get(&length).filter(|_| vec4) else {
-            return Ok(words.to_vec());
+            return Ok(m);
         };
         arrays.push((k, which as u32, length));
     }
@@ -624,14 +632,14 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
             && arrays.iter().any(|a| a.0 == *k)
         {
             if i.args.len() < 5 {
-                return Ok(words.to_vec());
+                return Ok(m);
             }
             reads += 1;
         }
     }
     // (The block itself used otherwise is the split's to refuse.)
     if reads == 0 {
-        return Ok(words.to_vec());
+        return Ok(m);
     }
     // The type of each value a function computes, and of each constant:
     // an element's index may be signed or not.
@@ -789,7 +797,7 @@ pub(crate) fn index_lights(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         }
     }
     m.insts = out;
-    Ok(m.words())
+    Ok(m)
 }
 
 /// Whether an instruction in a function has a result type (its first
@@ -843,8 +851,7 @@ pub(crate) const SPARE_BLOCKS: [&str; 2] = ["mg_frame", "mg_bones"];
 /// `gl_DefaultUniformBlock`, or the one `Uniform` variable of a `Block`
 /// struct): variables of its type, bound as it is. A program without such
 /// a block is left as it is.
-pub(crate) fn add_spare_blocks(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
-    let mut m = Module::parse(words)?;
+fn add_spare_blocks(mut m: Module) -> Result<Module, ShaderError> {
     let blocks = m.block_types()?;
     let pointers: HashSet<u32> = m
         .insts
@@ -876,18 +883,20 @@ pub(crate) fn add_spare_blocks(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         [one] => Some(one),
         _ => None,
     }) else {
-        return Ok(words.to_vec());
+        return Ok(m);
     };
+    // An unnamed block's spares could not be told apart in the IR.
+    if !m.insts.iter().any(|i| i.op == OP_NAME && i.args.first() == Some(&var)) {
+        return Ok(m);
+    }
     let spares = [m.new_id(), m.new_id()];
     let mut out = Vec::with_capacity(m.insts.len() + 8);
-    let mut named = false;
     for inst in std::mem::take(&mut m.insts) {
         let (op, first) = (inst.op, inst.args.first().copied());
         let decoration = (op == OP_DECORATE && first == Some(var)).then(|| inst.args.clone());
         out.push(inst);
         match op {
             OP_NAME if first == Some(var) => {
-                named = true;
                 for (id, name) in spares.iter().zip(SPARE_BLOCKS) {
                     let mut a = vec![*id];
                     a.extend(string_words(name));
@@ -911,12 +920,8 @@ pub(crate) fn add_spare_blocks(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
             }
         }
     }
-    // (Unnamed, the spares couldn't be told apart in the IR: none.)
-    if !named {
-        return Ok(words.to_vec());
-    }
     m.insts = out;
-    Ok(m.words())
+    Ok(m)
 }
 
 /// The storage buffers and inputs [`add_draw_index`] declares, by name: a
@@ -938,10 +943,9 @@ pub(crate) const LIGHT_VARYING: &str = "mg_light";
 /// places are read and a pointer taken to the draw's element of each array:
 /// naga keeps those expressions before the function's own, so that the IR
 /// can take every access to the program's uniforms there.
-pub(crate) fn add_draw_index(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
-    let mut m = Module::parse(words)?;
+fn add_draw_index(mut m: Module) -> Result<Module, ShaderError> {
     let entry = m.insts.iter().find(|i| i.op == OP_ENTRY_POINT).cloned();
-    let Some(entry) = entry else { return Ok(words.to_vec()) };
+    let Some(entry) = entry else { return Ok(m) };
     let vertex = entry.arg(0)? == MODEL_VERTEX;
     let main = entry.arg(1)?;
     // The types there are, and those to add.
@@ -1199,7 +1203,7 @@ pub(crate) fn add_draw_index(words: &[u32]) -> Result<Vec<u32>, ShaderError> {
         out.push(inst);
     }
     m.insts = out;
-    Ok(m.words())
+    Ok(m)
 }
 
 /// A type among the module's declarations and those to add.
@@ -1213,7 +1217,7 @@ fn find_in(m: &Module, decls: &[Inst], op: u16, rest: &[u32]) -> Option<u32> {
 
 /// How many locations a type takes (32-bit types: one per vector, column
 /// and element).
-fn slots(id: u32, types: &HashMap<u32, Inst>, consts: &HashMap<u32, u32>, depth: u32) -> u32 {
+fn slots(id: u32, types: &HashMap<u32, &Inst>, consts: &HashMap<u32, u32>, depth: u32) -> u32 {
     let Some(t) = types.get(&id).filter(|_| depth < 16) else { return 1 };
     let arg = |i: usize| t.args.get(i).copied().unwrap_or(0);
     match t.op {
@@ -1238,13 +1242,12 @@ pub(crate) struct Io {
 /// Gives every input and output without a location or a built-in one,
 /// inputs and outputs counted apart, in declaration order; and lists them
 /// all by name (naga keeps an output's name nowhere).
-pub(crate) fn assign_locations(words: &[u32]) -> Result<(Vec<u32>, Vec<Io>), ShaderError> {
-    let mut m = Module::parse(words)?;
+fn assign_locations(mut m: Module) -> Result<(Vec<u32>, Vec<Io>), ShaderError> {
     let mut names: HashMap<u32, String> = HashMap::new();
     let mut builtin: HashSet<u32> = HashSet::new();
     let mut located: HashMap<u32, u32> = HashMap::new();
     let mut builtin_structs: HashSet<u32> = HashSet::new();
-    let mut types: HashMap<u32, Inst> = HashMap::new();
+    let mut types: HashMap<u32, &Inst> = HashMap::new();
     let mut consts: HashMap<u32, u32> = HashMap::new();
     for inst in &m.insts {
         match inst.op {
@@ -1265,7 +1268,7 @@ pub(crate) fn assign_locations(words: &[u32]) -> Result<(Vec<u32>, Vec<Io>), Sha
             }
             OP_TYPE_BOOL | OP_TYPE_INT | OP_TYPE_FLOAT | OP_TYPE_VECTOR | OP_TYPE_MATRIX
             | OP_TYPE_ARRAY | OP_TYPE_STRUCT | OP_TYPE_POINTER => {
-                types.insert(inst.arg(0)?, inst.clone());
+                types.insert(inst.arg(0)?, inst);
             }
             OP_CONSTANT => {
                 consts.insert(inst.arg(1)?, inst.arg(2)?);
@@ -1296,7 +1299,7 @@ pub(crate) fn assign_locations(words: &[u32]) -> Result<(Vec<u32>, Vec<Io>), Sha
         }
     }
     if open.is_empty() {
-        return Ok((words.to_vec(), io));
+        return Ok((m.words(), io));
     }
     let mut added = Vec::new();
     for (which, id, size) in open {
@@ -1325,6 +1328,10 @@ mod tests {
 
     #[test]
     fn bad_words_are_errors() {
+        let split_samplers = |w: &[u32]| Module::parse(w).and_then(split_samplers);
+        let assign_locations = |w: &[u32]| Module::parse(w).and_then(assign_locations);
+        let add_spare_blocks = |w: &[u32]| Module::parse(w).and_then(add_spare_blocks);
+        let index_lights = |w: &[u32]| Module::parse(w).and_then(index_lights);
         assert!(split_samplers(&[]).is_err());
         assert!(split_samplers(&[1, 2, 3, 4, 5]).is_err());
         // An instruction claiming more words than there are.
@@ -1377,7 +1384,7 @@ void main() {
         )
         .unwrap();
         let spv = crate::glsl::compile(&assembled).unwrap();
-        let indexed = index_lights(&spv).unwrap();
+        let indexed = index_lights(Module::parse(&spv).unwrap()).unwrap().words();
         assert_ne!(indexed, spv, "expected index_lights to rewrite light indexing");
     }
 }

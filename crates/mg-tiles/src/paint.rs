@@ -238,7 +238,7 @@ impl Grid {
         lattice.set_corner(x, y, c);
         changed.insert((x, y));
         apply_rules(rules, &mut lattice, x, y, &mut changed);
-        self.stroke(index, lattice, changed, around(&self.lattice, x, y))
+        self.stroke_corners(index, lattice, changed, around(&self.lattice, x, y), false)
     }
 
     /// Raising (`up`) or lowering corner (x, y) a step; `None` when refused
@@ -295,12 +295,8 @@ impl Grid {
         for &((x, y), h) in targets {
             let mut c = lattice.get_corner(x, y)?;
             set.insert((x, y));
-            for cell in around(&self.lattice, x, y) {
-                let list = if h < 0 { &mut below } else { &mut also };
-                if !list.contains(&cell) {
-                    list.push(cell);
-                }
-            }
+            let list = if h < 0 { &mut below } else { &mut also };
+            list.extend(around(&self.lattice, x, y));
             if h >= 0 && c.height != h {
                 c.height = h;
                 lattice.set_corner(x, y, c);
@@ -309,6 +305,7 @@ impl Grid {
             }
         }
         if !below.is_empty() {
+            unique_cells(&mut below);
             return self.refuse(below, Refusal::BelowZero);
         }
         let held = |c: (u32, u32)| set.contains(&c) || hold == Hold::Outside;
@@ -346,11 +343,7 @@ impl Grid {
         if !blocked.is_empty() {
             return self.refuse(blocked, Refusal::Rule);
         }
-        let stroke = if keep_tiles {
-            self.stroke_keeping(index, lattice, changed, also)
-        } else {
-            self.stroke(index, lattice, changed, also)
-        };
+        let stroke = self.stroke_corners(index, lattice, changed, also, keep_tiles);
         if stroke.is_none() {
             let group = self.blocked().iter().any(|&(x, y)| self.locked(index, x, y));
             *self.refusal.borrow_mut() = Some(if group { Refusal::Group } else { Refusal::NoTile });
@@ -401,6 +394,16 @@ impl Grid {
         Some(if moves(high) < moves(low) { high } else { low })
     }
 
+    /// The cells of `cells` inside the grid, each once, row by row from
+    /// the south-west.
+    fn targets(&self, cells: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> =
+            cells.iter().copied().filter(|&(x, y)| self.lattice.has_cell(x, y)).collect();
+        out.sort_unstable_by_key(|&(x, y)| (y, x));
+        out.dedup();
+        out
+    }
+
     /// Flatten Tiles: every corner of `cells` at `height`, no corner
     /// outside them moved ([`Hold::Outside`]), each tile that fits kept.
     /// Where that is refused, the cells in the way leave the selection
@@ -414,10 +417,7 @@ impl Grid {
         cells: &[(u32, u32)],
         height: i32,
     ) -> Flattened {
-        let mut left: Vec<(u32, u32)> =
-            cells.iter().copied().filter(|&(x, y)| self.lattice.has_cell(x, y)).collect();
-        left.sort_unstable_by_key(|&(x, y)| (y, x));
-        left.dedup();
+        let mut left = self.targets(cells);
         let mut out = Flattened::default();
         while !left.is_empty() {
             let targets: Vec<((u32, u32), i32)> =
@@ -428,24 +428,10 @@ impl Grid {
             }
             let blocked = self.blocked();
             out.why = merge_why(out.why, self.refusal());
-            let (before, now) = (left.len(), left.clone());
-            left.retain(|&cell| {
-                let shares = |b: &(u32, u32)| {
-                    b.0.abs_diff(cell.0) <= 1 && b.1.abs_diff(cell.1) <= 1 && !now.contains(b)
-                };
-                !blocked.contains(&cell) && !blocked.iter().any(shares)
-            });
-            for b in blocked {
-                if !out.blockers.contains(&b) {
-                    out.blockers.push(b);
-                }
-            }
-            if left.len() == before {
-                left.clear();
-            }
+            leave_blocked(&mut left, &blocked, &mut out.blockers);
         }
         out.flattened = left;
-        out.kept = cells.iter().copied().filter(|c| !out.flattened.contains(c)).collect();
+        out.kept = cells.iter().copied().filter(|c| !targeted(&out.flattened, *c)).collect();
         self.blocked.borrow_mut().clone_from(&out.blockers);
         out
     }
@@ -502,7 +488,7 @@ impl Grid {
                 }
             }
         }
-        self.stroke(index, lattice, BTreeSet::new(), cells)
+        self.stroke(index, lattice, cells, false, &[])
     }
 
     /// [`Grid::draw_crosser`] as Aurora's brush lays it: edge by edge, in
@@ -540,7 +526,7 @@ impl Grid {
                     }
                 }
             }
-            self.stroke(index, l, BTreeSet::new(), more.clone()).map(|stroke| (more, stroke))
+            self.stroke(index, l, more.clone(), false, &[]).map(|stroke| (more, stroke))
         };
         for &e in edges {
             let cur_lattice = last_stroke.as_ref().map_or(&self.lattice, |s| &s.lattice);
@@ -703,7 +689,7 @@ impl Grid {
                 clear(&mut lattice, n, None, &mut queue);
             }
         }
-        self.stroke_unlocking(index, lattice, BTreeSet::new(), cells, unlocked)
+        self.stroke(index, lattice, cells, false, unlocked)
     }
 
     /// Choosing the tiles of `cells` again, the terrain as it is (the
@@ -713,7 +699,7 @@ impl Grid {
         if !self.all_inside(cells) {
             return None;
         }
-        self.stroke(index, self.lattice.clone(), BTreeSet::new(), cells.to_vec())
+        self.stroke(index, self.lattice.clone(), cells.to_vec(), false, &[])
     }
 
     /// Whether every one of `cells` is the grid's.
@@ -761,7 +747,7 @@ impl Grid {
                         also.extend(beside(&lattice, x, y, edge));
                     }
                 }
-                grid.stroke_unlocking(index, lattice, BTreeSet::new(), also, &unlocked)
+                grid.stroke(index, lattice, also, false, &unlocked)
             } else {
                 grid.erase_only_unlocking(index, x, y, None, &unlocked)
             };
@@ -909,7 +895,7 @@ impl Grid {
         }
         // (The cells the new group leaves empty are free to change, too.)
         evicted.extend(empty_cells);
-        let mut stroke = self.stroke_unlocking(index, lattice, BTreeSet::new(), cells, &evicted)?;
+        let mut stroke = self.stroke(index, lattice, cells, false, &evicted)?;
         stroke.fixed = fixed;
         Some(stroke)
     }
@@ -997,111 +983,58 @@ impl Grid {
         self.blocked.borrow().clone()
     }
 
-    /// The stroke that takes the grid to `lattice`: the cells touching a
-    /// changed corner, plus `also`. Refused when one of them has no tile
-    /// that fits, or holds a group's tile the change would not keep.
+    /// All the cells touching a target or a corner the rules changed.
+    fn stroke_corners(
+        &self,
+        index: &TileIndex,
+        lattice: Lattice,
+        changed: BTreeSet<(u32, u32)>,
+        mut cells: Vec<(u32, u32)>,
+        keep_tiles: bool,
+    ) -> Option<Stroke> {
+        for (x, y) in changed {
+            // Rules can put a corner back.
+            if self.lattice.corner(x, y) != lattice.corner(x, y) {
+                cells.extend(around(&lattice, x, y));
+            }
+        }
+        unique_cells(&mut cells);
+        self.stroke(index, lattice, cells, keep_tiles, &[])
+    }
+
+    /// Take the grid to `lattice`. Keep tiles that still fit at the new
+    /// height if asked, otherwise just the groups still in place outside
+    /// `unlocked`. Refuse cells with no fit or a group that cannot move.
     fn stroke(
         &self,
         index: &TileIndex,
         lattice: Lattice,
-        changed: BTreeSet<(u32, u32)>,
-        also: Vec<(u32, u32)>,
-    ) -> Option<Stroke> {
-        self.stroke_unlocking(index, lattice, changed, also, &[])
-    }
-
-    /// [`Grid::stroke`], each cell whose own tile fits what the change
-    /// makes of it (moved up or down with it) keeping that tile, in
-    /// [`Stroke::fixed`]; the rest chosen again, refused as there.
-    fn stroke_keeping(
-        &self,
-        index: &TileIndex,
-        lattice: Lattice,
-        changed: BTreeSet<(u32, u32)>,
-        also: Vec<(u32, u32)>,
-    ) -> Option<Stroke> {
-        let mut cells: Vec<(u32, u32)> = also;
-        for &(x, y) in &changed {
-            if self.lattice.corner(x, y) == lattice.corner(x, y) {
-                continue;
-            }
-            for c in around(&lattice, x, y) {
-                if !cells.contains(&c) {
-                    cells.push(c);
-                }
-            }
-        }
-        let (mut fixed, mut chosen, mut blocked) = (Vec::new(), Vec::new(), Vec::new());
-        for &(x, y) in &cells {
-            let (cell, tile) = (lattice.cell(x, y), self.tile(x, y));
-            if let Some(p) = moved_tile(index, tile, &self.lattice.cell(x, y), &cell) {
-                if p != tile {
-                    fixed.push(((x, y), p));
-                }
-            } else if (index.is_grouped(tile.tile) && !self.free_groups)
-                || index.fits(&cell).is_empty()
-            {
-                blocked.push((x, y));
-            } else {
-                chosen.push((x, y));
-            }
-        }
-        let refused = !blocked.is_empty();
-        *self.blocked.borrow_mut() = blocked;
-        (!refused).then_some(Stroke { lattice, cells: chosen, fixed })
-    }
-
-    /// [`Grid::stroke`], choosing again the group tiles of `unlocked` too
-    /// (and with [`Grid::free_groups`] on, those the change doesn't keep).
-    fn stroke_unlocking(
-        &self,
-        index: &TileIndex,
-        lattice: Lattice,
-        changed: BTreeSet<(u32, u32)>,
-        also: Vec<(u32, u32)>,
+        mut cells: Vec<(u32, u32)>,
+        keep_tiles: bool,
         unlocked: &[(u32, u32)],
     ) -> Option<Stroke> {
-        let mut cells: Vec<(u32, u32)> = also;
-        for &(x, y) in &changed {
-            if self.lattice.corner(x, y) == lattice.corner(x, y) && !cells.is_empty() {
-                // Unchanged after all (rules can put a corner back).
-                continue;
-            }
-            for c in around(&lattice, x, y) {
-                if !cells.contains(&c) {
-                    cells.push(c);
-                }
-            }
-        }
-        let mut blocked = Vec::new();
-        for &(x, y) in &cells {
-            let cell = lattice.cell(x, y);
-            let tile = self.tile(x, y);
+        let (mut fixed, mut blocked) = (Vec::new(), Vec::new());
+        cells.retain(|&(x, y)| {
+            let (cell, tile) = (lattice.cell(x, y), self.tile(x, y));
             let grouped = index.is_grouped(tile.tile) && !unlocked.contains(&(x, y));
-            let refuses = if grouped && index.cell(tile) == Some(cell) {
-                false
-            } else if grouped && !self.free_groups {
-                true
-            } else {
-                index.fits(&cell).is_empty()
-            };
-            if refuses {
+            if keep_tiles {
+                if let Some(p) = moved_tile(index, tile, &self.lattice.cell(x, y), &cell) {
+                    if p != tile {
+                        fixed.push(((x, y), p));
+                    }
+                    return false;
+                }
+            } else if grouped && index.cell(tile) == Some(cell) {
+                return false;
+            }
+            if (grouped && !self.free_groups) || index.fits(&cell).is_empty() {
                 blocked.push((x, y));
             }
-        }
+            true
+        });
         let refused = !blocked.is_empty();
         *self.blocked.borrow_mut() = blocked;
-        if refused {
-            return None;
-        }
-        // Group tiles that still fit stay.
-        cells.retain(|&(x, y)| {
-            let tile = self.tile(x, y);
-            !index.is_grouped(tile.tile)
-                || unlocked.contains(&(x, y))
-                || index.cell(tile) != Some(lattice.cell(x, y))
-        });
-        Some(Stroke { lattice, cells, fixed: Vec::new() })
+        (!refused).then_some(Stroke { lattice, cells, fixed })
     }
 
     /// Applies a stroke, choosing each of its cells' tiles at random among
@@ -1277,6 +1210,46 @@ fn cell_corners(l: &Lattice, cells: &[(u32, u32)]) -> Vec<(u32, u32)> {
         }
     }
     out.into_iter().map(|(y, x)| (x, y)).collect()
+}
+
+/// A cell takes one random choice, in order of first encounter.
+fn unique_cells(cells: &mut Vec<(u32, u32)>) {
+    let mut seen = BTreeSet::new();
+    cells.retain(|&cell| seen.insert(cell));
+}
+
+/// Fill and Flatten keep their targets in the row order of [`Grid::targets`].
+fn targeted(cells: &[(u32, u32)], (x, y): (u32, u32)) -> bool {
+    cells.binary_search_by_key(&(y, x), |&(x, y)| (y, x)).is_ok()
+}
+
+/// Leave out blocked targets and targets sharing a corner with a blocker
+/// outside the selection. Keep the order of targets and reported blockers.
+fn leave_blocked(
+    left: &mut Vec<(u32, u32)>,
+    blocked: &[(u32, u32)],
+    reported: &mut Vec<(u32, u32)>,
+) {
+    let mut omit = BTreeSet::new();
+    for &(x, y) in blocked {
+        if targeted(left, (x, y)) {
+            omit.insert((x, y));
+        } else {
+            for row in y.saturating_sub(1)..=y.saturating_add(1) {
+                for col in x.saturating_sub(1)..=x.saturating_add(1) {
+                    omit.insert((col, row));
+                }
+            }
+        }
+        if !reported.contains(&(x, y)) {
+            reported.push((x, y));
+        }
+    }
+    let before = left.len();
+    left.retain(|cell| !omit.contains(cell));
+    if left.len() == before {
+        left.clear();
+    }
 }
 
 /// Of two refusals, the one to report: a gap before the others, the

@@ -79,16 +79,11 @@ impl Presenter {
     pub fn new(gpu: &Gpu) -> Presenter {
         let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("present"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[crate::gpu::texture_2d(
+                0,
+                wgpu::TextureSampleType::Float { filterable: false },
+                false,
+            )],
         });
         let pipeline_layout = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("present"),
@@ -128,31 +123,15 @@ impl Presenter {
                 label: Some("present"),
                 source: wgpu::ShaderSource::Wgsl(draw_source(format).into()),
             });
-            gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("present"),
-                layout: Some(&self.pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            crate::gpu::fullscreen_pipeline(
+                &gpu.device,
+                "present",
+                &self.pipeline_layout,
+                &module,
+                &[Some(format.into())],
+                None,
+                Default::default(),
+            )
         });
         let id = targets.copies.id;
         if self.group.as_ref().is_none_or(|(of, _)| *of != id) {

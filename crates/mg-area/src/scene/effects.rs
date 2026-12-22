@@ -5,6 +5,7 @@
 //! [`AreaScene::particles_live`]). What a row shows and how its models
 //! play is `mg_preview::vfx`'s.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -98,7 +99,8 @@ impl AreaScene {
     ) -> Result<Vec<String>, EffectError> {
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
         let applied = Applied::on_object(fx.kind, duration == EffectDuration::Instant);
-        let i = (area.objects.iter().position(|o| o.key == Some(object)))
+        let i = area
+            .position_of(object)
             .filter(|&i| self.objects.get(i).is_some_and(Option::is_some))
             .ok_or(EffectError::NoObject(object))?;
         let o = &area.objects[i];
@@ -237,6 +239,7 @@ impl AreaScene {
     pub(super) fn step_effects(
         &self,
         area: &AreaModel,
+        at: &HashMap<ObjectKey, usize>,
         live: &mut Live,
         dt: f32,
         notices: &mut Vec<Notice>,
@@ -277,7 +280,7 @@ impl AreaScene {
             // (Its object, as this step left it: the transform, and the
             // nodes the hooks are.)
             let host = object.and_then(|k| {
-                let i = area.objects.iter().position(|o| o.key == Some(k))?;
+                let i = *at.get(&k)?;
                 let shown = self.objects.get(i)?.as_ref()?;
                 let drawn = objects.get(&k).and_then(|en| en.drawn.as_ref());
                 let pose = drawn.filter(|d| d.look == Arc::as_ptr(shown) as usize);
