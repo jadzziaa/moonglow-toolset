@@ -1,27 +1,16 @@
-//! Closing the hak editor after a file was added to its hak, by every
-//! route the window has (the tab's ×, its window's ×, Close Tab, the
-//! foot's OK and Cancel, Escape, the window's X, File › Exit and File ›
-//! Close), answering every question each asks: a builder's report against
-//! 4.0 said the editor would not close. The window's X asked of "the new
-//! module" with none open; once the hak's question was answered, Exit and
-//! Close were dropped with nothing on screen; a save that failed (the
-//! added file gone from disk by then) said why only in the log, and its
-//! question came back for ever; Don't Save on the module's question
-//! dropped the hak's changes unasked; and a changed hak outlived its tab.
+//! Close a hak after adding a file. In 4.0, closing the window could ask
+//! to save a nonexistent module, repeat a failed save without explaining
+//! why, or abandon the pending Close or Exit. Discarding module changes
+//! could also discard hak edits without asking.
 //!
-//! One test runs the matrix of cells, each on a window of its own, holds
-//! each to what the fixed window does, and writes what each ended in to
-//! `target/test-output/hak-closing/matrix.md`; it fails once, at the end,
-//! naming the cells that deviate. `HAK_CLOSING_ONLY=<text>` runs the cells
-//! whose name has that text. The tests after it are the cases the matrix
-//! leaves out: several changed documents at once, a failed save put right,
-//! the documents following their tabs, and the 2DA and tileset editors.
+//! Each case drives a fresh window. Compare the questions, final state
+//! and disk contents, then report all failures in one run. The full table
+//! is in `target/test-output/hak-closing/matrix.md`. Set `HAK_CLOSING_ONLY`
+//! to part of a case name to run a subset. A sample repeats with jobs
+//! run synchronously (`bg0`).
 //!
-//! (Jobs as the app runs them, in the background, everywhere; at once
-//! (`bg0`) for a sample: they gave the same end in every cell. A module
-//! listing the hak in its hak list was a setting of its own; without the
-//! game installed nothing reads the list, and it ended as the module that
-//! does not, so it is left out.)
+//! Separate tests cover several dirty documents, fixing a failed save,
+//! tab lifetimes, 2DA and tileset editors.
 
 use std::path::{Path, PathBuf};
 
@@ -459,26 +448,8 @@ fn menu(h: &mut Harness<'_, Moonglow>, name: &str, item: &str, note: &mut String
 /// Does the route once.
 fn do_route(h: &mut Harness<'_, Moonglow>, route: Route, tab: &Tab, note: &mut String) {
     match route {
-        Route::TabX => {
-            if leaf_rects(h, tab).is_some() {
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    click_tab_close(h, tab);
-                }));
-                if let Err(e) = r {
-                    note.push_str(&format!(" [tab ×: {}]", panic_text(&e)));
-                }
-            }
-        }
-        Route::DockWindowX => {
-            if leaf_rects(h, tab).is_some() {
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    click_window_close(h, tab);
-                }));
-                if let Err(e) = r {
-                    note.push_str(&format!(" [window ×: {}]", panic_text(&e)));
-                }
-            }
-        }
+        Route::TabX => click_tab_close(h, tab),
+        Route::DockWindowX => click_window_close(h, tab),
         Route::CloseTabs => {
             h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![tab.clone()]));
             settle_noting(h, note);
@@ -850,17 +821,6 @@ fn cells() -> Vec<Cell> {
         Route::FileExit,
         Route::FileClose,
     ];
-    // (A failed save asks the same question whichever tab route asked
-    // it: the ×, Close Tab and Cancel stand for the others.)
-    let failing_routes = [
-        Route::TabX,
-        Route::CloseTabs,
-        Route::FootOk,
-        Route::FootCancel,
-        Route::WindowX,
-        Route::FileExit,
-        Route::FileClose,
-    ];
     let settings = [Setting::NoModule, Setting::Module];
     let kinds = [Kind::Opened, Kind::Replaced, Kind::NewSaved, Kind::NewCanceled];
     let mut out = Vec::new();
@@ -877,59 +837,80 @@ fn cells() -> Vec<Cell> {
                 continue;
             }
             for route in routes {
-                let mut answers = vec![vec![Save], vec![DontSave], vec![Cancel]];
-                // (The window's × and Ctrl+W ask as the tab's × does.)
-                if matches!(route, Route::DockWindowX | Route::CtrlW) {
-                    answers = vec![vec![Save]];
-                }
-                if !route.closes_tab() {
-                    answers.push(vec![Save, DontSave]);
-                    answers.push(vec![DontSave, Save]);
-                }
-                for a in answers {
-                    push(Variant::Plain, setting, kind, route, a, true);
+                // Neither Escape nor OK asks a question. The window's × and
+                // Ctrl+W share the tab's confirmation.
+                push(Variant::Plain, setting, kind, route, vec![Save], true);
+                if !matches!(
+                    route,
+                    Route::Escape | Route::FootOk | Route::DockWindowX | Route::CtrlW
+                ) {
+                    for answer in [DontSave, Cancel] {
+                        push(Variant::Plain, setting, kind, route, vec![answer], true);
+                    }
+                    if !route.closes_tab() && kind == Kind::NewCanceled {
+                        push(Variant::Plain, setting, kind, route, vec![Save, DontSave], true);
+                    }
                 }
                 push(Variant::EditorSaveFirst, setting, kind, route, vec![Save], true);
             }
         }
+        // Only OK attempts a save before the first answer. On other
+        // routes a refusal or cancellation there repeats the plain case.
         for kind in [Kind::Opened, Kind::Replaced, Kind::NewSaved] {
-            for route in failing_routes {
+            for route in [
+                Route::TabX,
+                Route::CloseTabs,
+                Route::FootOk,
+                Route::FootCancel,
+                Route::WindowX,
+                Route::FileExit,
+                Route::FileClose,
+            ] {
                 for variant in [Variant::FileDeleted, Variant::Unwritable] {
                     if variant == Variant::Unwritable && kind == Kind::Replaced {
                         continue;
                     }
-                    for a in [Save, DontSave, Cancel] {
-                        push(variant, setting, kind, route, vec![a], true);
+                    push(variant, setting, kind, route, vec![Save], true);
+                    for answer in [DontSave, Cancel] {
+                        if route == Route::FootOk {
+                            push(variant, setting, kind, route, vec![answer], true);
+                        } else if kind == Kind::Opened
+                            && matches!(route, Route::TabX | Route::FileClose)
+                        {
+                            push(variant, setting, kind, route, vec![Save, answer], true);
+                        }
                     }
                 }
             }
         }
         for kind in [Kind::Opened, Kind::NewSaved] {
-            for route in [Route::WindowX, Route::FileExit] {
-                for a in [Save, Cancel] {
-                    push(Variant::WhileSaving, setting, kind, route, vec![a], true);
-                }
+            for answer in [Save, Cancel] {
+                push(Variant::WhileSaving, setting, kind, Route::WindowX, vec![answer], true);
             }
+            push(Variant::WhileSaving, setting, kind, Route::FileExit, vec![Save], true);
         }
     }
     for kind in [Kind::Opened, Kind::NewSaved, Kind::NewCanceled] {
         for route in [Route::TabX, Route::WindowX, Route::FileExit, Route::FileClose] {
-            for a in [
-                vec![Save],
-                vec![DontSave],
-                vec![Cancel],
-                vec![Save, DontSave],
-                vec![DontSave, Save],
-            ] {
-                push(Variant::ModuleChanged, Setting::Module, kind, route, a, true);
+            let mut both =
+                |answers| push(Variant::ModuleChanged, Setting::Module, kind, route, answers, true);
+            for a in [Save, DontSave, Cancel] {
+                both(vec![a]);
+            }
+            if !route.closes_tab() {
+                both(vec![DontSave, Save]);
+            }
+            if kind == Kind::NewCanceled || !route.closes_tab() && kind == Kind::NewSaved {
+                both(vec![Save, DontSave]);
             }
         }
     }
-    // Jobs run at once, a sample.
     for route in [Route::TabX, Route::FootOk, Route::WindowX, Route::FileExit] {
-        for a in [vec![Save], vec![DontSave]] {
-            push(Variant::Plain, Setting::NoModule, Kind::Opened, route, a.clone(), false);
-            push(Variant::FileDeleted, Setting::NoModule, Kind::Opened, route, a, false);
+        for answer in [Save, DontSave] {
+            if route != Route::FootOk || answer == Save {
+                push(Variant::Plain, Setting::NoModule, Kind::Opened, route, vec![answer], false);
+            }
+            push(Variant::FileDeleted, Setting::NoModule, Kind::Opened, route, vec![answer], false);
         }
     }
     push(Variant::Plain, Setting::Module, Kind::NewSaved, Route::FileClose, vec![Save], false);

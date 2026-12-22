@@ -1013,9 +1013,9 @@ pub(crate) fn apart<'t>(h: &'t Harness<'_, Moonglow>, name: &'t str) -> egui_kit
 
 /// Sample the editor headers at desktop and narrow widths, including
 /// both sides of each known breakpoint. The kit tests the layout itself.
-pub(crate) const HEADER_WIDTHS: [f32; 24] = [
-    420., 500., 580., 660., 740., 759., 760., 795., 796., 820., 900., 961., 962., 980., 1060.,
-    1140., 1220., 1300., 1380., 1399., 1400., 1460., 1540., 1600.,
+pub(crate) const HEADER_WIDTHS: [f32; 20] = [
+    420., 500., 580., 660., 759., 760., 795., 796., 820., 900., 961., 962., 980., 1060., 1140.,
+    1220., 1300., 1399., 1400., 1600.,
 ];
 
 /// That the editor header named `group` (`mg_uikit::header`) holds each
@@ -1073,14 +1073,15 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
     };
     // (Day and Night in the full header is a segmented control, a group of
     // Day and Night named "Time of day": the item has no node of its name.)
-    let node_name = |scope: &egui_kittest::Node<'_>, name: &str| -> String {
+    fn node_name<'a>(scope: &egui_kittest::Node<'_>, name: &'a str) -> &'a str {
         match name {
-            "Day and Night" if scope.query_by_label(name).is_none() => "Time of day".to_string(),
-            _ => name.to_string(),
+            "Day and Night" if scope.query_by_label(name).is_none() => "Time of day",
+            _ => name,
         }
-    };
+    }
+    let row = h.query_all_by_label(group).nth(nth).unwrap_or_else(|| panic!("no group {group}"));
     let mut in_more = Vec::new();
-    let mut drawn: Vec<(String, egui::Rect)> = Vec::new();
+    let mut drawn = Vec::new();
     for name in names {
         let place = rec.places.iter().find(|(n, _)| n == name).map(|(_, p)| *p);
         match place {
@@ -1090,13 +1091,11 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
             Some(Place::Row | Place::Icon | Place::Unfolded) => {
                 // (A popover unfolded into the row shows its rows and parts,
                 // not its button: each is checked by its own name.)
-                let rows = h.query_all_by_label(group).nth(nth);
-                let Some(row) = rows else { panic!("no group {group}") };
-                let mut shown: Vec<String> = Vec::new();
+                let mut shown = Vec::new();
                 // (An unfolded popover's arrow is named as the popover: it
                 // and the popover's parts each.)
                 let said = node_name(&row, name);
-                if row.query_by_label(&said).is_some() {
+                if row.query_by_label(said).is_some() {
                     shown.push(said);
                 }
                 if place == Some(Place::Unfolded) {
@@ -1106,14 +1105,14 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                     let parts = after
                         .take_while(|(_, p)| *p == Place::Unfolded)
                         .filter(|(n, _)| row.query_by_label(n).is_some())
-                        .map(|(n, _)| n.clone());
+                        .map(|(n, _)| n.as_str());
                     shown.extend(parts);
                     assert!(!shown.is_empty(), "none of {name}'s rows is shown on {group}'s row");
                 } else if shown.is_empty() {
                     panic!("{name} is not shown on {group}'s row ({place:?})")
                 }
                 for part in shown {
-                    let r = rect_of(&row.get_by_label(&part));
+                    let r = rect_of(&row.get_by_label(part));
                     assert!(
                         rec.row.expand(0.5).contains_rect(r),
                         "{part} is drawn outside {group}'s row: {r:?} in {:?}",
@@ -1148,45 +1147,32 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
         return;
     }
     let more = header::more_name(group);
-    if record(h).open.as_deref() != Some(header::MORE) {
-        let rows = h.query_all_by_label(group).nth(nth).expect("its group");
-        rows.get_by_label(header::MORE).click();
+    if rec.open.as_deref() != Some(header::MORE) {
+        row.get_by_label(header::MORE).click();
         rest(h);
     }
-    let popover = record(h).popover.expect("More's popover drawn");
-    for name in &in_more {
-        let said = node_name(&h.get_by_label(&more), name);
-        let name = said.as_str();
-        let Some(node) = h.get_by_label(&more).query_by_label(name) else {
-            panic!("{name} is not in {group}'s More")
-        };
-        // (A long More scrolls: what is in it is reached by scrolling it
-        // into sight.)
-        if !popover.expand(0.5).contains_rect(rect_of(&node)) {
-            node.scroll_to_me();
-            rest(h);
+    let popover = record(h).popover.expect("More's popover drawn").expand(0.5);
+    for name in in_more {
+        let menu = h.get_by_label(&more);
+        let name = node_name(&menu, name);
+        let node = menu.get_by_label(name);
+        if popover.contains_rect(rect_of(&node)) {
+            continue;
         }
-        // (A group, a segmented control's, is scrolled to by its first
-        // part: egui scrolls to widgets, not to a scope.)
-        let scrolled = {
-            let node = h.get_by_label(&more).get_by_label(name);
-            let outside = !popover.expand(0.5).contains_rect(rect_of(&node));
-            let first = node.query_all_by(|n| n.bounding_box().is_some()).next();
-            match (outside, first) {
-                (true, Some(first)) => {
-                    first.scroll_to_me();
-                    true
-                }
-                _ => false,
-            }
-        };
-        if scrolled {
-            rest(h);
-        }
+        node.scroll_to_me();
+        rest(h);
+        // A group scrolls by its first widget.
         let node = h.get_by_label(&more).get_by_label(name);
-        let r = rect_of(&node);
+        let first = node.query_all_by(|n| n.bounding_box().is_some()).next();
+        if !popover.contains_rect(rect_of(&node))
+            && let Some(first) = first
+        {
+            first.scroll_to_me();
+            rest(h);
+        }
+        let r = rect_of(&h.get_by_label(&more).get_by_label(name));
         assert!(
-            popover.expand(0.5).contains_rect(r),
+            popover.contains_rect(r),
             "{name} is drawn outside {group}'s More: {r:?} in {popover:?}"
         );
     }
@@ -3725,4 +3711,44 @@ pub(crate) fn tile_heights(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<i
     let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap();
     let list = are.root.list("Tile_List").unwrap();
     list.iter().map(|t| t.integer("Tile_Height").unwrap_or(0)).collect()
+}
+
+/// Places a chest holding three longswords tagged `ITEM_A`, `ITEM_B` and
+/// `ITEM_C` in the harness's area: its path.
+pub(crate) fn chest_of_three(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_edit::GffPath {
+    use mg_edit::{Command, Edit, GffPath};
+    use mg_module::instances::{Placement, Placing, instance};
+    let game = h.state().game.clone().unwrap();
+    let read = |name: &str, t: ResType| {
+        Gff::read(&game.resman.get(&ResKey::parse(name, t).unwrap()).unwrap()).unwrap().root
+    };
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let at = Placement { position: [12.0, 12.0, 0.0], rotation: 0.0 };
+    let mut chest =
+        instance(&placing, ResType::UTP, &read("plc_chest1", ResType::UTP), at, &[]).unwrap();
+    let items = ["ITEM_A", "ITEM_B", "ITEM_C"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            let mut sword = read("nw_wswls001", ResType::UTI);
+            sword.id = i as u32;
+            sword.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
+            sword.set("Repos_PosX", mg_gff::Value::Word(i as u16));
+            sword.set("Repos_Posy", mg_gff::Value::Word(0));
+            sword
+        })
+        .collect();
+    chest.set("HasInventory", mg_gff::Value::Byte(1));
+    chest.set("ItemList", mg_gff::Value::List(items));
+    let placed = Edit::InsertItem {
+        key: ResKey::new(area, ResType::GIT),
+        path: GffPath::root(),
+        list: "Placeable List".into(),
+        index: 0,
+        item: chest,
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
+    h.run_steps(2);
+    GffPath::root().item("Placeable List", 0)
 }

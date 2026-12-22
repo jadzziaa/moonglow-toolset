@@ -636,7 +636,7 @@ fn creature_items_can_be_dropable_and_pickpocketable() {
 /// Aurora's Dropable and Pickpocketable too, set on the item the creature
 /// holds there.
 #[test]
-fn a_placed_creature_s_items_can_be_dropable_and_pickpocketable() {
+fn a_placed_creature_s_equipment_fits_and_its_flags_are_editable() {
     use mg_edit::{Command, Edit, GffPath};
     use mg_module::instances::{Placement, Placing, instance};
     let Some((mut h, area)) = area_ui_harness("held-flags") else { return };
@@ -664,15 +664,25 @@ fn a_placed_creature_s_items_can_be_dropable_and_pickpocketable() {
     h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
     let path = GffPath::root().item("Creature List", 0);
     h.state_mut().blueprint_pages.insert((git, path.clone()), "Inventory");
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
-    h.run_steps(6);
-    // (A window wide enough for the slots' items to show.)
     let tab = Tab::Instance { area, path: path.clone() };
-    let at = h.state().dock.find_tab(&tab).unwrap();
-    if let Some(w) = h.state_mut().dock.get_window_state_mut(at.surface) {
-        w.set_position(egui::pos2(20.0, 60.0)).set_size(egui::vec2(1000.0, 700.0));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
+    settle(&mut h);
+    // The slots used to run off a narrow window (Sacha's report).
+    let window = egui::Rect::from_min_size(egui::pos2(20.0, 60.0), egui::vec2(480.0, 672.0));
+    place_window(&mut h, &tab, window.min, window.size());
+    for item in ["Padded Armor", "Longsword"] {
+        let name = h
+            .get_all_by_label(item)
+            .find(|n| n.accesskit_node().role() != egui::accesskit::Role::Image)
+            .unwrap()
+            .rect();
+        assert!(name.right() < window.right(), "{item} at {name:?}, in a window at {window:?}");
+        // (Beside the page list's rail, the room is under the 440 the
+        // palette and the slots stand side by side from: the slots under
+        // the palette, whole.)
+        assert!(name.left() > window.left(), "{item}: in the window");
     }
-    h.run_steps(4);
+    place_window(&mut h, &tab, window.min, egui::vec2(1000.0, 700.0));
     let image = egui::accesskit::Role::Image;
     h.get_all_by_label("Padded Armor")
         .find(|n| n.accesskit_node().role() != image)
@@ -683,7 +693,7 @@ fn a_placed_creature_s_items_can_be_dropable_and_pickpocketable() {
     h.get_by_label("Pickpocketable").click();
     h.run_steps(2);
     let ws = h.state_mut().ws.as_mut().unwrap();
-    let creature = path.get(&ws.doc(&git).unwrap().root).cloned().unwrap();
+    let creature = path.get(&ws.doc(&git).unwrap().root).unwrap();
     let armor = creature.list("Equip_ItemList").unwrap().iter().find(|e| e.id == 0x2).unwrap();
     assert_eq!(armor.get("Pickpocketable"), Some(&mg_gff::Value::Byte(1)));
     assert_eq!(armor.get("Dropable"), None);
@@ -773,46 +783,6 @@ fn a_held_item_s_properties_open_from_the_inventory() {
     let item = held.get(&ws.doc(&git).unwrap().root).cloned().unwrap();
     assert_eq!(item.integer("Charges"), Some(7));
     assert!(item.integer("Cost").is_some());
-}
-
-/// Places a chest holding three longswords tagged `ITEM_A`, `ITEM_B` and
-/// `ITEM_C` in the harness's area: its path.
-fn chest_of_three(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_edit::GffPath {
-    use mg_edit::{Command, Edit, GffPath};
-    use mg_module::instances::{Placement, Placing, instance};
-    let game = h.state().game.clone().unwrap();
-    let read = |name: &str, t: ResType| {
-        Gff::read(&game.resman.get(&ResKey::parse(name, t).unwrap()).unwrap()).unwrap().root
-    };
-    let none = |_: ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [12.0, 12.0, 0.0], rotation: 0.0 };
-    let mut chest =
-        instance(&placing, ResType::UTP, &read("plc_chest1", ResType::UTP), at, &[]).unwrap();
-    let items = ["ITEM_A", "ITEM_B", "ITEM_C"]
-        .into_iter()
-        .enumerate()
-        .map(|(i, tag)| {
-            let mut sword = read("nw_wswls001", ResType::UTI);
-            sword.id = i as u32;
-            sword.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
-            sword.set("Repos_PosX", mg_gff::Value::Word(i as u16));
-            sword.set("Repos_Posy", mg_gff::Value::Word(0));
-            sword
-        })
-        .collect();
-    chest.set("HasInventory", mg_gff::Value::Byte(1));
-    chest.set("ItemList", mg_gff::Value::List(items));
-    let placed = Edit::InsertItem {
-        key: ResKey::new(area, ResType::GIT),
-        path: GffPath::root(),
-        list: "Placeable List".into(),
-        index: 0,
-        item: chest,
-    };
-    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
-    h.run_steps(2);
-    GffPath::root().item("Placeable List", 0)
 }
 
 /// Whether a field shows `tag` (the Tag of an item's General page).
@@ -1020,62 +990,6 @@ fn a_placed_store_s_items_open_their_properties_and_follow_them() {
     h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Remove Item", vec![remove])));
     h.run_steps(4);
     assert_eq!(held_window(&h, area, &tag), page.item("ItemList", 0));
-}
-
-/// A placed creature's Properties open about 480 points wide beside the
-/// area: on its Inventory page, the slots' items are in sight at that
-/// width (once they were laid out past the window's right edge; Sacha's
-/// report on 2.5.4).
-#[test]
-fn a_placed_creature_s_equipment_is_in_sight_in_a_narrow_window() {
-    use mg_edit::{Command, Edit, GffPath};
-    use mg_module::instances::{Placement, Placing, instance};
-    let Some((mut h, area)) = area_ui_harness("equipment-narrow") else { return };
-    let git = ResKey::new(area, ResType::GIT);
-    let bandit = {
-        let game = h.state().game.clone().unwrap();
-        let read = |name: ResRef, t: ResType| {
-            let data = game.resman.get(&ResKey::new(name, t)).ok()?;
-            Some(Gff::read(&data).ok()?.root)
-        };
-        let items = |r: ResRef| read(r, ResType::UTI);
-        let placing = Placing { game: &game, item: &items };
-        let at = Placement { position: [12.0, 12.0, 0.0], rotation: 0.0 };
-        let utc = read(ResRef::from_str("nw_bandit001").unwrap(), ResType::UTC).unwrap();
-        instance(&placing, ResType::UTC, &utc, at, &[]).unwrap()
-    };
-    let placed = Edit::InsertItem {
-        key: git,
-        path: GffPath::root(),
-        list: "Creature List".into(),
-        index: 0,
-        item: bandit,
-    };
-    h.state_mut().settings.no_inventory_warning = true;
-    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
-    let path = GffPath::root().item("Creature List", 0);
-    h.state_mut().blueprint_pages.insert((git, path.clone()), "Inventory");
-    let tab = Tab::Instance { area, path };
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
-    h.run_steps(6);
-    let window = egui::Rect::from_min_size(egui::pos2(20.0, 60.0), egui::vec2(480.0, 672.0));
-    let at = h.state().dock.find_tab(&tab).unwrap();
-    if let Some(w) = h.state_mut().dock.get_window_state_mut(at.surface) {
-        w.set_position(window.min).set_size(window.size());
-    }
-    h.run_steps(4);
-    for item in ["Padded Armor", "Longsword"] {
-        let name = h
-            .get_all_by_label(item)
-            .find(|n| n.accesskit_node().role() != egui::accesskit::Role::Image)
-            .unwrap()
-            .rect();
-        assert!(name.right() < window.right(), "{item} at {name:?}, in a window at {window:?}");
-        // (Beside the page list's rail, the room is under the 440 the
-        // palette and the slots stand side by side from: the slots under
-        // the palette, whole.)
-        assert!(name.left() > window.left(), "{item}: in the window");
-    }
 }
 
 /// Places a bandit (armor and longsword equipped) holding `held` in its

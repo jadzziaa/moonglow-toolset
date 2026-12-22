@@ -8,40 +8,7 @@ use crate::common::*;
 /// `ITEM_C` in `area`, its window open on its Inventory: the chest's
 /// path.
 fn chest_open(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_edit::GffPath {
-    use mg_edit::{Command, Edit, GffPath};
-    use mg_module::instances::{Placement, Placing, instance};
-    let game = h.state().game.clone().unwrap();
-    let read = |name: &str, t: ResType| {
-        Gff::read(&game.resman.get(&ResKey::parse(name, t).unwrap()).unwrap()).unwrap().root
-    };
-    let none = |_: ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [12.0, 12.0, 0.0], rotation: 0.0 };
-    let mut chest =
-        instance(&placing, ResType::UTP, &read("plc_chest1", ResType::UTP), at, &[]).unwrap();
-    let items = ["ITEM_A", "ITEM_B", "ITEM_C"]
-        .into_iter()
-        .enumerate()
-        .map(|(i, tag)| {
-            let mut sword = read("nw_wswls001", ResType::UTI);
-            sword.id = i as u32;
-            sword.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
-            sword.set("Repos_PosX", mg_gff::Value::Word(i as u16));
-            sword.set("Repos_Posy", mg_gff::Value::Word(0));
-            sword
-        })
-        .collect();
-    chest.set("HasInventory", mg_gff::Value::Byte(1));
-    chest.set("ItemList", mg_gff::Value::List(items));
-    let placed = Edit::InsertItem {
-        key: ResKey::new(area, ResType::GIT),
-        path: GffPath::root(),
-        list: "Placeable List".into(),
-        index: 0,
-        item: chest,
-    };
-    let path = GffPath::root().item("Placeable List", 0);
-    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
+    let path = chest_of_three(h, area);
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
     h.run_steps(3);
     h.get_by_label("Inventory…").click();
@@ -55,7 +22,7 @@ fn chest_open(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_edit::GffPath {
 fn tags(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<String> {
     let ws = h.state_mut().ws.as_mut().unwrap();
     let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
-    let chest = git.root.list("Placeable List").unwrap()[0].clone();
+    let chest = &git.root.list("Placeable List").unwrap()[0];
     (chest.list("ItemList").unwrap_or(&[]).iter())
         .map(|i| String::from_utf8_lossy(i.string("Tag").unwrap_or(b"")).into_owned())
         .collect()
