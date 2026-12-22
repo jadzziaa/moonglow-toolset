@@ -328,3 +328,71 @@ fn the_area_transition_page_s_go_to() {
     open(&mut h, Tab::Blueprint(utd), (utd, mg_edit::GffPath::root()));
     assert!(h.query_by_label("Go To").is_none(), "a blueprint is in no area");
 }
+
+/// Editing a door's destination tag (and undoing it) updates the Outliner's
+/// Go to Destination menu cleanly without needing a full module reopen.
+#[test]
+fn outliner_destination_menu_updates_after_edit_and_undo() {
+    let Some((app, area)) = area_ui_app("destination-edit-undo", "ttr01", None, 4, None, &prepare)
+    else {
+        return;
+    };
+    let mut h = harness(app, AREA_HARNESS_WIDTH, 1000.0);
+    until(&mut h, "the area in front", |h| h.state().area_views.contains_key(&area));
+    unfold_left_dock(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Door, 0)];
+    until(&mut h, "DOOR_A's row", |h| {
+        h.query_by_label(mg_ui::OUTLINER)
+            .is_some_and(|o| o.query_by_label_contains("tag DOOR_A").is_some())
+    });
+    settle(&mut h);
+
+    let open_door_menu = |h: &mut Harness<'_, Moonglow>| {
+        let pos =
+            h.get_by_label(mg_ui::OUTLINER).get_by_label_contains("tag DOOR_A").rect().center();
+        h.hover_at(pos);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        until(h, "Go to Destination in the row's menu", |h| {
+            h.query_all_by_label("Go to Destination").any(|n| in_menu(&n))
+        });
+    };
+
+    // Change DOOR_A's destination to WP_NONE: Go to Destination becomes disabled.
+    let git = ResKey::new(area, ResType::GIT);
+    let edit = mg_edit::Edit::SetField {
+        key: git,
+        path: mg_edit::GffPath::root().item("Door List", 0),
+        label: "LinkedTo".into(),
+        value: Some(text("WP_NONE")),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Retarget", vec![edit])));
+    settle(&mut h);
+
+    open_door_menu(&mut h);
+    assert!(popup_item(&h, "Go to Destination").accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    closed(&mut h);
+
+    // Undo restores WP_GATE: Go to Destination is enabled and navigates to yard.
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+
+    open_door_menu(&mut h);
+    assert!(!popup_item(&h, "Go to Destination").accesskit_node().is_disabled());
+    popup_item(&h, "Go to Destination").click();
+    let yard = yard_ref();
+    until(&mut h, "the yard's view, WP_GATE selected", |h| {
+        h.state().front_tab() == Some(Tab::Area(yard))
+            && h.state()
+                .area_views
+                .get(&yard)
+                .is_some_and(|v| v.selection == [(ObjectKind::Waypoint, 0)])
+    });
+}
