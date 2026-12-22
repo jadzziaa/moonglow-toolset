@@ -84,7 +84,7 @@ pub(crate) fn row_menu(
 }
 
 /// Copy All's tip where a list does not say otherwise.
-const ALL_TIP: &str = "Copy all the rows listed, each on a line of its own";
+const ALL_TIP: &str = "Copy all listed rows, one per line";
 
 /// [`row_menu`] with Copy All's tip its list's own (a list in parts says
 /// it copies them all).

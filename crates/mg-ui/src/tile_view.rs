@@ -59,7 +59,7 @@ fn facts(
         ui.weak(format!("A piece of the group {}: placed with it", g.name));
     } else if ui
         .button("Paint with It")
-        .on_hover_text("Choose it in the tiles palette: a click in the area places it")
+        .on_hover_text("Select in the tile palette, then click the area to place")
         .clicked()
     {
         let brush = crate::terrain_mode::TileBrush {

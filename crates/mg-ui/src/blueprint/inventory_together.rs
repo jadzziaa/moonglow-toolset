@@ -499,7 +499,7 @@ fn equipment(
                     let can = chosen.is_some() && fits & bit != 0;
                     if ui
                         .add_enabled(can, egui::Button::new("Equip").small())
-                        .on_hover_text("Equip the item chosen in the palette here, on each")
+                        .on_hover_text("Equip the selected palette item here on each creature")
                         .clicked()
                         && let Some(r) = chosen
                     {

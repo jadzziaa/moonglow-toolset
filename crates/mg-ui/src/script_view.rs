@@ -2726,7 +2726,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
     // The codepage the script is read and saved in, quiet, at the right
     // end (named by its words, as before the header).
     let codepage = crate::text::codepage_name(app.scripts[&key].codepage);
-    let codepage_tip = "The codepage the script is read and saved in, set by Options › Language";
+    let codepage_tip = "Script encoding for reading and saving (Options › Language)";
     let small = egui::FontId::proportional(mg_uikit::metrics::SMALL_SIZE);
     let words = ui.painter().layout_no_wrap(codepage.to_string(), small.clone(), Color32::WHITE);
     let width = words.size().x.ceil() + 2.0;
@@ -2739,6 +2739,10 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
         }
     };
     let shown_more = shown.clone();
+    let compile_tip = match keymap.label(Cmd::CompileAll, &ctx) {
+        all if all.is_empty() => "Save and compile this script".to_string(),
+        all => format!("Save and compile this script ({all} compiles all)"),
+    };
     let find_tip = match keymap.label(Cmd::FindNext, &ctx) {
         next if next.is_empty() => tip("Find text in the script", Cmd::Find),
         next => format!("{}, the next match ({next})", tip("Find text in the script", Cmd::Find)),
@@ -2754,17 +2758,10 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
                 .enabled(dirty)
                 .tip("Save the script into the module"),
         )
-        .left(
-            Item::button(icon::COMPILE, "Compile")
-                .primary()
-                .tip("Save and compile the script (F7 compiles all scripts)"),
-        )
+        .left(Item::button(icon::COMPILE, "Compile").primary().tip(compile_tip))
         .left(Item::icon(icon::SAVE_AS, "Save As…").tip("Save the script under another name"))
         .left(Item::icon(icon::PRINT, "Print…").tip("Print the script through the web browser"))
-        .left(
-            Item::icon(icon::OPEN, "Open…")
-                .tip("Open another script by name: the module's, its haks' or the game's"),
-        )
+        .left(Item::icon(icon::OPEN, "Open…").tip("Open a module, hak, or game script by name"))
         .left(
             Item::icon(icon::EXTERNAL, "External Editor")
                 .enabled(external.is_some())
@@ -2784,12 +2781,12 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
         .left(Item::separator())
         .left(Item::icon(icon::DEFINITION, "Definition").tip(format!(
             "{}, or Ctrl+click",
-            tip("Go to the definition of the name at the cursor", Cmd::Definition)
+            tip("Go to the definition under the cursor", Cmd::Definition)
         )))
-        .left(Item::icon(icon::REFERENCES, "References").tip(tip(
-            "Where the name at the cursor is used in the module's scripts",
-            Cmd::References,
-        )))
+        .left(
+            Item::icon(icon::REFERENCES, "References")
+                .tip(tip("Find uses of this name in module scripts", Cmd::References)),
+        )
         .left(
             Item::icon(icon::RENAME, "Rename Symbol…")
                 .tip(tip("Rename the name at the cursor everywhere it's used", Cmd::RenameSymbol)),
@@ -4346,7 +4343,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                 if !s.replace_mode {
                     if ui
                         .check_box(&mut s.in_open, "Find In Currently Open Scripts")
-                        .on_hover_text("Every match in the scripts open now, in Search Results")
+                        .on_hover_text("List matches from all open scripts in Search Results")
                         .changed()
                         && s.in_open
                     {

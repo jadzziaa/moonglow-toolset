@@ -516,11 +516,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             let foot = crate::widgets::Foot::new()
                 .main("Allow This Program", can)
                 .no_enter()
-                .tip("It runs with your rights, with its plugin files as they are now")
+                .tip("Run these exact plugin files with your rights")
                 .button("Don't Allow", true)
-                .tip("It stays off until you enable it on the Plugins tab")
+                .tip("Keep it off until you enable it in Plugins")
                 .leave("Decide Later")
-                .tip("It stays off now, and you are asked again another time");
+                .tip("Keep it off and ask again later");
             ((), foot)
         })
         .1

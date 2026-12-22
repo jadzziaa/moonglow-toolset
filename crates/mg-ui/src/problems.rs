@@ -1091,14 +1091,12 @@ fn empty(ui: &mut Ui, t: &mg_uikit::Tokens, running: Option<&Source>) {
 /// the source (Check, Build, Verify again).
 fn again(source: &Source) -> &'static str {
     match source {
-        Source::Tileset(_) => {
-            "What it says is of the file as it was checked: Check again to see it now"
-        }
-        Source::Build => "What it says is of the module as it was built: Build again to see it now",
+        Source::Tileset(_) => "Results reflect the last check. Run Check again to refresh them.",
+        Source::Build => "Results reflect the last build. Run Build again to refresh them.",
         Source::Verify => {
-            "What it says is of the module as it was verified: Verify again to see it now"
+            "Results reflect the last verification. Run Verify again to refresh them."
         }
-        Source::Nasher => "What it says is of the sources as they were last looked at",
+        Source::Nasher => "Results reflect the last scan of the project sources",
     }
 }
 
@@ -1171,13 +1169,15 @@ fn heading(
         if look.take_in {
             let b = ui.add(egui::Button::new(ADD_LEFT_OUT).small());
             asked.take_in |= b
-                .on_hover_text("Add include lines to nasher.cfg for the files no target packs")
+                .on_hover_text(
+                    "Add include lines to nasher.cfg for files excluded from every target",
+                )
                 .clicked();
         }
         if look.counted {
             let b = ui.add(egui::Button::new(COUNTED_AS_USED).small());
             let tip = if placed {
-                "What the project file counts as used, and a field to add a name or glob"
+                "Review resources counted as used and add a name or pattern"
             } else {
                 crate::build_view::NO_PLACE
             };
@@ -1188,10 +1188,7 @@ fn heading(
             // a heading's words and Counted as Used keep the room.)
             let icon = mg_uikit::IconButton::new(mg_uikit::Icon::MoreHorizontal, MORE);
             let b = icon.icon_only(true).small();
-            more = Some(
-                ui.add(b)
-                    .on_hover_text("Problems actions: copy or save every finding, or remove these"),
-            );
+            more = Some(ui.add(b).on_hover_text("Problems actions: copy, save, or clear findings"));
         });
     });
     asked.counted = asked.counted.take().or(button);
@@ -1284,7 +1281,7 @@ fn heading_menu(
         crate::menu::MenuGroup::Clipboard => {
             let copy = ui
                 .button(copy_name)
-                .on_hover_text(format!("Copy {which} of {whose}, each on a line of its own"));
+                .on_hover_text(format!("Copy {which} of {whose}, one per line"));
             if keyed {
                 copy.request_focus();
             }
@@ -1413,8 +1410,8 @@ fn problem(
     // All (Clipboard).
     let place = look.place;
     let all = match look.filtered {
-        true => "Copy every finding the filter shows, each on a line of its own",
-        false => "Copy every finding listed, under every heading, each on a line of its own",
+        true => "Copy filtered findings, one per line",
+        false => "Copy findings from all headings, one per line",
     };
     did.copy = row_copy::row_menu_saying(ui, &row, look.keyed, all, |ui, group| {
         if group != crate::menu::MenuGroup::Edit || p.unused.is_none() {
@@ -1464,9 +1461,7 @@ fn problem(
             if let Some((_, check, n)) = look.all {
                 let all =
                     ui.add(egui::Button::new(format!("Fix All ({n})")).small()).on_hover_ui(|ui| {
-                        ui.label(format!(
-                            "Fix every finding of {check} that has a fix, as one Undo step"
-                        ));
+                        ui.label(format!("Apply all available {check} fixes in one Undo step"));
                     });
                 did.fix_all = all.clicked();
             }

@@ -35,11 +35,10 @@ pub enum OptionsPage {
 }
 
 /// Options › General › Show duplicate tags warning, on hover.
-const DUPLICATE_TAGS_TIP: &str = "Warn when a paste or copy gives a second object a tag you set";
+const DUPLICATE_TAGS_TIP: &str = "Warn when copying or pasting duplicates a tag you set";
 
 /// Options › General › Closing a window cancels its changes, on hover.
-const CLOSE_CANCELS_TIP: &str = "Closing an editor with OK and Cancel takes back its changes, as \
-                                 Cancel does";
+const CLOSE_CANCELS_TIP: &str = "Close editors with OK and Cancel as if you clicked Cancel";
 
 /// The user folders `nwn.ini` may put elsewhere that Moonglow reads or
 /// writes (`GameInstall::user_folder`), said under the user folder where
@@ -244,9 +243,9 @@ fn test_module_page(ui: &mut egui::Ui, draft: &mut OptionsDraft) {
     use crate::settings::TestStarts;
     crate::widgets::section_heading(ui, "Test Module Starts");
     ui.radio_choice(&mut draft.test_starts, TestStarts::Game, "The game, on the module")
-        .on_hover_text("Start the game on the module with its first character, as Aurora does");
+        .on_hover_text("Start the game with the first character, as in Aurora");
     ui.radio_choice(&mut draft.test_starts, TestStarts::Command, "A command of my own")
-        .on_hover_text("Run your own command in place of the game, such as a server script");
+        .on_hover_text("Run your command instead of the game, such as a server script");
     if draft.test_starts == TestStarts::Game {
         quick_start(ui, draft);
         return;
@@ -268,7 +267,7 @@ fn test_module_page(ui: &mut egui::Ui, draft: &mut OptionsDraft) {
     ui.add_space(crate::widgets::SECTION_GAP);
     crate::widgets::section_heading(ui, "Joining the Server");
     ui.check_box(&mut draft.test_joins, "Then start the game, joining the server")
-        .on_hover_text("Once a server answers at the address, start the game connected to it");
+        .on_hover_text("Join the server with the game when it answers at this address");
     ui.add_enabled_ui(draft.test_joins, |ui| {
         crate::widgets::field_label(ui, "Server address");
         ui.add(
@@ -295,9 +294,8 @@ fn test_module_page(ui: &mut egui::Ui, draft: &mut OptionsDraft) {
 fn quick_start(ui: &mut egui::Ui, draft: &mut OptionsDraft) {
     ui.add_space(crate::widgets::SECTION_GAP);
     crate::widgets::section_heading(ui, "Quick Start");
-    ui.check_box(&mut draft.test_quick_start, "Join with a chosen character").on_hover_text(
-        "Join the local server with the chosen character, confirmed once on the list",
-    );
+    ui.check_box(&mut draft.test_quick_start, "Join with a chosen character")
+        .on_hover_text("Join the local server after confirming the selected character once");
     ui.add_enabled_ui(draft.test_quick_start && draft.test_project.is_some(), |ui| {
         crate::widgets::field_label(ui, "Character");
         #[derive(Clone, PartialEq)]
@@ -1234,8 +1232,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     );
                 }
                 ui.check_box(&mut draft.aliases, "Follow nwn.ini's folder aliases").on_hover_text(
-                    "Find haks, talk tables and override where nwn.ini's [Alias] \
-                                     says, as the game does",
+                    "Find haks, talk tables, and override using nwn.ini's [Alias] paths",
                 );
                 if let Some(seen) = seen.filter(|_| draft.aliases) {
                     for (sub, f) in &seen.aliased {
@@ -1248,17 +1245,16 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Game Content");
                 ui.check_box(&mut draft.workshop, "Read Steam Workshop content").on_hover_text(
-                    "Read the Steam Workshop items you subscribe to, and test through Steam",
+                    "Load Steam Workshop subscriptions and test through Steam",
                 );
                 ui.check_box(&mut draft.userpatch, "Read userpatch.ini's haks").on_hover_text(
-                    "Read the haks userpatch.ini names, such as the HD Pack, as \
-                                     the game does",
+                    "Load haks listed in userpatch.ini, such as the HD Pack",
                 );
                 ui.check_box(
                     &mut draft.auto_reload,
                     "Reload haks, override and development when they change",
                 )
-                .on_hover_text("Show changed haks, 2DAs, models and textures without a restart");
+                .on_hover_text("Reload changed haks, 2DAs, models, and textures without restarting");
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Moonglow Viewer");
                 crate::widgets::field_label(ui, "Moonglow Viewer program");
@@ -1302,7 +1298,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         .hint_text("rsync -a {part} you@host:/srv/nwsync/"),
                 );
                 ui.check_box(&mut draft.nwsync_upload_input, "It reads what I type")
-                    .on_hover_text("Give the command a line under its output to type into");
+                    .on_hover_text("Show an input field below the command output");
                 ui.weak(
                     "What Publish to NWSync's Upload runs to send the repository to \
                                  your web server: once for each part, the data, then the \
@@ -1352,19 +1348,17 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 });
                 ui.check_box(&mut draft.door_arrows, "Show Door Orientation Arrows");
                 ui.check_box(&mut draft.merchant_signs, "Show stores as $ signs")
-                    .on_hover_text("Show the game's store marker, not an arrow along its facing");
+                    .on_hover_text("Show the game store marker instead of a direction arrow");
                 ui.check_box(
                     &mut draft.turn_ring,
                     "Show the turning and tilt rings around selected objects",
                 )
                 .on_hover_text(
-                    "A ring to turn the selection. With Shift, rings to tilt it and \
-                                 arrows to move it.",
+                    "Rotate the selection. Hold Shift for tilt rings and movement arrows.",
                 );
                 ui.check_box(&mut draft.middle_drag_moves, "Middle drag moves the view")
                     .on_hover_text(
-                        "Move the camera with a middle drag, as with Ctrl + drag, \
-                                     and turn it with Alt + middle drag.",
+                        "Pan with middle drag or Ctrl+drag. Rotate with Alt+middle drag.",
                     );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Graphics");
@@ -1377,8 +1371,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 anti_aliasing_choice(ui, &mut draft.anti_aliasing, &sample_counts);
                 ui.check_box(&mut draft.animate_unfocused, "Keep animating behind other windows")
                     .on_hover_text(
-                        "Keep playing animations while another program has the focus. Off \
-                                 spares the GPU.",
+                        "Keep animations running in the background. Turn off to reduce GPU use.",
                     );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Editing");
@@ -1387,8 +1380,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Lights of any color and reach, written into a hak",
                 )
                 .on_hover_text(
-                    "Offer Custom Light…, which writes a light model and a 2DA row \
-                                 into a hak",
+                    "Offer Custom Light… to write a light model and 2DA row into a hak",
                 );
                 ui.check_box(&mut draft.drag_outside_area, "Allow dragging outside area")
                     .on_hover_text("Drag existing placeables past the edge of the area.");
@@ -1397,8 +1389,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Allow editing tiles of groups and features",
                 )
                 .on_hover_text(
-                    "Change a group's or feature's tiles one by one. Hard to put right \
-                                 later.",
+                    "Edit individual group or feature tiles. Repairs can be difficult.",
                 );
                 if draft.edit_group_tiles {
                     let warn = ui.visuals().warn_fg_color;
@@ -1466,8 +1457,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Open conversations as tabs of one window",
                 )
                 .on_hover_text(
-                    "Open each conversation as a tab of one window. Off, each in its \
-                                 own.",
+                    "Group conversations as tabs in one window. Otherwise, use separate windows.",
                 );
                 ui.horizontal(|ui| {
                     ui.check_box(
@@ -1475,8 +1465,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         "Automatically backup the conversation files",
                     )
                     .on_hover_text(
-                        "Copy each open conversation with unsaved changes into the \
-                                     data folder's conversation-backups",
+                        "Back up unsaved conversations in the data folder's conversation-backups directory",
                     );
                     ui.add_enabled_ui(draft.dialog_backup, |ui| {
                         let minutes = &mut draft.dialog_backup_minutes;
@@ -1501,8 +1490,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 })
                 .response
                 .on_hover_text(
-                    "The size of the conversation editor's text: its lines and the \
-                                 fields under them",
+                    "Set text size for conversation lines and the fields below them",
                 );
                 // (The defaults of the theme the window shows: a theme file's
                 // own where it sets them.)
@@ -1566,7 +1554,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 )
                 .on_hover_text("Store a .ndb with each compiled script, for debuggers");
                 ui.check_box(&mut draft.live_check, "Check for errors as you type").on_hover_text(
-                    "Compile the script as you type and show its first error in the Status Bar",
+                    "Compile as you type. Show the first error in the Status Bar.",
                 );
                 crate::widgets::field_label(ui, "External Script Compiler");
                 ui.horizontal(|ui| {
@@ -1576,8 +1564,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                             .desired_width(300.0),
                     )
                     .on_hover_text(
-                        "A compiler program to use in place of the built-in one. \
-                                     Empty: built-in.",
+                        "Choose an external compiler or leave blank for the built-in compiler",
                     );
                     if ui.button("Browse…").clicked() {
                         browse = Some(Browse::Compiler);
@@ -1608,8 +1595,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 crate::widgets::section_heading(ui, "Editing");
                 ui.check_box(&mut draft.game_script_warning, "Warn before editing a game script")
                     .on_hover_text(
-                        "Edit beside a game's or a hak's script warns that the module's copy \
-                         takes its place",
+                        "Warn that editing a game or hak script creates a module override",
                     );
                 crate::widgets::field_label(ui, "Code Templates Directory");
                 path_row(ui, &mut draft.script_templates, &mut browse, Browse::Templates);
@@ -1622,14 +1608,14 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ui.add_space(12.0);
                     crate::widgets::field_label(ui, "Indent width");
                     ui.add(egui::DragValue::new(&mut style.indent_width).range(1..=16))
-                        .on_hover_text("The spaces Tab puts in and Shift+Tab takes off");
+                        .on_hover_text("Set how many spaces Tab adds and Shift+Tab removes");
                 });
                 ui.check_box(&mut draft.scripts_together, "Open scripts as tabs of one window")
                     .on_hover_text(
-                        "Open each script as a tab of one window. Off, each in its own.",
+                        "Group scripts as tabs in one window. Otherwise, use separate windows.",
                     );
                 ui.check_box(&mut draft.symbol_tips, "Show declarations in tips").on_hover_text(
-                    "Show a name's declaration and first comment line under the pointer or cursor",
+                    "Show the declaration and first comment line at the pointer or cursor",
                 );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "External Editor");
@@ -1643,8 +1629,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ),
                 )
                 .on_hover_text(
-                    "Also open scripts in the external editor. Its saves come back \
-                                 into Moonglow's.",
+                    "Also open scripts externally. Moonglow picks up changes when you save.",
                 )
                 .on_disabled_hover_text("Choose an external script editor first");
                 ui.add_enabled(
@@ -1655,8 +1640,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ),
                 )
                 .on_hover_text(
-                    "Open only the external editor, for scripts kept as files of their \
-                                 own",
+                    "Use only the external editor for scripts stored as separate files",
                 )
                 .on_disabled_hover_text("With Open scripts in the external editor");
                 ui.add_space(crate::widgets::SECTION_GAP);
@@ -1772,10 +1756,10 @@ pub(crate) fn shadow_quality_choice(
     use crate::settings::ShadowQuality;
     let fast = ui
         .radio_choice(quality, ShadowQuality::Fast, "Fast")
-        .on_hover_text("A shadow map: cheap in every area, its edges stepped up close");
-    let high = ui.radio_choice(quality, ShadowQuality::High, "High").on_hover_text(
-        "Stencil shadow volumes, as sharp as the game's. Slower in the largest areas.",
-    );
+        .on_hover_text("Use fast shadow maps with stepped edges up close");
+    let high = ui
+        .radio_choice(quality, ShadowQuality::High, "High")
+        .on_hover_text("Draw sharp stencil shadows. Large areas may draw more slowly.");
     fast.changed() || high.changed()
 }
 
@@ -1795,7 +1779,7 @@ fn texture_limit_choice(ui: &mut Ui, limit: &mut Option<u16>) {
         crate::widgets::dropdown("texture-limit")
             .selected_text(name(limit))
             .show(ui, limit, &TEXTURE_LIMITS, name)
-            .on_hover_text("For a GPU with little memory: draw larger textures at this size");
+            .on_hover_text("Limit large textures to this size to reduce GPU memory use");
     });
 }
 
@@ -1815,9 +1799,7 @@ fn area_resolution_choice(ui: &mut Ui, resolution: &mut Option<u8>) {
         crate::widgets::dropdown("area-resolution")
             .selected_text(name(resolution))
             .show(ui, resolution, &AREA_RESOLUTIONS, name)
-            .on_hover_text(
-                "For a slow GPU: draw the area views at this share of the screen's pixels",
-            );
+            .on_hover_text("Lower area view resolution to reduce GPU load");
     });
 }
 
@@ -1847,7 +1829,7 @@ fn anti_aliasing_choice(ui: &mut Ui, samples: &mut Option<u8>, offered: &[u32]) 
         crate::widgets::dropdown("anti-aliasing")
             .selected_text(name(&shown))
             .show(ui, samples, &choices, name)
-            .on_hover_text("How smooth the 3D views' edges are, less for a slow GPU");
+            .on_hover_text("Smooth edges in 3D views. Lower this on slower GPUs.");
     });
 }
 
@@ -1871,7 +1853,7 @@ fn graphics_backend(
             .selected_text(draft.graphics_backend.name())
             .show(ui, &mut draft.graphics_backend, &offered, |b| b.name())
             .on_hover_text(
-                "What Moonglow draws with. Automatic picks one and checks it as Moonglow starts.",
+                "Choose a graphics backend. Automatic selects and tests one at startup.",
             );
         say_name(&r, "Graphics backend");
     });
@@ -1913,9 +1895,7 @@ fn graphics_notes(
             ));
             if ui
                 .button("Show Again")
-                .on_hover_text(
-                    "Show the notice that the game's shaders draw wrong again, from the next start",
-                )
+                .on_hover_text("Show shader rendering warnings again at the next start")
                 .clicked()
             {
                 draft.show_graphics_notices = true;
@@ -2056,7 +2036,7 @@ fn talk_typed(ui: &mut Ui, draft: &mut OptionsDraft, project: Option<&(String, b
         project.is_none(),
         mg_uikit::Checkbox::new(target, "Put text typed into the talk table"),
     )
-    .on_hover_text("Put names, descriptions and lines you type into the module's talk table")
+    .on_hover_text("Store names, descriptions, and dialogue in the module's talk table")
     .on_disabled_hover_text("The project's moonglow.toml sets this for everyone ([talk] typed)");
     if let Some((file, on)) = project {
         let mine = if draft.talk_typed { "on" } else { "off" };
@@ -2118,8 +2098,7 @@ fn verify(ui: &mut Ui, draft: &mut OptionsDraft) {
                 Check::ALL.into_iter().filter(|c| c.group() == group).collect();
             let tip = match group {
                 Group::References => {
-                    "Resources the module names that neither it, its haks nor the game has"
-                        .to_string()
+                    "Find resources missing from the module, its haks, and the game".to_string()
                 }
                 Group::Plugins => "The checks of the enabled plugins".to_string(),
                 _ => {
@@ -2191,8 +2170,7 @@ fn verify(ui: &mut Ui, draft: &mut OptionsDraft) {
             .desired_width(f32::INFINITY),
     )
     .on_hover_text(
-        "Haks, override or development, resources by name or glob (ttr01.set, ashto_*.mdl), \
-         or references:override, separated by commas",
+        "Separate sources, names, patterns, or checks with commas (haks, ashto_*.mdl, references:override)",
     );
     let warn = ui.visuals().warn_fg_color;
     for (warns, line) in draft.verify_found.lines(&draft.verify_more) {
@@ -2386,14 +2364,14 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
         let ask = |ui: &Ui, export: bool| ui.data_mut(|d| d.insert_temp(keys_file_id(), export));
         if ui
             .button("Export…")
-            .on_hover_text("The keys you chose, as a file to keep or hand on")
+            .on_hover_text("Export your keyboard shortcuts for backup or sharing")
             .clicked()
         {
             ask(ui, true);
         }
         if ui
             .button("Import…")
-            .on_hover_text("Take the keys of such a file, in place of these")
+            .on_hover_text("Replace your keyboard shortcuts with those in a file")
             .clicked()
         {
             ask(ui, false);
@@ -2525,13 +2503,11 @@ fn editors(ui: &mut Ui, draft: &mut OptionsDraft) {
     ui.add_space(4.0);
     ui.label(egui::RichText::new("Floating windows").color(mg_uikit::tokens(ui.ctx()).text_2));
     ui.check_box(&mut draft.properties_together, "Open Properties as tabs of one window")
-        .on_hover_text("Open each Properties as a tab of one window. Off, each in its own.");
+        .on_hover_text("Group Properties tabs in one window. Otherwise, use separate windows.");
     ui.check_box(&mut draft.close_cancels, "Closing a window cancels its changes (as Aurora)")
         .on_hover_text(CLOSE_CANCELS_TIP);
     ui.check_box(&mut draft.drag_windows_anywhere, "Move windows by dragging anywhere in them")
-        .on_hover_text(
-            "Move a window by dragging any part that isn't a control. Off, by its tab bar.",
-        );
+        .on_hover_text("Drag outside controls to move windows. Otherwise, drag the tab bar.");
 }
 
 /// Options › General, in sections: Aurora's options first in each, in its
@@ -2697,7 +2673,7 @@ fn theme_choice(ui: &mut Ui, draft: &mut OptionsDraft, dir: Option<&std::path::P
                     }
                 },
             )
-            .on_hover_text("The colors of the interface (set when you choose OK)");
+            .on_hover_text("Apply these interface colors when you choose OK");
         say_name(&r, "Theme");
     });
     if pick != was {
@@ -2745,7 +2721,7 @@ fn theme_choice(ui: &mut Ui, draft: &mut OptionsDraft, dir: Option<&std::path::P
         ui.horizontal(|ui| {
             if ui
                 .button("Save Theme As…")
-                .on_hover_text("Write the theme in use to a file, to change and choose here")
+                .on_hover_text("Save the current theme to a file you can edit and select")
                 .clicked()
             {
                 ui.data_mut(|d| d.insert_temp(theme_ask_id(), ThemeAsk::SaveAs));
@@ -2779,19 +2755,19 @@ fn general_section(
         "Editors" => editors(ui, draft),
         "Saving and Exporting" => {
             ui.check_box(&mut draft.backups, "Create backups of modules")
-                .on_hover_text("Keep the module as it was as <name>.BackupMod at each save");
+                .on_hover_text("Back up the previous module as <name>.BackupMod on each save");
             ui.check_box(&mut draft.build_on_save, "Build module on save")
                 .on_hover_text("Run Build Module (with its defaults) before saving");
             ui.check_box(
                 &mut draft.mod_beside_folder,
                 "Write a .mod beside a module folder on save",
             )
-            .on_hover_text(
-                "Also save a module folder as <folder>.mod beside it, which the game loads",
-            );
+            .on_hover_text("Also save the folder as a playable <folder>.mod beside it");
             ui.horizontal(|ui| {
                 ui.check_box(&mut draft.autosave, "Keep a recovery copy of unsaved work every")
-                    .on_hover_text("Kept in Moonglow's data folder and offered back after a crash");
+                    .on_hover_text(
+                        "Keep recovery copies in Moonglow's data folder for use after a crash",
+                    );
                 ui.add_enabled_ui(draft.autosave, |ui| {
                     // (A number field without arrows, 44 wide, as the
                     // board's `.inline .num`: Up and Down still step it.
@@ -2816,55 +2792,49 @@ fn general_section(
                 &mut draft.reopen_tabs,
                 "Open a module with the tabs it had when it was closed",
             )
-            .on_hover_text("Reopen its areas, scripts, blueprints and other tabs where they were");
+            .on_hover_text(
+                "Reopen areas, scripts, blueprints, and other tabs in their previous positions",
+            );
         }
         "Testing" => {
             ui.check_box(&mut draft.minimize_on_test, "Minimize Toolset on test module");
         }
         "Windows and Tabs" => {
             ui.check_box(&mut draft.tabs_by_recent, "Ctrl+Tab goes to the tab used last")
-                .on_hover_text("Next Tab and Previous Tab follow the order tabs were last used");
+                .on_hover_text("Switch tabs in order of recent use");
         }
         "Module Tree and Palettes" => {
             ui.check_box(
                 &mut draft.tree_opens_area,
                 "Show the object selected in an area in the module tree",
             )
-            .on_hover_text(
-                "Open the selected object's area in the module tree and go to it, as Aurora does",
-            );
+            .on_hover_text("Reveal the selected object's area in the module tree and go there");
             ui.check_box(&mut draft.tree_follows_tabs, "Show the tab chosen in the module tree")
-                .on_hover_text("Mark the tab in front's resource in the module tree");
-            ui.check_box(&mut draft.area_names, "List areas by name").on_hover_text(
-                "List areas by name rather than ResRef in the module tree, tabs, and area lists",
-            );
+                .on_hover_text("Highlight the active tab's resource in the module tree");
+            ui.check_box(&mut draft.area_names, "List areas by name")
+                .on_hover_text("Use area names instead of ResRefs in the tree, tabs, and lists");
             ui.check_box(&mut draft.blueprint_names, "List blueprints by name")
-                .on_hover_text("List blueprints in the module tree by name rather than ResRef");
+                .on_hover_text("List blueprints by name instead of ResRef in the module tree");
             ui.check_box(&mut draft.name_resrefs, "Show ResRefs beside names").on_hover_text(
-                "Show a ResRef after each name, dimmed in the module tree, Name (resref) in \
-                     the palettes",
+                "Append ResRefs to names, dimmed in the tree and in parentheses in palettes",
             );
             ui.check_box(&mut draft.tree_tags, "Show tags beside names in the module tree")
-                .on_hover_text(
-                    "Show the tags of blueprints and placed objects dimmed after their names",
-                );
+                .on_hover_text("Show dimmed tags after blueprint and object names");
             ui.check_box(&mut draft.tree_extensions, "Show file extensions in the module tree")
-                .on_hover_text("Show guard.utc rather than guard for blueprints and other files");
+                .on_hover_text("Include file extensions in the tree (guard.utc)");
             ui.check_box(&mut draft.tree_hides_empty, "Hide empty groups in the module tree")
-                .on_hover_text("Leave groups with nothing in them out of the module tree");
+                .on_hover_text("Hide empty groups in the module tree");
             ui.check_box(&mut draft.palette_hides_empty, "Hide empty categories in the palettes")
                 .on_hover_text("Leave categories with no blueprints out of the palettes");
             ui.check_box(
                 &mut draft.categories_by_name,
                 "List a blueprint's categories alphabetically",
             )
-            .on_hover_text(
-                "Sort a blueprint's Category list alphabetically. Off, in the palette's order.",
-            );
+            .on_hover_text("Sort categories alphabetically. Otherwise, use palette order.");
             ui.check_box(&mut draft.palette_cr, "Show challenge ratings in the creature palette");
             ui.check_box(&mut draft.armor_on_woman, "Show armor and cloaks on a woman")
                 .on_hover_text(
-                    "Show armor and cloak models and icons on a woman's body. Off, a man's.",
+                    "Use a female model for armor and cloak previews and icons (off: male)",
                 );
             if let Some(game) = game {
                 labelled(ui, LABEL_W, "Show armor on", |ui| {
@@ -2879,9 +2849,7 @@ fn general_section(
                 &mut draft.appearance_portrait,
                 "Set a creature's portrait with its appearance",
             )
-            .on_hover_text(
-                "Give a creature the portrait its new appearance names in appearance.2da",
-            );
+            .on_hover_text("Use the new appearance's portrait from appearance.2da");
         }
         "Appearance" => {
             labelled(ui, LABEL_W, "Interface size", |ui| {
@@ -2911,19 +2879,17 @@ fn general_section(
                             }
                         },
                     )
-                    .on_hover_text(
-                        "Make the whole interface larger or smaller (set when you choose OK)",
-                    );
+                    .on_hover_text("Apply the interface size when you choose OK");
                 say_name(&r, "Interface size");
             });
             theme_choice(ui, draft, looks.themes_dir);
             under_label(ui, LABEL_W, |ui| {
                 ui.check_box(&mut draft.smooth_scrolling, "Smooth scrolling")
-                    .on_hover_text("Ease the mouse wheel's scrolling and jumps over a moment")
+                    .on_hover_text("Smooth scrolling and jumps")
             });
             under_label(ui, LABEL_W, |ui| {
                 ui.check_box(&mut draft.colored_icons, "Colored icons").on_hover_text(
-                    "Give each object kind its own color in the module tree, Outliner, and palette.",
+                    "Color each object type in the module tree, Outliner, and palette",
                 )
             });
             graphics_backend(ui, draft, drawing_with, passes_over);
@@ -2934,11 +2900,11 @@ fn general_section(
                 &mut draft.namespace_warning,
                 "Show reserved Blueprint ResRef namespace warning",
             )
-            .on_hover_text("Warn about a blueprint named like the game's (nw_, x0_ to x3_)");
+            .on_hover_text("Warn about game-style blueprint names (nw_, x0_ through x3_)");
             ui.check_box(&mut draft.standard_warning, "Show standard resource overwrite warning")
-                .on_hover_text("Warn when the module adds a resource the game has");
+                .on_hover_text("Warn when a module resource overrides a game resource");
             ui.check_box(&mut draft.hak_warning, "Show resource in Hak Pak warning")
-                .on_hover_text("Warn when a hak has a resource the module adds (the hak's wins)");
+                .on_hover_text("Warn when a hak overrides a resource added to the module");
             ui.check_box(
                 &mut draft.duplicate_tags_warning,
                 "Show duplicate tags warning after a paste or a copy",
@@ -2948,19 +2914,14 @@ fn general_section(
                 &mut draft.spell_warning,
                 "Show invalid creature spell assignment warning",
             )
-            .on_hover_text(
-                "Spells on a creature's Spells page too high for its level, or too many",
-            );
+            .on_hover_text("Flag spells above the creature's level or spell count limit");
             ui.check_box(&mut draft.inventory_warning, "Show creature inventory warning")
-                .on_hover_text(
-                    "Items on a creature's Inventory page that its feats or level don't allow",
-                );
+                .on_hover_text("Flag items the creature cannot use with its feats or level");
         }
         _ => {
             let log = crate::trace::path().map(|p| p.display().to_string()).unwrap_or_default();
-            ui.check_box(&mut draft.debug_log, "Write a debug log").on_hover_text(format!(
-                "What Moonglow does, step by step, for a bug report: {log}"
-            ));
+            ui.check_box(&mut draft.debug_log, "Write a debug log")
+                .on_hover_text(format!("Record detailed steps for a bug report in {log}"));
         }
     }
 }
@@ -3076,7 +3037,7 @@ fn questions(ui: &mut Ui, draft: &mut OptionsDraft) {
             .width(grow(ui))
             .selected_text(name(&draft.module_folders))
             .show(ui, &mut draft.module_folders, &all, name)
-            .on_hover_text("Which to open when a .mod has a folder of its name beside it");
+            .on_hover_text("Choose what opens when a .mod has a matching folder beside it");
         say_name(&r, "A .mod with its folder beside it");
     });
     question(ui, q, QUESTION_LABELS[1], |ui| {
@@ -3090,7 +3051,7 @@ fn questions(ui: &mut Ui, draft: &mut OptionsDraft) {
             .width(grow(ui))
             .selected_text(name(&draft.export_existing))
             .show(ui, &mut draft.export_existing, &all, name)
-            .on_hover_text("What File › Export… does with an .erf that is there already");
+            .on_hover_text("Choose how File › Export… handles an existing .erf");
         say_name(&r, "Exporting to an archive there");
     });
     question(ui, q, QUESTION_LABELS[2], |ui| {
@@ -3104,7 +3065,7 @@ fn questions(ui: &mut Ui, draft: &mut OptionsDraft) {
             .width(grow(ui))
             .selected_text(name(&draft.files_there))
             .show(ui, &mut draft.files_there, &all, name)
-            .on_hover_text("What to do with files of the same names where Moonglow writes");
+            .on_hover_text("Choose how to handle existing files with matching names");
         say_name(&r, "Files there already");
     });
     question(ui, q, QUESTION_LABELS[3], |ui| {
@@ -3118,11 +3079,11 @@ fn questions(ui: &mut Ui, draft: &mut OptionsDraft) {
             .width(grow(ui))
             .selected_text(name(&draft.missing_feats))
             .show(ui, &mut draft.missing_feats, &all, name)
-            .on_hover_text("Equipping a creature with an item it lacks the feats for");
+            .on_hover_text("Choose what happens when a creature lacks required equipment feats");
         say_name(&r, "Equipping without the feats");
     });
     ui.check_box(&mut draft.ask_before_delete, "Ask before deleting from the module")
-        .on_hover_text("Delete… in the module tree asks first. Off, only when something names it.");
+        .on_hover_text("Confirm every deletion in the module tree. Otherwise, confirm only for referenced resources.");
     ui.check_box(&mut draft.ask_before_closing, "Ask before the window is closed")
         .on_hover_text("Ask before closing Moonglow, even with nothing unsaved");
 }

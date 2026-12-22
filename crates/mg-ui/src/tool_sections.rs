@@ -99,11 +99,9 @@ pub(crate) fn in_tab(app: &Moonglow) -> bool {
 /// tip).
 pub(crate) fn move_button(app: &Moonglow) -> (mg_uikit::Icon, &'static str, &'static str) {
     match in_tab(app) {
-        false => (
-            mg_uikit::Icon::OpenInTab,
-            MOVE_TO_TAB,
-            "Move Edit Areas Together to a tab of its own, which can go to a new window",
-        ),
+        false => {
+            (mg_uikit::Icon::OpenInTab, MOVE_TO_TAB, "Move Edit Areas Together to a detachable tab")
+        }
         true => {
             (mg_uikit::Icon::PanelRight, MOVE_TO_DOCK, "Move Edit Areas Together to the Right Dock")
         }

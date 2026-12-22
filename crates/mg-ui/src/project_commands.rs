@@ -1067,21 +1067,21 @@ pub(crate) fn job_ui(app: &mut Moonglow, ui: &mut Ui) {
         }
         let entered = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let send =
-            ui.button("Send").on_hover_text("Gives the command this line, as typed in a terminal");
+            ui.button("Send").on_hover_text("Send this line to the command as terminal input");
         if send.clicked() || entered {
             sent = Some(std::mem::take(&mut input.text));
             r.request_focus();
         }
         let hide = ui
             .check_box(&mut input.hidden, "Hide")
-            .on_hover_text("Show dots for what is typed and keep it out of the output");
+            .on_hover_text("Mask what you type and omit it from the output");
         // (The keys back in the line, to type in it.)
         if hide.changed() {
             r.request_focus();
         }
         close = ui
             .button("End Input")
-            .on_hover_text("Closes the command's input: a command reading to its end goes on")
+            .on_hover_text("Close input so a command waiting for end of input can continue")
             .clicked();
     });
     if let Some(line) = sent {
@@ -1177,15 +1177,10 @@ pub(crate) fn has_output(app: &Moonglow) -> bool {
 pub(crate) fn tip(c: &ProjectCommand) -> String {
     match &c.run {
         Some(run) if !c.lets_haks_go() => {
-            format!(
-                "Saves the module, runs {run} in the project's folder with the haks open, and \
-                 reads its files again"
-            )
+            format!("Save, run {run} in the project folder with haks open, then reload")
         }
-        Some(run) => format!(
-            "Saves the module, runs {run} in the project's folder, and reads its files again"
-        ),
-        None => "The project's moonglow.toml gives it no command for this system".to_string(),
+        Some(run) => format!("Save, run {run} in the project folder, then reload"),
+        None => "No command for this system in the project's moonglow.toml".to_string(),
     }
 }
 

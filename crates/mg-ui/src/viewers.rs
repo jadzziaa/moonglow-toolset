@@ -536,7 +536,7 @@ impl Picture {
                     d.insert_temp(egui::Id::unique(("viewer-picture-drawn", key)), (shown, scale));
                 });
                 let r = r.on_hover_text(
-                    "Scroll to zoom, drag to pan, double click to go between fitted and actual size",
+                    "Scroll to zoom, drag to pan, or double-click to toggle fit and actual size",
                 );
                 if pannable && r.hovered() {
                     ui.ctx().set_cursor_icon(if r.dragged() {

@@ -444,8 +444,7 @@ const CHOOSE_UNUSED: &str = "Choose an Unused result in Problems first";
 /// Why Mark as Used can't be: the module has no folder.
 pub(crate) const NO_PLACE: &str = "Save the module first: the project file is kept beside it";
 
-pub(crate) const MARK_HOVER: &str =
-    "Count it as used from now on (kept in the project file's [used])";
+pub(crate) const MARK_HOVER: &str = "Count as used in the project file's [used] section";
 
 /// The `[used]` keys, and what Counted as Used calls each.
 const USED_KINDS: [(&str, &str); 3] =

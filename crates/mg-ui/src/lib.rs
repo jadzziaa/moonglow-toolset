@@ -5354,7 +5354,7 @@ impl Moonglow {
                             let all = ui
                                 .add(egui::Button::new(format!("Fix All ({n})")).small())
                                 .on_hover_text(format!(
-                                    "Fix every finding of {check} that has a fix, as one Undo step"
+                                    "Apply all available {check} fixes in one Undo step"
                                 ));
                             if all.clicked() {
                                 fix_all = Some(check.clone());

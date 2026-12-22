@@ -104,9 +104,9 @@ pub(super) fn card(app: &mut Moonglow, ui: &mut Ui, view: &AreaView) {
                     ui.horizontal(|ui| {
                         done = ui.button(GOT_IT).clicked();
                         ui.add_space(8.0);
-                        let link = ui.link(FROM_AURORA).on_hover_text(
-                            "Where Aurora's toolbar buttons are in Moonglow, in the manual",
-                        );
+                        let link = ui
+                            .link(FROM_AURORA)
+                            .on_hover_text("Find Aurora toolbar equivalents in the manual");
                         aurora = link.clicked();
                     });
                 });

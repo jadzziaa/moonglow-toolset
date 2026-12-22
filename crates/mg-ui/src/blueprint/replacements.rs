@@ -116,12 +116,10 @@ impl Pairs {
 const CHEST_SLOT: u32 = 0x2;
 
 /// Why a PLT texture has no replacement to pick.
-const PLT_WHY: &str = "A PLT, drawn in the object's colors. The replacement draws its texture as \
-                       it is.";
+const PLT_WHY: &str = "PLT uses object colors. The replacement keeps its own colors.";
 
 /// Why a texture with a name longer than a resref has no replacement.
-const TOO_LONG: &str = "The model names it with more than 16 characters, which a replacement can't \
-                        name";
+const TOO_LONG: &str = "The original name exceeds the 16-character replacement limit";
 
 /// Said of an entry whose texture or animation the object's models don't have.
 const NOT_IN_THE_MODEL: &str = "not in the model";
@@ -335,8 +333,8 @@ pub(super) fn textures(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         if row.of_model.is_none() {
                             ui.weak(format!("({NOT_IN_THE_MODEL})")).on_hover_text(
-                            "Its models don't have this texture. The replacement is kept as it is.",
-                        );
+                                "The models lack this texture. The replacement stays unchanged.",
+                            );
                         } else if plt.is_some() {
                             ui.weak("PLT").on_hover_text(PLT_WHY);
                         }
@@ -826,13 +824,11 @@ fn gallery(f: &mut Form<'_>, ui: &mut Ui) -> Option<(Option<usize>, String, ResR
                 false => format!("{} of {} textures", shown.len(), textures.count(state.interface)),
             };
             ui.weak(counted).on_hover_text(
-                "The game's, the haks' and the module's DDS and TGA textures, not PLTs",
+                "Choose DDS or TGA textures from game, haks, or module. PLTs excluded.",
             );
             let interface = ui.check_box(&mut state.interface, "Interface textures too");
             if interface
-                .on_hover_text(
-                    "Also list icons, portraits, load screens and other interface pictures",
-                )
+                .on_hover_text("Include icons, portraits, load screens, and other interface images")
                 .changed()
             {
                 state.placed = false;

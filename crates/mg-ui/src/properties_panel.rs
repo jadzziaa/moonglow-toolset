@@ -34,8 +34,7 @@ pub const NOTHING_SELECTED: &str =
     "Click an object to see its properties here, or drag a box over several of one type.";
 /// Open in Tab's name and tip.
 pub const OPEN_IN_TAB: &str = "Open in Tab";
-const OPEN_IN_TAB_TIP: &str =
-    "Open these properties in a tab or window of their own, with OK and Cancel";
+const OPEN_IN_TAB_TIP: &str = "Open Properties separately with OK and Cancel";
 
 /// What is selected in an area, as the panel shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -162,7 +161,7 @@ pub(crate) fn open_in_tab_button(app: &Moonglow, ui: &mut Ui, editor: Option<&Ta
     let button = mg_uikit::IconButton::new(mg_uikit::Icon::OpenInTab, OPEN_IN_TAB).icon_only(true);
     ui.add_enabled(can, button)
         .on_hover_text(OPEN_IN_TAB_TIP)
-        .on_disabled_hover_text("Select an object, or several of one type, to open them")
+        .on_disabled_hover_text("Select one object or several of the same type")
         .clicked()
 }
 

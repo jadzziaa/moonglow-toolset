@@ -1201,7 +1201,7 @@ fn the_sky_switch_is_on_by_default_and_its_tip_says_when_there_is_no_skybox() {
     assert!(!h.state().settings.no_sky, "on by default");
     let sky = h.get_by_label(AREA_HEADER).get_by_label("Sky");
     assert_eq!(sky.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
-    assert!(tip_shown(&mut h, "Sky: draw the area's skybox around the view, as the game does"));
+    assert!(tip_shown(&mut h, "Sky: draw the area's skybox"));
     h.get_by_label(AREA_HEADER).get_by_label("Sky").click();
     settle(&mut h);
     assert!(h.state().settings.no_sky, "off, as the setting");
@@ -1392,19 +1392,27 @@ fn each_overlay_icon_toggles_and_names_itself_in_its_tip() {
         settle(&mut h);
         assert_eq!(state(&h, name), was, "{name} back");
     }
+    // The angle applies to the configured turn keys, even with snapping off.
+    use mg_ui::keys::Cmd;
+    h.state_mut()
+        .keymap
+        .set(Cmd::TurnLeft, vec![egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::R)]);
+    h.state_mut().keymap.set(Cmd::TurnRight, Vec::new());
+    settle(&mut h);
     let tips = [
+        ("Snap Angle", "Set the angle for snapping and turning (R)"),
         ("Show Overlays", "Overlays: show or hide every overlay at once"),
-        ("Overlays", "Overlay settings: grid, minimap, guides, traps and sound ranges"),
+        ("Overlays", "Overlays: adjust the grid, minimap, guides, traps, and sound ranges"),
         ("Grid", "Grid: show the tile grid. Hold or right-click to subdivide it."),
-        ("Minimap", "Minimap: the area's map in a corner. Click it to look there."),
+        ("Minimap", "Minimap: show the corner map. Click or drag to look around."),
         ("Alignment Guides", "Alignment Guides: show where a moved object lines up"),
         ("Traps", "Traps: outline trapped doors and placeables in red"),
         ("Sound Ranges", "Sound Ranges: show each placed sound's circles"),
-        ("Show Walkmesh", "Walkmesh: show the walkmeshes chosen last, or hide them"),
-        ("Walkmesh", "Which walkmeshes: the ground's and the objects'"),
+        ("Show Walkmesh", "Walkmesh: show or hide the last selected walkmeshes"),
+        ("Walkmesh", "Walkmesh: choose ground and object walkmeshes"),
         ("Lighting", "Lighting settings: Fog and Player's Light"),
-        ("Show Shadows", "Shadows: show the game's shadows, or hide them all"),
-        ("Shadows", "Which shadows, and their quality"),
+        ("Show Shadows", "Shadows: show or hide all shadows"),
+        ("Shadows", "Shadows: choose shadow types and quality"),
     ];
     for (name, tip) in tips {
         let rect = h.get_by_label(AREA_HEADER).get_by_label(name).rect();

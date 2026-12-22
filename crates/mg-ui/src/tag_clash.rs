@@ -324,7 +324,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 if ui
                     .check_box(&mut dont, "Don't warn again")
                     .on_hover_text(
-                        "Turn off the duplicate tags warning (Options › General turns it on again)",
+                        "Disable duplicate tag warnings. Restore them in Options › General.",
                     )
                     .changed()
                 {
@@ -341,11 +341,10 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             }
             let mut foot = crate::widgets::Foot::new()
                 .main("Retag", !clash.objects.is_empty())
-                .tip("Give each new object a numbered tag, unique in the module (LAMP_2)");
+                .tip("Give each new object a unique numbered tag (LAMP_2)");
             if !clash.more.is_empty() {
-                foot = foot
-                    .button("Retag All", true)
-                    .tip("Retag every copied object too, each with a tag of its own");
+                foot =
+                    foot.button("Retag All", true).tip("Give each copied object a unique tag too");
             }
             ((), foot.leave("Keep Tags"))
         });

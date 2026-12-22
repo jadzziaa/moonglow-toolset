@@ -443,7 +443,7 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
         .left(
             Item::icon(icon::PASTE, "Paste")
                 .enabled(can_paste)
-                .tip("Paste what was copied: a category at the end, an entry into the category"),
+                .tip("Append a copied category or paste an entry into this category"),
         )
         .left(Item::icon(icon::DELETE, "Delete").enabled(selected).tip("Delete the selection"))
         .left(Item::separator())

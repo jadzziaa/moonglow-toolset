@@ -770,8 +770,7 @@ const COUNT: &str = "Count";
 /// The header's check box that hides the rows with no model, and its
 /// tooltip.
 pub const HIDE: &str = "Hide rows with no model";
-const HIDE_TIP: &str =
-    "Leaves out rows whose model is missing, here and in the Properties' appearance lists.";
+const HIDE_TIP: &str = "Hide missing models here and in the Properties appearance lists";
 /// Find's width and the slider's (the board's 180 and 120).
 const FIND_WIDTH: f32 = 180.0;
 const SLIDER_WIDTH: f32 = 120.0;
@@ -820,12 +819,12 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
             say(&mut strip, format!("A click gives {what} the appearance"), false, keep);
             used = strip
                 .small_button(button)
-                .on_hover_text("Give appearances to the objects selected in the area instead")
+                .on_hover_text("Apply appearances to the area selection instead")
                 .clicked();
         }
         Mode::PlaceGive => {
             let words = format!(
-                "A click takes a placeable to place. Right click gives it to the {} selected.",
+                "Click to place a new object. Right-click for Give to the Selection ({}).",
                 kind.noun(n)
             );
             say(&mut strip, words, false, 0.0);
@@ -838,7 +837,7 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
             say(&mut strip, words, false, 0.0);
         }
         Mode::Place => {
-            let words = "A click takes a placeable to place in an area. A double click makes a blueprint of it.";
+            let words = "Click to place a new object or double-click to create a blueprint.";
             say(&mut strip, words.into(), true, 0.0);
         }
         Mode::Look => {

@@ -1307,19 +1307,19 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
     let all = !d.hak.items().is_empty();
     let folder_tip = match &d.folder {
         Some(f) => {
-            format!("Read {} again: the hak's files as the folder has them now", f.display())
+            format!("Reload the hak from the current files in {}", f.display())
         }
         None => "For a hak built with Build Hak from Folder".to_string(),
     };
     let save_tip = match in_game {
-        true => "Save: a hak of the game is saved with Save As…",
+        true => "Save: use Save As… for a game hak",
         false => "Save: write the hak to its file",
     };
     let header = EditorHeader::new(HAK_HEADER)
         .left(Item::icon(Icon::Import, ADD_FILES).tip("Add Files…: add files to the hak"))
         .left(
             Item::icon(Icon::FolderOpen, ADD_FOLDER)
-                .tip("Add Folder…: add the files of a folder and of the folders in it"),
+                .tip("Add Folder…: add files from this folder and all subfolders"),
         )
         .left(Item::separator())
         .left(
@@ -1392,15 +1392,15 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
         )
         .right(Item::button(Icon::Link, LINK_SOURCE).in_more().enabled(source.can_link).tip(
             match &source.linked {
-                Some(dir) => format!("Linked to {dir}: link the hak to another source folder"),
-                None => "Link the hak to its source folder: Save then updates it".to_string(),
+                Some(dir) => format!("Linked to {dir}. Choose another source folder for the hak."),
+                None => "Link a source folder for Save to update".to_string(),
             },
         ))
         .right(
             Item::button(Icon::Update, UPDATE_SOURCE)
                 .in_more()
                 .enabled(source.linked.is_some() && (d.source_pending.is_some() || d.source_whole))
-                .tip("Update Source: take what the last saves changed into the source again"),
+                .tip("Update Source: unpack the saved hak into its source again"),
         )
         .right(
             Item::button(Icon::Rename, RENAME)
@@ -1412,7 +1412,7 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
             Item::button(Icon::Table, EDIT_TABLE)
                 .in_more()
                 .enabled(table)
-                .tip("Edit the selected 2DA in the 2DA editor. The hak's Save writes it."),
+                .tip("Edit the selected 2DA. Save the hak to write your changes."),
         );
     let out =
         crate::widgets::header_with_ok_cancel(ui, header, None, crate::side_doc::OK_CANCEL_TIPS);
@@ -1853,9 +1853,7 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
                         if key.restype == ResType::TWODA
                             && ui
                                 .button(EDIT_TABLE)
-                                .on_hover_text(
-                                    "Edit it in the 2DA editor. The hak's Save writes it.",
-                                )
+                                .on_hover_text("Edit this 2DA. Save the hak to write your changes.")
                                 .clicked()
                         {
                             asked.edit_table = Some(key);

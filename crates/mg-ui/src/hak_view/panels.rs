@@ -73,8 +73,7 @@ pub(crate) fn open_model_button(app: &Moonglow, ui: &mut Ui, editor: Option<&Tab
         (_, None) => "Choose a model to open it in a tab",
         (Some((_, _, Viewing::Model { .. })), Some(_)) if read => "Open the model in a tab",
         (Some((_, _, Viewing::Model { .. })), Some(_)) => {
-            "Only a model the game reads from the hak as saved opens in a tab: \
-             attach the hak to the module and save it"
+            "Attach the hak to the module and save it before opening this model"
         }
         _ => "Only a model opens in a tab",
     };
@@ -382,7 +381,7 @@ pub(crate) fn details(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                 row(ui, "", &mut |ui, _| {
                     let tip = match &folder {
                         Some(f) => {
-                            format!("Read {f} again: the hak's files as the folder has them now")
+                            format!("Reload the hak from the current files in {f}")
                         }
                         None => "For a hak built with Build Hak from Folder".to_string(),
                     };

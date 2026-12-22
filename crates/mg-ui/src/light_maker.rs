@@ -150,7 +150,7 @@ pub(crate) fn panel(
     let label = words_of(&d);
     let tip = match d.change.is_empty() {
         true => "Write the light into the hak and place it",
-        false => "Write the light into the hak and give it to the lights selected",
+        false => "Write the light to the hak and apply it to the selection",
     };
     let keys = crate::palette_view::Keys::LightMaker;
     let leave = ("Cancel", "Close it without writing anything");
@@ -174,21 +174,19 @@ pub(crate) fn panel(
             });
             ui.end_row();
             crate::widgets::field_label(ui, "Multiplier")
-                .on_hover_text("How much further the light reaches, not how bright it is");
+                .on_hover_text("Adjust the light's reach without changing its brightness");
             crate::widgets::spin_draft(ui, &mut d.spec.multiplier, 0.1..=10.0, 0.1, |x| {
                 x.speed(0.01).max_decimals(2)
             });
             ui.end_row();
-            crate::widgets::field_label(ui, "Priority").on_hover_text(
-                "1 to 5: where too many lights meet, the game keeps priority 1 first",
-            );
+            crate::widgets::field_label(ui, "Priority")
+                .on_hover_text("Set priority from 1 (highest) to 5 when too many lights overlap");
             let mut p = u32::from(d.spec.priority);
             crate::widgets::spin_draft(ui, &mut p, 1..=5, 1.0, |x| x);
             d.spec.priority = p.clamp(1, 5) as u8;
             ui.end_row();
-            crate::widgets::field_label(ui, "Flicker").on_hover_text(
-                "How the light flickers. A flickering light costs the game more.",
-            );
+            crate::widgets::field_label(ui, "Flicker")
+                .on_hover_text("Set the flicker pattern. Flickering lights cost more to draw.");
             crate::widgets::dropdown("custom-light-flicker")
                 .selected_text(d.spec.flicker.name())
                 .width(110.0)
@@ -210,7 +208,7 @@ pub(crate) fn panel(
             ui.end_row();
             ui.label("");
             boxed(ui, &mut d.spec.lights_objects, "Lights creatures and placeables too")
-                .on_hover_text("The light node's affectdynamic: when off, the light illuminates the ground only");
+                .on_hover_text("Set affectdynamic. Turn off to light only the ground.");
             ui.end_row();
         });
         ui.weak(format!("Its light ends {} m out.", (d.spec.reach() * 100.0).round() / 100.0));

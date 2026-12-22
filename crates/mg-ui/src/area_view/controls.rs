@@ -335,11 +335,11 @@ impl Toggle {
         use Toggle::*;
         match self {
             Show(_) | ShowStart => "Show or hide them in the area in front",
-            ShowAll => "Show every kind of placed object in the area in front",
-            ShowNone => "Hide every kind of placed object in the area in front",
-            DayAndNight => "Show the area in front at night, or by day again",
+            ShowAll => "Show all placed object types in the active area",
+            ShowNone => "Hide all placed object types in the active area",
+            DayAndNight => "Switch the active area between day and night",
             TileProperties => "Show or hide Tile Properties of the tiles selected",
-            _ => "Turn it on or off in the area in front",
+            _ => "Toggle in the active area",
         }
     }
 }

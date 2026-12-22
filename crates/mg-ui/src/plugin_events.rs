@@ -434,7 +434,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                             && ui
                                 .button(&fix.label)
                                 .on_hover_text(
-                                    "Make this change (Edit › Undo takes it back), and save again",
+                                    "Apply this change and save again. Edit › Undo reverses the change.",
                                 )
                                 .clicked()
                         {

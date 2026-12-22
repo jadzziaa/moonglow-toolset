@@ -551,7 +551,7 @@ pub(crate) fn references(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
             let found = v.references.as_ref().filter(|r| r.0 == row);
             if found.is_none() || looking {
                 let button = mg_uikit::KitButton::new(Some(Icon::References), format!("Find References to Line {strref}"))
-                    .tip("Where the module's blueprints, areas, conversations, scripts and 2DAs name this line");
+                    .tip("Find references in module blueprints, areas, conversations, scripts, and 2DAs");
                 let r = ui.add_enabled(!looking, button);
                 if focus {
                     r.request_focus();
@@ -678,8 +678,7 @@ pub(crate) fn file(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                             .width(ui.available_width().min(200.0))
                             .show(ui, &mut chosen, &paths, named)
                             .on_hover_text(
-                                "The project keeps this table in several languages. Save or undo \
-                                 changes to switch.",
+                                "Save or undo changes before switching this multilingual table's language",
                             );
                     });
                     language = (chosen != open).then_some(chosen);

@@ -213,7 +213,7 @@ fn color_swatch(ui: &mut Ui, value: &mut String) {
     let mut rgb = mg_rules::tint::parse_bytes(value).unwrap_or([255; 3]);
     let popup = ui.auto_id_with("popup");
     let r = crate::color_button::edit_srgb(ui, &mut rgb)
-        .on_hover_text("The color, written as #rrggbb (red, green and blue in hexadecimal)");
+        .on_hover_text("Enter a hexadecimal color as #rrggbb (red, green, and blue)");
     if r.changed() {
         *value = mg_rules::tint::format(rgb);
     }
@@ -974,7 +974,7 @@ pub(crate) fn sets_menu<T: Clone + Send + Sync + 'static>(
     if let Some(dir) = dir
         && ui
             .button("Open Sets Folder")
-            .on_hover_text("Open the folder the sets are kept in, to copy or edit them")
+            .on_hover_text("Open the folder to copy or edit saved sets")
             .clicked()
     {
         open_folder(ui.ctx(), dir, log);
@@ -1058,10 +1058,7 @@ pub(crate) fn sets_window<T: Clone + Send + Sync + 'static>(
         });
         if ui
             .button("Open Folder")
-            .on_hover_text(format!(
-                "Open the folder in the file manager. Sets are JSON files, NAME{}.",
-                shelf.suffix
-            ))
+            .on_hover_text(format!("Open the folder of JSON sets (NAME{})", shelf.suffix))
             .clicked()
         {
             open_folder(ui.ctx(), &dir, &mut app.log);
@@ -1152,7 +1149,7 @@ pub(crate) fn sets_window<T: Clone + Send + Sync + 'static>(
                     }
                     if ui
                         .small_button("Delete")
-                        .on_hover_text("Delete the set's file (Undo Delete, above, puts it back)")
+                        .on_hover_text("Delete the set file. Undo Delete restores it.")
                         .clicked()
                     {
                         match shelf.delete(Some(&dir), name) {
@@ -1227,12 +1224,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 if ui
                     .add_enabled(male.is_some() && !others, egui::Button::new("Move to Talk Table"))
                     .on_hover_text(format!(
-                        "Add the {name} text to the module's talk table and name it here by StrRef"
+                        "Add {name} text to the module's talk table and use its StrRef"
                     ))
                     .on_disabled_hover_text(match others {
                         true => format!(
-                            "Its text in a language other than {name} would show before the line. \
-                             Remove it first."
+                            "Remove text in other languages first. It would override the {name} line."
                         ),
                         false => format!("The string has no {name} text to move"),
                     })
@@ -1879,7 +1875,7 @@ fn var_body(
             }
         })
         .response
-        .on_hover_text("Add a saved set's variables (same names take its values)");
+        .on_hover_text("Add saved variables, replacing values with matching names");
         if edit.set_name.is_none()
             && ui
                 .add_enabled(dir.is_some() && !edit.rows.is_empty(), egui::Button::new("Save Set…"))
@@ -1892,7 +1888,7 @@ fn var_body(
         // object or blueprint, in any module, or a message.
         if ui
             .add_enabled(!edit.rows.is_empty(), egui::Button::new("Copy Set"))
-            .on_hover_text("Copy these variables, for Paste Set on another object or blueprint")
+            .on_hover_text("Copy variables for Paste Set on another object or blueprint")
             .clicked()
         {
             match crate::var_sets::to_text(&edit.rows) {
@@ -1906,7 +1902,7 @@ fn var_body(
         if ui
             .button("Paste Set")
             .on_hover_text(
-                "Add the variables on the clipboard. Same names take their types and values.",
+                "Paste variables and update matching names with the copied types and values",
             )
             .clicked()
         {

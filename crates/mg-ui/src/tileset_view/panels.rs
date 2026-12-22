@@ -76,9 +76,7 @@ pub(crate) fn open_model_button(app: &Moonglow, ui: &mut Ui, editor: Option<&Tab
     let tip = match (tile, found) {
         (None, _) => "Choose a tile to open its model",
         (_, true) => "Open the model in a tab",
-        (_, false) => {
-            "The model isn't in the game data (a hak the module uses, development, override)"
-        }
+        (_, false) => "Model missing from game data, module haks, development, and override",
     };
     let b = mg_uikit::IconButton::new(mg_uikit::Icon::OpenInTab, OPEN_MODEL).icon_only(true);
     ui.add_enabled(found, b).on_hover_text(tip).on_disabled_hover_text(tip).clicked()

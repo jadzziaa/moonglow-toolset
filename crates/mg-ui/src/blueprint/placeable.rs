@@ -163,11 +163,9 @@ fn illumination(f: &mut Form<'_>, ui: &mut Ui) {
     let r = if let Some(tip) = &shown.tip {
         r.on_hover_text(tip)
     } else if lit {
-        r.on_hover_text(
-            "Whether the placeable's light (placeables.2da LightColor) is on when the game loads it",
-        )
+        r.on_hover_text("Turn on the placeable's light at load time (placeables.2da LightColor)")
     } else {
-        r.on_hover_text("Its appearance has no light, so this is kept for when its row gains one")
+        r.on_hover_text("This appearance has no light. Keep this setting for a future light.")
     };
     if r.changed() {
         f.set_int(&shown.name, LIGHT_STATE, i64::from(on), FieldType::Byte);

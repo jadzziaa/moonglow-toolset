@@ -100,7 +100,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, settings: &mut Settings, s
             .unwrap_or(&keys[0])
             .into();
     }
-    let tip = "A bound property takes its value from a bind, which a script can change";
+    let tip = "Let a script change this property through a bind";
     let open = asked.is_some().then_some(true);
     let section = form::section(
         ui,

@@ -856,7 +856,7 @@ pub(crate) fn welcome(app: &mut Moonglow, ui: &mut Ui) {
                     }
                     Button::Options => {
                         let b = KitButton::new(None, "Options…")
-                            .tip("Where the game is, and the rest of Moonglow's options");
+                            .tip("Set the game location and other Moonglow options");
                         (b, Click::Command(Id::Options))
                     }
                     Button::Offer(offer) => (offer_button(offer), Click::Offer(offer)),

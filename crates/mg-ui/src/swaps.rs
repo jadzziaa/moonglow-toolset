@@ -263,7 +263,7 @@ pub(crate) fn menu_items(view: &mut AreaView, ui: &mut egui::Ui, cell: (u32, u32
     let Some(index) = index_of(view, cell).filter(|_| view.terrain.is_some()) else {
         return false;
     };
-    let tip = "See another tile here, as a script's SetTile shows it. The area doesn't change.";
+    let tip = "Preview a SetTile change here without changing the area";
     if ui.button(SHOW_ITEM).on_hover_text(tip).clicked() {
         view.swapped.pick =
             Some(Pick { index, cell, find: String::new(), list: Vec::new(), found_by: None });
@@ -317,13 +317,13 @@ fn swaps_row(app: &Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
             view.swaps.show(on);
         }
         let copy = if n == 1 { "Copy as SetTile" } else { "Copy as SetTileJson" };
-        let tip = "Copy the script lines that set these tiles in the game";
+        let tip = "Copy the script lines that set these tiles in game";
         if ui.button(copy).on_hover_text(tip).clicked()
             && let Some(text) = script_of(app, view)
         {
             ui.ctx().copy_text(text);
         }
-        let tip = "Show the area's own tiles again and forget the others";
+        let tip = "Restore the area's tiles and clear the preview";
         if ui.button("Clear").on_hover_text(tip).clicked() {
             view.swaps.clear();
             view.swapped.pick = None;

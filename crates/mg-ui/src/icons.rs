@@ -208,27 +208,24 @@ impl Tools {
     /// A button's tip from `tip` (with its key, where it has one; empty:
     /// none): as it is beside the name; with icons alone, the name first
     /// (unless the tip begins with it), or the name alone.
-    pub(crate) fn tip(self, name: &str, tip: &str) -> Option<String> {
-        let begins = tip.get(..name.len()).is_some_and(|t| t.eq_ignore_ascii_case(name));
-        match (self.icons_only, tip.is_empty()) {
-            (false, true) => None,
-            (false, false) => Some(tip.to_string()),
-            (true, true) => Some(name.to_string()),
-            (true, false) if begins => Some(tip.to_string()),
-            (true, false) => Some(format!("{name}\n{tip}")),
+    fn tip<'a>(self, name: &'a str, tip: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+        use std::borrow::Cow;
+        if tip.is_empty() {
+            return self.icons_only.then_some(Cow::Borrowed(name));
         }
+        let begins = tip.get(..name.len()).is_some_and(|t| t.eq_ignore_ascii_case(name));
+        Some(if self.icons_only && !begins {
+            Cow::Owned(format!("{name}: {tip}"))
+        } else {
+            Cow::Borrowed(tip)
+        })
     }
 
-    /// `r`, a button, with its tip.
+    /// Show the tip even on a disabled button.
     pub(crate) fn named(self, r: egui::Response, name: &str, tip: &str) -> egui::Response {
-        self.with_tip(r, name, tip)
-    }
-
-    /// `r` with its tip, shown while it is disabled too (an icon alone,
-    /// grayed, says least).
-    fn with_tip(self, r: egui::Response, name: &str, tip: &str) -> egui::Response {
         match self.tip(name, tip) {
-            Some(tip) => r.on_hover_text(&tip).on_disabled_hover_text(tip),
+            Some(tip) if r.enabled() => r.on_hover_text(tip.as_ref()),
+            Some(tip) => r.on_hover_text(tip.as_ref()).on_disabled_hover_text(tip.as_ref()),
             None => r,
         }
     }
@@ -271,12 +268,12 @@ mod tests {
         assert_eq!(both.tip("Reorient Camera", ""), None);
         assert_eq!(icons.tip("Reorient Camera", "").as_deref(), Some("Reorient Camera"));
         assert_eq!(both.tip("Grid", "Display Grid").as_deref(), Some("Display Grid"));
-        assert_eq!(icons.tip("Grid", "Display Grid").as_deref(), Some("Grid\nDisplay Grid"));
+        assert_eq!(icons.tip("Grid", "Display Grid").as_deref(), Some("Grid: Display Grid"));
         assert_eq!(icons.tip("Undo", "Undo (Ctrl+Z)").as_deref(), Some("Undo (Ctrl+Z)"));
         assert_eq!(icons.tip("Save", "Save module").as_deref(), Some("Save module"));
         // (A tip shorter than the name, or cut inside a character.)
-        assert_eq!(icons.tip("Properties", "é").as_deref(), Some("Properties\né"));
-        assert_eq!(icons.tip("ab", "é").as_deref(), Some("ab\né"));
+        assert_eq!(icons.tip("Properties", "é").as_deref(), Some("Properties: é"));
+        assert_eq!(icons.tip("ab", "é").as_deref(), Some("ab: é"));
     }
 
     /// An icon is one command's across the main window's bars (the Top

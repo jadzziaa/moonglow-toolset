@@ -870,11 +870,11 @@ pub const FIND: &str = "Find";
 
 /// The pages' words and tips, in the switch's order.
 const PAGE_TIPS: [(Page, &str); 5] = [
-    (Page::General, "The tileset's name, its terrains for new areas, its height step and grass"),
-    (Page::Terrain, "The terrains and crossers the tiles name: add and rename them"),
-    (Page::Rules, "What the terrain brush changes beside the corners it paints"),
+    (Page::General, "Set the tileset name, terrains for new areas, height step, and grass"),
+    (Page::Terrain, "Add or rename terrains and crossers used by tiles"),
+    (Page::Rules, "Choose what the terrain brush changes around painted corners"),
     (Page::Tiles, "Each tile's model, corners, edges, flags and doors"),
-    (Page::Groups, "The tiles placed together as one, as the palette lists them"),
+    (Page::Groups, "Manage tiles placed together as one palette entry"),
 ];
 
 pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
@@ -986,7 +986,7 @@ fn header(app: &Moonglow, ui: &mut Ui, d: &TilesetDoc) -> HeaderAsked {
     let stem = d.path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let gpu = app.viewport.is_some();
     let render_tip = match gpu {
-        true => "Save each tile's minimap picture (ImageMap2D), seen from above, beside the .set",
+        true => "Save top-down minimap images (ImageMap2D) beside the .set",
         false => "Rendering needs a GPU",
     };
     let header = EditorHeader::new(TILESET_HEADER)
@@ -1000,12 +1000,12 @@ fn header(app: &Moonglow, ui: &mut Ui, d: &TilesetDoc) -> HeaderAsked {
         )
         .left(Item::separator())
         .left(Item::button(Icon::Palette, MAKE_PALETTE).enabled(readable).tip(format!(
-            "Write {stem}palstd.itp beside the .set: its groups, features and terrains"
+            "Write groups, features, and terrains to {stem}palstd.itp beside the .set"
         )))
         .left(
             Item::button(Icon::Verify, CHECK)
                 .enabled(readable)
-                .tip("The content doctor's checks of tilesets: what they find goes to Problems"),
+                .tip("Send tileset check results to Problems"),
         )
         .left(
             Item::button(Icon::Minimap, RENDER_MINIMAPS).enabled(gpu && readable).tip(render_tip),
@@ -1316,7 +1316,7 @@ fn terrain(ui: &mut Ui, d: &mut TilesetDoc) {
                             let renamed = ui
                                 .add_enabled(ok, egui::Button::new("Rename"))
                                 .on_hover_text(
-                                    "Rename it in every tile, painting rule and general terrain",
+                                    "Rename in every tile, painting rule, and general terrain",
                                 )
                                 .clicked();
                             if (renamed || enter) && ok {
@@ -1536,7 +1536,7 @@ fn rules_in(ui: &mut Ui, d: &mut TilesetDoc) {
             let first = terrains.first().cloned().unwrap_or_default();
             if ui
                 .add_enabled(!terrains.is_empty(), egui::Button::new("Add Rule"))
-                .on_hover_text("A rule at the end, each terrain the first, at height 0")
+                .on_hover_text("Append a rule using the first terrain at height 0")
                 .on_disabled_hover_text("The tileset has no terrains to name")
                 .clicked()
             {
@@ -1659,7 +1659,7 @@ fn door_hooks(app: &Moonglow, ui: &mut Ui, d: &mut TilesetDoc, i: usize) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         let add = mg_uikit::KitButton::new(Some(mg_uikit::Icon::Plus), "Add Door")
-            .tip("Add a door hook at the tile's middle, doortypes.2da row 0");
+            .tip("Add a centered door hook using doortypes.2da row 0");
         if ui.add(add).clicked() {
             d.change(|f| {
                 edit::add_door(f, i, 0);
@@ -1832,10 +1832,10 @@ fn tile_bar(ui: &mut Ui, d: &mut TilesetDoc, t: &Tileset) -> BarAsked {
         [
             KitButton::new(Some(Icon::Copy), DUPLICATE_TILE)
                 .icon_only(icon_only)
-                .tip("Add a copy at the end, since areas store tiles by number"),
+                .tip("Append a copy to preserve tile numbers used by areas"),
             KitButton::new(Some(Icon::Plus), ADD_TILE)
                 .icon_only(icon_only)
-                .tip("Add a tile at the end, its model named after the tileset"),
+                .tip("Append a tile with the tileset name as its model"),
             KitButton::new(Some(Icon::Minus), REMOVE_LAST_TILE)
                 .icon_only(true)
                 .look(mg_uikit::ButtonLook::Flat)
@@ -2207,7 +2207,7 @@ fn groups(app: &mut Moonglow, ui: &mut Ui, d: &mut TilesetDoc) {
         if ui
             .button("Add Group")
             .on_hover_text(
-                "Add a one-tile group of the tile chosen on the Tiles page. Make it bigger below.",
+                "Create a one-tile group from the Tiles page selection. Expand it below.",
             )
             .clicked()
         {

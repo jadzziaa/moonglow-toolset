@@ -135,7 +135,7 @@ fn edit_srgba_with(
         }
         if ui
             .button("Paste Color")
-            .on_hover_text("From the clipboard: 158, 151, 211, #9e97d3 or rgb(158, 151, 211)")
+            .on_hover_text("Paste 158, 151, 211, #9e97d3, or rgb(158, 151, 211) from the clipboard")
             .clicked()
         {
             crate::widgets::ask_paste(ui.ctx(), popup_id.with("asked"));
@@ -209,9 +209,7 @@ fn edit_srgba_with(
                 }
                 if ui
                     .button("Paste Color")
-                    .on_hover_text(
-                        "Paste a color copied as 158, 151, 211, #9e97d3 or rgb(158, 151, 211)",
-                    )
+                    .on_hover_text("Paste a color as 158, 151, 211, #9e97d3, or rgb(158, 151, 211)")
                     .clicked()
                 {
                     crate::widgets::request_paste(ui.ctx());

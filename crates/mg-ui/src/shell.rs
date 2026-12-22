@@ -653,15 +653,17 @@ impl Panel {
             Panel::Module => "Module: the module tree",
             Panel::Resources => "Resources: the resource browser",
             Panel::Palette => "Palette: the blueprint and tile palettes",
-            Panel::Preview => "Preview: the model of the blueprint open or chosen in the palette",
+            Panel::Preview => "Preview: show the open or selected blueprint's model",
             Panel::Outliner => "Outliner: what the editor in front holds",
             Panel::Log => "Log: what Moonglow reports",
             Panel::TileProperties => "Tile Properties: the tiles selected",
             Panel::Properties => "Properties: what is selected",
             Panel::Reference => {
-                "Reference: the functions, variables, constants and templates a script can use"
+                "Reference: browse script functions, variables, constants, and templates"
             }
-            Panel::Help => "Help: the function or constant chosen or under the cursor",
+            Panel::Help => {
+                "Help: explain the selected function or constant, or one under the cursor"
+            }
             Panel::Compiler => "Compiler: what the script's latest compile said",
             Panel::Bookmarks => "Bookmarks: the script's bookmarked lines",
             Panel::SearchResults => "Search Results: what the last search found",
@@ -678,19 +680,21 @@ impl Panel {
             Panel::Problems => "Problems: what the checks found",
             Panel::Textures => "Textures: the textures the chosen tile's model draws",
             Panel::Details => "Details: the hak's file, contents, folder and description",
-            Panel::Entry => "Entry: the journal's entry chosen",
-            Panel::Category => "Category: the journal's category chosen, or the entry's",
+            Panel::Entry => "Entry: the selected journal entry",
+            Panel::Category => "Category: the selected journal category or the entry's category",
             Panel::Faction => "Faction: the faction chosen, its parent and Global effect",
             Panel::Reaction => "Reaction: how the chosen faction regards the one chosen",
             Panel::Reactions => "Reactions: how the chosen faction regards the others",
-            Panel::Appearance => "Appearance: the facts of the appearance chosen in the gallery",
+            Panel::Appearance => "Appearance: show details for the selected gallery appearance",
             Panel::HakConflicts => {
-                "Hak Pak Conflict Analysis: the resources the module's haks share and override"
+                "Hak Pak Conflict Analysis: compare shared and overridden hak resources"
             }
             Panel::ResourcesUsed => "Resources Used: what the area's view has loaded",
             Panel::ClaimsTable => "Claims Table: whose each area is",
             Panel::AreasTogether => "Edit Areas Together: several areas' shared pages",
-            Panel::LightMaker => "Custom Light: a light of your color and reach, made into a hak",
+            Panel::LightMaker => {
+                "Custom Light: create a light with custom color and reach in a hak"
+            }
             Panel::Bake => "Bake Walkmesh to Transform: what the selected placeables block",
             #[cfg(test)]
             Panel::Sample(_) => "A test's panel",
@@ -3337,20 +3341,15 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
         .map(|p| {
             let tip = match p {
                 Panel::Log => {
-                    format!("Show the log, or close it{}", key_note(app, &ctx, Id::ViewLog))
+                    format!("Show or hide the log{}", key_note(app, &ctx, Id::ViewLog))
                 }
-                Panel::Compiler => "Show what the script's latest compile said, or close it".into(),
-                Panel::Help => {
-                    "Show the comment and declaration of the name under the cursor, or close it"
-                        .into()
-                }
-                Panel::Bookmarks => "Show the script's bookmarks, or close them".into(),
-                Panel::SearchResults => "Show what the last search found, or close it".into(),
-                Panel::Checks => {
-                    "Show what the checks of the NUI window found, or close them".into()
-                }
-                Panel::Problems => "Show what the checks found, or close it".into(),
-                _ => format!("Show the {} panel, or close it", p.name()),
+                Panel::Compiler => "Show or hide the latest script compiler output".into(),
+                Panel::Help => "Show or hide the current name's declaration and comment".into(),
+                Panel::Bookmarks => "Show or hide the script's bookmarks".into(),
+                Panel::SearchResults => "Show or hide the last search results".into(),
+                Panel::Checks => "Show or hide NUI window checks".into(),
+                Panel::Problems => "Show or hide the check results".into(),
+                _ => format!("Show or hide the {} panel", p.name()),
             };
             (p, bottom_shows(app, p), tip, p.badge(app, app.active_editor()))
         })

@@ -448,7 +448,7 @@ fn tip(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
             ui.strong(&row.name);
             let cut = ResRef::cut(&row.name).map(|r| r.to_string().to_ascii_lowercase());
             if let Some(cut) = cut.filter(|c| *c != row.name) {
-                ui.weak(format!("Read as {cut}: the game cuts a name longer than 16 characters"));
+                ui.weak(format!("The game uses the first 16 characters ({cut})"));
             }
             match &row.file {
                 Some(f) => {
@@ -462,7 +462,7 @@ fn tip(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
                 None if row.drawn() => {
                     ui.colored_label(
                         ui.visuals().error_fg_color,
-                        "Missing: no DDS, TGA or PLT of the name in the load order",
+                        "No matching DDS, TGA, or PLT in the load order",
                     );
                 }
                 None => {}
@@ -498,7 +498,7 @@ fn row_ui(app: &mut Moonglow, ui: &mut Ui, row: &Row, all: &[Row]) {
                 let cut = ResRef::cut(&row.name).map(|r| r.to_string().to_ascii_lowercase());
                 if let Some(cut) = cut.filter(|c| *c != row.name) {
                     ui.weak(format!("(read as {cut})")).on_hover_text(
-                        "The game cuts a name longer than 16 characters, and draws that texture",
+                        "The game uses only the first 16 characters of texture names",
                     );
                 }
             });

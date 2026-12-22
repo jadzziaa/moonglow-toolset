@@ -395,10 +395,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     &mut p.latest,
                     "Make it the latest (what nwserver serves unless told a hash)",
                 );
-                ui.check_box(&mut p.origins, "Write an origins file").on_hover_text(
-                    "Name the hak or file each resource came from, so a reader knows which haks \
-                     the manifest holds",
-                );
+                ui.check_box(&mut p.origins, "Write an origins file")
+                    .on_hover_text("Record each resource's source hak or file in the manifest");
             });
             if let Some(e) = &p.error {
                 ui.colored_label(ui.visuals().error_fg_color, e);
@@ -486,17 +484,14 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 });
             }
             let upload_tip = if command.is_some() {
-                "Run the upload command for the data, then the manifests, then latest"
+                "Upload data first, then manifests, then latest"
             } else {
-                "Set an upload command in Options › Folders (or the project's [nwsync] upload)"
+                "Set the upload command in Options › Folders or the project's [nwsync]"
             };
             let foot = crate::widgets::Foot::new()
                 .main("Publish", !busy)
                 .button("Remove Unused Data", !busy)
-                .tip(
-                    "Delete data files no manifest names, older than two weeks. Remove old \
-                     manifests first.",
-                )
+                .tip("Remove old manifests first. Delete unreferenced data older than two weeks.")
                 .button("Upload", !busy && command.is_some())
                 .tip(upload_tip);
             ((), foot)

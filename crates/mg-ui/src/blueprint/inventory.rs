@@ -659,7 +659,7 @@ pub(super) fn find_in_palette_button(ui: &mut Ui, found: bool) -> bool {
     ui.add_enabled(found, egui::Button::new(menu::labels::FIND_IN_PALETTE))
         .on_hover_text(FIND_IN_PALETTE_TIP)
         .on_disabled_hover_text(
-            "The item's blueprint is in neither palette. It may be gone, or in an unused hak.",
+            "Neither palette lists this blueprint. It may be missing or in an unused hak.",
         )
         .clicked()
 }
@@ -867,7 +867,7 @@ pub(super) fn item_list(
     if copied > 0
         && head
             .small_button(format!("Paste ({copied})"))
-            .on_hover_text("Add the items copied (Ctrl+V with the pointer over the list)")
+            .on_hover_text("Paste copied items (Ctrl+V over the list)")
             .clicked()
     {
         paste = true;

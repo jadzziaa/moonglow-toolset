@@ -133,7 +133,7 @@ pub(super) fn create_bind(
                 widgets::field_label(ui, "Initial value");
                 fields::value(ui, &mut draft.value, 0);
                 ui.check_box(&mut draft.rows, "List row array")
-                    .on_hover_text("A value for each row of a list, starting with one row");
+                    .on_hover_text("Start with one value per row in a single-row list");
                 if let Some(error) = draft.error(bindings) {
                     ui.weak(error);
                 }
@@ -226,7 +226,7 @@ pub(super) fn ui(
                 if ui
                     .add_enabled(!shown, egui::Button::new("Remove"))
                     .on_disabled_hover_text(
-                        "A handler shows it: take that call out of the event script first",
+                        "Remove the call that shows this window from the event script first",
                     )
                     .clicked()
                 {

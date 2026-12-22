@@ -944,7 +944,7 @@ fn view_left_dock_folds_the_dock_on_whichever_panel() {
     wide_window(&mut h);
     show_resources(h.state_mut());
     settle(&mut h);
-    assert_eq!(menu_row_tip(&mut h), "Show the Left Dock, or fold it away");
+    assert_eq!(menu_row_tip(&mut h), "Show or hide the Left Dock");
     menu_command(&mut h, "View", "Left Dock");
     assert!(h.state().settings.hide_tree);
     menu_command(&mut h, "View", "Left Dock");
@@ -1002,11 +1002,11 @@ fn export_s_tip_says_how_many_it_writes() {
     let name = export(&h).accesskit_node().label().unwrap();
     let n: usize = name.split(' ').nth(1).unwrap().parse().unwrap();
     assert!(n > 1, "{name}");
-    assert_eq!(tip(&mut h), format!("Write the {n} listed resources into a folder as files"));
+    assert_eq!(tip(&mut h), format!("Export the {n} listed resources as files in a folder"));
     h.state_mut().browser.filter = "nw_it_torch001".into();
     settle(&mut h);
     assert_eq!(export(&h).accesskit_node().label().as_deref(), Some("Export 1 as Files…"));
-    assert_eq!(tip(&mut h), "Write the 1 listed resource into a folder as a file");
+    assert_eq!(tip(&mut h), "Export the 1 listed resource as a file in a folder");
     h.state_mut().browser.filter = "zzzqqqxxx".into();
     settle(&mut h);
     assert!(export(&h).accesskit_node().is_disabled());

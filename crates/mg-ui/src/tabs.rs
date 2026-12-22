@@ -600,7 +600,7 @@ impl Viewer<'_> {
                     && ui
                         .button("Show in Module Tree")
                         .on_hover_text(if key.restype == ResType::ARE {
-                            "Its row in the module tree, opened out to what is placed in it"
+                            "Expand the area in the module tree to show its contents"
                         } else {
                             "Its row in the module tree"
                         })
@@ -1711,7 +1711,7 @@ fn paint_window_bar_button(
                 paint_icon_button(ui.painter(), &t, at, Icon::Close, state, false);
             }
             let tip = match (disabled, whole_window) {
-                (true, _) => "A tab of it can't be closed",
+                (true, _) => "This tab must stay open",
                 (false, true) => "Close the window and its tabs",
                 (false, false) => "Close this pane's tabs",
             };

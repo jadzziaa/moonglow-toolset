@@ -91,8 +91,7 @@ fn resize_window(app: &mut Moonglow, ctx: &egui::Context) {
                     .selected_text(EDGES[usize::from(d.edges % 4)])
                     .show(ui, &mut d.edges, &edges, |e| EDGES[usize::from(*e % 4)])
                     .on_hover_text(
-                        "The edges that move. What is in the area keeps its place against the \
-                         others.",
+                        "Choose which edges move. Contents stay anchored to the other edges.",
                     );
             });
             let foot =
@@ -378,7 +377,7 @@ fn tileset_window(app: &mut Moonglow, ctx: &egui::Context) {
             if !d.hidden.is_empty() {
                 let label = format!("Show hidden tilesets ({})", d.hidden.len());
                 ui.check_box(&mut d.show_hidden, label).on_hover_text(
-                "Tilesets the project's moonglow.toml hides. Areas on them still open as usual.",
+                "Hide tilesets listed in the project's moonglow.toml. Existing areas still open.",
             );
             }
             ui.weak(
@@ -549,7 +548,7 @@ fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
                         1.0,
                         |v| v,
                     )
-                    .on_hover_text("Height steps up, or down below 0");
+                    .on_hover_text("Set height in steps (negative values lower tiles)");
                     ui.label("steps");
                     if d.by != before {
                         d.refused = None;
@@ -564,11 +563,11 @@ fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
                         let words =
                             if some { format!("Selected ({n})") } else { "Selected".into() };
                         ui.radio_choice(&mut d.selected, true, words).on_hover_text(
-                            "The tiles selected in the area, each from its own height",
+                            "Shift selected tiles relative to their current heights",
                         );
                     });
                     ui.radio_choice(&mut d.selected, false, "All")
-                        .on_hover_text("Every tile of the area, each from its own height");
+                        .on_hover_text("Shift every tile relative to its current height");
                 });
                 ui.end_row();
                 ui.label("");
@@ -583,7 +582,7 @@ fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
                     ui.check_box(&mut d.keep, crate::tile_heights::KEEP_CONNECTIONS)
                         .on_hover_text(tip)
                         .on_disabled_hover_text(if heights {
-                            "Only with Selected: all the tiles of the area keep their connections"
+                            "Keep all tiles connected when shifting selected tiles"
                         } else {
                             crate::tile_heights::NO_HEIGHTS
                         });

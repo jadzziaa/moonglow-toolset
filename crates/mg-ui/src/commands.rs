@@ -420,7 +420,7 @@ pub const TOP_BAR: TopBar = TopBar {
     build: [
         (Id::CompileAll, Icon::Compile, "Compile", "Compile all scripts"),
         (Id::Verify, Icon::Verify, "Verify", "Verify the module"),
-        (Id::TestModule, Icon::Test, "Test Module", "Test the module in the game"),
+        (Id::TestModule, Icon::Test, "Test Module", "Save the module and run the configured test"),
     ],
 };
 
@@ -434,49 +434,9 @@ impl Id {
         if kind == BlueprintKind::Creature { Id::CreatureWizard } else { Id::Wizard(kind) }
     }
 
-    /// Every command, in the menus' order, then those no menu has (cached).
-    pub(crate) fn all_slice() -> &'static [Id] {
-        static ALL: std::sync::OnceLock<Vec<Id>> = std::sync::OnceLock::new();
-        ALL.get_or_init(|| {
-            fn walk(items: &[Item], out: &mut Vec<Id>) {
-                for item in items {
-                    match item {
-                        Do(id) | Item::WithPlugins(id, _) => out.push(*id),
-                        Sub(_, items) => walk(items, out),
-                        Item::Wizards => {
-                            out.extend(crate::blueprint_wizard::KINDS.into_iter().map(Id::Wizard));
-                        }
-                        Separator
-                        | Item::Recent
-                        | Item::Prefabs
-                        | Item::PluginCommands
-                        | Item::PluginWizards
-                        | Item::PluginPanels
-                        | Item::Project
-                        | Item::UiScales => {}
-                    }
-                }
-            }
-            let mut out = Vec::new();
-            for (_, items) in MENUS {
-                walk(items, &mut out);
-            }
-            out.push(Id::FullScreen);
-            out.push(Id::QuickOpen);
-            // (The compass's button's: no menu has it.)
-            out.push(Id::ReorientCamera);
-            // (The area header's toggles: no menu has them.)
-            out.extend(crate::area_view::controls::Toggle::all().into_iter().map(Id::Header));
-            out.extend([Id::CloseTab, Id::NextTab, Id::PreviousTab, Id::ReopenTab]);
-            out.push(Id::MaximizeWindow);
-            out.extend([Id::NextPane, Id::PreviousPane]);
-            out
-        })
-    }
-
-    /// Every command, in the menus' order, then those no menu has.
+    /// Every command, in menu order, then those without a menu.
     pub fn all() -> Vec<Id> {
-        Self::all_slice().to_vec()
+        catalog().iter().map(|c| c.id).collect()
     }
 
     /// The id its keys are kept under in the settings (never to change),
@@ -488,10 +448,10 @@ impl Id {
         let (id, label, hint) = match self {
             Id::NewModule => ("new-module", "New Module…", ""),
             Id::OpenModule => {
-                ("open-module", "Open Module…", "A .mod file (a module folder: Open Folder…)")
+                ("open-module", "Open Module…", "Open a .mod file (for folders, use Open Folder…)")
             }
             Id::OpenFolder => {
-                ("open-folder", "Open Folder…", "A module folder, or a nasher project")
+                ("open-folder", "Open Folder…", "Open a module folder or nasher project")
             }
             Id::Save => ("save", "Save", ""),
             Id::SaveAs => ("save-as", "Save As…", ""),
@@ -518,12 +478,12 @@ impl Id {
             Id::ExportChanged => (
                 "export-changed",
                 "Export Changed Resources…",
-                "Export what changed since the module was opened, saved or not",
+                "Export changes since opening the module, including unsaved changes",
             ),
             Id::ImportConversation => (
                 "import-conversation",
                 "Import Conversation…",
-                "A Twine (.twee) or Ink (.ink) story, as a new conversation",
+                "Import a Twine (.twee) or Ink (.ink) story as a conversation",
             ),
             Id::Close => ("close", "Close", ""),
             Id::Exit => ("exit", "Exit", ""),
@@ -533,19 +493,19 @@ impl Id {
             Id::BuilderCode => (
                 "builder-code",
                 "Builder Code…",
-                "Your own code, which new ResRefs begin with (kept out of version control)",
+                "Set a private prefix for new ResRefs outside version control",
             ),
             Id::ClaimsTable => (
                 "claims-table",
                 "Claims Table…",
-                "Who has claimed each area: claim, release, hand on or take over one",
+                "See area claims and claim, release, transfer, or take over areas",
             ),
             Id::ResizeArea => ("resize-area", "Resize Area…", ""),
             Id::RotateArea => ("rotate-area", "Rotate Area…", ""),
             Id::ShiftHeight => (
                 "shift-height",
                 "Shift Height…",
-                "Raise or lower the area's tiles, or the selected ones, with what stands on them",
+                "Raise or lower all or selected tiles with their objects",
             ),
             Id::FlattenTiles => (
                 "flatten-tiles",
@@ -565,12 +525,12 @@ impl Id {
             Id::EditAreasTogether => (
                 "edit-areas-together",
                 "Edit Areas Together…",
-                "Set the lighting, fog, weather, music and scripts of several areas at once",
+                "Edit lighting, fog, weather, music, and scripts across areas",
             ),
             Id::UpdateAllInstances => (
                 "update-all-instances",
                 "Update All Instances…",
-                "Remake every placed object from its blueprint, where it stands. Lists them first.",
+                "Review the list before rebuilding placed objects from their blueprints in place",
             ),
             Id::ReplaceText => (
                 "replace-text",
@@ -580,23 +540,22 @@ impl Id {
             Id::FindReferences => (
                 "find-references",
                 "Find References…",
-                "Where a script, area, conversation, blueprint or tag is used",
+                "Find uses of a script, area, conversation, blueprint, or tag",
             ),
             Id::AdvancedSearch => (
                 "advanced-search",
                 "Advanced Search…",
-                "Find blueprints and placed objects by their variables, properties, classes or any \
-                 field",
+                "Find blueprints and placed objects by any field, including variables and classes",
             ),
             Id::IndentToTabs => (
                 "convert-indent-tabs",
                 "Convert Indentation to Tabs",
-                "Make each line's indentation tabs, in the script in front",
+                "Convert indentation to tabs in the active script",
             ),
             Id::IndentToSpaces => (
                 "convert-indent-spaces",
                 "Convert Indentation to Spaces",
-                "Make each line's indentation spaces, in the script in front",
+                "Convert indentation to spaces in the active script",
             ),
             Id::AreaWizard => ("area-wizard", "Area Wizard…", ""),
             Id::CreatureWizard => ("creature-wizard", "Creature Wizard…", ""),
@@ -612,13 +571,11 @@ impl Id {
             Id::TalkTable => (
                 "talk-table",
                 "Talk Table",
-                "The module's own talk table (text named by StrRef), or a .tlk file",
+                "Edit the module's talk table or a .tlk file (text by StrRef)",
             ),
-            Id::OpenTable => (
-                "open-2da",
-                "2DA File…",
-                "Edit one of the module's or project's 2DAs, or a .2da file anywhere",
-            ),
+            Id::OpenTable => {
+                ("open-2da", "2DA File…", "Edit a module or project 2DA or another .2da file")
+            }
             Id::NewScript => ("new-script", "New Script…", ""),
             Id::ScriptEditor => {
                 ("script-editor", "Script Editor", "Open the script editor on a new script")
@@ -630,14 +587,11 @@ impl Id {
             Id::PlaceableGallery => (
                 "placeable-gallery",
                 "Appearance Gallery",
-                "Every placeable, creature and door appearance as a picture, to give to the \
-                 selection",
+                "Browse placeable, creature, and door appearances to apply to the selection",
             ),
-            Id::Resources => (
-                "resources",
-                "Resource Browser",
-                "Every resource of the load order, in the Left Dock",
-            ),
+            Id::Resources => {
+                ("resources", "Resource Browser", "Browse resources in load order in the Left Dock")
+            }
             Id::NewTileset => ("new-tileset", "New Tileset…", "A new .set file to fill"),
             Id::OpenTileset => ("open-tileset", "Open Tileset…", ""),
             Id::NewHak => ("new-hak", "New Hak", ""),
@@ -645,12 +599,12 @@ impl Id {
             Id::BuildHak => (
                 "build-hak",
                 "Build Hak from Folder…",
-                "A new hak with a folder's files, to look over and save",
+                "Create a hak from a folder for review before saving",
             ),
             Id::ReloadResources => (
                 "reload-resources",
                 "Reload Resources",
-                "Read again the haks, override and development folders that changed",
+                "Reload changed haks, override, and development folders",
             ),
             Id::Options => ("options", "Options…", ""),
             Id::CompileAll => ("compile-all", "Compile All Scripts", ""),
@@ -663,29 +617,26 @@ impl Id {
             Id::PublishNwsync => (
                 "publish-nwsync",
                 "Publish to NWSync…",
-                "The module's haks and talk table, for players' games to download",
+                "Publish the module's haks and talk table for players to download",
             ),
             Id::NwsyncContent => (
                 "nwsync-content",
                 "NWSync Content…",
-                "The module's haks read from its NWSync server, and the download of what is missing",
+                "Review the module's NWSync haks and download missing content",
             ),
             Id::Verify => ("verify", "Verify Module", ""),
             Id::RoundTrip => (
                 "round-trip",
                 "Round-Trip Check",
-                "Write each GFF and 2DA of a copy anew and log what changes. The module is \
-                 untouched.",
+                "Rewrite GFFs and 2DAs in a copy and log differences",
             ),
-            Id::ReorientCamera => (
-                "reorient-camera",
-                "Reorient Camera",
-                "Turn the camera of the area shown to face north again",
-            ),
+            Id::ReorientCamera => {
+                ("reorient-camera", "Reorient Camera", "Turn the area camera north")
+            }
             Id::GoToStart => (
                 "go-to-start",
                 "Go to Start Location",
-                "Open the area the module starts in, at the start location",
+                "Open the starting area at the module's start location",
             ),
             Id::TestModule => ("test-module", "Test Module", ""),
             Id::TestChoose => (
@@ -701,57 +652,49 @@ impl Id {
             Id::PackTarget => (
                 "pack-target",
                 "Pack the Project's Module",
-                "Write the nasher project's module file, as nasher packs it",
+                "Pack the project's module file as nasher does",
             ),
             Id::TakeInLeftOut => (
                 "take-in-left-out",
                 "Add Left-Out Files to nasher.cfg",
-                "Add include lines for the source files nasher.cfg leaves out, and read them",
+                "Add include lines for sources excluded by nasher.cfg and read them",
             ),
             Id::AreaStatistics => ("area-statistics", "Area Statistics", ""),
-            Id::Plugins => (
-                "plugins",
-                "Manage Plugins",
-                "The plugins installed: enable them, and try the plugin console",
-            ),
+            Id::Plugins => {
+                ("plugins", "Manage Plugins", "Manage installed plugins and try the plugin console")
+            }
             Id::InstallPlugin => (
                 "install-plugin",
                 "Install Plugin from File…",
-                "Install a plugin from its zip archive. It stays off until you enable it.",
+                "Install a plugin from a zip archive. It starts disabled.",
             ),
             Id::Manual => ("manual", "User Manual", ""),
-            Id::AreaViewTour => (
-                "area-view-tour",
-                "Area View Tour",
-                "Show the card that names the parts of the area view again",
-            ),
+            Id::AreaViewTour => {
+                ("area-view-tour", "Area View Tour", "Show the area view tour again")
+            }
             Id::CommandPalette => (
                 "command-palette",
                 "Command Palette…",
-                "Find a command by its name and run it, in Quick Open",
+                "Find and run a command by name in Quick Open",
             ),
-            Id::QuickOpen => {
-                ("quick-open", "Quick Open", "Go to a resource or a command by typing its name")
-            }
+            Id::QuickOpen => ("quick-open", "Quick Open", "Find a resource or command by name"),
             Id::CheckUpdates => (
                 "check-updates",
                 "Check for Updates…",
-                "Ask GitHub whether a newer Moonglow is out (nothing is downloaded)",
+                "Check GitHub for updates without downloading anything",
             ),
             Id::About => ("about", "About Moonglow Toolset", ""),
             // (The Preview window's id, and so a key given it, as before.)
             Id::PreviewWindow => (
                 "preview-window",
                 "Preview",
-                "The blueprint chosen in the palette, in the Right Dock",
+                "Preview the selected palette blueprint in the Right Dock",
             ),
             Id::FullScreen => ("full-screen", "Full Screen", ""),
             Id::CloseTab => ("close-tab", "Close Tab", "The tab in front"),
-            Id::MaximizeWindow => (
-                "maximize-window",
-                "Maximize Window",
-                "Fill Moonglow's window with the tab in front, or restore it",
-            ),
+            Id::MaximizeWindow => {
+                ("maximize-window", "Maximize Window", "Maximize or restore the active tab")
+            }
             Id::TabMenu => ("tab-menu", "Tab Menu", "Open the menu of the tab in front"),
             Id::SplitEditor => {
                 ("split-editor", "Split Editor", "Move the tab in front to another editor group")
@@ -762,19 +705,17 @@ impl Id {
             Id::NextPane => (
                 "next-pane",
                 "Next Pane",
-                "Give the arrow keys to the next pane: a dock's panel or the editor area",
+                "Move keyboard focus to the next dock panel or editor area",
             ),
             Id::PreviousPane => {
                 ("previous-pane", "Previous Pane", "Give the arrow keys to the pane before")
             }
             // (The Left Dock's, since it holds the Resources panel beside
             // the module tree: its id, and so a key given it, as before.)
-            Id::ViewTree => ("view-tree", "Left Dock", "Show the Left Dock, or fold it away"),
+            Id::ViewTree => ("view-tree", "Left Dock", "Show or hide the Left Dock"),
             // (The Right Dock's, since the palettes are its Palette panel:
             // its id, and so a key given it, as before.)
-            Id::ViewPalettes => {
-                ("view-palettes", "Right Dock", "Show the Right Dock, or fold it away")
-            }
+            Id::ViewPalettes => ("view-palettes", "Right Dock", "Show or hide the Right Dock"),
             Id::ViewProperties => {
                 ("view-properties", "Properties Panel", "Show or hide only the Properties panel")
             }
@@ -784,17 +725,15 @@ impl Id {
             Id::WrapLines => {
                 ("wrap-lines", "Wrap Lines", "Wrap long lines at the editor's right edge")
             }
-            Id::ViewLog => ("view-log", "Log", "Show the log, or fold it away"),
-            Id::CopyLog => {
-                ("copy-log", "Copy Log", "The whole log to the clipboard, each line with its time")
-            }
+            Id::ViewLog => ("view-log", "Log", "Show or hide the log"),
+            Id::CopyLog => ("copy-log", "Copy Log", "Copy the entire log with timestamps"),
             Id::SaveLog => ("save-log", "Save Log…", "The whole log into a text file"),
             Id::ClearLog => ("clear-log", "Clear Log", "Empty the log"),
             Id::CloseReport => ("close-report", "Close Report", "Close the report tab in front"),
             Id::HidePanels => (
                 "hide-panels",
                 "Hide All Panels",
-                "Fold the tree, the palettes and the log away, or bring them back",
+                "Hide or restore the tree, palettes, and log together",
             ),
             Id::BringEditorsBack => (
                 "bring-editors-back",
@@ -804,7 +743,7 @@ impl Id {
             Id::ResetLayout => (
                 "reset-layout",
                 "Reset Layout",
-                "Put the tree, the palettes and the log back where they started",
+                "Restore the original tree, palette, and log positions",
             ),
             Id::ZoomIn => ("zoom-in", "Zoom In", "Make the whole interface one size larger"),
             Id::ZoomOut => ("zoom-out", "Zoom Out", "Make the whole interface one size smaller"),
@@ -981,9 +920,10 @@ impl Id {
             | Id::ReorientCamera
             | Id::Header(_)
             | Id::AreaViewTour => shown_area(app).is_some(),
-            Id::FlattenTiles => flatten_on(app).is_some(),
-            Id::FillTiles => crate::tile_fill::fill_on(app, false).is_some(),
-            Id::FillWithCopied => crate::tile_fill::fill_on(app, true).is_some(),
+            Id::FlattenTiles => flatten_on(app).is_ok(),
+            Id::FillTiles | Id::FillWithCopied => {
+                crate::tile_fill::fill_on(app, self == Id::FillWithCopied).is_ok()
+            }
             Id::IndentToTabs | Id::IndentToSpaces => script_in_front(app).is_some(),
             Id::PackTarget => self.shown(app),
             // (A project's or a module folder's: a .mod's folder holds
@@ -1039,15 +979,22 @@ impl Id {
     /// Why it cannot be chosen now, in a few words (a grayed row's tip in
     /// Quick Open); empty where it can.
     pub fn why_disabled(self, app: &Moonglow) -> &'static str {
-        if self.enabled(app) {
-            return "";
+        match self {
+            Id::FlattenTiles => return flatten_on(app).err().unwrap_or_default(),
+            Id::FillTiles | Id::FillWithCopied => {
+                return crate::tile_fill::fill_on(app, self == Id::FillWithCopied)
+                    .err()
+                    .unwrap_or_default();
+            }
+            _ if self.enabled(app) => return "",
+            _ => {}
         }
         let open = app.ws.is_some();
         match self {
             Id::Undo => "Nothing to undo",
             Id::Redo => "Nothing to redo",
             Id::CopyLog | Id::SaveLog | Id::ClearLog => "The log is empty",
-            Id::CloseReport => "No report tab is in front of the Bottom Dock",
+            Id::CloseReport => "Select a report tab in the Bottom Dock first",
             Id::ResizeArea
             | Id::RotateArea
             | Id::ShiftHeight
@@ -1058,51 +1005,29 @@ impl Id {
             | Id::AreaViewTour
                 if open =>
             {
-                "It acts on the area shown last, and no area's view is open"
+                NO_AREA
             }
-            Id::FlattenTiles if shown_area(app).is_none() => {
-                "It acts on the area shown last, and no area's view is open"
-            }
-            Id::FlattenTiles
-                if shown_area(app)
-                    .and_then(|a| app.area_views.get(&a))
-                    .is_some_and(|v| !crate::tile_heights::offered(v)) =>
-            {
-                crate::tile_heights::NO_HEIGHTS
-            }
-            Id::FlattenTiles => "No tiles are selected (Select Tiles)",
-            Id::FillTiles | Id::FillWithCopied if shown_area(app).is_none() => {
-                "It acts on the area shown last, and no area's view is open"
-            }
-            Id::FillTiles | Id::FillWithCopied
-                if shown_area(app)
-                    .and_then(|a| app.area_views.get(&a))
-                    .is_none_or(|v| !v.tile_mode || v.tile_selection.is_empty()) =>
-            {
-                "No tiles are selected (Select Tiles)"
-            }
-            Id::FillTiles => crate::tile_fill::NO_BRUSH,
-            Id::FillWithCopied => "Copy tiles of this tileset first (Ctrl+C)",
             Id::IndentToTabs | Id::IndentToSpaces => {
-                "It acts on the script in front, or the one typed in last, and none is open"
+                "Open a script first (uses the active or last edited script)"
             }
             Id::CloseTab | Id::TabMenu => "No tab is open",
             Id::MaximizeWindow => "No floating editor window is open",
+            Id::BringEditorsBack => "No editor is in a separate window",
             Id::SplitEditor => "The editor group in front has one tab",
             Id::ReopenTab => "No tab was closed",
             Id::InstallPlugin => "Moonglow has no plugin folder",
-            Id::BuilderCode => "Open a module in a folder or a nasher project first",
+            Id::BuilderCode => "Open a module folder or nasher project first",
             Id::ClaimsTable => "The project keeps no claims table",
             Id::TakeInLeftOut => "nasher.cfg's targets leave no files out",
             Id::StopTestServer => "No local test server is running",
             Id::ExportChanged if open && !app.unsaved_module_editors().is_empty() => {
-                "Nothing changed in the module yet: save the editors with unsaved changes first"
+                "Save pending editor changes before exporting them"
             }
             Id::ExportChanged if open => "No resource has changed since the module was opened",
             Id::ViewTree | Id::ViewPalettes => "The dock holds no panel now",
             Id::ViewProperties if open => "Switch to an area first",
             Id::ViewReference => "No script is open",
-            Id::WrapLines => "Switch to a script or a NUI window's source first",
+            Id::WrapLines => "Switch to a script or NUI source first",
             Id::NextPane | Id::PreviousPane => "No pane is open",
             Id::ZoomIn if ui_scale(app) >= app.largest_ui_scale => {
                 "The screen has no room for a larger size"
@@ -1210,8 +1135,8 @@ impl Id {
                 return;
             }
             Id::FlattenTiles => {
-                if let Some((a, cells)) = flatten_on(app) {
-                    crate::tile_heights::open_flatten(app, a, cells);
+                if let Ok(v) = flatten_on(app) {
+                    crate::tile_heights::open_flatten(app, v.area, v.tile_selection.clone());
                 }
                 return;
             }
@@ -1490,12 +1415,21 @@ pub(crate) fn shown_area(app: &Moonglow) -> Option<mg_core::ResRef> {
     app.palette.area.filter(|a| app.area_views.contains_key(a))
 }
 
-/// What Edit › Flatten Tiles… acts on: the area shown last and its tiles
-/// selected in Select Tiles, where its tileset has heights.
-fn flatten_on(app: &Moonglow) -> Option<(mg_core::ResRef, Vec<(u32, u32)>)> {
-    let a = shown_area(app)?;
-    let v = app.area_views.get(&a).filter(|v| v.tile_mode && !v.tile_selection.is_empty())?;
-    crate::tile_heights::offered(v).then(|| (a, v.tile_selection.clone()))
+const NO_AREA: &str = "Open an area first (uses the last area shown)";
+
+pub(crate) fn tile_view(app: &Moonglow) -> Result<&crate::area_view::AreaView, &'static str> {
+    app.palette.area.and_then(|a| app.area_views.get(&a)).ok_or(NO_AREA)
+}
+
+/// Check the same guard as the dialog without copying the selection to draw a menu.
+fn flatten_on(app: &Moonglow) -> Result<&crate::area_view::AreaView, &'static str> {
+    let v = tile_view(app)?;
+    if let Some(why) = crate::tile_heights::not_now(v) {
+        return Err(why);
+    }
+    (v.tile_mode && !v.tile_selection.is_empty())
+        .then_some(v)
+        .ok_or(crate::tile_select::NO_SELECTION)
 }
 
 /// The Wrap Lines setting of the kind of editor in front (the tab in front
@@ -1551,20 +1485,21 @@ fn script_in_front(app: &Moonglow) -> Option<mg_resman::ResKey> {
 /// ([`keys::Cmd::name`]). (The names by id, made once; the id itself for
 /// one that is no command.)
 pub(crate) fn general_name(id: &'static str) -> &'static str {
-    static NAMES: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+    command_name(id).unwrap_or(id)
+}
+
+fn command_name(id: &str) -> Option<&'static str> {
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<&str, String>> =
         std::sync::OnceLock::new();
-    let names = NAMES.get_or_init(|| Id::all().into_iter().map(|c| (c.id(), c.name())).collect());
-    names.get(id).map_or(id, String::as_str)
+    NAMES
+        .get_or_init(|| catalog().iter().map(|c| (c.key.as_str(), c.id.name())).collect())
+        .get(id)
+        .map(String::as_str)
 }
 
 /// A command's or a key command's name, by the id its keys are kept under.
 pub fn name_of(id: &str) -> String {
-    Id::all()
-        .into_iter()
-        .find(|c| c.id() == id)
-        .map(Id::name)
-        .or_else(|| keys::Cmd::from_id(id).map(|c| c.name().to_string()))
-        .unwrap_or_else(|| id.to_string())
+    command_name(id).or_else(|| keys::Cmd::from_id(id).map(|c| c.name())).unwrap_or(id).to_owned()
 }
 
 /// A command asked for by its key while a text field that sets its text
@@ -1674,7 +1609,8 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui, title_menu: bool) {
     let pressed_for = |app: &Moonglow, id: &str| {
         ui.input_mut(|i| app.keymap.consume_in_window(i, id, typing, title_menu))
     };
-    for &id in Id::all_slice() {
+    for command in catalog() {
+        let id = command.id;
         if id == Id::TabMenu && crate::shell::keys_blocked(ui.ctx()) {
             continue;
         }
@@ -1682,7 +1618,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui, title_menu: bool) {
             continue;
         }
         if let (Some(key), Id::Undo | Id::Redo) = (script, id) {
-            if pressed_for(app, &id.id()) {
+            if pressed_for(app, &command.key) {
                 crate::script_view::undo(app, ui.ctx(), key, id == Id::Redo);
             }
             continue;
@@ -1690,7 +1626,7 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui, title_menu: bool) {
         if in_text && matches!(id, Id::Undo | Id::Redo) {
             continue;
         }
-        let pressed = pressed_for(app, &id.id());
+        let pressed = pressed_for(app, &command.key);
         // The Save key in a script editor that has the keyboard is that
         // script's Save (as Aurora's script editor's Ctrl+S): its text
         // into the module, not the module to its file (El Grillo's
@@ -2312,14 +2248,14 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                         row(app, ui, level + 1, name, egui::Button::new(name), can);
                     let r = ui
                         .add_enabled(can, entry)
-                        .on_hover_text("The last command's output, all of it, and how it ended");
+                        .on_hover_text("Show the last command's full output and exit status");
                     if r.clicked() || chosen {
                         app.project_commands.show = true;
                         egui::Popup::close_all(ui.ctx());
                     }
                 })
                 .on_disabled_hover_text(
-                    "The update and submit commands a project's moonglow.toml names ([commands])",
+                    "Use update and submit commands from moonglow.toml ([commands])",
                 );
             }
             Item::UiScales => {
@@ -2385,7 +2321,7 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                         }
                     }
                 })
-                .on_disabled_hover_text("Save objects as a prefab from an area's menu first");
+                .on_disabled_hover_text("Save a prefab from the area menu first");
             }
         }
     }
@@ -2413,7 +2349,8 @@ fn button(app: &mut Moonglow, ui: &mut Ui, id: Id, level: usize) {
     if let Some(keys) = &keys {
         entry = entry.shortcut_text(keys.atom());
     }
-    let enabled = id.enabled(app);
+    let why = id.why_disabled(app);
+    let enabled = why.is_empty();
     let (entry, chosen) = row(app, ui, level, &name, entry, enabled);
     let at = app.menu_keys.at(level, app.menu_row[level] - 1);
     let (mut r, tick) = add_entry(ui, enabled, entry, keys.as_ref(), at);
@@ -2427,14 +2364,14 @@ fn button(app: &mut Moonglow, ui: &mut Ui, id: Id, level: usize) {
         Id::ViewPalettes => crate::shell::dock_tip(app, mg_uikit::shell::Side::Right),
         _ => None,
     };
-    let hint = hint.map_or(std::borrow::Cow::Borrowed(id.text().2), std::borrow::Cow::Owned);
-    if !hint.is_empty() {
-        r = r.on_hover_text(hint.as_ref());
-    }
-    // (Grayed, Export Changed Resources says why: nothing changed is not
-    // plain from the menu, as no module open or no area shown is.)
-    if !enabled && id == Id::ExportChanged {
-        r = r.on_disabled_hover_text(id.why_disabled(app));
+    if !enabled {
+        // The normal hover also supplies the accessible description.
+        r = r.on_hover_text(why).on_disabled_hover_text(why);
+    } else {
+        let hint = hint.as_deref().unwrap_or_else(|| id.hint());
+        if !hint.is_empty() {
+            r = r.on_hover_text(hint);
+        }
     }
     if r.clicked() || chosen {
         id.run(app, ui.ctx());
@@ -2633,24 +2570,63 @@ fn plugin_entries(
     }
 }
 
-/// The menu a command is in.
-fn menu_of(id: Id) -> Option<&'static str> {
-    fn has(items: &[Item], id: Id) -> bool {
-        items.iter().any(|item| match item {
-            Do(other) | Item::WithPlugins(other, _) => *other == id,
-            Sub(_, items) => has(items, id),
-            Item::Wizards => matches!(id, Id::Wizard(_)),
-            Separator
-            | Item::Recent
-            | Item::Prefabs
-            | Item::PluginCommands
-            | Item::PluginWizards
-            | Item::PluginPanels
-            | Item::Project
-            | Item::UiScales => false,
-        })
-    }
-    MENUS.iter().find(|(_, items)| has(items, id)).map(|(name, _)| *name)
+/// A command in menu order, with its stable shortcut ID.
+struct Listed {
+    id: Id,
+    key: String,
+    menu: &'static str,
+}
+
+/// Collect the command order, key IDs, and top-level menu names in one walk.
+/// Labels and availability still come from the open window.
+fn catalog() -> &'static [Listed] {
+    static ALL: std::sync::OnceLock<Vec<Listed>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        fn walk(items: &[Item], add: &mut impl FnMut(Id)) {
+            for item in items {
+                match item {
+                    Do(id) | Item::WithPlugins(id, _) => add(*id),
+                    Sub(_, items) => walk(items, add),
+                    Item::Wizards => {
+                        for kind in crate::blueprint_wizard::KINDS {
+                            add(Id::Wizard(kind));
+                        }
+                    }
+                    Separator
+                    | Item::Recent
+                    | Item::Prefabs
+                    | Item::PluginCommands
+                    | Item::PluginWizards
+                    | Item::PluginPanels
+                    | Item::Project
+                    | Item::UiScales => {}
+                }
+            }
+        }
+        let mut commands = Vec::new();
+        let mut add = |id: Id, menu: &'static str| commands.push(Listed { id, key: id.id(), menu });
+        for (menu, items) in MENUS {
+            walk(items, &mut |id| add(id, menu));
+        }
+        for id in [Id::FullScreen, Id::QuickOpen, Id::ReorientCamera] {
+            add(id, "");
+        }
+        for toggle in crate::area_view::controls::Toggle::all() {
+            add(Id::Header(toggle), "Area Header");
+        }
+        for id in [
+            Id::CloseTab,
+            Id::NextTab,
+            Id::PreviousTab,
+            Id::ReopenTab,
+            Id::MaximizeWindow,
+            Id::NextPane,
+            Id::PreviousPane,
+        ] {
+            add(id, "");
+        }
+        commands
+    })
 }
 
 /// What a command row of Quick Open runs.
@@ -2689,19 +2665,16 @@ pub(crate) struct Row {
 /// entries, and the open project's commands.
 pub(crate) fn found(app: &Moonglow) -> Vec<Row> {
     let window =
-        Id::all().into_iter().filter(|id| *id != Id::CommandPalette && id.shown(app)).map(|id| {
-            let (menu, also) = match id {
-                Id::Header(t) => ("Area Header", t.aurora().unwrap_or_default()),
-                _ => (menu_of(id).unwrap_or_default(), ""),
-            };
-            Row {
-                choice: Choice::Window(id),
-                label: id.label(app),
-                menu: menu.to_string(),
-                key_id: id.id(),
-                enabled: id.enabled(app),
-                also: also.to_string(),
-            }
+        catalog().iter().filter(|c| c.id != Id::CommandPalette && c.id.shown(app)).map(|c| Row {
+            choice: Choice::Window(c.id),
+            label: c.id.label(app),
+            menu: c.menu.to_string(),
+            key_id: c.key.clone(),
+            enabled: c.id.enabled(app),
+            also: match c.id {
+                Id::Header(t) => t.aurora().unwrap_or_default().to_owned(),
+                _ => String::new(),
+            },
         });
     let plugin_commands = app.plugin_commands_cached();
     let plugins = plugin_commands.iter().map(|c| Row {
@@ -2828,16 +2801,13 @@ mod tests {
     fn the_keys_that_work_anywhere_are_all_commands() {
         // Each general key command is a command here (so its key runs it),
         // and no command's id is another group's key command's.
-        let ids: HashSet<String> = Id::all().iter().map(|c| c.id()).collect();
+        let ids: std::collections::HashMap<_, _> =
+            Id::all().into_iter().map(|id| (id.id(), id)).collect();
         for cmd in keys::Cmd::ALL {
-            let general = cmd.group() == keys::Group::General;
-            assert_eq!(ids.contains(cmd.id()), general, "{}", cmd.id());
-        }
-        // (And named as that command is: one name, the menus'.)
-        for cmd in keys::Cmd::ALL {
+            let id = ids.get(cmd.id());
+            assert_eq!(id.is_some(), cmd.group() == keys::Group::General, "{}", cmd.id());
             assert!(!cmd.name().is_empty() && cmd.name() != cmd.id(), "{}", cmd.id());
-            if cmd.group() == keys::Group::General {
-                let id = Id::all().into_iter().find(|c| c.id() == cmd.id()).unwrap();
+            if let Some(id) = id {
                 assert_eq!(cmd.name(), id.name());
             }
         }
