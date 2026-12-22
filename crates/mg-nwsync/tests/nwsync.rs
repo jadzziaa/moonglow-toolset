@@ -916,32 +916,10 @@ fn haks_wait_for_their_data() {
 /// whose resources can't be read keeps every data file.
 #[test]
 fn the_cache_is_pruned_of_what_no_kept_manifest_needs() {
-    use mg_nwsync::haks::{self, Index, Store};
     use mg_nwsync::prune::{Keep, prune};
     use std::time::Duration;
     let dir = mg_testkit::scratch_dir("nwsync-cache-prune");
-    let cache = Cache::new(dir.join("cache"));
-    let store = Store { game: None, cache: &cache };
-    // Three manifests: each with one resource of its own, and the rest
-    // shared.
-    let mut manifests = Vec::new();
-    for n in 0..3 {
-        let mut c = Content::new();
-        c.resources[3].1 = format!("texture {n} ").repeat(30).into_bytes();
-        let (sha, bytes) = c.manifest();
-        cache.put_manifest(&sha, "", &bytes).unwrap();
-        cache.put_manifest(&sha, "origin", b"Erf:one.hak\n").unwrap();
-        for (_, data) in &c.resources {
-            cache.put(&sha1(data), &compress(data, MAGIC_NSYC).unwrap()).unwrap();
-        }
-        let plan = haks::from_origins(&origins_of(), &c.entries(), &["two".into()]).unwrap();
-        haks::write_all(&plan, store, 1, &|_| {}, &|| false).unwrap();
-        let index = Index { haks: vec![("two".into(), plan.haks[0].key())], files: vec![] };
-        cache.put_written(&sha, index).unwrap();
-        manifests.push((sha, c));
-        // (Each used after the one before.)
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let (cache, manifests) = three_manifests(&dir);
     let texture = |n: usize| sha1(&manifests[n].1.resources[3].1);
     let all_old = Keep { recent: 1, min_age: Duration::ZERO, ..Default::default() };
 
@@ -951,11 +929,22 @@ fn the_cache_is_pruned_of_what_no_kept_manifest_needs() {
     assert_eq!((p.removed.len(), p.data_files, p.haks), (2, 2, 2));
     assert!(cache.contains(&texture(0)) && cache.contains(&texture(1)));
 
+    // A new manifest can refer to data and haks already in the cache.
+    // Even outside the last N, it must not lose those older files.
+    let grace = Keep { recent: 0, ..Default::default() };
+    let hak = cache.hak_path(&cache.written(&manifests[1].0).haks[0].1);
+    for path in [cache.data_path(&texture(1)), hak] {
+        age(&path, 2 * grace.min_age);
+    }
+    let p = prune(&cache, None, &grace, false).unwrap();
+    assert_eq!(p.kept.len(), 3);
+    assert_eq!((p.data_files, p.haks, p.other), (0, 0, 0));
+
     // The first named by its server too: it stays.
     cache.set_latest(URL, &manifests[0].0).unwrap();
     let p = prune(&cache, None, &all_old, false).unwrap();
     assert_eq!(p.removed, [manifests[1].0]);
-    assert_eq!((p.data_files, p.haks, p.other), (1, 1, 3));
+    assert_eq!((p.data_files, p.haks, p.other), (1, 1, 4));
     assert!(cache.contains(&texture(0)) && !cache.contains(&texture(1)));
     assert!(cache.contains(&texture(2)));
     assert!(cache.manifest(&manifests[1].0, "").is_none());
@@ -968,11 +957,6 @@ fn the_cache_is_pruned_of_what_no_kept_manifest_needs() {
         assert!(c.resources.iter().all(|(_, d)| cache.contains(&sha1(d))));
     }
 
-    // Nothing kept but the module's: what was just changed stays.
-    let fresh = Keep { manifests: vec![manifests[2].0], recent: 0, ..Default::default() };
-    let p = prune(&cache, None, &fresh, false).unwrap();
-    assert_eq!((p.data_files, p.haks, p.other), (0, 0, 0));
-
     // A kept manifest whose resources can't be read here: no data file goes.
     let unknown = sha1(b"a manifest neither has");
     let keep = Keep { manifests: vec![unknown], recent: 0, min_age: Duration::ZERO };
@@ -982,9 +966,13 @@ fn the_cache_is_pruned_of_what_no_kept_manifest_needs() {
     assert!(cache.contains(&texture(0)));
 }
 
-/// A cache of three manifests (each with a texture of its own, the rest
-/// shared, a hak written for each), the first named by its server; the
-/// last used kept, with `Keep { recent: 1 }`.
+fn age(path: &Path, by: std::time::Duration) {
+    let f = std::fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(std::time::SystemTime::now() - by).unwrap();
+}
+
+/// Three manifests with a texture and a hak each. Only the last one was
+/// used in the past minute. No dependence on the test machine's clock tick.
 fn three_manifests(dir: &Path) -> (Cache, Vec<(Sha1, Content)>) {
     use mg_nwsync::haks::{self, Index, Store};
     let cache = Cache::new(dir.join("cache"));
@@ -1005,9 +993,11 @@ fn three_manifests(dir: &Path) -> (Cache, Vec<(Sha1, Content)>) {
         cache.put_written(&sha, index).unwrap();
         cache.touch(&sha);
         manifests.push((sha, c));
-        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    cache.set_latest(URL, &manifests[0].0).unwrap();
+    for name in tree(cache.root()) {
+        age(&cache.root().join(name), std::time::Duration::from_secs(120));
+    }
+    cache.touch(&manifests[2].0);
     (cache, manifests)
 }
 
@@ -1041,8 +1031,17 @@ fn a_clean_up_stopped_anywhere_leaves_the_cache_whole() {
     let dir = mg_testkit::scratch_dir("nwsync-prune-stopped");
 
     // To the end, its checks counted.
-    let (cache, _) = three_manifests(&dir.join("whole"));
+    let (cache, manifests) = three_manifests(&dir);
+    cache.set_latest(URL, &manifests[0].0).unwrap();
     let before = tree(cache.root());
+    let files: Vec<_> = before
+        .iter()
+        .map(|name| {
+            let path = cache.root().join(name);
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
     let checks = AtomicUsize::new(0);
     let p = prune_until(&cache, None, &keep, false, &|| {
         checks.fetch_add(1, Ordering::Relaxed);
@@ -1056,8 +1055,15 @@ fn a_clean_up_stopped_anywhere_leaves_the_cache_whole() {
 
     for k in 0..=checks {
         for dry_run in [true, false] {
-            let at = dir.join(format!("at-{k}-{dry_run}"));
-            let (cache, manifests) = three_manifests(&at);
+            // Only the middle manifest's files go. Restore the removed
+            // files, without generating and compressing all three again.
+            for (path, bytes) in &files {
+                if !path.exists() {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::write(path, bytes).unwrap();
+                    age(path, std::time::Duration::from_secs(120));
+                }
+            }
             let asked = AtomicUsize::new(0);
             let stop = || asked.fetch_add(1, Ordering::Relaxed) >= k;
             let p = prune_until(&cache, None, &keep, dry_run, &stop).unwrap();
@@ -1199,10 +1205,7 @@ fn a_manifest_used_from_the_game_s_storage_keeps_its_data() {
     // kept one's stays.
     let before = sha1(b"a manifest used before");
     cache.touch(&before);
-    let past = std::time::SystemTime::now() - Duration::from_secs(60);
-    let f = std::fs::File::options().write(true).open(cache.used_path(&before)).unwrap();
-    f.set_modified(past).unwrap();
-    drop(f);
+    age(&cache.used_path(&before), Duration::from_secs(60));
     let p = prune(&cache, Some(&g), &keep, false).unwrap();
     assert_eq!((p.kept, p.removed), (vec![sha], vec![before]));
     assert!(!cache.used_path(&before).exists());

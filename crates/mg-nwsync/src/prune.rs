@@ -7,7 +7,8 @@
 //! last used ([`Keep::recent`]; `manifests/`, `written/` and the marks
 //! [`Cache::touch`] leaves in `used/`). What was changed within
 //! [`Keep::min_age`] stays whatever it is, for a download or a write may
-//! be under way. Where a named manifest's resources can't be read (the
+//! be under way. A fresh manifest also keeps older data and haks it reuses.
+//! Where a named manifest's resources can't be read (the
 //! cache hasn't its file, the game's storage hasn't it either, or wasn't
 //! looked in), no data file goes: which it needs is not known. One of the
 //! newest or last used that can't be read is passed over with a note
@@ -26,7 +27,7 @@
 //! This is the builder's cache, not a server's repository: publishing's
 //! `mg nwsync-prune` prunes that.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -44,7 +45,7 @@ pub struct Keep {
     pub manifests: Vec<Sha1>,
     /// How many manifests last used are kept besides.
     pub recent: usize,
-    /// Files changed more recently than this are left alone.
+    /// Keep newer files and the resources of manifests used in this interval.
     pub min_age: Duration,
 }
 
@@ -93,6 +94,16 @@ impl Pruned {
 fn stat(path: &Path) -> Option<(SystemTime, u64)> {
     let m = std::fs::symlink_metadata(path).ok()?;
     Some((m.modified().ok()?, m.len()))
+}
+
+/// The cache's own shard folders. Do not walk links out of the cache.
+fn folders(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
 }
 
 /// The files of a folder.
@@ -144,13 +155,14 @@ pub fn prune_until(
     let old = |at: SystemTime| now.duration_since(at).unwrap_or_default() >= keep.min_age;
     // The manifests here, the last used first.
     let mut here: Vec<(Sha1, SystemTime)> = Vec::new();
-    let marked = || {
-        let [m, w, u] = ["manifests", "written", "used"].map(|d| files(&root.join(d)));
-        m.into_iter().chain(w).chain(u)
-    };
-    for path in marked() {
-        let (Some(sha), Some((at, _))) = (named(&path), stat(&path)) else { continue };
-        match here.iter_mut().find(|(s, _)| *s == sha) {
+    let marked: Vec<_> =
+        ["manifests", "written", "used"].into_iter().flat_map(|d| files(&root.join(d))).collect();
+    // Keep first-seen order on ties, without searching the list for every side file.
+    let mut index = HashMap::new();
+    for path in &marked {
+        let (Some(sha), Some((at, _))) = (named(path), stat(path)) else { continue };
+        let i = *index.entry(sha).or_insert(here.len());
+        match here.get_mut(i) {
             Some((_, t)) => *t = (*t).max(at),
             None => here.push((sha, at)),
         }
@@ -161,10 +173,12 @@ pub fn prune_until(
         let sha = std::fs::read_to_string(&path).ok().and_then(|t| parse_sha1(t.trim()));
         kept.extend(sha);
     }
-    kept.extend(here.iter().take(keep.recent).map(|(s, _)| *s));
-    let mut seen = HashSet::new();
-    kept.retain(|s| seen.insert(*s));
-    let kept_set: HashSet<Sha1> = kept.iter().copied().collect();
+    // A new manifest may share old data with a discarded one. Protect the
+    // whole manifest until its newest file or use mark leaves the grace period.
+    let fresh = here.partition_point(|(_, at)| !old(*at));
+    kept.extend(here.iter().take(keep.recent.max(fresh)).map(|(s, _)| *s));
+    let mut kept_set = HashSet::new();
+    kept.retain(|s| kept_set.insert(*s));
 
     // What the kept manifests need.
     let mut data: HashSet<Sha1> = HashSet::new();
@@ -173,9 +187,7 @@ pub fn prune_until(
     let mut written: HashSet<Sha1> = HashSet::new();
     for sha in &kept {
         if stop() {
-            let stopped =
-                Pruned { kept: kept.clone(), dry_run, stopped: true, ..Default::default() };
-            return Ok(stopped);
+            return Ok(Pruned { kept, dry_run, stopped: true, ..Default::default() });
         }
         let index = cache.written(sha);
         written.extend(index.haks.iter().chain(&index.files).map(|(_, s)| *s));
@@ -216,79 +228,57 @@ pub fn prune_until(
         }
     };
 
+    // Finish the manifests before deleting any files they refer to.
+    enum Group {
+        Manifest,
+        Written,
+        Data,
+    }
     let mut removed = HashSet::new();
-
-    // Manifests not kept, their side files, indexes and marks.
-    for path in marked() {
-        if stop() {
-            return Ok(stopped(out, &here, &removed));
-        }
-        let Some((at, len)) = stat(&path) else { continue };
-        if !old(at) {
-            continue;
-        }
-        let gone = is_part(&path) || named(&path).is_some_and(|s| !kept_set.contains(&s));
-        if gone {
-            remove(&path)?;
-            out.other += 1;
-            out.other_bytes += len;
-            removed.extend(named(&path));
-        }
-    }
-    // Written haks and talk tables.
-    for path in files(&root.join("haks")) {
-        if stop() {
-            return Ok(stopped(out, &here, &removed));
-        }
-        let Some((at, len)) = stat(&path) else { continue };
-        if !old(at) {
-            continue;
-        }
-        if is_part(&path) {
-            remove(&path)?;
-            out.other += 1;
-            out.other_bytes += len;
-            continue;
-        }
-        if named(&path).is_some_and(|s| !written.contains(&s)) {
-            remove(&path)?;
-            out.haks += 1;
-            out.hak_bytes += len;
-        }
-    }
-
-    // Data files.
-    let data_root = root.join("data/sha1");
-    for a in std::fs::read_dir(&data_root).into_iter().flatten().flatten() {
-        for b in std::fs::read_dir(a.path()).into_iter().flatten().flatten() {
-            for path in files(&b.path()) {
-                if stop() {
-                    return Ok(stopped(out, &here, &removed));
-                }
-                let Some((at, len)) = stat(&path) else { continue };
-                if !old(at) {
-                    continue;
-                }
-                if is_part(&path) {
-                    remove(&path)?;
-                    out.other += 1;
-                    out.other_bytes += len;
-                    continue;
-                }
+    let mut sweep = |group: Group, paths: Vec<PathBuf>| -> Result<bool, String> {
+        for path in paths {
+            if stop() {
+                return Ok(false);
+            }
+            let Some((_, len)) = stat(&path).filter(|(at, _)| old(*at)) else { continue };
+            let (count, bytes) = if is_part(&path) {
+                (&mut out.other, &mut out.other_bytes)
+            } else {
                 let Some(sha) = named(&path) else { continue };
-                if out.data_left.is_some() || data.contains(&sha) {
-                    continue;
+                match group {
+                    Group::Manifest if !kept_set.contains(&sha) => {
+                        removed.insert(sha);
+                        (&mut out.other, &mut out.other_bytes)
+                    }
+                    Group::Written if !written.contains(&sha) => {
+                        (&mut out.haks, &mut out.hak_bytes)
+                    }
+                    Group::Data if out.data_left.is_none() && !data.contains(&sha) => {
+                        (&mut out.data_files, &mut out.data_bytes)
+                    }
+                    _ => continue,
                 }
-                remove(&path)?;
-                out.data_files += 1;
-                out.data_bytes += len;
+            };
+            remove(&path)?;
+            *count += 1;
+            *bytes += len;
+        }
+        Ok(true)
+    };
+    if !sweep(Group::Manifest, marked)? || !sweep(Group::Written, files(&root.join("haks")))? {
+        return Ok(stopped(out, &here, &removed));
+    }
+    for a in folders(&root.join("data/sha1")) {
+        for b in folders(&a) {
+            if !sweep(Group::Data, files(&b))? {
+                return Ok(stopped(out, &here, &removed));
             }
             if !dry_run {
-                let _ = std::fs::remove_dir(b.path());
+                let _ = std::fs::remove_dir(b);
             }
         }
         if !dry_run {
-            let _ = std::fs::remove_dir(a.path());
+            let _ = std::fs::remove_dir(a);
         }
     }
 
