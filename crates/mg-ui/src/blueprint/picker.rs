@@ -18,13 +18,8 @@ use crate::menu::{self, MenuGroup};
 use crate::palette_view;
 
 impl Form<'_> {
-    /// A blueprint's fields: the module's, else the game's.
-    pub(crate) fn blueprint(&mut self, kind: BlueprintKind, resref: ResRef) -> Option<Struct> {
-        blueprint(self.app, kind, resref)
-    }
-
-    /// A blueprint's fields, as [`blueprint`](Self::blueprint) reads
-    /// them, kept until the module changes ([`Kept`]).
+    /// A blueprint's fields, as [`blueprint`] reads them, kept until the
+    /// module changes ([`Kept`]).
     pub(crate) fn kept_blueprint(
         &mut self,
         kind: BlueprintKind,
@@ -215,7 +210,7 @@ pub(crate) fn palette_picker(
     if crate::widgets::text_changed(ui, state_id.with("find-typed"), &said)
         && let Some(f) = &found
     {
-        for path in &f.branches {
+        for path in f.branches.keys() {
             let mut state =
                 CollapsingState::load_with_default_open(ui.ctx(), branch_id(folds, path), false);
             state.set_open(true);
@@ -226,7 +221,7 @@ pub(crate) fn palette_picker(
     // The tree is one Tab stop: the arrows, Home and End and the letters
     // typed move along its rows (branches and blueprints) while it has
     // the keyboard (a click, or Down from Find), Right and Left open and
-    // fold. Its rows, as they show, are listed only then.
+    // fold. Its rows, as they show, are listed only when a key needs them.
     let tree_id = state_id.with("tree-keys");
     let cursor_id = tree_id.with("cursor");
     let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
@@ -235,21 +230,50 @@ pub(crate) fn palette_picker(
         cursor = None;
     }
     let owns = ui.memory(|m| m.has_focus(tree_id));
-    let rows: Vec<(TreeRow<ResRef>, String)> = match (&palette, game) {
-        (Some(p), Some(game)) if owns || find.response.has_focus() => {
-            let mut rows = Vec::new();
-            for (i, node) in p.nodes.iter().enumerate() {
-                flatten(ui, &mut rows, node, game, found.as_deref(), shows, folds, &[i]);
-            }
-            rows
+    let find_focused = find.response.has_focus();
+    let need = if owns || find_focused { KeyNeed::of(ui) } else { KeyNeed::default() };
+    let need_rows = (owns && (need.nav || need.fold || need.type_ahead))
+        || (find_focused && !owns && need.handoff);
+    let need_names = owns && need.type_ahead;
+    let mut rows: Vec<TreeRow<ResRef>> = Vec::new();
+    let mut owned_names: Vec<String> = Vec::new();
+    if need_rows && let (Some(p), Some(game)) = (&palette, game) {
+        let mut path = Vec::new();
+        for (i, node) in p.nodes.iter().enumerate() {
+            path.push(i);
+            flatten(
+                ui,
+                &mut rows,
+                need_names.then_some(&mut owned_names),
+                node,
+                game,
+                found.as_deref(),
+                shows,
+                folds,
+                &mut path,
+            );
+            path.pop();
         }
-        _ => Vec::new(),
+    }
+    let non_empty = palette.as_ref().is_some_and(|p| match &found {
+        Some(f) => !f.branches.is_empty(),
+        None => !p.nodes.is_empty(),
+    });
+    let placeholders: Vec<&str> =
+        if need_rows && !need_names { vec![""; rows.len()] } else { Vec::new() };
+    let shown_owned: Vec<&str> = owned_names.iter().map(String::as_str).collect();
+    let names: &[&str] = if need_names {
+        &shown_owned
+    } else if need_rows {
+        &placeholders
+    } else if owns && non_empty {
+        &[""]
+    } else {
+        &[]
     };
-    let (rows, names): (Vec<TreeRow<ResRef>>, Vec<String>) = rows.into_iter().unzip();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let at = tree_at(&rows, cursor.as_deref(), chosen.as_ref());
+    let at = if need_rows { tree_at(&rows, cursor.as_deref(), chosen.as_ref()) } else { None };
     let mut keys =
-        ListKeys::begin(ui, tree_id, "Palette", &names, at, Some(&find.response)).tree(ui);
+        ListKeys::begin(ui, tree_id, "Palette", names, at, Some(&find.response)).tree(ui);
     let to = tree_keys(ui, &keys, &rows, at, |p| branch_id(folds, p));
     let keyed = to.is_some();
     match to.and_then(|i| rows.get(i)) {
@@ -278,8 +302,11 @@ pub(crate) fn palette_picker(
                 keyed,
                 keys: &mut keys,
             };
+            let mut path = Vec::new();
             for (i, node) in p.nodes.iter().enumerate() {
-                at.branch(ui, node, folds, &[i], (kind, add));
+                path.push(i);
+                at.branch(ui, node, folds, &mut path, (kind, add));
+                path.pop();
             }
         }
     });
@@ -386,12 +413,134 @@ pub(crate) fn equip_asked_id() -> egui::Id {
     egui::Id::unique("item-picker-equip-asked")
 }
 
+/// Which keyboard inputs this frame need a `ListKeys` list or tree to build
+/// its rows or row names: on idle frames, callers skip flattening the tree or
+/// computing off-screen row names while still keeping `ListKeys` active
+/// (passing `&[""]` for non-empty focused lists so `tree::typed_row` still
+/// blocks held camera keys via `take_letters`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct KeyNeed {
+    /// Any of the four hand-off keys from a neighbouring Find field
+    /// (`ArrowUp`, `ArrowDown`, `PageUp`, `PageDown`).
+    pub handoff: bool,
+    /// Any of the six list navigation keys (`handoff` plus `Home`, `End`).
+    pub nav: bool,
+    /// Tree fold keys (`ArrowLeft`, `ArrowRight`).
+    pub fold: bool,
+    /// An event that could feed `tree::typed_row` (non-empty `Event::Text` or
+    /// an unmodified single ASCII alphanumeric key press).
+    pub type_ahead: bool,
+}
+
+impl KeyNeed {
+    pub(super) fn of(ui: &Ui) -> KeyNeed {
+        if ui.ctx().dragged_id().is_some() {
+            return KeyNeed::default();
+        }
+        ui.input(|i| {
+            let m = i.modifiers;
+            let text_ok = !(m.ctrl || m.alt || m.command || m.mac_cmd);
+            let mut need = KeyNeed::default();
+            for e in &i.events {
+                match e {
+                    egui::Event::Text(t) if text_ok && !t.is_empty() => {
+                        need.type_ahead = true;
+                    }
+                    egui::Event::Key { key, pressed: true, .. } => match key {
+                        egui::Key::ArrowUp
+                        | egui::Key::ArrowDown
+                        | egui::Key::PageUp
+                        | egui::Key::PageDown => {
+                            need.handoff = true;
+                            need.nav = true;
+                        }
+                        egui::Key::Home | egui::Key::End => {
+                            need.nav = true;
+                        }
+                        egui::Key::ArrowLeft | egui::Key::ArrowRight => {
+                            need.fold = true;
+                        }
+                        _ if text_ok && m.is_none() => {
+                            let name = key.name();
+                            if name.len() == 1 && name.as_bytes()[0].is_ascii_alphanumeric() {
+                                need.type_ahead = true;
+                            }
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+            need
+        })
+    }
+}
+
+/// Draws uniform-height list rows `0..count` inside a vertical `ScrollArea`
+/// with `mg_uikit::list_rows`, coalescing off-screen rows into single
+/// `allocate_space` blocks (O(visible) on idle frames). If `must_draw` is
+/// `Some(i)`, row `i` is drawn even when out of sight so `scroll_to_me` brings
+/// it into view on keyboard navigation, context-menu key, or reveal.
+pub(super) fn virtual_rows(
+    ui: &mut Ui,
+    count: usize,
+    must_draw: Option<usize>,
+    mut draw: impl FnMut(&mut Ui, usize),
+) {
+    if count == 0 {
+        return;
+    }
+    let height = ui.spacing().interact_size.y;
+    let gap = ui.spacing().item_spacing.y;
+    let step = (height + gap).max(1.0);
+    let clip = ui.clip_rect();
+    let x_vis =
+        clip.x_range().intersects(egui::Rangef::new(ui.cursor().min.x, ui.cursor().min.x + 1.0));
+    let skip_space = |ui: &mut Ui, n: usize| {
+        if n > 0 {
+            ui.allocate_space(egui::vec2(1.0, n as f32 * step - gap));
+        }
+    };
+    if !x_vis && must_draw.is_none() {
+        skip_space(ui, count);
+        return;
+    }
+    let top = ui.cursor().top();
+    let first = if x_vis {
+        (((clip.top() - height - top) / step).floor().max(0.0) as usize).min(count)
+    } else {
+        count
+    };
+    let mut i = 0;
+    if let Some(m) = must_draw.filter(|&m| m < first) {
+        skip_space(ui, m);
+        draw(ui, m);
+        i = m + 1;
+    }
+    skip_space(ui, first - i);
+    i = first;
+    while i < count {
+        if ui.cursor().top() > clip.bottom() {
+            break;
+        }
+        draw(ui, i);
+        i += 1;
+    }
+    if let Some(m) = must_draw.filter(|&m| m >= i && m < count) {
+        skip_space(ui, m - i);
+        draw(ui, m);
+        i = m + 1;
+    }
+    skip_space(ui, count - i);
+}
+
 /// What a search finds in a palette: the blueprints, and the branches
-/// that hold one (by their places in the tree).
+/// that hold one (by their places in the tree, with each branch's own
+/// matching blueprint indices).
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     blueprints: HashSet<ResRef>,
-    branches: HashSet<Vec<usize>>,
+    branches: HashMap<Vec<usize>, Vec<usize>>,
 }
 
 impl Found {
@@ -405,20 +554,21 @@ impl Found {
             game: &mg_rules::GameData,
             out: &mut Found,
         ) -> bool {
-            let mut any = false;
-            for b in &n.blueprints {
+            let mut matched = Vec::new();
+            for (i, b) in n.blueprints.iter().enumerate() {
                 if finds(&b.name.text(game), b.resref) {
                     out.blueprints.insert(b.resref);
-                    any = true;
+                    matched.push(i);
                 }
             }
+            let mut any = !matched.is_empty();
             for (i, c) in n.children.iter().enumerate() {
                 path.push(i);
                 any |= walk(c, path, finds, game, out);
                 path.pop();
             }
             if any {
-                out.branches.insert(path.clone());
+                out.branches.insert(path.clone(), matched);
             }
             any
         }
@@ -464,39 +614,61 @@ fn branch_id(salt: egui::Id, path: &[usize]) -> egui::Id {
 }
 
 /// A palette tree's rows as they show (the branches folded or open, the
-/// search's), each with its name, for its keys.
+/// search's), with their names when type-ahead needs them (`names.is_some()`).
 #[allow(clippy::too_many_arguments)]
 fn flatten(
     ui: &Ui,
-    rows: &mut Vec<(TreeRow<ResRef>, String)>,
+    rows: &mut Vec<TreeRow<ResRef>>,
+    mut names: Option<&mut Vec<String>>,
     node: &PaletteNode,
     game: &mg_rules::GameData,
     found: Option<&Found>,
     reveal: Option<(&[usize], ResRef)>,
     salt: egui::Id,
-    path: &[usize],
+    path: &mut Vec<usize>,
 ) {
-    if found.is_some_and(|f| !f.branches.contains(path)) {
-        return;
-    }
+    let matched = match found {
+        Some(f) => match f.branches.get(path.as_slice()) {
+            Some(m) => Some(m.as_slice()),
+            None => return,
+        },
+        None => None,
+    };
     let forced = reveal.is_some_and(|(at, _)| at.starts_with(path));
     let open = forced
         || CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false)
             .is_open();
-    rows.push((TreeRow::Branch(path.to_vec(), open), node.name.text(game)));
+    rows.push(TreeRow::Branch(path.clone(), open));
+    if let Some(names) = names.as_deref_mut() {
+        names.push(node.name.text(game));
+    }
     if !open {
         return;
     }
     for (i, child) in node.children.iter().enumerate() {
-        let mut p = path.to_vec();
-        p.push(i);
-        flatten(ui, rows, child, game, found, reveal, salt, &p);
+        path.push(i);
+        flatten(ui, rows, names.as_deref_mut(), child, game, found, reveal, salt, path);
+        path.pop();
     }
-    for b in &node.blueprints {
-        if found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-            continue;
+    let push_leaf = |rows: &mut Vec<TreeRow<ResRef>>,
+                     names: &mut Option<&mut Vec<String>>,
+                     b: &mg_module::palette::PaletteBlueprint| {
+        rows.push(TreeRow::Leaf(path.clone(), b.resref));
+        if let Some(names) = names.as_deref_mut() {
+            names.push(b.name.text(game));
         }
-        rows.push((TreeRow::Leaf(path.to_vec(), b.resref), b.name.text(game)));
+    };
+    match matched {
+        Some(indices) => {
+            for &idx in indices {
+                push_leaf(rows, &mut names, &node.blueprints[idx]);
+            }
+        }
+        None => {
+            for b in &node.blueprints {
+                push_leaf(rows, &mut names, b);
+            }
+        }
     }
 }
 
@@ -507,12 +679,16 @@ impl Tree<'_> {
         ui: &mut Ui,
         node: &PaletteNode,
         salt: egui::Id,
-        path: &[usize],
+        path: &mut Vec<usize>,
         (kind, add): (BlueprintKind, &str),
     ) {
-        if self.found.is_some_and(|f| !f.branches.contains(path)) {
-            return;
-        }
+        let matched = match self.found {
+            Some(f) => match f.branches.get(path.as_slice()) {
+                Some(m) => Some(m.as_slice()),
+                None => return,
+            },
+            None => None,
+        };
         // Every branch on the way to the blueprint that Find in Palette is
         // showing is open. (A search opens those with a match once, as it
         // is typed: `palette_picker`.)
@@ -522,31 +698,41 @@ impl Tree<'_> {
         if revealing {
             state.set_open(true);
         }
-        let on = self.owns && self.cursor.as_deref() == Some(path);
+        let on = self.owns && self.cursor.as_deref() == Some(path.as_slice());
         let r = branch_row(ui, &mut state, on, &node.name.text(self.game));
         if r.clicked() {
-            *self.cursor = Some(path.to_vec());
+            *self.cursor = Some(path.clone());
         }
         self.keys.row(ui, &r, on);
         state.show_body_indented(&r, ui, |ui| {
             for (i, child) in node.children.iter().enumerate() {
-                let mut p = path.to_vec();
-                p.push(i);
-                self.branch(ui, child, salt, &p, (kind, add));
+                path.push(i);
+                self.branch(ui, child, salt, path, (kind, add));
+                path.pop();
             }
-            let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
-            for b in &node.blueprints {
-                if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-                    continue;
-                }
+            let shows = self.reveal.filter(|(at, _)| *at == path.as_slice()).map(|(_, r)| r);
+            let special = if (self.keyed && self.cursor.is_none()) || self.keys.menu() {
+                *self.chosen
+            } else {
+                None
+            };
+            let total = matched.map_or(node.blueprints.len(), <[usize]>::len);
+            let bp_at = |i: usize| match matched {
+                Some(indices) => &node.blueprints[indices[i]],
+                None => &node.blueprints[i],
+            };
+            let must_draw = shows
+                .or(special)
+                .and_then(|target| (0..total).position(|i| bp_at(i).resref == target));
+            virtual_rows(ui, total, must_draw, |ui, i| {
+                let b = bp_at(i);
                 self.row(ui, b, (kind, add), shows == Some(b.resref));
-            }
+            });
         });
     }
 
-    /// A blueprint's row: out of sight, its room only (a branch may hold
-    /// thousands). If `reveal` is set, the row is drawn even out of sight,
-    /// and the tree scrolls to it.
+    /// A blueprint's row (drawn when visible, or forced by `virtual_rows` for
+    /// reveal, keyboard navigation, or context-menu key).
     fn row(
         &mut self,
         ui: &mut Ui,
@@ -554,16 +740,7 @@ impl Tree<'_> {
         (kind, add): (BlueprintKind, &str),
         reveal: bool,
     ) {
-        let height = ui.spacing().interact_size.y;
-        let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height));
-        let keyed = self.keyed && self.cursor.is_none() && *self.chosen == Some(b.resref);
-        // (The chosen row's menu asked for by the context menu's key: drawn
-        // and brought into sight.)
         let menu = self.keys.menu() && *self.chosen == Some(b.resref);
-        if !reveal && !keyed && !menu && !ui.is_rect_visible(room) {
-            ui.allocate_space(egui::vec2(1.0, height));
-            return;
-        }
         let name = b.name.text(self.game);
         let label = match b.cr {
             Some(cr) => format!("{name}  (CR {cr})"),
@@ -628,5 +805,119 @@ impl Tree<'_> {
             }
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_need_classifies_idle_nav_fold_and_type_ahead() {
+        let run = |mut events: Vec<egui::Event>, modifiers: egui::Modifiers| {
+            let ctx = egui::Context::default();
+            if !modifiers.is_none() {
+                events.insert(0, egui::Event::ModifiersChanged(modifiers));
+            }
+            let input = egui::RawInput { events, ..Default::default() };
+            let mut got = KeyNeed::default();
+            let _ = ctx.run_ui(input, |ui| {
+                got = KeyNeed::of(ui);
+            });
+            got
+        };
+        let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let idle = run(Vec::new(), egui::Modifiers::NONE);
+        assert!(!idle.handoff && !idle.nav && !idle.fold && !idle.type_ahead);
+
+        let down =
+            run(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)], egui::Modifiers::NONE);
+        assert!(down.handoff && down.nav && !down.fold && !down.type_ahead);
+
+        let end = run(vec![key(egui::Key::End, egui::Modifiers::NONE)], egui::Modifiers::NONE);
+        assert!(!end.handoff && end.nav && !end.fold && !end.type_ahead);
+
+        let left =
+            run(vec![key(egui::Key::ArrowLeft, egui::Modifiers::NONE)], egui::Modifiers::NONE);
+        assert!(!left.handoff && !left.nav && left.fold && !left.type_ahead);
+
+        let shift_text = run(vec![egui::Event::Text("L".into())], egui::Modifiers::SHIFT);
+        assert!(shift_text.type_ahead && !shift_text.nav);
+
+        let bare_letter =
+            run(vec![key(egui::Key::A, egui::Modifiers::NONE)], egui::Modifiers::NONE);
+        assert!(bare_letter.type_ahead);
+
+        let ctrl_letter =
+            run(vec![key(egui::Key::A, egui::Modifiers::COMMAND)], egui::Modifiers::COMMAND);
+        assert!(!ctrl_letter.type_ahead);
+    }
+
+    #[test]
+    fn virtual_rows_keeps_height_and_draws_only_visible_or_forced_rows() {
+        let ctx = egui::Context::default();
+        let count = 200usize;
+        let run = |must_draw: Option<usize>| {
+            let mut drawn: Vec<(usize, f32)> = Vec::new();
+            let mut content_h = 0.0f32;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(300.0, 200.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                    mg_uikit::list_rows(ui);
+                    let start = ui.cursor().top();
+                    virtual_rows(ui, count, must_draw, |ui, i| {
+                        let y = ui.cursor().top() - start;
+                        drawn.push((i, y));
+                        let _ = mg_uikit::list_row(ui, false, format!("Row {i}"));
+                    });
+                    content_h = ui.min_rect().height();
+                });
+            });
+            (drawn, content_h)
+        };
+        let mut plain_h = 0.0f32;
+        let mut pitch = 0.0f32;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(300.0, 200.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| {
+            egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                mg_uikit::list_rows(ui);
+                pitch = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+                for i in 0..count {
+                    let _ = mg_uikit::list_row(ui, false, format!("Row {i}"));
+                }
+                plain_h = ui.min_rect().height();
+            });
+        });
+
+        let (idle_drawn, idle_h) = run(None);
+        assert!(idle_drawn.len() < 20, "only visible rows drawn: {}", idle_drawn.len());
+        assert!((idle_h - plain_h).abs() < 0.5, "height matches: {idle_h} vs {plain_h}");
+
+        let (forced_drawn, forced_h) = run(Some(150));
+        assert!((forced_h - plain_h).abs() < 0.5, "height matches with must_draw");
+        let (_, y150) = forced_drawn.iter().copied().find(|(i, _)| *i == 150).expect("row 150");
+        assert!(
+            (y150 - 150.0 * pitch).abs() < 0.5,
+            "row 150 at exact y: {y150} vs {}",
+            150.0 * pitch
+        );
     }
 }

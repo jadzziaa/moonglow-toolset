@@ -207,6 +207,7 @@ fn contents(f: &mut Form<'_>, ui: &mut Ui) {
         }
         let ctx = ui.ctx().clone();
         let copied = f.app.item_clip.len();
+        let game = f.app.game.clone();
         let mut row = |_: usize, it: &Struct| (f.entry_icon(&ctx, it), f.entry_name(it, &names));
         let look = inventory::ItemLook {
             row: &mut row,
@@ -216,6 +217,7 @@ fn contents(f: &mut Form<'_>, ui: &mut Ui) {
             equip: false,
             copied,
             palette: &names,
+            game: game.as_deref(),
         };
         let mut out = inventory::item_list(ui, key, &base, items, look);
         // Pasted, dragged from the palette, or dragged out of another
