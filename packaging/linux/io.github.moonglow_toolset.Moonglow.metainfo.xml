@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.35.0" date="2026-12-22">
+      <description>
+        <p>Moonglow protects edits when another program changes a module or hak.
+        Exports keep files that appear after the overwrite question opens.</p>
+        <p>Long scripts and large selections respond faster.
+        The manual and tooltips are shorter.
+        See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.34.0" date="2026-12-21">
       <description>
         <p>Plugins can now show how a creature's shape or color changes
