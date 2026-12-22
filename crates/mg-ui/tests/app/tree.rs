@@ -3065,6 +3065,15 @@ fn several_conversations_are_exported_as_ink_twine_text_and_csv() {
     h.run_steps(3);
     assert!(h.state().dialog_export_ask.is_none());
     assert_ne!(read(ink.join("gate.ink")), b"kept", "overwritten");
+    // The replacement applies only to files in the question.
+    std::fs::remove_file(ink.join("well.ink")).unwrap();
+    std::fs::write(ink.join("gate.ink"), b"old").unwrap();
+    export(&mut h, "gate", "Export as Ink…", &ink);
+    std::fs::write(ink.join("well.ink"), b"late").unwrap();
+    h.get_by_label("Replace 2").click();
+    settle(&mut h);
+    assert_eq!(read(ink.join("well.ink")), b"late");
+    assert_ne!(read(ink.join("gate.ink")), b"old");
     // One that can't be read: named, with why; the rest written.
     h.get_by_label("broken").click_modifiers(egui::Modifiers::COMMAND);
     h.run_steps(2);

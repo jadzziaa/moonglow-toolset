@@ -102,6 +102,15 @@ fn a_placeable_s_model_files_are_exported() {
     assert!(h.state().model_export.is_none());
     assert_eq!(std::fs::read(dir.join(model)).unwrap(), b"mine");
     assert!(dir.join(walk).is_file());
+    std::fs::remove_file(dir.join(walk)).unwrap();
+    h.state_mut().dialogs =
+        Box::new(NoDialogs { folders: vec![dir.clone()], ..Default::default() });
+    mg_ui::model_view::export_files(h.state_mut(), &source);
+    settle(&mut h);
+    std::fs::write(dir.join(walk), b"late").unwrap();
+    h.get_by_label("Skip Those").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read(dir.join(walk)).unwrap(), b"late");
     // Replace writes them all; Cancel none.
     for (button, replaced) in [("Cancel", false), ("Replace", true)] {
         let again = NoDialogs { folders: vec![dir.clone()], ..Default::default() };

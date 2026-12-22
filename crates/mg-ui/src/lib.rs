@@ -6499,7 +6499,9 @@ impl Moonglow {
             Action::ExportFiles { keys, dependencies, scratch } => {
                 self.run_export_files(keys, dependencies, scratch);
             }
-            Action::ExportConversations { keys, format } => self.export_conversations(keys, format),
+            Action::ExportConversations { keys, format } => {
+                self.export_group(keys, dialog_export::Exported::Conversations(format))
+            }
             Action::ExportAreaFiles(area) => model_view::export_area_files(self, area),
             Action::ExportObject { area, kind, index } => self.run_export_object(area, kind, index),
             Action::OpenInViewer(source) => open_in_viewer::open(self, &source),
@@ -6896,7 +6898,10 @@ impl Moonglow {
             }
             Action::ExportMinimaps { areas, notes } => match areas.as_slice() {
                 [area] => self.export_minimap(*area, notes),
-                _ => self.export_minimaps(areas, notes),
+                _ => self.export_group(
+                    areas.into_iter().map(|a| ResKey::new(a, ResType::ARE)).collect(),
+                    dialog_export::Exported::Minimaps { notes },
+                ),
             },
             Action::StaticPlaceables(areas) => self.static_placeables(&areas),
             Action::RunPluginCommand { plugin, command, selected, values, open } => {

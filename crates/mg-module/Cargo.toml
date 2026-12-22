@@ -33,6 +33,7 @@ same-file = "1"
 serde_json.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
+tempfile = { version = "3.27", default-features = false }
 thiserror.workspace = true
 mg-tlk.workspace = true
 notify.workspace = true

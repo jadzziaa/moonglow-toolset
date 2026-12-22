@@ -461,18 +461,18 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
     use crate::widgets::{Already, NameWindow, Named};
     // Import…'s question: windows whose resources the module has.
     if let Some(windows) = &app.nui_import {
-        let taken: Vec<(String, Option<String>)> = (windows.iter())
-            .flat_map(|w| w.taken.iter().map(|k| (k.to_string(), Some(w.from.clone()))))
-            .collect();
+        let taken: Vec<_> =
+            windows.iter().flat_map(|w| w.taken.iter().map(|k| (k, &w.from))).collect();
         let answer = crate::widgets::files_already(
             ui.ctx(),
             &mut app.settings.files_there,
             "Module",
-            "The module has these already, otherwise than the files imported:",
-            &taken,
+            "These resources differ from the copies in the module:",
+            taken.len(),
+            |i| (taken[i].0.to_string(), Some(taken[i].1.clone())),
             [
-                "Imports every window, replacing these",
-                "Imports only the windows the module doesn't have",
+                "Replace the listed resources and import all windows",
+                "Import only windows with no conflicts",
             ],
         );
         if let Some(answer) = answer {

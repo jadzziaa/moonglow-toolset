@@ -54,38 +54,36 @@ pub enum Page {
 pub const PAGES: [Page; 5] = [Page::General, Page::Terrain, Page::Rules, Page::Tiles, Page::Groups];
 
 /// A pending overwrite confirmation for Make Palette or Render Minimap Pictures.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum TilesetAsk {
-    Palette {
-        id: u32,
-    },
-    /// The tileset's `id`, and the picture names to give its unnamed
-    /// tiles once answered (not before: Cancel changes nothing).
-    Minimaps {
-        id: u32,
-        names: Vec<(usize, String)>,
-        dir: PathBuf,
-        tiles: Vec<(String, PathBuf)>,
-        failed: Vec<String>,
-    },
+    Palette { id: u32, path: PathBuf },
+    Minimaps { id: u32, job: Box<MinimapJob> },
 }
 
-/// Incremental per-frame state for Render Minimap Pictures so rendering many
-/// tiles never freezes the UI thread.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+struct Picture {
+    model: String,
+    path: PathBuf,
+    listed: bool,
+}
+
+/// Incremental per-frame state for Render Minimap Pictures.
+#[derive(Debug, Default)]
 pub(crate) struct MinimapJob {
-    pub(crate) dir: PathBuf,
-    pub(crate) tiles: Vec<(String, PathBuf)>,
-    pub(crate) overwrite: bool,
-    pub(crate) next: usize,
-    pub(crate) written: usize,
-    pub(crate) skipped: usize,
-    pub(crate) failed: Vec<String>,
-    pub(crate) mounted: bool,
-    pub(crate) hold: bool,
-    /// Rendered and said, the folder still to unmount: something held
-    /// the game data at the end, so it is let go of on a later frame.
-    pub(crate) unmounting: bool,
+    dir: PathBuf,
+    tiles: Vec<Picture>,
+    /// Picture names to give unnamed tiles only after the user agrees.
+    names: Vec<(usize, String)>,
+    existing: Vec<usize>,
+    overwrite: bool,
+    next: usize,
+    written: usize,
+    skipped: usize,
+    failed: Vec<String>,
+    mounted: bool,
+    hold: bool,
+    /// Another job still holds the game data. Unmount on a later frame.
+    unmounting: bool,
 }
 
 /// A tileset open in a tab.
@@ -2254,14 +2252,14 @@ fn ask_make_palette(app: &mut Moonglow, d: &mut TilesetDoc) {
     let path = d.palette_path();
     if path.exists() {
         match app.settings.files_there {
-            crate::settings::FilesThere::Replace => make_palette(app, d),
+            crate::settings::FilesThere::Replace => make_palette(app, d, true),
             crate::settings::FilesThere::Skip => palette_skipped(app, &path),
             crate::settings::FilesThere::Ask => {
-                app.tileset_ask = Some(TilesetAsk::Palette { id: d.id });
+                app.tileset_ask = Some(TilesetAsk::Palette { id: d.id, path });
             }
         }
     } else {
-        make_palette(app, d);
+        make_palette(app, d, false);
     }
 }
 
@@ -2274,7 +2272,7 @@ fn palette_skipped(app: &mut Moonglow, path: &Path) {
 }
 
 /// Writes the palette beside the `.set`.
-fn make_palette(app: &mut Moonglow, d: &mut TilesetDoc) {
+fn make_palette(app: &mut Moonglow, d: &TilesetDoc, replace: bool) {
     let Some(t) = d.tileset() else { return };
     let (gff, warnings) = mg_module::tileset::palette(t);
     let path = d.palette_path();
@@ -2284,7 +2282,7 @@ fn make_palette(app: &mut Moonglow, d: &mut TilesetDoc) {
     match gff
         .to_bytes()
         .map_err(|e| e.to_string())
-        .and_then(|b| mg_module::write_replacing(&path, &b).map_err(|e| e.to_string()))
+        .and_then(|b| mg_module::write_export_file(&path, &b, replace).map_err(|e| e.to_string()))
     {
         Ok(()) => app.log.info(format!("Wrote {}", path.display())),
         Err(e) => app.log.error(format!("{}: {e}", path.display())),
@@ -2331,31 +2329,6 @@ fn unmount_tileset_dir(app: &mut Moonglow) -> bool {
     }
 }
 
-struct MinimapPlan {
-    /// Picture names (`mi_<model>`) for the tiles without one, by index.
-    names: Vec<(usize, String)>,
-    dir: PathBuf,
-    tiles: Vec<(String, PathBuf)>,
-    failed: Vec<String>,
-}
-
-impl MinimapJob {
-    fn from_plan(plan: MinimapPlan, overwrite: bool) -> Self {
-        Self {
-            dir: plan.dir,
-            tiles: plan.tiles,
-            overwrite,
-            next: 0,
-            written: 0,
-            skipped: 0,
-            failed: plan.failed,
-            mounted: false,
-            hold: false,
-            unmounting: false,
-        }
-    }
-}
-
 /// Gives `d`'s unnamed tiles their picture names, as one undoable change.
 fn name_tiles(d: &mut TilesetDoc, names: &[(usize, String)]) {
     if names.is_empty() {
@@ -2370,7 +2343,7 @@ fn name_tiles(d: &mut TilesetDoc, names: &[(usize, String)]) {
 
 /// Collects non-hole tiles to render, with the `mi_<model>` names unnamed
 /// tiles are to get (not given here: [`name_tiles`] once it goes ahead).
-fn prepare_minimap_plan(app: &mut Moonglow, d: &TilesetDoc) -> Option<MinimapPlan> {
+fn prepare_minimap_plan(app: &mut Moonglow, d: &TilesetDoc) -> Option<MinimapJob> {
     if app.game.is_none() {
         app.log.error("Rendering minimaps needs the game data");
         return None;
@@ -2383,42 +2356,39 @@ fn prepare_minimap_plan(app: &mut Moonglow, d: &TilesetDoc) -> Option<MinimapPla
         return None;
     }
     let dir = d.path.parent().map(PathBuf::from).unwrap_or_default();
-    let Ok(t) = d.set.clone() else { return None };
-    let unnamed = |i: usize| {
-        t.tiles[i]
-            .image_map_2d
-            .as_deref()
-            .is_none_or(|n| n.is_empty() || n.eq_ignore_ascii_case("(null)"))
-    };
-    let names: Vec<(usize, String)> = (0..t.tiles.len())
-        .filter(|&i| !t.tiles[i].is_hole() && unnamed(i))
-        .map(|i| (i, format!("mi_{}", t.tiles[i].model.to_lowercase())))
-        .collect();
-    let mut tiles = Vec::new();
-    let mut failed = Vec::new();
+    let t = d.tileset()?;
+    let mut job = MinimapJob { dir, ..Default::default() };
     let mut done = std::collections::HashSet::new();
     for (i, tile) in t.tiles.iter().enumerate() {
         if tile.is_hole() {
             continue;
         }
-        // (The name it is to be given, for one without.)
-        let given = names.iter().find(|(n, _)| *n == i).map(|(_, name)| name.clone());
-        let Some(name) = given.or_else(|| tile.image_map_2d.clone()).filter(|n| !n.is_empty())
-        else {
-            continue;
+        let name = match tile.image_map_2d.as_deref() {
+            Some(n) if !n.is_empty() && !n.eq_ignore_ascii_case("(null)") => n.to_lowercase(),
+            _ => {
+                let name = format!("mi_{}", tile.model.to_lowercase());
+                job.names.push((i, name.clone()));
+                name
+            }
         };
-        if !done.insert(name.to_lowercase()) {
+        if !done.insert(name.clone()) {
             continue;
         }
-        let named = mg_core::ResRef::from_str(&name.to_lowercase())
+        let named = mg_core::ResRef::from_str(&name)
             .map_err(|e| e.to_string())
-            .and_then(|r| crate::transfer::named_in(&dir, &r, "tga"));
+            .and_then(|r| crate::transfer::named_in(&job.dir, &r, "tga"));
         match named {
-            Ok(path) => tiles.push((tile.model.clone(), path)),
-            Err(e) => failed.push(format!("{name}: {e}")),
+            Ok(path) => {
+                let listed = path.exists();
+                if listed {
+                    job.existing.push(job.tiles.len());
+                }
+                job.tiles.push(Picture { model: tile.model.clone(), path, listed });
+            }
+            Err(e) => job.failed.push(format!("{name}: {e}")),
         }
     }
-    Some(MinimapPlan { names, dir, tiles, failed })
+    Some(job)
 }
 
 fn finish_minimap_job(app: &mut Moonglow, mut job: MinimapJob, canceled: bool) {
@@ -2454,34 +2424,33 @@ fn finish_minimap_job(app: &mut Moonglow, mut job: MinimapJob, canceled: bool) {
 }
 
 fn step_minimap_tile(app: &mut Moonglow, job: &mut MinimapJob) {
-    let Some((model, path)) = job.tiles.get(job.next).cloned() else { return };
+    let Some(Picture { model, path, listed }) = job.tiles.get(job.next) else { return };
     job.next += 1;
-    if !job.overwrite && path.exists() {
+    if !job.overwrite && *listed {
         job.skipped += 1;
         return;
     }
-    match crate::model_view::render_tile_from_above(app, &model, MINIMAP_SIZE) {
-        Some(image) => match mg_module::write_replacing(&path, &mg_image::write_tga(&image)) {
-            Ok(()) => job.written += 1,
-            Err(e) => job.failed.push(format!("{}: {e}", path.display())),
-        },
+    match crate::model_view::render_tile_from_above(app, model, MINIMAP_SIZE) {
+        Some(image) => {
+            match mg_module::write_export_file(path, &mg_image::write_tga(&image), *listed) {
+                Ok(()) => job.written += 1,
+                Err(e) => job.failed.push(format!("{}: {e}", path.display())),
+            }
+        }
         None => job.failed.push(format!("{model}: model not found")),
     }
 }
 
-/// Mounts `job`'s folder: the job, mounted, to [`run_minimap_job`];
-/// `None` where it can't be (the log says why, and nothing is changed).
-/// A job before still letting go of its folder is dropped only once this
-/// one's is mounted (which replaces it), so no folder is left mounted
-/// unknown.
-fn start_minimap_job(app: &mut Moonglow, mut job: MinimapJob) -> Option<MinimapJob> {
-    let before = app.minimap_job.take();
-    if !mount_tileset_dir(app, &job.dir) {
-        app.minimap_job = before;
-        return None;
+/// Keep the previous mount until the new one succeeds. Cancel or a
+/// failed mount must leave the tileset and its undo history untouched.
+fn start_minimap_job(app: &mut Moonglow, d: &mut TilesetDoc, mut job: MinimapJob, overwrite: bool) {
+    if mount_tileset_dir(app, &job.dir) {
+        job.mounted = true;
+        job.overwrite = overwrite;
+        app.minimap_job = None;
+        name_tiles(d, &job.names);
+        run_minimap_job(app, job);
     }
-    job.mounted = true;
-    Some(job)
 }
 
 /// Renders a started job's pictures: all at once without background jobs
@@ -2500,85 +2469,49 @@ fn run_minimap_job(app: &mut Moonglow, mut job: MinimapJob) {
 /// Interactive Render Minimap Pictures: checks for existing `.tga` files first,
 /// asks before overwriting, and steps incrementally across frames.
 fn ask_render_minimaps(app: &mut Moonglow, d: &mut TilesetDoc) {
-    let Some(mut plan) = prepare_minimap_plan(app, d) else { return };
-    let has_existing = plan.tiles.iter().any(|(_, p)| p.exists());
-    let overwrite = match app.settings.files_there {
-        _ if !has_existing => true,
-        crate::settings::FilesThere::Replace => true,
-        crate::settings::FilesThere::Skip => false,
-        crate::settings::FilesThere::Ask => {
-            app.tileset_ask = Some(TilesetAsk::Minimaps {
-                id: d.id,
-                names: plan.names,
-                dir: plan.dir,
-                tiles: plan.tiles,
-                failed: plan.failed,
-            });
-            return;
-        }
-    };
-    let names = std::mem::take(&mut plan.names);
-    let Some(job) = start_minimap_job(app, MinimapJob::from_plan(plan, overwrite)) else { return };
-    name_tiles(d, &names);
-    run_minimap_job(app, job);
+    use crate::settings::FilesThere;
+    let Some(job) = prepare_minimap_plan(app, d) else { return };
+    if !job.existing.is_empty() && app.settings.files_there == FilesThere::Ask {
+        app.tileset_ask = Some(TilesetAsk::Minimaps { id: d.id, job: Box::new(job) });
+    } else {
+        start_minimap_job(app, d, job, app.settings.files_there == FilesThere::Replace);
+    }
 }
 
 /// Draws overwrite prompts and incremental minimap rendering progress.
 pub(crate) fn windows(app: &mut Moonglow, ctx: &egui::Context) {
-    if let Some(ask) = app.tileset_ask.clone() {
-        let prompt = match &ask {
-            TilesetAsk::Palette { id } => {
-                let Some(idx) = app.tilesets.iter().position(|d| d.id == *id) else {
-                    app.tileset_ask = None;
-                    minimap_progress(app, ctx);
-                    return;
-                };
-                let name = app.tilesets[idx]
-                    .palette_path()
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                (
-                    "This palette file is already in the folder:",
-                    vec![(name, None)],
-                    ["Overwrite the palette file", "Leave the palette file as it is"],
-                )
-            }
-            TilesetAsk::Minimaps { tiles, .. } => {
-                let existing: Vec<(String, Option<String>)> = tiles
-                    .iter()
-                    .filter(|(_, p)| p.exists())
-                    .filter_map(|(_, p)| {
-                        Some((p.file_name()?.to_string_lossy().into_owned(), None))
-                    })
-                    .collect();
-                if existing.is_empty() {
-                    // (Gone from the folder since: nothing to ask.)
-                    answer_tileset_ask(app, crate::widgets::Already::Replace);
-                    minimap_progress(app, ctx);
-                    return;
-                }
-                let said = if existing.len() == 1 {
+    if let Some(ask) = &app.tileset_ask {
+        let (count, said, tips) = match ask {
+            TilesetAsk::Palette { .. } => (
+                1,
+                "This palette file is already in the folder:",
+                ["Replace the palette file", "Keep the existing palette file"],
+            ),
+            TilesetAsk::Minimaps { job, .. } => (
+                job.existing.len(),
+                if job.existing.len() == 1 {
                     "This minimap picture is already in the folder:"
                 } else {
                     "These minimap pictures are already in the folder:"
-                };
-                (
-                    said,
-                    existing,
-                    [
-                        "Overwrite the existing minimap pictures",
-                        "Leave the existing minimap pictures as they are",
-                    ],
-                )
-            }
+                },
+                crate::widgets::FOLDER_TIPS,
+            ),
+        };
+        let row = |i: usize| {
+            let path = match ask {
+                TilesetAsk::Palette { path, .. } => path,
+                TilesetAsk::Minimaps { job, .. } => &job.tiles[job.existing[i]].path,
+            };
+            (path.file_name().unwrap_or_default().to_string_lossy().into_owned(), None)
         };
         if let Some(answer) = crate::widgets::files_already(
             ctx,
             &mut app.settings.files_there,
             "Folder",
-            prompt.0,
-            &prompt.1,
-            prompt.2,
+            said,
+            count,
+            row,
+            tips,
         ) {
             answer_tileset_ask(app, answer);
         }
@@ -2586,40 +2519,30 @@ pub(crate) fn windows(app: &mut Moonglow, ctx: &egui::Context) {
     minimap_progress(app, ctx);
 }
 
-/// The overwrite question answered: Replace writes over the files there,
-/// Skip Those leaves them as they are, Cancel does nothing at all.
 fn answer_tileset_ask(app: &mut Moonglow, answer: crate::widgets::Already) {
+    use crate::widgets::Already;
     let Some(ask) = app.tileset_ask.take() else { return };
+    if answer == Already::Cancel {
+        return;
+    }
+    let id = match &ask {
+        TilesetAsk::Palette { id, .. } | TilesetAsk::Minimaps { id, .. } => *id,
+    };
+    let Some(idx) = app.tilesets.iter().position(|d| d.id == id) else { return };
+    let mut doc = app.tilesets.remove(idx);
     match ask {
-        TilesetAsk::Palette { id } => {
-            if answer == crate::widgets::Already::Replace
-                && let Some(idx) = app.tilesets.iter().position(|d| d.id == id)
-            {
-                let mut doc = app.tilesets.remove(idx);
-                make_palette(app, &mut doc);
-                app.tilesets.insert(idx, doc);
-            } else if answer == crate::widgets::Already::Skip
-                && let Some(path) =
-                    app.tilesets.iter().find(|d| d.id == id).map(|d| d.palette_path())
-            {
+        TilesetAsk::Palette { path, .. } => {
+            if answer == Already::Skip {
                 palette_skipped(app, &path);
+            } else if doc.palette_path() == path {
+                make_palette(app, &doc, true);
             }
         }
-        TilesetAsk::Minimaps { id, names, dir, tiles, failed } => {
-            if answer == crate::widgets::Already::Cancel {
-                return;
-            }
-            let overwrite = answer == crate::widgets::Already::Replace;
-            let plan = MinimapPlan { names: Vec::new(), dir, tiles, failed };
-            let Some(job) = start_minimap_job(app, MinimapJob::from_plan(plan, overwrite)) else {
-                return;
-            };
-            if let Some(d) = app.tilesets.iter_mut().find(|d| d.id == id) {
-                name_tiles(d, &names);
-            }
-            run_minimap_job(app, job);
+        TilesetAsk::Minimaps { job, .. } => {
+            start_minimap_job(app, &mut doc, *job, answer == Already::Replace)
         }
     }
+    app.tilesets.insert(idx, doc);
 }
 
 /// Cancel in the minimap progress window: the job stopped where it is.
@@ -2694,15 +2617,13 @@ fn minimap_progress(app: &mut Moonglow, ctx: &egui::Context) {
 pub fn hold_minimap_for_tests(app: &mut Moonglow) {
     app.minimap_job = Some(MinimapJob {
         dir: PathBuf::from("."),
-        tiles: vec![("t0".into(), PathBuf::from("mi_t0.tga"))],
-        overwrite: true,
-        next: 0,
-        written: 0,
-        skipped: 0,
-        failed: Vec::new(),
-        mounted: false,
+        tiles: vec![Picture {
+            model: "t0".into(),
+            path: PathBuf::from("mi_t0.tga"),
+            listed: false,
+        }],
         hold: true,
-        unmounting: false,
+        ..Default::default()
     });
 }
 
@@ -2710,11 +2631,9 @@ pub fn hold_minimap_for_tests(app: &mut Moonglow) {
 /// `.set`'s folder, its models found there or in the game data. Tiles
 /// without a picture's name get `mi_<model>` (one undoable change).
 pub fn render_minimaps(app: &mut Moonglow, d: &mut TilesetDoc) {
-    let Some(mut plan) = prepare_minimap_plan(app, d) else { return };
-    let names = std::mem::take(&mut plan.names);
-    let Some(job) = start_minimap_job(app, MinimapJob::from_plan(plan, true)) else { return };
-    name_tiles(d, &names);
-    run_minimap_job(app, job);
+    if let Some(job) = prepare_minimap_plan(app, d) {
+        start_minimap_job(app, d, job, true);
+    }
 }
 
 /// The content doctor's tileset checks, models looked for in the game
@@ -3100,23 +3019,11 @@ mod tests {
         let mut d = doc();
         d.path = set_path;
 
-        let mut rm = mg_resman::ResMan::new();
-        rm.add(
-            mg_resman::priority::KEY,
-            "game",
-            mg_resman::LayerClass::Key,
-            mg_resman::MemContainer::new(),
-        );
-        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
-        app.game = Some(std::sync::Arc::new(mg_rules::GameData::new(
-            rm,
-            mg_tlk::Tlk::new(mg_core::Language::ENGLISH),
-        )));
-        app.settings.files_there = crate::settings::FilesThere::Ask;
+        let mut app = app_with_game(crate::settings::FilesThere::Ask);
 
         // Existing palette triggers overwrite prompt rather than silently overwriting.
         ask_make_palette(&mut app, &mut d);
-        assert!(matches!(app.tileset_ask, Some(TilesetAsk::Palette { id: 1 })));
+        assert!(matches!(app.tileset_ask, Some(TilesetAsk::Palette { id: 1, .. })));
         assert_eq!(std::fs::read(&pal_path).unwrap(), b"EXISTING_PAL");
         app.tileset_ask = None;
 
@@ -3217,8 +3124,14 @@ mod tests {
         let mut d = tiles_doc(&dir, 2);
         let mut app = app_with_game(crate::settings::FilesThere::Ask);
         ask_render_minimaps(&mut app, &mut d);
+        // The names in the question stay fixed while it is open.
+        std::fs::write(dir.join("mi_t1.tga"), b"late").unwrap();
+        let Some(TilesetAsk::Minimaps { job, .. }) = &app.tileset_ask else { panic!() };
+        assert_eq!(job.existing, [0]);
+        assert!(!job.tiles[1].listed);
         app.tilesets.push(d);
         answer_tileset_ask(&mut app, crate::widgets::Already::Skip);
+        assert_eq!(std::fs::read(dir.join("mi_t1.tga")).unwrap(), b"late");
         let d = &mut app.tilesets[0];
         assert_eq!(d.get("TILE0", "ImageMap2D").as_deref(), Some("mi_t0"));
         assert_eq!(d.get("TILE1", "ImageMap2D").as_deref(), Some("mi_t1"));
@@ -3401,6 +3314,8 @@ mod tests {
         let mut b = tiles_doc(&other, 2);
         b.id = 2;
         let mut app = app_with_game(crate::settings::FilesThere::Ask);
+        ask_render_minimaps(&mut app, &mut b);
+        assert!(app.tileset_ask.is_some());
         app.background_jobs = true;
         ask_render_minimaps(&mut app, &mut a);
         let held = hold_with_job(&mut app);
@@ -3408,13 +3323,7 @@ mod tests {
         frames(&mut app, &ctx, 3);
         assert!(app.minimap_job.as_ref().is_some_and(|j| j.unmounting && j.dir == dir));
         // (Asked before the game data was held; answered while it is.)
-        app.tileset_ask = Some(TilesetAsk::Minimaps {
-            id: 2,
-            names: vec![(0, "mi_t0".into()), (1, "mi_t1".into())],
-            dir: other.clone(),
-            tiles: vec![("t0".into(), other.join("mi_t0.tga"))],
-            failed: Vec::new(),
-        });
+
         app.tilesets.push(b);
         answer_tileset_ask(&mut app, crate::widgets::Already::Skip);
         assert!(

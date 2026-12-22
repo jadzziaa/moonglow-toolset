@@ -174,12 +174,19 @@ pub(crate) const SHARED_MAKERS: &[(&str, &str, &[&str])] = &[
         "files_already(",
         &[
             "browser.rs:exporting_window#1",
-            "dialog_export.rs:ask_window#1",
             "hak_view.rs:adding_window#1",
-            "hak_view.rs:extracting_window#1",
-            "model_view.rs:export_window#1",
             "nui_view.rs:windows#1",
             "tileset_view.rs:windows#1",
+            "widgets.rs:folder_conflicts#1",
+        ],
+    ),
+    (
+        "Files Already in the Folder",
+        "folder_conflicts(",
+        &[
+            "dialog_export.rs:ask_window#1",
+            "hak_view.rs:extracting_window#1",
+            "model_view.rs:export_window#1",
         ],
     ),
     (

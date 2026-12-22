@@ -1293,6 +1293,24 @@ pub fn write_replacing_one_of_many(path: &Path, bytes: &[u8]) -> std::io::Result
     replace(path, false, false, None, |out| std::io::Write::write_all(out, bytes))
 }
 
+/// Writes one file of a group into an existing folder. Only files listed
+/// when the user answered Replace may be overwritten. Another program can
+/// create a new file even after we have started writing ours.
+pub fn write_export_file(path: &Path, bytes: &[u8], replace: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    if replace {
+        return write_replacing_one_of_many(path, bytes);
+    }
+    // Persist without replacement in one operation on Windows, Linux,
+    // and macOS. A check before an ordinary rename still loses a race.
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut tmp = tempfile::Builder::new()
+        .suffix(WRITING)
+        .make_in(parent, |p| std::fs::File::create_new(p))?;
+    tmp.write_all(bytes)?;
+    tmp.into_temp_path().persist_noclobber(path).map_err(|e| e.error)
+}
+
 /// [`write_replacing_with`]; with `keep`, what was at `path` is kept
 /// beside it as `name.ext.bak` ([`keep_previous`]) once the new file is
 /// written whole, before it takes its place; without `flush`, the new
@@ -1625,8 +1643,14 @@ mod tests {
     fn a_file_is_replaced_whole_or_left_as_it_was() {
         let dir = mg_testkit::scratch_dir("mg-module-write-replacing");
         let path = dir.join("deep/er/file.txt");
-        write_replacing(&path, b"one").unwrap();
-        write_replacing(&path, b"two").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_export_file(&path, b"one", false).unwrap();
+        assert_eq!(
+            write_export_file(&path, b"late", false).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+        write_export_file(&path, b"two", true).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         let failed = write_replacing_with(&path, |out| {
             std::io::Write::write_all(out, b"half")?;

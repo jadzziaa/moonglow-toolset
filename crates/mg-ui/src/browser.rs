@@ -1185,34 +1185,26 @@ fn check_destination(path: &std::path::Path, folder: bool) -> Result<bool, Strin
 }
 
 impl ExportFile {
+    // Check the entire group up front, then each name again at the write.
+    fn check_staging(&self) -> Result<(), String> {
+        if self.existed {
+            let tmp = self.path.with_added_extension("moonglow-tmp");
+            if check_destination(&tmp, false)? {
+                return Err(format!("Temporary file {} already exists", tmp.display()));
+            }
+        }
+        Ok(())
+    }
+
     fn write(&self, data: &[u8]) -> std::io::Result<()> {
-        use std::io::Write;
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
             if self.copy {
                 check_destination(parent, true).map_err(std::io::Error::other)?;
             }
         }
-        // Only the existing destination was approved for replacement.
-        // Use the same sibling as mg_module's replace, but create it
-        // exclusively. A late arrival at either new path must survive.
-        let tmp;
-        let path = if self.existed {
-            tmp = self.path.with_added_extension("moonglow-tmp");
-            &tmp
-        } else {
-            &self.path
-        };
-        let mut new = std::fs::File::create_new(path)?;
-        let mut result = new.write_all(data);
-        drop(new);
-        if self.existed && result.is_ok() {
-            result = std::fs::rename(path, &self.path);
-        }
-        if result.is_err() {
-            let _ = std::fs::remove_file(path);
-        }
-        result
+        self.check_staging().map_err(std::io::Error::other)?;
+        mg_module::write_export_file(&self.path, data, self.existed)
     }
 }
 
@@ -1230,24 +1222,25 @@ pub(crate) struct Exporting {
 /// before it is answered).
 pub(crate) fn exporting_window(app: &mut Moonglow, ctx: &egui::Context) {
     let Some(exporting) = &app.browser.exporting else { return };
-    let files: Vec<_> = exporting
-        .files
-        .iter()
-        .filter(|f| f.existed)
-        .map(|f| (f.key.to_string(), f.copy.then(|| format!("as {} has it", f.layer))))
-        .collect();
+    let files: Vec<_> = exporting.files.iter().filter(|f| f.existed).collect();
     let (n, all) = (files.len(), exporting.files.len());
     let said = format!("{} already has {n} of the {all} files:", exporting.dir.display());
-    let tips = [
-        "Write all the files: these take the place of the folder's",
-        "Skip existing files and write the rest",
-    ];
     use crate::widgets::Already;
-    let there = &mut app.settings.files_there;
-    let Some(answer) = crate::widgets::files_already(ctx, there, "Folder", &said, &files, tips)
-    else {
+    let Some(answer) = crate::widgets::files_already(
+        ctx,
+        &mut app.settings.files_there,
+        "Folder",
+        &said,
+        n,
+        |i| {
+            let f = files[i];
+            (f.key.to_string(), f.copy.then(|| format!("From {}", f.layer)))
+        },
+        crate::widgets::FOLDER_TIPS,
+    ) else {
         return;
     };
+
     let Some(exporting) = app.browser.exporting.take() else { return };
     match answer {
         Already::Replace => export_as_job(app, exporting, false),
@@ -1295,21 +1288,11 @@ fn export_as_job(app: &mut Moonglow, exporting: Exporting, skip: bool) {
                 if skip && f.existed {
                     continue;
                 }
-                if f.existed {
-                    let tmp = f.path.with_added_extension("moonglow-tmp");
-                    match check_destination(&tmp, false) {
-                        Ok(false) => {}
-                        Ok(true) => {
-                            out.failed =
-                                Some(format!("Temporary file {} already exists", tmp.display()));
-                            return out;
-                        }
-                        Err(e) => {
-                            out.failed = Some(e);
-                            return out;
-                        }
-                    }
+                if let Err(e) = f.check_staging() {
+                    out.failed = Some(e);
+                    return out;
                 }
+
                 if rm.layers().get(f.source).is_none_or(|l| l.label != *f.layer)
                     || !rm.contains_in(f.source, &f.key)
                 {

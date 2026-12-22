@@ -152,6 +152,12 @@ fn minimaps_are_exported_together_and_with_their_map_notes() {
     h.get_by_label("Skip Those").click();
     h.run_steps(3);
     assert_eq!(read("chess.png"), drawn(&h, chess, false), "left as it was");
+    std::fs::remove_file(folder.join("chess2.png")).unwrap();
+    into(&mut h, "Export Minimaps with Map Notes…");
+    std::fs::write(folder.join("chess2.png"), b"late").unwrap();
+    h.get_by_label("Skip Those").click();
+    settle(&mut h);
+    assert_eq!(read("chess2.png"), b"late");
     // Always do this: Options' choice, and not asked again (a builder's
     // ask: a question always given the same answer).
     use mg_ui::settings::FilesThere;

@@ -905,7 +905,7 @@ fn export_gathered(
         what: Exported::Resource(f.key),
     }));
     let existing: Vec<String> =
-        out.iter().map(|f| f.name.clone()).filter(|n| dir.join(n).exists()).collect();
+        out.iter().filter(|f| dir.join(&f.name).exists()).map(|f| f.name.clone()).collect();
     let export = ModelExport {
         what,
         dir,
@@ -915,7 +915,7 @@ fn export_gathered(
         missing,
     };
     if export.existing.is_empty() {
-        write_export(app, &export, true);
+        write_export(app, export, false);
     } else {
         app.model_export = Some(export);
     }
@@ -923,24 +923,28 @@ fn export_gathered(
 
 /// Writes an export's files: all of them, or (`replace` off) those the
 /// folder did not have.
-fn write_export(app: &mut Moonglow, export: &ModelExport, replace: bool) {
+fn write_export(app: &mut Moonglow, export: ModelExport, replace: bool) {
+    let listed: std::collections::HashSet<_> = export.existing.iter().collect();
     let dir = &export.dir;
     let mut written = Vec::new();
-    for f in &export.files {
-        if !replace && export.existing.contains(&f.name) {
+    for f in export.files {
+        let existing = listed.contains(&f.name);
+        if !replace && existing {
             continue;
         }
-        let (path, data) = match &f.what {
-            Exported::Resource(key) => (key.path_in(dir), resource_data(app, key)),
-            Exported::Text(text) => (Ok(dir.join(&f.name)), Some(text.clone().into_bytes())),
+        let (path, data) = match f.what {
+            Exported::Resource(key) => (key.path_in(dir), resource_data(app, &key)),
+            Exported::Text(text) => (Ok(dir.join(&f.name)), Some(text.into_bytes())),
         };
         let Some(data) = data else { continue };
-        // (Whole or not at all, as every file Moonglow keeps: a model cut
-        // short by a full disk stood where a whole one had.)
-        let whole = |path: std::path::PathBuf| mg_module::write_replacing_one_of_many(&path, &data);
-        if let Err(e) = path.and_then(whole) {
-            return app.log.error(format!("Could not write to {}: {e}", dir.display()));
+        if let Err(e) = path.and_then(|p| mg_module::write_export_file(&p, &data, existing)) {
+            app.log.error(format!("{}: {e}", dir.join(&f.name).display()));
+            if !existing && e.kind() == std::io::ErrorKind::AlreadyExists {
+                continue;
+            }
+            return;
         }
+
         written.push(format!("{} ({})", f.name, f.origin));
     }
     let mut notes = String::new();
@@ -1028,25 +1032,19 @@ impl CompiledModels {
 
 /// Asks what to do with the files an Export Files would write over.
 pub(crate) fn export_window(app: &mut Moonglow, ctx: &egui::Context) {
-    let Some(export) = app.model_export.clone() else { return };
-    let (n, all) = (export.existing.len(), export.files.len());
-    let said = format!("{} already has {n} of the {all} files:", export.dir.display());
-    let files: Vec<_> = export.existing.iter().map(|k| (k.to_string(), None)).collect();
-    let tips = [
-        "Write all the files: these take the place of the folder's",
-        "Skip existing files and write the rest",
-    ];
-    use crate::widgets::Already;
-    let there = &mut app.settings.files_there;
-    let Some(answer) = crate::widgets::files_already(ctx, there, "Folder", &said, &files, tips)
-    else {
+    let Some(export) = &app.model_export else { return };
+    let Some(answer) = crate::widgets::folder_conflicts(
+        ctx,
+        &mut app.settings.files_there,
+        &export.dir,
+        export.files.len(),
+        &export.existing,
+    ) else {
         return;
     };
-    app.model_export = None;
-    match answer {
-        Already::Replace => write_export(app, &export, true),
-        Already::Skip => write_export(app, &export, false),
-        Already::Cancel => {}
+    let Some(export) = app.model_export.take() else { return };
+    if answer != crate::widgets::Already::Cancel {
+        write_export(app, export, answer == crate::widgets::Already::Replace);
     }
 }
 

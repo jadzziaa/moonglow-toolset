@@ -1322,7 +1322,7 @@ fn a_hak_s_extract_asks_about_files_there_and_runs_as_a_job() {
     // (Asked for in turn, the last first.)
     let dialogs = NoDialogs {
         open_many: vec![files],
-        folders: vec![fresh.clone(), out.clone(), out.clone(), out.clone()],
+        folders: vec![fresh.clone(), out.clone(), out.clone(), out.clone(), out.clone()],
         save: vec![saved.clone()],
         ..Default::default()
     };
@@ -1350,6 +1350,18 @@ fn a_hak_s_extract_asks_about_files_there_and_runs_as_a_job() {
     settle(&mut h);
     assert_eq!(read("mg_a.2da").as_deref(), Some("mine"));
     assert_eq!(read("mg_b.2da"), Some(table("the hak's")));
+    std::fs::remove_file(out.join("mg_b.2da")).unwrap();
+    h.get_by_label("Extract All…").click();
+    settle(&mut h);
+    std::fs::write(out.join("mg_b.2da"), "late").unwrap();
+    h.get_by_label("Skip Those").click();
+    settle(&mut h);
+    assert_eq!(read("mg_b.2da").as_deref(), Some("late"));
+    assert!(
+        h.state().log.entries.iter().any(
+            |(_, line)| line.contains("created during extraction") && line.contains("mg_b.2da")
+        )
+    );
     // Replace: the hak's take their place.
     h.get_by_label("Extract All…").click();
     settle(&mut h);

@@ -205,12 +205,12 @@ pub(crate) fn for_windows_1252(text: &str) -> String {
 /// first and how many more, in `room` places ("a, b, c and 3 more" for
 /// four): never "and 1 more".
 pub(crate) fn some_of(names: &[impl AsRef<str>], room: usize) -> String {
-    let all = || names.iter().map(AsRef::as_ref).collect::<Vec<_>>();
+    let join = |n| names[..n].iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", ");
     if names.len() <= room.max(1) {
-        return all().join(", ");
+        return join(names.len());
     }
     let shown = room.max(2) - 1;
-    format!("{} and {} more", all()[..shown].join(", "), names.len() - shown)
+    format!("{} and {} more", join(shown), names.len() - shown)
 }
 
 /// `n` of `one`, in the plural where it is not 1: "1 data file", "3

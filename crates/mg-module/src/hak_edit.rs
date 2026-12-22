@@ -856,20 +856,39 @@ impl Extraction {
         skip: &HashSet<ResKey>,
         step: &mut dyn FnMut(u64) -> bool,
     ) -> Result<usize, String> {
+        self.write_files(dir, skip, None, step).map(|(n, _)| n)
+    }
+
+    /// Like [`Self::write`], but replace only the files in `listed`
+    /// (from [`Self::there`]) when supplied. Return the number written
+    /// and the keys skipped because their files appeared after the check.
+    pub fn write_files(
+        &self,
+        dir: &Path,
+        skip: &HashSet<ResKey>,
+        listed: Option<&HashSet<ResKey>>,
+        step: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<(usize, Vec<ResKey>), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let (mut n, mut done) = (0, 0u64);
+        let mut appeared = Vec::new();
         for item in self.items.iter().filter(|i| !skip.contains(&i.key)) {
             if !step(done) {
                 break;
             }
             let path = item.key.path_in(dir).map_err(|e| e.to_string())?;
             let data = read_item(self.archive.as_deref(), item)?;
-            crate::write_replacing_one_of_many(&path, &data)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let replace = listed.is_none_or(|keys| keys.contains(&item.key));
+            match crate::write_export_file(&path, &data, replace) {
+                Ok(()) => n += 1,
+                Err(e) if !replace && e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    appeared.push(item.key)
+                }
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
             done += data.len() as u64;
-            n += 1;
         }
-        Ok(n)
+        Ok((n, appeared))
     }
 }
 
@@ -1513,6 +1532,15 @@ mod tests {
         assert_eq!(plan.write(&out, &skip, &mut |_| true), Ok(2));
         assert_eq!(std::fs::read(out.join("b.txt")).unwrap(), b"mine", "skipped");
         assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"aaaa");
+        // A late first file must not keep the last file from being extracted.
+        std::fs::remove_file(out.join("c.txt")).unwrap();
+        write(&out, "a.txt", b"late");
+        assert_eq!(
+            plan.write_files(&out, &skip, Some(&skip), &mut |_| true),
+            Ok((1, vec![key("a")]))
+        );
+        assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"late");
+        assert!(out.join("c.txt").is_file());
         let again = dir.join("again");
         let mut calls = 0;
         let wrote = plan.write(&again, &HashSet::new(), &mut |_| {

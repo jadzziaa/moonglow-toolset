@@ -2,7 +2,7 @@
 //! importing an ERF (Aurora's File › Export / Import) or loose files into
 //! a module.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use mg_core::{ResRef, ResType, StrRef};
@@ -50,13 +50,12 @@ pub fn file_set(module: &Module, key: &ResKey) -> Vec<ResKey> {
 /// (the three make one area: an archive of the `.are` alone imports no
 /// objects), each once, in the roots' order.
 pub fn with_companions(module: &Module, roots: &[ResKey]) -> Vec<ResKey> {
-    let mut out: Vec<ResKey> = Vec::new();
-    for k in roots.iter().flat_map(area_companions) {
-        if module.contains(&k) && !out.contains(&k) {
-            out.push(k);
-        }
-    }
-    out
+    let mut seen = HashSet::new();
+    roots
+        .iter()
+        .flat_map(area_companions)
+        .filter(|k| seen.insert(*k) && module.contains(k))
+        .collect()
 }
 
 /// Writes `resources` (those the module has, each once) as files named
@@ -74,7 +73,20 @@ pub fn export_files(
     for k in resources {
         let Some(bytes) = module.get(k).filter(|_| seen.insert(*k)) else { continue };
         let path = k.path_in(dir)?;
-        std::fs::write(&path, bytes)?;
+        // This command replaces files without an overwrite prompt. A rename
+        // would also unlink a symlink or bypass a read-only file on Unix.
+        let exists = match path.symlink_metadata() {
+            Ok(m) if m.is_file() && !m.permissions().readonly() => true,
+            Ok(_) => {
+                return Err(std::io::Error::other(format!(
+                    "Cannot replace {}. Choose a writable file or another folder.",
+                    path.display()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e),
+        };
+        crate::write_export_file(&path, bytes, exists)?;
         written.push(path);
     }
     Ok(written)
@@ -86,7 +98,7 @@ pub fn export_files(
 /// exported; ones found nowhere are listed as missing.
 pub fn plan_export(module: &Module, roots: &[ResKey], resman: &ResMan) -> ExportPlan {
     let mut plan = ExportPlan::default();
-    let mut included: BTreeSet<ResKey> = BTreeSet::new();
+    let mut included = HashSet::new();
     let mut queue: Vec<ResKey> = roots.iter().flat_map(area_companions).collect();
     let mut missing_seen = HashSet::new();
     while let Some(k) = queue.pop() {
@@ -818,10 +830,26 @@ mod tests {
             std::fs::read(dir.join("town.git")).unwrap(),
             m.get(&key("town", ResType::GIT)).unwrap()
         );
-        // Again: the files are replaced.
+        // Replace this name without changing other links to the old file.
+        let other = dir.join("another.ncs");
+        let linked = std::fs::hard_link(dir.join("guard_spawn.ncs"), &other).is_ok();
         m.set(key("guard_spawn", ResType::NCS), b"NCS2".to_vec());
         export_files(&m, &script, &dir).unwrap();
         assert_eq!(std::fs::read(dir.join("guard_spawn.ncs")).unwrap(), b"NCS2");
+        if linked {
+            assert_eq!(std::fs::read(other).unwrap(), b"NCS");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&written[0]).unwrap();
+            std::os::unix::fs::symlink(&written[1], &written[0]).unwrap();
+            assert!(export_files(&m, &script, &dir).is_err());
+            assert!(written[0].is_symlink());
+            assert_eq!(std::fs::read(&written[1]).unwrap(), b"NCS2");
+        }
+        let roots = [key("town", ResType::GIT), script[0], key("town", ResType::GIC), script[0]];
+        let expected = [all[2], all[3], all[4], script[0]];
+        assert_eq!(with_companions(&m, &roots), expected);
     }
 
     /// Loose files (El Grillo's request, 2026-11-03): each a resource by

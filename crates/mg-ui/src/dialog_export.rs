@@ -66,112 +66,113 @@ pub struct Ask {
     pub existing: Vec<String>,
 }
 
-impl Ask {
-    /// The file `key` is written as.
-    fn file_of(&self, key: ResKey) -> String {
-        match self.what {
-            Exported::Conversations(format) => file_name(key, format),
-            Exported::Minimaps { .. } => format!("{}.png", key.resref),
+impl Exported {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Conversations(format) => format.extensions()[0],
+            Self::Minimaps { .. } => "png",
         }
-    }
-
-    /// The keys whose files aren't in the folder (Skip Those).
-    fn new_ones(&self) -> Vec<ResKey> {
-        self.keys.iter().copied().filter(|k| !self.existing.contains(&self.file_of(*k))).collect()
     }
 }
 
 impl Moonglow {
-    /// Files of `ask`'s in the folder already: asked about, unless
-    /// Options › General › Questions says to replace them or skip them.
-    pub(crate) fn ask_or_write(&mut self, ask: Ask) {
+    /// Export a group from the module tree, asking once about collisions.
+    pub(crate) fn export_group(&mut self, keys: Vec<ResKey>, what: Exported) {
         use crate::settings::FilesThere;
-        match self.settings.files_there {
-            FilesThere::Ask => self.dialog_export_ask = Some(ask),
-            FilesThere::Replace => self.write_exported(&ask, &ask.keys),
-            FilesThere::Skip => self.write_exported(&ask, &ask.new_ones()),
-        }
-    }
-
-    /// Writes `keys` of `ask`'s export into its folder.
-    fn write_exported(&mut self, ask: &Ask, keys: &[ResKey]) {
-        match ask.what {
-            Exported::Conversations(format) => self.write_conversations(keys, format, &ask.dir),
-            Exported::Minimaps { notes } => self.write_minimaps(keys, notes, &ask.dir),
-        }
-    }
-
-    /// Export as Ink… (or Twine…, Text…, CSV…) of conversations chosen in
-    /// the module tree: a folder asked for, then written (asked first
-    /// about files of their names in it).
-    pub(crate) fn export_conversations(&mut self, keys: Vec<ResKey>, format: Format) {
         if self.ws.is_none() || keys.is_empty() {
             return;
         }
         let start = (self.export_dir.clone())
             .or_else(|| self.module_path().and_then(|p| p.parent().map(Path::to_path_buf)));
-        let title = format!("Export conversations as {} into", word(format));
+        let title = match what {
+            Exported::Conversations(format) => {
+                format!("Export conversations as {} into", word(format))
+            }
+            Exported::Minimaps { .. } => "Export minimaps into".into(),
+        };
         let Some(dir) = self.dialogs.pick_folder(&title, start.as_deref()) else { return };
         self.export_dir = Some(dir.clone());
-        let existing: Vec<String> = (keys.iter())
-            .filter(|k| {
-                let ending = format.extensions()[0];
-                crate::transfer::named_in(&dir, &k.resref, ending).is_ok_and(|p| p.exists())
-            })
-            .map(|k| file_name(*k, format))
+        let existing = keys
+            .iter()
+            .filter_map(|k| crate::transfer::named_in(&dir, &k.resref, what.extension()).ok())
+            .filter(|p| p.exists())
+            .filter_map(|p| Some(p.file_name()?.to_str()?.to_owned()))
             .collect();
-        if existing.is_empty() {
-            self.write_conversations(&keys, format, &dir);
+        let ask = Ask { keys, what, dir, existing };
+        if !ask.existing.is_empty() && self.settings.files_there == FilesThere::Ask {
+            self.dialog_export_ask = Some(ask);
         } else {
-            let what = Exported::Conversations(format);
-            self.ask_or_write(Ask { keys, what, dir, existing });
+            self.write_exported(&ask, self.settings.files_there == FilesThere::Replace);
         }
     }
 
-    /// Writes each of `keys` into `dir` as `format`; the log says how many
-    /// were written and where, and names each that was not, with why.
-    pub(crate) fn write_conversations(&mut self, keys: &[ResKey], format: Format, dir: &Path) {
+    fn write_exported(&mut self, ask: &Ask, replace: bool) {
+        let dir = &ask.dir;
         if let Err(e) = std::fs::create_dir_all(dir) {
             self.log.error(format!("{}: {e}", dir.display()));
             return;
         }
-        let Some(ws) = self.ws.as_mut() else { return };
-        let mut written: Vec<String> = Vec::new();
-        let mut failed: Vec<String> = Vec::new();
-        for &key in keys {
-            let name = file_name(key, format);
-            let path = match crate::transfer::named_in(dir, &key.resref, format.extensions()[0]) {
-                Ok(path) => path,
-                Err(e) => {
-                    failed.push(format!("{key}: {e}"));
-                    continue;
+        let listed: std::collections::HashSet<_> = ask.existing.iter().collect();
+        let (mut written, mut failed, mut marked) = (Vec::new(), Vec::new(), 0);
+        for &key in &ask.keys {
+            let name = format!("{}.{}", key.resref, ask.what.extension());
+            let existing = listed.contains(&name);
+            if existing && !replace {
+                continue;
+            }
+            let wrote = crate::transfer::named_in(dir, &key.resref, ask.what.extension()).and_then(
+                |path| {
+                    let (data, n) = match ask.what {
+                        Exported::Conversations(format) => {
+                            let g = self
+                                .ws
+                                .as_mut()
+                                .ok_or("no module")?
+                                .doc(&key)
+                                .map_err(|e| e.to_string())?;
+                            (text_of(g, key, format).into_bytes(), 0)
+                        }
+                        Exported::Minimaps { notes } => self.minimap_png(key.resref, notes)?,
+                    };
+                    mg_module::write_export_file(&path, &data, existing)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok(n)
+                },
+            );
+            match wrote {
+                Ok(n) => {
+                    marked += n;
+                    written.push(name);
                 }
-            };
-            let text = match ws.doc(&key) {
-                Ok(g) => text_of(g, key, format),
-                Err(e) => {
-                    failed.push(format!("{key}: {e}"));
-                    continue;
-                }
-            };
-            match std::fs::write(&path, text) {
-                Ok(()) => written.push(name),
-                Err(e) => failed.push(format!("{key}: {}: {e}", path.display())),
+                Err(e) => failed.push(match ask.what {
+                    Exported::Conversations(_) => format!("Not written: {key}: {e}"),
+                    Exported::Minimaps { .. } => {
+                        format!("Minimap not written: {}: {e}", key.resref)
+                    }
+                }),
             }
         }
         let n = written.len();
         if n > 0 {
-            let what =
-                if n == 1 { "1 conversation".to_string() } else { format!("{n} conversations") };
+            let (what, extra) = match ask.what {
+                Exported::Conversations(format) => (
+                    format!("{} as {}", crate::text::count(n, "conversation"), word(format)),
+                    String::new(),
+                ),
+                Exported::Minimaps { notes } => (
+                    crate::text::count(n, "minimap"),
+                    crate::minimap_export::marked_said(notes, marked),
+                ),
+            };
             self.log.info(format!(
-                "Wrote {what} as {} to {}: {}",
-                word(format),
+                "Wrote {what} to {}{extra}: {}",
                 dir.display(),
                 crate::text::some_of(&written, 8)
             ));
         }
+
         for f in failed {
-            self.log.error(format!("Not written: {f}"));
+            self.log.error(f);
         }
     }
 }
@@ -183,25 +184,20 @@ impl Moonglow {
 pub(crate) fn ask_window(app: &mut Moonglow, ctx: &egui::Context) {
     use crate::widgets::Already;
     let Some(ask) = &app.dialog_export_ask else { return };
-    let (n, all) = (ask.existing.len(), ask.keys.len());
-    let said = format!("{} already has {n} of the {all} files:", ask.dir.display());
-    let files: Vec<_> = ask.existing.iter().map(|name| (name.clone(), None)).collect();
-    let tips = [
-        "Write all the files: these take the place of the folder's",
-        "Skip existing files and write the rest",
-    ];
-    let there = &mut app.settings.files_there;
-    let Some(answer) = crate::widgets::files_already(ctx, there, "Folder", &said, &files, tips)
-    else {
+    let Some(answer) = crate::widgets::folder_conflicts(
+        ctx,
+        &mut app.settings.files_there,
+        &ask.dir,
+        ask.keys.len(),
+        &ask.existing,
+    ) else {
         return;
     };
+
     let Some(ask) = app.dialog_export_ask.take() else { return };
-    let keys = match answer {
-        Already::Replace => ask.keys.clone(),
-        Already::Skip => ask.new_ones(),
-        Already::Cancel => return,
-    };
-    app.write_exported(&ask, &keys);
+    if answer != Already::Cancel {
+        app.write_exported(&ask, answer == Already::Replace);
+    }
 }
 
 #[cfg(test)]
@@ -226,7 +222,15 @@ mod tests {
         let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
         app.open_module(&dir.join("m.mod"));
         let out = dir.join("out");
-        app.write_conversations(&[hostile, plain], Format::Csv, &out);
+        app.write_exported(
+            &Ask {
+                keys: vec![hostile, plain],
+                what: Exported::Conversations(Format::Csv),
+                dir: out.clone(),
+                existing: vec![],
+            },
+            false,
+        );
         let files: Vec<_> =
             std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(files, ["plain.csv"]);

@@ -5328,6 +5328,21 @@ pub(crate) enum Already {
     Cancel,
 }
 
+pub(crate) const FOLDER_TIPS: [&str; 2] =
+    ["Replace the listed files and write the rest", "Skip existing files and write the rest"];
+
+pub(crate) fn folder_conflicts(
+    ctx: &egui::Context,
+    there: &mut crate::settings::FilesThere,
+    dir: &std::path::Path,
+    all: usize,
+    files: &[impl ToString],
+) -> Option<Already> {
+    let n = files.len();
+    let said = format!("{} already has {n} of the {all} files:", dir.display());
+    files_already(ctx, there, "Folder", &said, n, |i| (files[i].to_string(), None), FOLDER_TIPS)
+}
+
 /// Asks what to do with files that are there already, before they are
 /// written over: the hak editor's adding ("Files Already in the Hak") and
 /// a model's Export Files ("…in the Folder"). `said` heads the list of
@@ -5340,7 +5355,8 @@ pub(crate) fn files_already(
     there: &mut crate::settings::FilesThere,
     place: &str,
     said: &str,
-    files: &[(String, Option<String>)],
+    count: usize,
+    row: impl Fn(usize) -> (String, Option<String>),
     [replace, skip]: [&str; 2],
 ) -> Option<Already> {
     use crate::settings::FilesThere;
@@ -5354,9 +5370,11 @@ pub(crate) fn files_already(
     let (on, tip) = always_now(ctx, always_id, &format!("{QUESTIONS_AT} › Files there already"));
     let footed = modal(ctx, format!("Files Already in the {place}")).show_foot(ctx, |ui| {
         ui.label(said);
-        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-            for (name, about) in files {
-                let r = ui.label(egui::RichText::new(name).monospace());
+        let height = ui.text_style_height(&egui::TextStyle::Monospace);
+        egui::ScrollArea::vertical().max_height(180.0).show_rows(ui, height, count, |ui, range| {
+            for i in range {
+                let (name, about) = row(i);
+                let r = ui.add(egui::Label::new(egui::RichText::new(name).monospace()).truncate());
                 if let Some(about) = about {
                     r.on_hover_text(about);
                 }
@@ -5364,7 +5382,7 @@ pub(crate) fn files_already(
         });
         let foot = Foot::new()
             .check("Always do this", on, Some(tip))
-            .main(format!("Replace {}", files.len()), true)
+            .main(format!("Replace {count}"), true)
             .no_enter()
             .tip(replace)
             .button("Skip Those", true)
@@ -5411,7 +5429,7 @@ pub(crate) fn always_now(ctx: &egui::Context, id: egui::Id, options_at: &str) ->
     let (asked_id, now) = (id.with("asked"), ctx.cumulative_pass_nr());
     let anew = ctx.data(|d| d.get_temp::<u64>(asked_id)).is_none_or(|at| now > at + 1);
     let on = !anew && ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    (on, format!("Your answer is kept, and this isn't asked again: {options_at} changes it"))
+    (on, format!("Remember this choice until you change it in {options_at}"))
 }
 
 /// Keeps what a footer's "Always do this" box was left at (`checked`,

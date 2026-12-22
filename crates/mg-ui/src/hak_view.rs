@@ -1107,39 +1107,50 @@ fn extract(app: &mut Moonglow, i: usize, keys: &[ResKey]) {
     let Some(dir) = app.dialogs.pick_folder("Extract to", None) else { return };
     let plan = std::sync::Arc::new(app.haks[i].hak.extraction(keys));
     let there = plan.there(&dir);
-    if there.is_empty() {
-        extract_as_job(app, plan, dir, Vec::new());
+    let extracting = Extracting { plan, dir, there };
+    if extracting.there.is_empty() {
+        extract_as_job(app, extracting, false);
     } else {
-        app.haks[i].extracting = Some(Extracting { plan, dir, there });
+        app.haks[i].extracting = Some(extracting);
     }
 }
 
-/// Writes `plan`'s files into `dir`, but for `skip`, as a job: with how
-/// far it is and Cancel (the files written by then stay, none cut short).
-fn extract_as_job(
-    app: &mut Moonglow,
-    plan: std::sync::Arc<mg_module::hak_edit::Extraction>,
-    dir: PathBuf,
-    skip: Vec<ResKey>,
-) {
+fn extract_as_job(app: &mut Moonglow, extracting: Extracting, replace: bool) {
+    let Extracting { plan, dir, there } = extracting;
     let total = plan.size();
+
     app.start_job_apart(
         "Extract Files",
         move |cx| {
-            let skip = skip.into_iter().collect();
+            let listed = there.into_iter().collect();
+            let empty = std::collections::HashSet::new();
+            let skip = if replace { &empty } else { &listed };
             let mut stopped = false;
-            let result = plan.write(&dir, &skip, &mut |done| {
+            let result = plan.write_files(&dir, skip, Some(&listed), &mut |done| {
                 stopped = !written(&cx.progress, done, total);
                 !stopped
             });
             (result, dir, stopped)
         },
         move |app, (result, dir, stopped)| match result {
-            Ok(n) if stopped => app.log.info(format!(
-                "Extract Files canceled after writing {n} files to {}",
-                dir.display()
-            )),
-            Ok(n) => app.log.info(format!("Extracted {n} files to {}", dir.display())),
+            Ok((n, appeared)) => {
+                let action =
+                    if stopped { "Extract Files canceled after writing" } else { "Extracted" };
+                app.log.info(format!(
+                    "{action} {} to {}",
+                    crate::text::count(n, "file"),
+                    dir.display()
+                ));
+
+                if !appeared.is_empty() {
+                    let names: Vec<_> = appeared.iter().map(ToString::to_string).collect();
+                    app.log.warn(format!(
+                        "Skipped {} created during extraction: {}",
+                        crate::text::count(names.len(), "file"),
+                        crate::text::some_of(&names, 8)
+                    ));
+                }
+            }
             Err(e) => app.log.error(format!("Extract: {e}")),
         },
     );
@@ -1148,27 +1159,20 @@ fn extract_as_job(
 /// Asks about the files an extraction would write over.
 fn extracting_window(app: &mut Moonglow, ctx: &egui::Context) {
     let Some(i) = app.haks.iter().position(|d| d.extracting.is_some()) else { return };
-    let extracting = app.haks[i].extracting.clone().expect("found");
-    let (n, all) = (extracting.there.len(), extracting.plan.len());
-    let said = format!("{} already has {n} of the {all} files:", extracting.dir.display());
-    let files: Vec<_> = extracting.there.iter().map(|k| (k.to_string(), None)).collect();
-    let tips = [
-        "Write all the files: the hak's take the place of the folder's",
-        "Skip existing files and write the rest",
-    ];
-    use crate::widgets::Already;
-    let there = &mut app.settings.files_there;
-    let Some(answer) = crate::widgets::files_already(ctx, there, "Folder", &said, &files, tips)
-    else {
+    let extracting = app.haks[i].extracting.as_ref().expect("found");
+    let Some(answer) = crate::widgets::folder_conflicts(
+        ctx,
+        &mut app.settings.files_there,
+        &extracting.dir,
+        extracting.plan.len(),
+        &extracting.there,
+    ) else {
         return;
     };
-    app.haks[i].extracting = None;
-    let skip = match answer {
-        Already::Replace => Vec::new(),
-        Already::Skip => extracting.there,
-        Already::Cancel => return,
-    };
-    extract_as_job(app, extracting.plan, extracting.dir, skip);
+    let extracting = app.haks[i].extracting.take().expect("found");
+    if answer != crate::widgets::Already::Cancel {
+        extract_as_job(app, extracting, answer == crate::widgets::Already::Replace);
+    }
 }
 
 pub(crate) fn size(n: u64) -> String {
@@ -2446,24 +2450,31 @@ pub(crate) fn adding_window(app: &mut Moonglow, ctx: &egui::Context) {
     // (And the files an extraction would write over, the other way.)
     extracting_window(app, ctx);
     let Some(i) = app.haks.iter().position(|d| d.adding.is_some()) else { return };
-    let adding = app.haks[i].adding.clone().expect("found");
+    let adding = app.haks[i].adding.as_ref().expect("found");
     let title = app.haks[i].title();
     let (n, all) = (adding.replaced.len(), adding.files.len());
     let said =
         format!("{} already has {n} of the {all} files chosen:", title.trim_end_matches(" *"));
-    let files: Vec<_> = (adding.replaced.iter())
-        .map(|(path, key)| (key.to_string(), Some(path.display().to_string())))
-        .collect();
-    let tips = [
-        "Add all the files: these take the place of the hak's",
-        "Skip existing hak resources and add the rest",
-    ];
     use crate::widgets::Already;
-    let there = &mut app.settings.files_there;
-    let Some(answer) = crate::widgets::files_already(ctx, there, "Hak", &said, &files, tips) else {
+    let Some(answer) = crate::widgets::files_already(
+        ctx,
+        &mut app.settings.files_there,
+        "Hak",
+        &said,
+        n,
+        |i| {
+            let (path, key) = &adding.replaced[i];
+            (key.to_string(), Some(path.display().to_string()))
+        },
+        [
+            "Replace the listed hak resources and add the rest",
+            "Skip existing hak resources and add the rest",
+        ],
+    ) else {
         return;
     };
-    app.haks[i].adding = None;
+    let adding = app.haks[i].adding.take().expect("found");
+
     let replace = match answer {
         Already::Replace => true,
         Already::Skip => false,
@@ -2472,7 +2483,7 @@ pub(crate) fn adding_window(app: &mut Moonglow, ctx: &egui::Context) {
     let files: Vec<PathBuf> = if replace {
         adding.files
     } else {
-        let skip: Vec<&PathBuf> = adding.replaced.iter().map(|(p, _)| p).collect();
+        let skip: std::collections::HashSet<_> = adding.replaced.iter().map(|(p, _)| p).collect();
         adding.files.into_iter().filter(|f| !skip.contains(&f)).collect()
     };
     let added = app.haks[i].hak.add_files(&files);
