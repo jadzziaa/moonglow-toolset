@@ -122,6 +122,8 @@ mod programs;
 mod readings;
 #[path = "client_render/script_uniforms.rs"]
 mod script_uniforms;
+#[path = "client_render/see_through.rs"]
+mod see_through;
 #[path = "client_render/see_through_fresh.rs"]
 mod see_through_fresh;
 #[path = "client_render/see_through_mtr.rs"]

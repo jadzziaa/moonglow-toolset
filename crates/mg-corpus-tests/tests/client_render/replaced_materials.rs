@@ -4,7 +4,11 @@
 //! by ReplaceObjectTexture. Each run uses the same camera as the order
 //! cards. Nothing in the picture is used to position the samples.
 
-use super::super::{batch8d::solid, uv_sets::UV_VS};
+use super::super::{
+    batch8d::{project, solid},
+    batch10::slot,
+    uv_sets::UV_VS,
+};
 use super::*;
 
 /// Model bitmap, separate material, old and new names, expected color.

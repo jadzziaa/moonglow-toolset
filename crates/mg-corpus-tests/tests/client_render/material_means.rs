@@ -93,7 +93,7 @@ fn own(files: &mut Vec<(String, Vec<u8>)>, name: &str, test: Test) {
 }
 
 fn build(soft_water: bool) -> Reading {
-    let mut s = Scene_ { files: Vec::new(), models: Vec::new() };
+    let mut s = CardScene::default();
     let mut changes = BTreeMap::new();
     for i in 0..PAIRS {
         let test = (if soft_water { OTHER } else { ROWS })[i / 4].0;
@@ -101,14 +101,18 @@ fn build(soft_water: bool) -> Reading {
         let (front, back) = pair_colors(i);
         let (a, b) = if near { (front, back) } else { (back, front) };
         let (name_a, name_b) = (format!("mgm{i}a"), format!("mgm{i}b"));
-        let (at_a, at_b) = if near { (place(i), far_place(i)) } else { (far_place(i), place(i)) };
+        let (at_a, at_b) = if near {
+            (GRID.place(i), GRID.far_place(i))
+        } else {
+            (GRID.far_place(i), GRID.place(i))
+        };
         let mut material = None;
         let (bitmap, card_a) = if test == Test::Water {
             let c = alpha_card(a, 1.0);
             (s.texture(&name_a, &c), c)
         } else {
             let c = Card {
-                mtr: Some(false),
+                named: Named::Redirect,
                 ..card(a, 128, if test == Test::TextureLow { 0.3 } else { 0.9 }, 1.0, 0)
             };
             let mtr = s.texture(&name_a, &c);
@@ -156,23 +160,28 @@ fn build(soft_water: bool) -> Reading {
         if let Some(m) = material {
             node = node.replace("  bitmap", &format!("  materialname {m}\n  bitmap"));
         }
-        let ma = Model_ {
+        let ma = CardModel {
             text: model_text(&name_a, &node),
             name: name_a,
             at: at_a,
             statics: test != Test::Dynamic,
         };
         let c = if test == Test::Water {
-            Card { water: true, alpha: if soft_water { 0.7 } else { 1.0 }, ..hint_card(b, 1) }
+            Card {
+                named: Named::Water,
+                alpha: if soft_water { 0.7 } else { 1.0 },
+                ..hint_card(b, 1)
+            }
         } else {
             alpha_card(b, 0.6)
         };
         let bitmap = s.texture(&name_b, &c);
         let node = node_text(&name_b, &("b".into(), [0.0; 3], bitmap, c));
-        let mb = Model_ { text: model_text(&name_b, &node), name: name_b, at: at_b, statics: true };
+        let mb =
+            CardModel { text: model_text(&name_b, &node), name: name_b, at: at_b, statics: true };
         s.models.extend(if near { [ma, mb] } else { [mb, ma] });
     }
-    add_controls(&mut s, Change::No);
+    GRID.add_controls(&mut s, false);
     let r = placed(if soft_water { "means_soft" } else { "means" }, s, Change::No, |name| {
         changes.get(name).cloned()
     });
