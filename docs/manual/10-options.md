@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: Every page of the Options tab, theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:35:07Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:51Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -19,632 +19,525 @@ sources:
 
 # Options
 
-**Tools › Options** opens Options, with Aurora's pages and Moonglow's own
-Updates page. It opens as a tab, or with **As Floating Windows** (General,
-Editors) as a window of its own. It docks and tabs like the other editors.
-Its eleven pages are listed at the left, each with its icon. **OK** and
-**Cancel** are at the right end of its header. This chapter groups options
-under the headings that the page uses. Sounds, Verify, Keyboard, and Updates
-have no headings. On each page, Aurora's options come first, in Aurora's
-order, then Moonglow's. The General page sets its headings in columns:
+Open **Tools › Options**. Select a page on the left. Options opens as a tab,
+or in its own window if you chose **As Floating Windows** under General ›
+Editors. You can dock it like any other editor.
 
-- three columns where Options is wide. They are Editors to Testing, then Windows and
-  Tabs, Module Tree and Palettes, and Appearance, then Questions to
-  Troubleshooting.
-- two columns where Options is narrower. They are Editors to Testing, then the rest.
-- one column where Options is narrower still.
+**OK** saves all eleven pages at once, including the theme and interface
+size. With the pointer over Options and no text field active, **Enter** does
+the same. To discard changes on every page, click **Cancel**, close the tab,
+or press Escape.
 
-No control is ever cut. Interface size, Graphics backend, and the Questions
-have their labels in a column beside their controls. A question's label goes
-over its dropdown if the dropdown has no room beside it.
+Most changes leave the module open. Moonglow reloads game data if you change
+the game or user folder, folder aliases, Workshop or userpatch settings, or
+switch to another installed game language. It asks about unsaved work before
+reopening the module from disk.
 
-**OK** applies the changes of every page and writes the settings once.
-**Enter** does the same, with the pointer over Options and nothing typed in.
-The module stays open. **Cancel**, closing the tab, or Escape drops every
-page's changes. Nothing changes before OK, not even the theme and the
-interface size.
-
-Moonglow reads the game's data again only for another game folder or user
-folder, the folder aliases, the Workshop and userpatch switches, or a
-language that the game has installed (the Language page). It first asks about
-unsaved work, then opens the module again from its file.
+Each page lists Aurora's options in their familiar order, followed by
+Moonglow's additions. The General page fits one to three columns. On wide
+screens they group Editors through Testing, Windows and Tabs through
+Appearance, and Questions through Troubleshooting. On narrower screens the
+last two groups share a column. Labels move above their controls as needed.
 
 ## Folders
 
 ### Game Installation
 
-- **Neverwinter Nights installation**: the game's folder, with `data/` and
-  `bin/` in it. Moonglow reads the game's data from here.
-- **NWN user folder (haks, override, modules)**: the folder with your
-  modules, haks, talk tables, override, and characters. If it is empty,
-  Moonglow uses `NWN_HOME` (or `NWN_USER_DIRECTORY`) if it is set, and
-  otherwise the game's usual folder. `moonglow --user-dir FOLDER` uses that
-  folder instead, for as long as it runs, and this page says so. What you set
-  here is kept for the next start. A shortcut for each user folder that you
-  test with can name its folder this way.
+- **Neverwinter Nights installation** points to the game folder containing
+  `data/` and `bin/`.
+- **NWN user folder (haks, override, modules)** holds your modules, haks, talk
+  tables, override, and characters. Leave it blank to use `NWN_HOME` or
+  `NWN_USER_DIRECTORY`, then the game's usual folder if neither is set.
+  `moonglow --user-dir FOLDER` overrides this choice for one run. You can
+  make a shortcut for each test folder. Options shows the override and
+  saves any change for next time.
+- **Follow nwn.ini's folder aliases** is on by default. Moonglow and `mg`
+  read and write files in the folders listed under `[Alias]` in `nwn.ini`
+  (`HAK=`, `TLK=`, `OVERRIDE=`, `DEVELOPMENT=`, `MODULES=`, `PATCH=`…).
+  For example, you can share haks and talk tables with the original game.
+  Options lists the aliases below the user folder. If `nwn.ini` belongs to
+  another installation, clear the box to use the user folder's own
+  subfolders (`mg --no-aliases`).
 
-  Moonglow finds the folders within the user folder where `nwn.ini` puts
-  them, as the game does. It reads and writes a folder named under `[Alias]`
-  (`HAK=`, `TLK=`, `OVERRIDE=`, `DEVELOPMENT=`, `MODULES=`, `PATCH=`…) in
-  that place. A folder given relative to the user folder is within it. For
-  example, the haks and talk tables can be kept with the original game,
-  beside Enhanced Edition. This page lists each such folder under the user
-  folder. `mg` follows these folders too. If the game wrote a Windows path
-  under Proton or Wine (`C:\users\steamuser\Documents\…`), Moonglow reads it
-  through the Wine prefix that holds the user folder.
-
-  **Follow nwn.ini's folder aliases** is on by default. Uncheck it when that
-  `nwn.ini` is another installation's, and Moonglow reads the user folder's
-  own folders (`mg --no-aliases`). A folder typed with a leading `~`
-  (`~/.local/share/Neverwinter Nights`) is in your home folder, as a shell
-  takes it. If a folder does not exist, Moonglow says so under the field, and
-  in the log as the game data loads, because nothing is found there.
+Relative aliases start in the user folder. Under Proton or Wine, Moonglow
+resolves Windows paths such as `C:\users\steamuser\Documents\…` through the
+user folder's Wine prefix. A leading `~` in a folder you enter means your
+home folder, as in `~/.local/share/Neverwinter Nights`. Missing folders
+appear below the field and in the log when game data loads.
 
 ### Game Content
 
-- **Read Steam Workshop content**: off by default, as in Aurora, because an
-  item that you subscribed to for play is not your module's, and a module
-  that needs it works only for players who have it too. If it is on, Moonglow
-  reads your subscribed Steam Workshop items with the game's data, as the
-  game reads them when started through Steam:
-  - each item's `override`, under your own.
-  - its haks and talk tables, found by name.
-  - its `portraits`, `ambient`, and `music`, under your own and over the
-    game's.
+Workshop and userpatch content are off by default, as in Aurora. Other
+players need the same content if your module relies on it. Changing either
+setting reloads game data.
 
-  An item's module opens as any module, with File › Open. Changing this
-  option reads the game's data again. `mg --workshop` reads the items too.
-  The option also decides how [Test Module](09-build-and-test.md#test-module)
-  starts a Steam copy of the game, so that the test and Moonglow's views
-  agree. Moonglow reads every item that Steam
-  has downloaded, so an item that you unsubscribed from, but that is still on
-  disk, is in Moonglow's view alone. See
+- **Read Steam Workshop content** includes downloaded items (`mg --workshop`).
+  Your own `override` takes priority over each item's `override`. Moonglow
+  finds haks and talk tables by name. An item's `portraits`, `ambient`, and
+  `music` take priority over the game's files but yield to yours. Open an
+  item's module with **File › Open**.
+
+  The setting also controls how [Test Module](09-build-and-test.md#test-module)
+  starts the Steam game. If you unsubscribe from an item but its files stay
+  on disk, Moonglow still sees it and the game does not. See
   [Build, verify and test](09-build-and-test.md).
-- **Read userpatch.ini's haks**: off by default, as in Aurora, for the same
-  reason. If it is on, Moonglow reads the haks that your `userpatch.ini`
-  names (`PatchFile000=…` and on, the highest number winning). It reads them
-  from the `patch` folder in your user folder, or from the folder that
-  `nwn.ini` names as `PATCH`, under the module and its haks and over
-  `override`, as the game reads them (measured in the game's server). Thus
-  the HD Pack and the like show in the area view and the previews. Aurora
-  does not read them. `mg --userpatch` does. Their own files are not checked
-  as the module's custom content. Changing this option reads the game's data
-  again.
+- **Read userpatch.ini's haks** loads packages such as the HD Pack in the
+  area view and previews (`mg --userpatch`). Moonglow reads the haks listed
+  in `userpatch.ini` (`PatchFile000=…` and up, highest number first) from
+  the user folder's `patch` directory or the `PATCH` alias in `nwn.ini`.
+  The module and its haks take priority over these files, which in turn
+  take priority over `override`. This includes music and ambient sounds.
+  Verify excludes the patch files themselves from the module's custom
+  content checks.
+- **Reload haks, override and development when they change** is on by
+  default. Moonglow watches for changes and checks every few seconds if
+  the system cannot send notifications. This also covers nasher projects,
+  module folders, `.mod` files, and open tilesets. See
+  [Build, verify and test](09-build-and-test.md), [Modules](03-modules.md),
+  and [Areas](04-areas.md).
 
-  A player has what only your own content provides only if the player has the
-  same content. Thus Verify warns of each reference that only userpatch.ini's
-  haks, your `override` folder, or a Workshop item satisfies ("only in
-  userpatch.ini's haks", "only in your override folder", "only in a Steam
-  Workshop item"). It also warns of a custom talk table found first there.
-  The game reads a talk table from there too, and a player without it cannot
-  load the module. Content that you keep in `override` on purpose does not
-  have to fill Verify's report. Leave it out in [Verify](#verify)'s **Also
-  leave out**. Moonglow reads music and ambient sounds in these haks as any of
-  their resources, as the game does.
-- **Reload haks, override and development when they change**: on by default.
-  The system tells Moonglow when they change. Where it cannot, Moonglow checks
-  every few seconds. Moonglow then reads again what changed (see
-  [Build, verify and test](09-build-and-test.md)). The same switch makes
-  Moonglow read again a nasher project's own files, a module folder's files,
-  and a `.mod`, when another program changes them (see
-  [Modules](03-modules.md)). It also does this for the tilesets open in the
-  tileset editor (see [Areas](04-areas.md)).
+Verify flags references that work only on your computer with “only in
+userpatch.ini's haks”, “only in your override folder”, or “only in a Steam
+Workshop item”. It also warns when it finds a custom talk table there first.
+Players who lack that table cannot load the module. To exclude intentional
+overrides from the report, use **Also leave out** in [Verify](#verify).
 
 ### Moonglow Viewer
 
-- **Moonglow Viewer program**: the program that **Open in Moonglow Viewer**
-  starts. Click **Browse…** to choose it. On macOS, you can choose the app
-  (`Moonglow Viewer.app`). If the field is empty, Moonglow looks for the
-  Viewer where its packages install it, and the line under the field says
-  where it found it. If the field has a path, Moonglow uses only that
-  program. If no program is at that path, the line says so, and the menus do
-  not have the item. Moonglow looks for the Viewer again when Options closes.
-  In the Toolset Flatpak, choose a program that can run inside its sandbox.
-  See [Open in Moonglow
-  Viewer](02-main-window.md#open-in-moonglow-viewer).
+Use **Browse…** to set the **Moonglow Viewer program** for
+[Open in Moonglow Viewer](02-main-window.md#open-in-moonglow-viewer).
+On macOS you can select `Moonglow Viewer.app`. In the Toolset Flatpak,
+choose a program that runs inside its sandbox.
+
+Leave the field blank to search the usual installation locations. If you
+enter a path, Moonglow checks only that path. The line below shows the
+result. The menu command appears only when Moonglow finds the Viewer.
+Moonglow checks again when you close Options.
 
 ### Sending Files
 
-- **Scratch folder (To Scratch)**: where **To Scratch** (in the script
-  editor, and in the area header's More) and **Export › Copy to Scratch
-  Folder** (in the module tree) copy a script with its compiled script, or an
-  area, as loose files. If it is empty, Moonglow asks for it the first time.
-  See [Modules](03-modules.md).
-- **NWSync upload command**: the command that **Upload** in Build › Publish
-  to NWSync runs to send the repository to your web server. It runs once for
-each part of the repository (`{part}`), in the repository's folder
-(`{folder}`). **It reads what I type** gives the command
-  a line under its output, as a project's command with `input = true` has. A
-  project's `[nwsync] upload` is used in its place. See [Uploading to the web
-  server](09-build-and-test.md#uploading-to-the-web-server).
+- **Scratch folder (To Scratch)** receives loose files from **To Scratch**
+  in the script editor or the area header's More menu, and from **Export ›
+  Copy to Scratch Folder** in the module tree. You can send an area or a
+  script with its compiled copy. Leave this blank to choose a folder on
+  first use. See [Modules](03-modules.md).
+- **NWSync upload command** runs when you click **Upload** in **Build ›
+  Publish to NWSync**. It runs in the repository folder (`{folder}`) once
+  per part (`{part}`). Check **It reads what I type** to type input below
+  the output, as for a project command with `input = true`. A project's
+  `[nwsync] upload` takes precedence. See
+  [Uploading to the web server](09-build-and-test.md#uploading-to-the-web-server).
 
 ## Area
 
 ### View
 
-- **Background Color** of the area viewer: your color if **Custom** is
-  checked, otherwise the area's fog color.
-- **Show Encounter Spawnpoint Markers**, and their **Height** and **Width**,
-  in tenths of a meter (12 and 4 at first). At each spawn point, the area view
-  draws a 3D wireframe prism of that size, and an arrow along the facing of
-  what spawns there.
-- **Show Door Orientation Arrows**.
-- **Show stores as $ signs**: the game's marker for a store, not an arrow
-  along its facing.
-- **Show the turning and tilt rings around selected objects** (on by
-  default): the area view shows the ring that turns the selection when you
-  drag it round. While Shift is held, it also shows the two rings that tilt
-  its models, with the arrows that move it along one axis (see
-  [Areas](04-areas.md)).
-- **Middle drag moves the view** (off by default): a middle drag moves the
-  camera, as Ctrl + drag does, and Alt + middle drag turns it. The two are
-  swapped (see [the camera](04-areas.md#the-camera)). A right drag turns the
-  camera either way.
+- **Background Color** uses the area's fog color unless you check **Custom**.
+- **Show Encounter Spawnpoint Markers** draws a wireframe prism at each spawn
+  point. An arrow shows which way the creature will face. **Height** and
+  **Width** are in tenths of a meter, initially 12 and 4.
+- **Show Door Orientation Arrows** shows which way doors face.
+- **Show stores as $ signs** replaces facing arrows with the game's store
+  marker.
+- **Show the turning and tilt rings around selected objects** is on by
+  default. Drag the ring to turn the selection. Hold Shift for two tilt
+  rings and arrows to move along one axis. See [Areas](04-areas.md).
+- **Middle drag moves the view** (off) swaps middle drag and Alt + middle drag.
+  Turn it on to pan with middle drag (like Ctrl + drag) and turn with Alt +
+  middle drag. Right drag always turns [the camera](04-areas.md#the-camera).
 
 ### Graphics
 
-- **Shadows quality**: how the area view draws the game's shadows (its
-  **Shadows**). You can also choose it in the area header's Lighting popover
-  (see [Areas](04-areas.md#lighting)).
-  - **Fast** (the default): a shadow map stands in for the game's shadows. It
-    is cheap in every area. In a large area seen out to its far side, edges up
-    close are a little soft and stepped.
-  - **High**: stencil shadow volumes, the game's own kind. Each mesh flagged
-    `shadow` is extruded away from the sun (or from a creature's light). The
-    edges are as sharp as the picture's, and smoothed with it, as the game
-    draws them at its highest shadow setting. High costs more where many tiles
-    cast at once (the largest areas seen whole). Its depth and stencil buffer
-    matches the size and sample count of the view.
+For a slow GPU, try lower **Area view resolution** first. To save memory,
+limit **Largest textures** or reduce **Anti-aliasing**.
 
-  With High, skins (a robe's or a dragon's wings' skinned meshes) cast no
-  shadows, as the wiki says of the game. With Fast, they do. With High, every
-  creature in a light's reach casts that light's shadows, but only the six
-  dynamic placeables and doors nearest the light that have a shadow to cast do
-  so. This keeps three lamps among a hundred of them each to about 1 ms. With
-  Fast, every creature, and every dynamic placeable and door, in the light's
-  reach casts. With High, Moonglow makes a model's shadow beside the frames,
-  the first time the model casts. Thus an area opens without waiting for its
-  shadows, which show a few frames later (about 30 ms for the largest stock
-  area).
-- **Largest textures**: for a GPU with little memory (an integrated one, or a
-  card of 2 to 4 GB).
-  - **As they are** (the default) draws every texture at its own size.
-  - **1024**, **512**, or **256 pixels** draws a larger texture at that size.
-    Its larger levels are left out, as the game's lower texture quality leaves
-    them out. The textures are read again when this option changes.
+**Shadows quality** is also in the area's
+[Lighting](04-areas.md#lighting) popover. Turn on **Shadows** to see it.
 
-  Each halving takes a quarter of the memory. The Domains of Dread's woods,
-  whose textures are mostly 1024 pixels, take 870 MB of textures as they are,
-  and 240 MB at 512. The stock game's textures are mostly 512 pixels or less.
-  When textures take more than a gigabyte (a quarter of a gigabyte on an
-  integrated GPU), those not drawn for a while (those of closed areas, and of
-  pictures scrolled past) are let go, and read again when drawn again.
-  Moonglow compresses TGA pictures of 64 pixels or more as it reads them, as
-  the game's DDS textures already are. They then take a quarter to an eighth
-  of the memory: Tyrants of the Moonsea's area092 takes 21 MB of textures
-  instead of 31. These are kept as stored:
-  - the colored copies of PLTs (armor, clothes, bodies), whose sharp edges
-    between colors compression would blur. Thus an area full of creatures in
-    their own colors takes as much memory as before.
-  - normal, specular, and roughness maps.
-  - particles' pictures, and textures drawn added to what is behind them,
-    where compression's slight tints would add up to visible blotches.
-- **Area view resolution**: for a GPU that draws the areas slowly (an
-  integrated one).
-  - **Full** (the default) draws the area views' pictures at every pixel of
-    the screen.
-  - **75%** or **50%** draws them at that share of the pixels, each way. The
-    picture is stretched to the view, so it is softer. What is drawn over the
-    picture (outlines, handles, Sound Ranges' rings, the map) stays sharp.
+- **Fast** (default) uses a shadow map. It handles large areas well, though
+  nearby edges can look soft or stepped when the whole area is in view.
+  Skinned meshes, such as robes and dragon wings, cast shadows. A light
+  casts shadows from every creature, dynamic placeable, and door in reach.
+- **High** uses the game's stencil shadow volumes. Each mesh marked
+  `shadow` extends away from the sun or a creature's light. Edges match
+  the view's resolution and smoothing. The depth and stencil buffer uses
+  the view's dimensions and sample count. Drawing many tiles at once costs
+  more. Moonglow prepares shadows in the background the first time a model
+  casts one. They appear a few frames after the area opens (about 30 ms
+  in the largest stock area).
 
-  A picture takes about as long as its pixels. On the integrated GPU of a
-  Ryzen 9 9950X, with Tyrants of the Moonsea's largest area turning, a picture
-  took 80 ms at Full, 45 at 75%, and 20 at 50%. At 50%, the view's targets
-  took a quarter of the memory.
-- **Anti-aliasing**: how smooth the edges of the 3D views are (the area views,
-  the model viewer, and the previews).
-  - **4×** (the default) smooths them with four samples a pixel.
-  - **8×** and **16×** smooth them with eight and sixteen samples. They are
-    smoother still, at more of the GPU's time and memory.
-  - **2×** smooths them with two samples, and **Off** does not smooth them at
-    all. These are for a slow GPU, or one with little memory.
+  As in the game, skinned meshes cast no shadows on High. Each light covers
+  all creatures in reach but only the six nearest dynamic placeables and
+  doors that cast shadows. In a test with 100 such objects and three lamps,
+  each lamp took about 1 ms.
 
-  Only what the GPU can draw is offered. OpenGL draws Off only. Some GPUs stop
-  at 8×, AMD's Radeon RX 9070 XT on Linux among them. A setting saved on
-  another machine that the GPU cannot draw is drawn as the most that the GPU
-  can, under the setting: 16× on a GPU that takes up to 8 draws 8×. On Tyrants
-  of the Moonsea's area092 at 3440×1400, Off took 192 MB less a view than 4×,
-  and a tenth less time a picture on the integrated GPU of a Ryzen 9 9950X
-  (27 ms against 30). 2× is between them. On a Radeon RX 9070 XT, with the
-  water test area at 3440×1400, 8× held 110 MB more than 4× (397 MB allocated
-  against 287, and Off 178). It took about a millisecond more of the GPU a
-  frame (5.4 ms against 4.3, seen close).
-- **Keep animating behind other windows** lets an area or model keep playing
-  while you work in another program or another
-  [Moonglow desktop window](02-main-window.md#moving-an-editor-to-another-monitor).
-  By default, animations pause when their window loses focus. This reduces GPU
-  use.
+**Largest textures** helps on integrated GPUs and cards with 2 to 4 GB of
+memory. **As they are** (default) keeps full size. **1024**, **512**, and
+**256 pixels** omit larger levels, as the game's lower texture quality does.
+Changing this setting reloads the textures.
+
+Halving both dimensions cuts memory use to a quarter. Most stock textures
+are 512 pixels or smaller. The Domains of Dread's woods use mostly 1024-pixel
+textures, taking 870 MB at full size and 240 MB at 512. Above 1 GB (a
+quarter of a gigabyte on integrated GPUs), Moonglow releases textures it
+has not drawn recently and reloads them as needed.
+
+Moonglow compresses TGA images of 64 pixels or more on load. The game's DDS
+textures are already compressed. Compressed images use a quarter to an
+eighth of the memory. In Tyrants of the Moonsea's area092, total texture
+memory fell from 31 MB to 21 MB. Moonglow leaves these images uncompressed
+on load.
+
+- Tinted PLTs for armor, clothes, and bodies, to keep color boundaries sharp.
+  Areas full of individually colored creatures get no saving on these.
+- Normal, specular, and roughness maps.
+- Particle images and textures that add their colors to the background.
+  Small color errors would accumulate into blotches.
+
+**Area view resolution** defaults to **Full**. At **75%** or **50%**, Moonglow
+renders that fraction of the width and height and stretches the result.
+The scene looks softer, but outlines, handles, Sound Ranges rings, and the
+map stay sharp. Turning the largest Tyrants of the Moonsea area on a Ryzen 9
+9950X's integrated GPU took 80 ms per frame at Full, 45 at 75%, and 20 at
+50%. The 50% render targets used a quarter of the memory.
+
+**Anti-aliasing** smooths edges in area views, the model viewer, and previews.
+The default **4×** takes four samples per pixel. **8×** and **16×** improve
+smoothing at a cost in GPU time and memory. **2×** saves both. **Off**
+disables smoothing.
+
+Only supported choices appear. OpenGL offers Off only. When you move settings
+to another machine, Moonglow uses the highest supported value up to your
+choice. For example, 16× becomes 8× on a Radeon RX 9070 XT running Linux.
+
+| Test at 3440×1400 | Result |
+| --- | --- |
+| Tyrants of the Moonsea, area092, Ryzen 9 9950X integrated GPU | Off saved 192 MB per view and cut frame time from 30 to 27 ms compared with 4×. The 2× result fell between them. |
+| Water test area, Radeon RX 9070 XT | Off used 178 MB, 4× used 287 MB, and 8× used 397 MB. That extra 110 MB at 8× took close-up frame time from 4.3 to 5.4 ms. |
+
+**Keep animating behind other windows** keeps areas and models playing while
+you work in another program or another
+[Moonglow desktop window](02-main-window.md#moving-an-editor-to-another-monitor).
+By default, animations pause when the window loses focus to reduce GPU use.
 
 ### Editing
 
-- **Lights of any color and reach, written into a hak** (off by default), a
-  Moonglow option. If it is on, the area's **Add Light Here** and the
-  palette's **Lights** offer **Custom Light…** (see
-  [Areas](04-areas.md#lights-of-any-color-and-reach)). Custom Light writes a
-  light's model and a placeables.2da row into a hak that you choose. The
-  module's players must have that hak. If the option is off, Moonglow never
-  writes anything into a hak for a light, and nothing of the feature shows
-  except this option. A project's `moonglow.toml` can set it for the team
-  (`[lights] generated`), and the project's setting wins over this option.
-- **Allow dragging outside area** (off by default): turn it on to drag
-  existing placeables beyond the last tile. Select only placeables. New
-  objects and pasted copies still go inside the area. See
+- **Lights of any color and reach, written into a hak** adds **Custom Light…**
+  to **Add Light Here** and the palette's **Lights**. It writes a model and
+  a placeables.2da row to a hak you choose. Players need that hak. By
+  default, Moonglow hides this command and writes no light files. A project's
+  `[lights] generated` setting in `moonglow.toml` takes precedence. See
+  [Areas](04-areas.md#lights-of-any-color-and-reach).
+- **Allow dragging outside area** lets you move existing placeables beyond
+  the last tile. Select only placeables. New objects and pasted copies stay
+  inside. This is off by default. See
   [Dragging outside the area](04-areas.md#dragging-outside-the-area).
-- **Allow editing tiles of groups and features** (off by default), a Moonglow
-  option. If it is off, a group or feature (a barn, a gate, a statue) is one
-  thing:
-  - Next and Previous Tile Appearance, Rotate Tile, Refine Tile, Shift +
-    click, and painting terrain leave its tiles as they are. The Status Bar
-    says why, and its tiles flash red.
-  - Tile Properties offers it no variants.
-  - No group goes over part of another, as Aurora refuses it.
-  - The Eraser and Delete take it away whole.
+- **Allow editing tiles of groups and features** lets you change individual
+  tiles in a barn, gate, statue, or other group. Delete removes one tile,
+  as in Aurora. Placing a group over another removes the older group in full.
+  Options and the Status Bar warn about partial edits because they can be
+  hard to spot. Use **Undo** to restore the group.
 
-  If it is on, you can change each of its tiles alone. A group placed over
-  another takes that one away whole. Delete takes a group's tile alone, as
-  Aurora's Delete does. The page and the Status Bar warn, because a group left
-  half changed is hard to see and to put right later. Undo puts it right. See
+  By default, Moonglow keeps each group intact. Next and Previous Tile
+  Appearance, Rotate Tile, Refine Tile, Shift + click, and terrain painting
+  leave group tiles unchanged. The tiles flash red and the Status Bar
+  explains why. Tile Properties offers no variants. Groups cannot overlap
+  partway. The Eraser and Delete remove the whole group. See
   [Areas](04-areas.md#painting-terrain).
 
 ### Header
 
-These options set which controls the area's header shows, on its row, in its
-popovers, and in the wide row where they unfold. They also set which tools the
-tool shelf shows, and which buttons are under the compass. There is a check
-box for each control, under headings in the order of the row: Tools, Placing,
-Show, View, Lighting, Overlays, Audio, Area, and Camera. All are shown at
-first. Each control has the same name here as on the header and in its tip.
-**Walkmesh** hides both walkmeshes.
+Choose the controls shown in the area header, its popovers and wide row,
+the tool shelf, and below the compass. The checkboxes follow the header
+order from Tools, Placing, Show, View, Lighting, Overlays, and Audio to
+Area and Camera. **Walkmesh** controls both walkmeshes.
 
-**Show Every Control** puts back every control. To hide one control, you can
-also right-click it and choose **Hide**. **Customize Header…** on that menu
-opens this group of options. A hidden control is still a command, so its key
-and Quick Open still work. This group of options is Moonglow's own (see
-[The header's menus](04-areas.md#the-headers-menus)).
+All controls start visible. Right-click one and choose **Hide**, or use
+**Customize Header…** to open these options. Hidden commands still work
+through their keys and Quick Open. **Show Every Control** restores them all.
+See [The header's menus](04-areas.md#the-headers-menus).
 
 ## General
 
 ### Editors
 
-- **Open editors**: **As Tabs** or **As Floating Windows**. This sets where an
-  editor opens when nothing of its kind has a place kept. The editors are a
-  script, a conversation, a blueprint's or a placed object's Properties, Module
-  Properties, the Faction and Journal Editors, this manual, Options, and a
-  plugin's panel. **As Tabs** opens the editor as a tab of the focused editor
-  group. **As Floating Windows** opens it as a window of its own over the
-  area. Areas always open as tabs. A new installation starts with tabs. A
-  settings file that does not name this switch (an older Moonglow's file)
-  keeps floating windows. A kind of editor that you have moved opens where you
-  last put one, in either mode, until **View › Reset Layout** (see
-  [The main window](02-main-window.md), Tabs and windows). A model's view and
-  Tile Properties open in a window of their own in both modes. With the
-  keyboard on the switch, Left and Right (or Home and End) choose. Tab goes on
-  past the switch.
+**Open editors** sets where each kind of editor first opens. On new
+installations, **As Tabs** opens a tab in the focused group. **As Floating
+Windows** opens a window over the area. Older settings files without this
+option keep floating windows. Use Left and Right or Home and End to choose,
+then Tab to move on.
 
-**Open a new blueprint's Properties**: off by default. Its tooltip is "Check
-the wizards' Launch Properties box to begin with.". If it is on, every
-wizard's **Launch Properties Dialog** box (the Creature Wizard's **Launch
-Creature Properties**) starts checked, so the blueprint that you finish opens
-in its Properties. If you uncheck the box, the blueprint does not open in its
-Properties that time. If the option is off, the boxes start unchecked. The
-Sound Wizard's box, and the box of a wizard that the Appearance Gallery's
-double-click opens, are checked either way. Edit Copy and Add to Palette open
-the new blueprint whether the option is on or off. An import and a plugin's
-command open none. See [Blueprints](05-blueprints.md#wizards).
+This applies to scripts, conversations, blueprint and instance Properties,
+Module Properties, the Faction and Journal Editors, the manual, Options, and
+plugin panels. Once you move an editor, others of its kind reopen there until
+**View › Reset Layout**. Areas always open as tabs. Model views and Tile
+Properties always open in their own windows. See Tabs and windows in
+[The main window](02-main-window.md).
 
-Under **Floating windows** are three settings of editors' windows. In As Tabs
-too, a kind of editor that you moved to a window is a window:
+**Open a new blueprint's Properties** starts wizards with **Launch Properties
+Dialog** checked (**Launch Creature Properties** for creatures). It is off by
+default. Change the box in a wizard to override it once. The Sound Wizard and
+wizards opened by double-clicking in the Appearance Gallery always start with
+the box checked. Edit Copy and Add to Palette always open Properties. Imports
+and plugin commands leave it closed. See [Blueprints](05-blueprints.md#wizards).
 
-- **Open Properties as tabs of one window**: on by default. A blueprint's or a
-  placed object's Properties open as a tab of the window that Properties are
-  already open in. If it is off, each opens in a window of its own. A tab
-  dragged out is a window of its own again, so that you can set two side by
-  side. (The Script Editor page has the same option for scripts.)
-- **Closing a window cancels its changes (as Aurora)**: off by default. Its
-  tooltip is "Closing an editor with OK and Cancel takes back its changes, as
-  Cancel does". This applies to a window with **OK** and **Cancel**: a
-  blueprint's or a placed object's Properties, several edited together, Module
-  and Area Properties, a conversation, the journal, the factions, the raw
-  fields view, or a NUI window. You can close such a window in another way
-  than OK: with its tab's close button, the tab's **Close**, **Close Others**,
-  **Close Tabs to the Right**, or **Close All**, or Ctrl+W. It then does what
-  its Cancel does, as Aurora's close button does. What was changed in it is set
-  back, as one step that Undo takes back. Closing Edit Copy's or Add to
-  Palette's new blueprint this way does not make the blueprint. A window with
-  nothing changed just closes. If the option is off, closing the window keeps
-  the changes, as OK does. Windows closed because the module closes, or
-  because what they show was deleted, are only closed. The 2DA, hak, tileset,
-  talk table, and script editors ask about their unsaved changes either way.
-- **Move windows by dragging anywhere in them**: off by default. A window of
-  tabs (Properties, conversations, scripts…) moves by its tab bar alone, so a
-  click that misses a control does not move it. If the option is on, any part
-  of the window that is not a control moves it too.
+**Floating windows** also applies to editors you move into a window while
+using As Tabs.
+
+- **Open Properties as tabs of one window** groups blueprint and instance
+  Properties by default. Drag a tab out to compare two windows side by side.
+  Turn this option off to open each separately. Scripts have their own
+  setting on the Script Editor page.
+- **Closing a window cancels its changes (as Aurora)** is off by default.
+  Normally, closing an editor with **OK** and **Cancel** keeps changes like
+  OK. Turn this on to make closing act like Cancel. This covers the tab's
+  close button, **Close**, **Close Others**, **Close Tabs to the Right**,
+  **Close All**, and Ctrl+W.
+
+  This applies to blueprint and instance Properties (including group edits),
+  Module and Area Properties, conversations, journal, factions, raw fields,
+  and NUI windows. Cancel reverts changes in one step that **Undo** can
+  restore. Canceling a new blueprint from Edit Copy or Add to Palette drops
+  it. Closing the module or deleting the resource simply closes its editors.
+  The 2DA, hak, tileset, talk table, and script editors still ask about
+  unsaved changes.
+- **Move windows by dragging anywhere in them** lets you drag a tabbed
+  window by any empty space. By default, drag its tab bar.
 
 ### Saving and Exporting
 
-- **Create backups of modules**: each save also keeps the module as it was,
-  in `<name>.BackupMod`.
-- **Build module on save**: Moonglow runs Build Module (with its defaults)
-  before each save.
-- **Write a .mod beside a module folder on save** (on): Moonglow saves a
-  module opened as a folder into the folder, and also as `<folder>.mod` next
-  to it, as Aurora saves a module directory, so the game has a module file to
-  load. Switch it off to keep a folder a folder (for example, a source tree
-  that something else packs). The `.mod` that was there is kept as its
-  `.BackupMod` (if backups are on). A nasher project is not packed this way.
-  It has **Build › Pack** *file*.
-- **Keep a recovery copy of unsaved work every … minutes**: 5 by default (see
-  [Modules](03-modules.md)).
+- **Create backups of modules** keeps the previous save in `<name>.BackupMod`.
+- **Build module on save** runs Build Module with its defaults before saving.
+- **Write a .mod beside a module folder on save** is on by default. Saving
+  a module folder also creates `<folder>.mod` alongside it for the game to
+  load. With backups on, the old `.mod` becomes its `.BackupMod`. Turn this
+  option off if another tool packs the folder. For nasher projects use
+  **Build › Pack** *file*.
+- **Keep a recovery copy of unsaved work every … minutes** defaults to 5.
+  See [Modules](03-modules.md).
 
 ### Opening Modules
 
-- **Open a module on the area opened last**: on by default. The first time,
-  the module opens on the first area that the module tree lists (see
-  [Modules](03-modules.md)).
-- **Open a module with the tabs it had when it was closed**: on by default.
-  The areas, scripts, blueprints, conversations, side editors (a hak, a 2DA, a
-  tileset), and tools that were open when a module was closed open again with
-  it, in their order and places (windows split, and where they were), with the
-  one in front in front. Each view is as it was left: an area's camera, a model
-  view's camera, a script's scroll, cursor, and bookmarks, a conversation's
-  selection, bookmarks, and folds, the talk table's line, a Properties
-  window's page, a hak's selection, a 2DA's cell, a tileset's page and tile,
-  and Advanced Search's conditions. Moonglow keeps these in its data folder,
-  not in the module (see [Modules](03-modules.md)). If none are kept, the
-  module opens on the area opened last, as above. If the option is off,
-  Moonglow neither keeps a module's tabs nor opens them again.
+Both options start on.
+
+- **Open a module on the area opened last** returns to that area. The first
+  time, Moonglow opens the first area in the module tree. See
+  [Modules](03-modules.md).
+- **Open a module with the tabs it had when it was closed** restores the
+  layout, split windows, tab order, and active tab. This covers areas,
+  scripts, blueprints, conversations, side editors, and tools. Without a
+  saved layout, the last-area setting applies. Turn this off to stop saving
+  and reopening tabs.
+
+  Moonglow keeps these details in its own data folder, outside the module.
+  It remembers area and model cameras, script scroll position, cursor and
+  bookmarks, conversation selection, bookmarks and folds, talk table line,
+  Properties page, hak selection, 2DA cell, tileset page and tile, and
+  Advanced Search conditions. See [Modules](03-modules.md).
 
 ### Testing
 
-- **Minimize Toolset on test module**. Whether [Test Module](09-build-and-test.md#test-module)
-  starts a Steam copy of the game through Steam follows **Read Steam Workshop
-  content** on the Folders page.
+**Minimize Toolset on test module** minimizes Moonglow during a test.
+**Read Steam Workshop content** on the Folders page controls whether
+[Test Module](09-build-and-test.md#test-module) launches the Steam copy
+through Steam.
 
 ### Windows and Tabs
 
-- **Ctrl+Tab goes to the tab used last** (off): Next Tab and Previous Tab go
-  through a pane's tabs in the order that they were last used, for as long as
-  Ctrl is held. One press goes back to the tab before. If it is off, they go to
-  the next tab, in the order that the tabs lie. Each pane and window keeps its
-  own order. A tab that comes to the front of a window while you work in
-  another place (for example, a script opened from a field's Edit) counts as
-  used there.
+**Ctrl+Tab goes to the tab used last** switches Next Tab and Previous Tab
+from tab order to recent use. Press once to go back. Keep Ctrl down to cycle
+through the history. Each pane and window tracks its own history. A tab
+brought forward from elsewhere, such as a script opened with a field's Edit
+button, counts as used in its own window. The option starts off.
 
 ### Module Tree and Palettes
 
-- **Show the object selected in an area in the module tree**: on by default.
-  An object selected in an area's view opens its area out in the module tree,
-  and the tree goes to the object's row there, as Aurora does. If it is off,
-  the tree goes to the object only if its area is already opened out (the
-  arrow beside the area's row). An area left closed stays closed.
-- **Show the tab chosen in the module tree**: on by default. When a tab is
-  clicked, reached with the keys, or opened, the tree marks its resource (a
-  script, conversation, blueprint, area…), opens its group, and brings its row
-  into view. The keys stay with the tab. If it is off, the tree stays where it
-  is, and marks only the area in front, as Aurora's tree does. Show in Module
-  Tree, on a tab's menu, goes to the resource either way.
-- **List areas by name** (off): areas are listed by name, not by ResRef, in the
-  module tree, in the tabs of areas, in Find Instance's In Area, and in the
-  area transition's destinations.
-- **List blueprints by name** (off): blueprints are listed by name, not by
-  ResRef, in the module tree. The two options are independent. A settings file
-  from before 5.17 that had the old option **List areas and blueprints by
-  name** set turns on both.
-- **Show ResRefs beside names**. In the tree, the ResRef shows dimmed after the
-  name. In the palettes, it shows as `Name (resref)`.
-- **Show tags beside names in the module tree** (off): a blueprint's tag shows
-  dimmed after what the blueprint is listed by. Where both show, the tag comes
-  after the blueprint's dimmed ResRef, with a dot between them. A placed
-  object's tag shows dimmed after its name, as the Outliner shows it. A
-  waypoint's tag shows this way too. Otherwise, a waypoint is listed by its tag
-  alone, as Aurora lists waypoints. Waypoints are then in the order of their
-  names. The Filter then finds blueprints by their tags too.
-- **Show file extensions in the module tree** (off). Its tooltip is "Show
-  guard.utc rather than guard for blueprints and other files". If it is on,
-  blueprints, NUI windows, the journal, and the factions are listed by their
-  files' names (`guard.utc`). If it is off, they are listed by their ResRefs
-  alone (`guard`). The exception is where the Journal and Factions group holds
-  two files of one ResRef, which keep their extensions. A module's own files
-  there are `module.jrl` and `repute.fac`, which do not share one ResRef. Only
-  a file put in by hand would share one, for example a `repute.jrl` beside
-  `repute.fac`. Areas, conversations, and scripts are listed by their ResRefs
-  either way, as in Aurora. The Filter finds a resource by its file's name,
-  with the extension (`.utc`, `guard.utc`), whichever is shown.
+- **Show the object selected in an area in the module tree** expands the
+  area and scrolls to the object. Turn it off to follow the selection only
+  in areas you have already expanded.
+- **Show the tab chosen in the module tree** expands the resource's group
+  and scrolls to its row when you open or switch tabs, including with the
+  keyboard. Focus stays on the tab. Turn it off to mark only the active area
+  and keep the tree in place. **Show in Module Tree** on a tab always works.
 
-  The tree's rows under these three options follow one rule. A row says the
-  name if it is listed by name. Otherwise, it says the ResRef, with its
-  extension where extensions are shown. After that, the row shows dimmed the
-  ResRef (where ResRefs are shown and the row says a name), and the tag (where
-  tags are shown). What does not fit the dock is cut with an ellipsis. When the
-  pointer rests on the row, the row shows the whole: the name, the file's name
-  with its extension, and the tag. A screen reader hears the whole on one line,
-  `Hent Fynolds (creature007) (GUARD_HENT)`. For a row listed by its ResRef, it
-  hears the file's name (`creature007.utc`).
-- **Hide empty groups in the module tree** (off): the tree leaves out its
-  groups with nothing in them (Scripts (0)), and the kinds of object that an
-  area has none of (Doors (0)). If it is off, they are listed, as Aurora lists
-  them. A hidden group's New is in the Wizards and Tools menus.
-- **Hide empty categories in the palettes** (off): the palettes leave out the
-  categories with no blueprint in them (or in the categories under them), the
-  Custom palette too. A search still shows what it finds. A blueprint's
-  Category list and Palette › Categories have every category either way. If it
-  is off, every category is listed, as Aurora lists them.
-- **List a blueprint's categories alphabetically**: a blueprint's Category list
-  is in alphabetical order, not in the palette's order (the order that Palette
-  › Categories gives them). The order ignores case and accents (`Árboles`
-  beside `arboles`, not after `z`). A group's own categories
-  (`Oficios / Herrero`) stay together under it.
-- **Show challenge ratings in the creature palette**: on by default.
-- **Show armor and cloaks on a woman** (off by default, which shows a man's):
-  Moonglow shows an armor's or a cloak's model on a woman's body, and an
-  armor's inventory icon as a woman's inventory shows it (`ipf_` parts). A
-  cloak's icon is the man's, because the game has no other. This applies in
-  inventories, a store's pages, the palette's pictures and Preview, and the
-  item's Properties. The **Shown on** of the item's Appearance page changes it
-  too. A creature's own Inventory page shows the icons of its Gender, as the
-  game does.
-- **Show armor on**, a race and, under it, a phenotype: the body that body
-  armor and cloaks are shown on. Unless you choose another, this is a human's
-  body, of phenotype 0. The races are those that players choose
-  (racialtypes.2da's `PlayerRace`, a hak's own races too), each by its
-  appearance. Two races of one appearance are one entry, named by the first.
-  The phenotypes are those that the body has a skeleton of. The item's
-  Properties, on its Appearance page, have both beside **Shown on**. If the
-  open module does not have the chosen race or phenotype, Moonglow shows a
-  human, and the choice stays for a module that has it. Icons do not change,
-  because the game has them by gender alone.
-- **Set a creature's portrait with its appearance** (off): when you choose an
-  appearance, Moonglow sets the portrait that the appearance's appearance.2da
-  row names, in the same step ([Blueprints](05-blueprints.md)).
+Both options start on. You can also change how the tree labels rows.
+
+- **List areas by name** (off) uses names in the tree, area tabs, Find Instance's
+  In Area list, and area transition destinations.
+- **List blueprints by name** (off) uses names in the tree. These settings are
+  independent. Enabling **List areas and blueprints by name** before 5.17
+  turns on both when you upgrade.
+- **Show ResRefs beside names** adds a dimmed ResRef in the tree and
+  `Name (resref)` in palettes.
+- **Show tags beside names in the module tree** (off) adds dimmed tags to
+  blueprints and placed objects. A dot separates a tag from a dimmed ResRef.
+  Waypoints then appear by name with the tag alongside, in name order.
+  Otherwise they appear by tag alone. Filter also finds blueprint tags when
+  this option is on.
+- **Show file extensions in the module tree** (off) shows `guard.utc` in place of
+  `guard` for blueprints. It also applies to NUI windows, journals, and
+  factions. Areas, conversations, and scripts keep their usual labels.
+  Files with the same ResRef in Journal and Factions always keep extensions.
+  Normally the group holds `module.jrl` and `repute.fac`, but you might add
+  `repute.jrl`. Filter matches `.utc` and `guard.utc` even when hidden.
+
+Rows show the name or ResRef first, then any extra details in dim text.
+Hover over a shortened row for the name, full filename, and tag. A screen
+reader combines them on one line, for example
+`Hent Fynolds (creature007) (GUARD_HENT)`. For a row listed by ResRef it
+reads the filename, such as `creature007.utc`.
+
+- **Hide empty groups in the module tree** (off) hides groups such as Scripts (0)
+  and empty object groups such as Doors (0). Use Wizards or Tools for a
+  hidden group's New command.
+- **Hide empty categories in the palettes** (off) hides categories without
+  blueprints in them or their subcategories, including in Custom. Search
+  still shows all matches. A blueprint's Category list and Palette ›
+  Categories always show all categories.
+- **List a blueprint's categories alphabetically** sorts the Category list
+  by name instead of the order in Palette › Categories. Sorting ignores case
+  and accents (`Árboles` beside `arboles`, before `z`) and keeps subcategories together
+  (`Oficios / Herrero`).
+- **Show challenge ratings in the creature palette** is on by default.
+- **Show armor and cloaks on a woman** changes the preview body and uses
+  women's armor icons (`ipf_` parts). The game has only men's cloak icons.
+  The default is a man's body. The setting applies to inventories, stores,
+  palette pictures, Preview, and item Properties. Change it there with
+  **Shown on** on the Appearance page. A creature's Inventory always uses
+  its own Gender for icons.
+- **Show armor on** sets the race and phenotype for body armor and cloak
+  previews. The default is human, phenotype 0. Races come from `PlayerRace`
+  in racialtypes.2da, including hak races. Races sharing an appearance use
+  the first race's name. Only phenotypes with a skeleton for that body
+  appear. Both choices also sit beside **Shown on** in item Properties.
+  If a module lacks your choice, you see a human until you open a module
+  that supports it. Icons depend only on gender.
+- **Set a creature's portrait with its appearance** also applies the
+  portrait from appearance.2da in the same step. It is off by default. See
+  [Blueprints](05-blueprints.md).
 
 ### Appearance
 
-- **Interface size**: the size of the whole interface, text and all, from 90%
-  to 300% of its usual size. 250% and 300% are for a 4K screen at its usual
-  scale. **View › Interface Size** sets it too, from the menu, where the size
-  in use is checked. So do its **Zoom In** (Ctrl+Plus or Ctrl+=), **Zoom Out**
-  (Ctrl+Minus), and **Reset Zoom** (Ctrl+0, back to 100%), which are in the
-  Command Palette as well. These commands set the size at once, without OK,
-  and the row here follows them. A size at which the window's least size would
-  not fit the screen is not offered in the menu or here. A larger size saved
-  for another screen stays saved. Moonglow uses it as the largest size that
-  fits, and keeps the setting for a larger screen. A size that Ctrl with + and
-  the - key made before 5.2, without this setting, becomes its nearest size
-  here the first time 5.2 starts.
-- **Theme**: the colors of the interface. The list shows **Dark** (the
-  default), **Light** (white panels and fields on a light gray ground, dark
-  text, the same blue for what is chosen), and then each theme file in the
-  themes folder, by its name (see [Theme Files](#theme-files)). The theme
-  changes when OK closes Options, in every window, as Interface size does.
-  Cancel leaves it as it was. What a 3D view, a model preview, or a NUI window
-  shows (the game's own look) is the same in all themes. So are the script
-  editor's colors where you set a Background of your own: a dark Background
-  takes the dark theme's colors, and a light one takes the light theme's
-  colors, so its text stays readable, whichever theme the window wears. (The
-  **Light theme** switch of earlier versions is now Light in this list. Your
-  setting stays as it was.)
-  - When you choose a theme file, Options shows the text colors of the file
-    that have a contrast under 4.5:1, and the surface for each (for example,
-    `text-3 on bar: 3.9:1`). Such text can be hard to read. Moonglow uses the
-    file all the same. Disabled text (`text-off`) is not checked, because it
-    must be faint. If the file does not read, Options tells you why, with the
-    line.
-  - **Save Theme As…** writes the theme in use (Dark, Light, or a theme file)
-    to a new file, with all 90 colors, under the name that you give it. Use it
-    as a start for a theme of your own.
-  - **Open Themes Folder** opens the themes folder in your file manager.
-    Moonglow makes the folder if it is not there.
-- **Smooth scrolling** (on): a mouse wheel's notch eases the list or the page
-  over a moment. So does a jump (Go to Line, a search result or a problem gone
-  to, a row brought into sight). If it is off, both land at once: each notch
-  moves its whole step in the frame that it comes in. A touchpad, and a wheel
-  that turns in fine steps (a high-resolution wheel), scroll the same either
-  way, because the system gives them their own glide. Ctrl with the wheel
-  still zooms. A 3D view's wheel zoom, which follows the wheel's scrolling,
-  arrives at once too.
-- **Colored icons** (off): each kind's icon has its own color in the module
-  tree, the Outliner, the palette's row of types, the Resources panel, Quick
-  Open, and the hak editor's list, so you can tell the kinds apart at a
-  glance: creatures red, encounters orange, areas tan, sounds yellow, stores
-  lime, triggers green, waypoints cyan, doors blue, scripts indigo, placeables
-  violet, items magenta, and conversations pink. In the area view, encounters,
-  triggers, and sounds are drawn in the same color families. The rest (folders,
-  files, the journal, NUI windows, models, textures, commands, tools) stay
-  gray. A selected row, and the palette's chosen type, keep their white icon. A
-  dimmed row (an empty kind, a kind hidden in the area, an overridden copy in
-  the Resources panel) keeps its gray icon. The colors are as clear in the
-  light theme as in the dark one. The option changes when OK closes Options,
-  without a restart. If it is off, every icon is the one gray, as before.
-- **Graphics backend** (Automatic): what the window, the area view, and the
-  previews draw with.
-  - **Automatic** is the graphics library's choice (wgpu's choice), except
-    that an AMD GPU on Windows draws through Direct3D 12, not Vulkan.
-    Automatic is **checked as Moonglow starts**. Before the window opens,
-    Moonglow draws a small scene offscreen through its own pipelines and
-    compares it with what it must look like (in under a tenth of a second
-    here). If the backend draws nothing, Moonglow checks the same GPU's other
-    backend, and takes it. Moonglow remembers the backend that failed.
-    Automatic passes over that backend on this GPU until the GPU's driver
-    changes, or until Moonglow is updated.
-  - Below the choice, the page lists the backends found drawing wrong, with what found each and when. These are those that Automatic passes over, and those that
-    it draws with all the same where no other backend is left (one backend on
-    the platform, or every one found wrong). **Try Again** forgets them, when
-    you choose OK. The page also lists where the notice that the game's
-    shaders draw wrong was hidden (**Don't Show Again**). **Show Again** shows
-    the notice from the next start. See
-    [Troubleshooting](13-troubleshooting.md#an-area-draws-nothing-or-loses-its-tiles-on-an-amd-gpu-under-windows).
-  - Or choose one backend: **Vulkan** or **Direct3D 12** on Windows,
-    **Vulkan** on Linux, and **Metal** on macOS (the only one there). Only the
-    platform's backends are offered. Moonglow keeps a backend chosen here,
-    even if the check finds it drawing nothing. A notice under the Top Bar
-    then says so, and offers the other backend.
-  - OpenGL is not offered. Moonglow draws with OpenGL only where nothing else
-    is there, with one sample a pixel and no anti-aliasing. It starts OpenGL's
-    driver only then, and a backend chosen here is the only one it starts.
+**Interface size** scales the whole interface, including text, from 90% to
+300%. Try 250% or 300% on a 4K screen at its usual scale. **View › Interface
+Size** marks the current size. These commands also appear in the Command
+Palette and take effect immediately, even with Options open.
 
-  The choice takes effect the next time Moonglow starts, and the page says
-  what this run draws with. If a backend has no adapter on this machine,
-  Moonglow falls back to Automatic, and the log says so. The `WGPU_BACKEND`
-  environment variable (`vulkan`, `dx12`, `metal`, or `gl`), when set, decides
-  over this setting. It can name OpenGL, which this page does not offer. As
-  with a backend chosen here, Moonglow keeps the backend that the variable
-  names, even if the check finds it drawing nothing. The variable is a way out
-  if the chosen backend does not start. The [command line](11-command-line.md)
-  uses Automatic independently of this setting. For `mg nui render`, you can
-  choose a backend with `--backend`. A recognized `WGPU_BACKEND` overrides
-  both.
+- **Zoom In** (Ctrl+Plus or Ctrl+=)
+- **Zoom Out** (Ctrl+Minus)
+- **Reset Zoom** (Ctrl+0) returns to 100%.
+
+Moonglow offers only sizes that let the smallest window fit the screen.
+If you saved a larger size on another screen, Moonglow uses the largest
+that fits and keeps your preference. On the first start after upgrading
+from before 5.2, Moonglow rounds an earlier keyboard zoom to the nearest size.
+
+**Theme** lists **Dark** (default), **Light**, and your
+[Theme Files](#theme-files). Light uses white panels and fields on light gray
+with dark text. Both themes mark selections in blue. Moonglow remembers the
+old **Light theme** switch.
+
+**OK** applies the theme to all windows. **Cancel** leaves them unchanged.
+3D views, model previews, and NUI windows keep the game's appearance. If you
+set a custom Background in the script editor, its text colors follow the
+brightness of that background.
+
+- For a custom file, Options lists text with contrast below 4.5:1 and its
+  background, for example `text-3 on bar: 3.9:1`. The warning excludes
+  disabled text (`text-off`). You can still use the theme. If the file
+  will not load, Options shows the error and line number.
+- **Save Theme As…** writes all 90 colors of the current theme to a file
+  you can name and edit.
+- **Open Themes Folder** opens the folder in your file manager, creating
+  it if needed.
+
+**Smooth scrolling** eases mouse wheel steps and jumps to a line, search
+result, problem, or row. Turn it off for immediate steps and jumps, including
+wheel zoom in 3D views. Ctrl with the wheel still zooms. Touchpads and
+high-resolution wheels keep the system's own motion. This option starts on.
+
+**Colored icons** helps distinguish resource types in the module tree,
+Outliner, palette, Resources panel, Quick Open, and hak editor. Click **OK**
+to apply it without restarting. Icons are gray by default.
+
+| Type | Color | Type | Color |
+| --- | --- | --- | --- |
+| Creatures | Red | Waypoints | Cyan |
+| Encounters | Orange | Doors | Blue |
+| Areas | Tan | Scripts | Indigo |
+| Sounds | Yellow | Placeables | Violet |
+| Stores | Lime | Items | Magenta |
+| Triggers | Green | Conversations | Pink |
+
+Encounters, triggers, and sounds use related colors in the area view. In
+both themes, selected rows and the selected palette type keep white icons.
+Other types and dimmed rows (empty groups, hidden types, overridden copies)
+stay gray.
+
+**Graphics backend** controls how Moonglow draws the window, areas, and
+previews. The page shows the current backend. Changes take effect on restart.
+
+- **Automatic** (default) uses wgpu's choice, with Direct3D 12 on Windows
+  for AMD GPUs. Before opening the window, Moonglow draws a small test scene
+  offscreen and checks the result. If it is blank, Moonglow tries the same
+  GPU's other backend. It remembers failures on that GPU until you update
+  the driver or Moonglow.
+- Options lists failed checks, their dates, and the reason for each. Automatic
+  skips failed backends unless none are left. Click **Try Again** and then
+  **OK** to clear the record. If you hid a shader warning with **Don't Show
+  Again**, click **Show Again** to restore it at the next start. See
+  [Troubleshooting](13-troubleshooting.md#an-area-draws-nothing-or-loses-its-tiles-on-an-amd-gpu-under-windows).
+- You can choose **Vulkan** or **Direct3D 12** on Windows, **Vulkan** on
+  Linux, or **Metal** on macOS. Moonglow starts only the backend you choose.
+  If it draws a blank scene, a notice under the Top Bar offers the alternative.
+  Your choice stays in effect. If the backend has no adapter, Moonglow logs
+  the problem and falls back to Automatic.
+- OpenGL runs with one sample per pixel and no anti-aliasing. Automatic
+  starts it only as a last resort.
+
+If the selected backend will not start, set `WGPU_BACKEND` to `vulkan`, `dx12`,
+`metal`, or `gl`. This also lets you choose OpenGL. As with a manual choice,
+a blank test scene does not override the variable. The
+[command line](11-command-line.md) uses Automatic independently of Options.
+For `mg nui render` you can choose `--backend`. A recognized `WGPU_BACKEND`
+overrides both.
 
 ### Questions
 
-Under this heading, you answer once for all what Moonglow asks. Each
-question's own **Always do this** box (or **Don't ask again**) sets its choice
-here too. Unsaved changes as a window closes, and Changed Outside Moonglow (for
-files that another program changed while you had unsaved edits of them), would
-throw work away if answered once for all. These questions always ask.
+Choose which questions to answer each time. Checking **Always do this** or
+**Don't ask again** in a dialog also changes its setting here. Moonglow
+always asks about unsaved work when you close a window or when a file with
+unsaved edits changes outside Moonglow (**Changed Outside Moonglow**).
 
-- **A .mod with its folder beside it** (Ask which to open): if you open a
-  `.mod` with a folder of its name beside it (`mymodule.mod` and `mymodule/`, a
-  module directory as Aurora keeps one), Moonglow asks whether to open the
-  folder or the `.mod`, as Aurora asks. **Open the folder** opens the folder
-  without asking (Aurora's Always open module directories). **Open the .mod**
-  opens the `.mod`. See [Modules](03-modules.md#opening-and-saving).
-- **Exporting to an archive there** (Ask: append or overwrite): File › Export
-  to an existing `.erf` asks whether to append to it or overwrite it, as Aurora
-  asks. **Append to it** adds the resources without asking. Resources of the
-  same names are replaced, and the rest of the archive is kept. **Overwrite
-  it** replaces the archive with one of the resources alone. The question's
-  **Always do this** sets this too. See
+- **A .mod with its folder beside it** defaults to **Ask which to open**.
+  When `mymodule.mod` and `mymodule/` sit side by side, choose **Open the
+  folder** (Aurora's Always open module directories) or **Open the .mod**
+  to skip the question. See [Modules](03-modules.md#opening-and-saving).
+- **Exporting to an archive there** controls **File › Export** to an existing
+  `.erf`. By default, Moonglow asks whether to append or overwrite.
+  **Append to it** replaces matching resources and keeps everything else.
+  **Overwrite it** keeps only the new export. See
   [Modules](03-modules.md#import-and-export).
-- **Files there already** (Ask: replace or skip them): for files of the same
-  names where Moonglow writes. These are files added to a hak (the hak editor's
-  Add Files), files that a hak is extracted into, the resource browser's
-  **Export as Files**, a model's **Export Files**, conversations or minimaps
-  exported into a folder, NUI windows imported, and the tileset editor's **Make
-  Palette** and **Render Minimap Pictures**. Moonglow asks each time
-  (**Replace 3**, with the number of files, **Skip Those**, Cancel), always
-  replaces them, or always leaves them and writes the others.
-- **Equipping without the feats** (Ask, as Aurora): for equipping a creature,
-  on its Inventory page, with an item that it lacks the feats for. Moonglow
-  asks, as Aurora asks. Yes adds the first feat that it lacks, and equips the
-  item. No leaves the item unequipped. Or Moonglow always does the one or the
-  other.
-- **Ask before deleting from the module** (on): Delete… in the module tree asks
-  first. If it is unchecked, Moonglow deletes at once what nothing else in the
-  module names (Undo brings it back). It still asks about what something names,
-  and the window says what names it.
-- **Ask before the window is closed**: on by default. The window's close button
-  asks before Moonglow closes, when nothing is unsaved. With unsaved changes,
-  it asks about those, as always. File › Exit closes without this question.
+- **Files there already** defaults to Ask. **Replace 3**, for example,
+  replaces the three listed files. **Skip Those** keeps them and writes
+  the rest. **Cancel** writes nothing. Choose **Replace them** or **Skip them**
+  to use the same answer every time. During a folder export, Moonglow
+  leaves files that appeared after the check untouched.
+
+  This setting covers adding files to a hak, extracting them, **Export as
+  Files** in the resource browser, **Export Files** on a model, conversation
+  and minimap folder exports, NUI imports, and the tileset editor's **Make
+  Palette** and **Render Minimap Pictures**.
+- **Equipping without the feats** defaults to Ask. On a creature's Inventory
+  page, **Yes** adds the first missing feat and equips the item. **No**
+  leaves it unequipped. Choose **Add the feats** or **Don't equip it** to skip the question.
+- **Ask before deleting from the module** is on by default. Turn it off to
+  let **Delete…** in the module tree remove unreferenced resources at once.
+  **Undo** restores them. If anything uses the resource, Moonglow still asks
+  and lists the references.
+- **Ask before the window is closed** is on by default. The window's close
+  button asks for confirmation even when everything is saved. **File › Exit**
+  skips that question. Both commands always ask about unsaved changes.
 
 ### Warnings
 
@@ -663,96 +556,87 @@ throw work away if answered once for all. These questions always ask.
 
 ### Troubleshooting
 
-- **Write a debug log**: Moonglow writes what it does, step by step, in the
-  `logs` folder of its data folder, in a file for each start. This option is on
-  unless you switch it off (see [Troubleshooting](13-troubleshooting.md)).
+**Write a debug log** records each session in a separate file under `logs`
+in Moonglow's data folder. It is on by default. See
+[Troubleshooting](13-troubleshooting.md).
 
 ## Script Editor
 
 ### Compiling
 
-- **Automatically Compile Scripts on Save**: a script's own Save, and saving
-  the module, compile the scripts whose text they save. A script that another
-  program saved in the module's folder or nasher project is compiled too, when
-  Moonglow reads it again.
-- **Generate Debug Information When Compiling Scripts** (`.ndb` files): applies
-  to the script compiled in its editor, and to Compile All Scripts. Compile All
-  Scripts compiles again a script that has no debug file yet.
-- **Check for errors as you type**: on by default. Moonglow compiles the script
-  a moment after you stop typing. Its first error shows in the Status Bar,
-  whole, and at the head of Compiler, with its line underlined (see
-  [Scripts](07-scripts.md)). If it is off, there is no check, and no line is
-  kept for it.
-- **External Script Compiler**: a compiler program to use in place of the
-  built-in one. If it is empty, Moonglow uses the built-in one, which is the
-  game's and Aurora's own. Compile in the script editor, Compile All Scripts,
-  the build, and what is compiled before a test or an export go through it.
-  Errors as you type stay the built-in compiler's.
-- **Its arguments** (shown once a compiler is chosen): how the program is run.
-  If it is empty, Moonglow uses the usual line for the program, by its name:
-  `nwn_script_comp`'s line (neverwinter.nim), or `nwnsc`'s line. The line shows
-  in the empty field. When you rest the pointer on the field, it lists the
-  places that Moonglow fills in:
-  - `{files}` gives the full path of each script as a separate argument.
-  - `{relative_files}` gives the same paths relative to the scratch source
-    folder, where the command runs.
-  - `{src}`: a scratch folder that Moonglow writes the scripts to compile to,
-    and the module's scripts that they include, however indirectly.
-  - `{out}`: the folder that the compiled scripts are read from.
-  - `{game}` and `{user}`.
-  - `{haks}`: the module's haks, comma-separated. A hak whose path has a comma
-    in it cannot be passed this way, and the compile says which hak.
+- **Automatically Compile Scripts on Save** compiles scripts saved from the
+  editor or with the module. It also compiles scripts reloaded after an
+  external save in a module folder or nasher project.
+- **Generate Debug Information When Compiling Scripts** writes `.ndb` files.
+  This applies to the editor and Compile All Scripts, which recompiles any
+  script missing its debug file.
+- **Check for errors as you type** is on by default. After a brief pause,
+  Moonglow compiles the script, underlines the first error, and shows the
+  full message in the Status Bar and at the top of Compiler. Turn this off
+  to skip the check and reclaim the line. See [Scripts](07-scripts.md).
+- **External Script Compiler** replaces the built-in game and Aurora
+  compiler for editor commands, Compile All Scripts, builds, tests, and
+  exports. Leave it blank to use the built-in compiler for everything.
+  Checks as you type always use the built-in compiler.
 
-  An option whose place has nothing to give is left out. Generate Debug
-  Information adds `-g` to the usual lines.
+**Its arguments** appears when you select a compiler. Leave this blank to
+use the defaults shown for `nwn_script_comp` (neverwinter.nim) or `nwnsc`.
+Hover over the field to see these substitutions.
 
-  For `nwnsc` 1.1.5, leave **Its arguments** empty. If you copied the old
-  default into this field, clear it. To keep other options, replace `{files}`
-  with `{relative_files}` and remove `-q`. The compiler appends the input path
-  to the output folder. Its **Compiling** lines tell Moonglow which script
-  included a file with an error.
+| Placeholder | Value |
+| --- | --- |
+| `{files}` | Full path of each script as a separate argument |
+| `{relative_files}` | Paths relative to the scratch source folder, where the command runs |
+| `{src}` | Scratch folder holding the scripts and all module scripts they include, directly or indirectly |
+| `{out}` | Folder where Moonglow looks for compiled scripts |
+| `{game}` and `{user}` | Game and user folders |
+| `{haks}` | Comma-separated module haks. A comma in a hak path stops compilation and the error names the hak. |
+
+Moonglow omits options with empty substitutions. Generate Debug Information
+adds `-g` to the default arguments.
+
+For `nwnsc` 1.1.5, clear any old default you copied into **Its arguments**.
+If you need other custom options, replace `{files}` with `{relative_files}`
+and remove `-q`. The compiler appends the input path to the output folder.
+Its **Compiling** lines identify which script included a file with an error.
 
 ### Editing
 
-- **Warn before editing a game script**: on by default. Edit beside a game's or
-  a hak's script warns that, if you save it, the module's copy takes its place
-  (see [Scripts](07-scripts.md#script-fields)). The warning's **Never warn
-  again** turns this option off.
-- **Code Templates Directory**: your own templates, listed with the game's
-  templates.
-- **Indent with** Spaces (the default) or Tabs, and **Indent width** (4): what
-  Tab puts in, and Shift+Tab takes off, in a script that has no indented line to
-  go by. A script that has some indented lines is indented as it is (see
-  [Scripts](07-scripts.md)). With spaces, Tab goes to the next multiple of the
-  width. The width is also a tab's width, for Convert Indentation.
-- **Open scripts as tabs of one window**: on by default. A script opens as a tab
-  of the window that scripts are already open in. If it is off, each opens in a
-  window of its own. (Scripts docked in the main pane open there either way.)
-- **Show declarations in tips**: on by default. If you rest the pointer on the
-  name of a function or constant, or move the cursor onto one with the arrow
-  keys, a tooltip shows its declaration and the first line of its documentation
-  (see [Scripts](07-scripts.md)). If it is off, neither tooltip shows. The
-  completion list's detail stays.
+- **Warn before editing a game script** is on by default. When you click
+  Edit beside a game or hak script, Moonglow warns that saving creates a
+  module copy that takes precedence. **Never warn again** turns the warning
+  off. See [Scripts](07-scripts.md#script-fields).
+- **Code Templates Directory** adds your templates to the game's list.
+- **Indent with** Spaces (default) or Tabs and **Indent width** (default 4)
+  apply when the script has no indentation to follow. Tab adds indentation
+  and Shift+Tab removes it. With spaces, Tab advances to the next multiple
+  of the width. Convert Indentation also uses this width for tabs. See
+  [Scripts](07-scripts.md).
+- **Open scripts as tabs of one window** groups floating scripts by default.
+  Turn it off for separate windows. Docked scripts still open in the main
+  pane.
+- **Show declarations in tips** displays the declaration and first line of
+  documentation when you hover over a function or constant or move the
+  cursor onto it with the arrow keys. Turn it off to hide both tips. The
+  completion list keeps its details. See [Scripts](07-scripts.md).
 
 ### External Editor
 
-- **External Script Editor**: the program that the External Editor button opens
-  scripts in.
-- **Open scripts in the external editor**: a script opened from the module tree
-  opens there as well. So does a script opened by the script editor's Open…,
-  made by New Script or Save As, opened by the Script Wizard or by the NUI
-  Creator's handlers and opener script, or opened by Edit beside a script's
-  name. What the external editor saves comes back into Moonglow's editor. Going
-  to a line (a compiler message, Definition, References, a search result) stays
-  in Moonglow's editor. In a nasher project, the external editor gets the
-  project's own file (see [Scripts](07-scripts.md)).
-- **…and not in Moonglow's editor**: with the option above, only the external
-  editor opens, for a script kept as a file of its own (a nasher project's, a
-  module folder's). Moonglow reads what the external editor saves as it reads
-  files changed outside (Folders). A script in a `.mod` file still opens in
-  Moonglow's editor too, because that is how the external editor's saves come
-  back. So do a script of which Moonglow holds unsaved text, and a new script
-  (New Script, Save As), until File › Save writes its file.
+**External Script Editor** selects the program the External Editor button
+launches.
+
+**Open scripts in the external editor** also launches it from the module
+tree, Open…, New Script, Save As, the Script Wizard, the NUI Creator's
+handler and opener commands, and Edit beside a script name. Moonglow picks
+up external saves. In a nasher project, the external editor gets the
+project's own file. Jumps from compiler messages, Definition, References,
+and search results still open in Moonglow. See [Scripts](07-scripts.md).
+
+**…and not in Moonglow's editor** opens just the external editor for files
+in a nasher project or module folder. The Folders page controls reloading.
+Moonglow also opens its editor for scripts inside a `.mod` so it can read
+back external saves. Scripts with unsaved text and new scripts (New Script,
+Save As) also open in Moonglow until **File › Save** writes them to disk.
 
 ### Font and Colors
 
@@ -773,24 +657,18 @@ throw work away if answered once for all. These questions always ask.
 - **Show popup when creating a new text entry**: a new line asks for its text
   first.
 - **Show speaker name before text**.
-- **Open conversations as tabs of one window**: on by default. A conversation
-  opens as a tab of the window that a conversation is already open in. If it is
-  off, each opens in a window of its own.
+- **Open conversations as tabs of one window** groups conversations by
+  default. Turn it off for separate windows.
 - **Automatically backup the conversation files** every … minutes.
 
 ### Text
 
-- **Font size**: the size of the conversation editor's text (its lines, its
-  buttons, the fields under them, and the lists and right-click menus opened
-  from it), apart from the rest of the window. **Default** goes back to the
-  window's own size.
-- **NPC Text Color** and **Player Text Color**: by default, red and blue. They
-  are darker in the light theme, where a link's lines are a darker gray too, so
-  they stand out against white as they do against the dark theme's black. A
-  theme file can set these colors too (its `[conversation]` part, see
-  [Theme Files](#theme-files)). A color that you choose here is used before the
-  theme file's color. **Default** beside a color that you chose goes back to the
-  theme's color.
+- **Font size** applies to lines, buttons, fields, lists, and context menus
+  in the conversation editor. **Default** restores the window's text size.
+- **NPC Text Color** defaults to red and **Player Text Color** to blue. The
+  light theme darkens both and the gray link lines for contrast. Your
+  choices override the theme's `[conversation]` colors. Use **Default** next
+  to a color to restore the theme's choice. See [Theme Files](#theme-files).
 
 ### Links
 
@@ -806,48 +684,40 @@ throw work away if answered once for all. These questions always ask.
 
 ## Verify
 
-This page sets what **Build › Verify Module** reports (in the Problems panel and
-the log). You can leave out groups, for example a hak's tileset errors that you
-are not going to fix, which hide the rest. The groups are **Missing
-references**, **Tilesets**, **Models and materials**, **2DAs**, **Objects' and
-areas' 2DA rows and variables**, **Talk table and archives**, and **Plugins'
-checks**. The arrow beside a group lists the checks that it holds. You can leave
-out each check alone, by the id that `mg checks` gives it. Hover over a check to
-see what it holds to be true. Under **Missing references** are the categories of
-Build Module's Missing Resources (the references that the module's creatures
-make, its doors' references…). Under **Plugins' checks** are each enabled
-plugin's checks. A check that you left out of a plugin that is not enabled now
-stays listed there, so that you can check it again.
+Choose what **Build › Verify Module** checks and reports in Problems and the
+log. For example, you can skip errors in a third-party tileset to focus on
+your own content. Expand a group to select checks by ID (`mg checks`).
+Hover over a check to see what it tests.
 
-**Also leave out** takes these, separated by commas:
+- **Missing references** lists the same categories as Build Module's
+  Missing Resources, such as creatures and doors.
+- **Tilesets**, **Models and materials**, **2DAs**, **Objects' and areas'
+  2DA rows and variables**, and **Talk table and archives** cover game data.
+- **Plugins' checks** lists enabled plugins' checks. An excluded check stays
+  listed even if you disable the plugin, so you can restore it.
 
-- haks (`tdod_tiles01.hak`) and globs of haks (`hak:cep2*`).
-- the `override` or `development` folder.
-- resources (a tileset, `ttr01.set`, with its tiles' models, a 2DA, or a model)
-  and globs of resources (`ashto_*.mdl`, `[tz]cn01.set`).
-- what only your own content has (`references:override`,
-  `references:userpatch`, `references:workshop`, or all three as
-  `references:local`: see [Game Content](#game-content)).
+**Also leave out** accepts a comma-separated list.
 
-[Verify Module](09-build-and-test.md#verify-module) tells which signs a glob
-takes and what it matches. If a word is none of these, Moonglow says so under the field, and
-does not keep it. This includes a glob in a group, a check, or a category of
-references, and a glob that Moonglow cannot read (`[tz.set`), with the reason.
+| Exclude | Examples |
+| --- | --- |
+| Haks | `tdod_tiles01.hak`, `hak:cep2*` |
+| Folders | `override`, `development` |
+| A tileset and its tile models, a 2DA, or a model | `ttr01.set`, `ashto_*.mdl`, `[tz]cn01.set` |
+| References found only in your [Game Content](#game-content) | `references:override`, `references:userpatch`, `references:workshop`, or `references:local` for all three |
 
-When a module is open, the field shows under it how many resources or haks each
-glob matches (`[tz]cn01.set: 2 resources`, `hak:cep2*: 16 haks`). If a word
-leaves nothing out (no resource or hak of the module matches it), the field
-gives a warning. Moonglow keeps the word, because your list can name content of
-another module.
+[Verify Module](09-build-and-test.md#verify-module) lists the pattern rules.
+Moonglow explains invalid entries below the field and drops them. These
+include broken patterns (`[tz.set`) and patterns in a group, check ID, or
+reference category.
 
-The project file's `[verify] skip` also leaves things out, for the whole team
-([The project file](03-modules.md#the-project-file-moonglowtoml)). The field
-shows those words too, with "from the project". What you typed there shows
-there again the next time Options opens, so that you can take it out.
+With a module open, each pattern shows its match count (`[tz]cn01.set: 2 resources`,
+`hak:cep2*: 16 haks`). An entry with no matches gets a warning but stays in
+your list for other modules. You can remove saved entries here later.
 
-Verify does not check what is left out, and its summary line says what that
-was ([Verify Module](09-build-and-test.md#verify-module)). `mg verify --skip`
-does the same from a terminal.
+The [project file](03-modules.md#the-project-file-moonglowtoml) can exclude
+checks for everyone with `[verify] skip`. Options labels those entries
+“from the project”. The [Verify summary](09-build-and-test.md#verify-module)
+lists exclusions. Use `mg verify --skip` in a terminal.
 
 ## Test Module
 
@@ -877,80 +747,72 @@ long it waits.
 
 ### Quick Start
 
-With the game, **Quick Start** is for a project that uses NWNX, whose module a
-local server tests
-([Test Module with NWNX](09-build-and-test.md#test-module-with-nwnx)). **Join
-with a chosen character** makes the game join with the open project's
-**Character**, the one chosen for the project last. This is one of your local
-vault's characters (by name), or a file chosen with **Choose a File…**.
+For projects using [NWNX](09-build-and-test.md#test-module-with-nwnx),
+**Quick Start** can join the local test server with the project's last
+**Character**. Select **Join with a chosen character**. Choose a local vault character by name or use
+**Choose a File…**.
 
 ## Language
 
-This page sets the language that text is shown and edited in, for modules made
-for players of another language: **Use Default Language: English**, or
-**Specified Language:** and one language of the list (English, French, German,
-Italian, Spanish, Polish). Names, descriptions, and conversation lines show and
-edit that language's text, and String Edit opens on it. If Polish is chosen,
-String Edit also reads and writes a text's English (and other western) entries
-as a Polish game shows them, in the Polish codepage. Polish modules keep Polish
-names there. Moonglow also reads and saves scripts in the chosen language's
-codepage (Windows-1250 for Polish): see [Scripts](07-scripts.md).
+Choose **Use Default Language: English** or **Specified Language:** and one
+of English, French, German, Italian, Spanish, or Polish. This sets the
+language for names, descriptions, conversation lines, and String Edit.
 
-If a text has no text in that language, Moonglow shows its text in another language instead. It shows English if the text has any (as Aurora shows a name written in
-English alone). In the palette, the module tree, a conversation's lines, and the
-journal's lists, Moonglow shows that text as it is. In the fields that edit it (a
-blueprint's, an area's, Module Properties', the journal's, a conversation
-line's), Moonglow shows it in the talk table's color, with the language named
-beside it. Typing there gives the text a version in the language that you edit.
+Moonglow reads and saves scripts in the selected language's codepage
+(Windows-1250 for Polish). In Polish, String Edit also uses the Polish
+codepage for English and other Western entries, preserving names stored
+that way by Polish modules. See [Scripts](07-scripts.md).
 
-If your game has that language installed (a folder for it under the game's
-`lang`), Moonglow also reads the game's own text in that language: names and
-descriptions kept as talk-table references, and the names of races, classes,
-feats, and the rest. Otherwise, they stay in English. If you choose another
-language here, Moonglow reads the game's data again, and opens the open module
-again from its file. Moonglow asks first if the module has unsaved changes.
+If a translation is missing, Moonglow shows English when available, then
+another language. The palette, module tree, conversations, and journal lists
+show the fallback text directly. Editable fields show it in the talk table
+color with the language beside it. Typing adds a translation in the selected
+language.
+
+If the game has this language under `lang`, Moonglow uses it for talk table
+names and descriptions, races, classes, feats, and other game text. Otherwise
+game text stays in English. Before a language change reloads the game data
+and module from disk, Moonglow asks about unsaved changes.
 
 ### Talk Table
 
-**Put text typed into the talk table** (off by default): if it is on, a name, a
-description, or a conversation line that you type becomes a line of the module's
-custom talk table, at the next free line of the project's lines. The field names
-that line by its StrRef. If it is off, the text is the field's own, as Aurora
-writes it.
+**Put text typed into the talk table** stores new names, descriptions, and
+conversation lines in the next free line within the project's range. The
+field refers to that line by StrRef. The default is off, which keeps text
+in the field as Aurora does.
 
-**When the talk table has the text already**: **Ask** (the default: Use Line N,
-Add a Line, or Keep in the File), **Use that line**, **Add a line**, or **Keep it
-in the file**. The question's **Always do this** sets it too.
+**When the talk table has the text already** defaults to **Ask**. Choose
+**Use Line N**, **Add a Line**, or **Keep in the File**. Editing a shared
+line affects every field that uses it. To keep your choice, check
+**Always do this** or select **Use that line**, **Add a line**, or **Keep it
+in the file** here.
 
-A project's `moonglow.toml` with `[talk] typed` turns the option on (or off) for
-everyone who opens its module. The switch then shows the project's word, grayed,
-with a line that says so, and your own setting is kept for other modules. See
-[Text typed into the talk
-table](03-modules.md#text-typed-into-the-talk-table).
+A project's `[talk] typed` setting in `moonglow.toml` overrides your preference.
+The switch shows the project's choice and is disabled. Other modules keep
+your own setting. See
+[Text typed into the talk table](03-modules.md#text-typed-into-the-talk-table).
 
 ## Keyboard
 
-This page lists every command and its keys, in groups by where the command works:
-**General** (anywhere), **Plugins**, **Project Commands**, **Area**, **Script
-Editor**, **Conversation Editor**, **2DA Editor**, **Module Tree and Palettes**,
-and **NUI Creator**. Every command of the menus is listed under General, in the
-menus' order, whether it has a key or not. For example, you can give Build Module
-or Verify Module a key here. **Find a command** narrows the list to what you type
-(a command's name, or its group's name).
-- **Add a key** (the plus button), and then the keys, adds a key. While it waits
-  for one, every key is the key to add, Enter too (Enter is not OK then). Escape
-  gives up only the waiting: Options stays open, with the changes made so far. A
-  key's own button (for example, **Remove Ctrl+S from Save**) removes the key. A
-  command can have several keys, or none.
-- **Reset** gives a command Moonglow's keys back. **Reset All** does this for
-  every command.
-- **Export…** writes the keys that you chose as a file (a `.json`, named
-  `moonglow-keys.json` unless you name it otherwise), to keep or to give to
-  someone. **Import…** takes such a file's keys in place of yours. Every command
-  that the file does not name goes back to Moonglow's keys. As with the rest of
-  Options, OK keeps them.
-- **Conflicts:** if two commands share a key where both work, the key is named
-  above the list. (A key of the whole window wins over the editors' own keys.)
+Use **Find a command** to search by command or group name. Groups include
+**General**, **Plugins**, **Project Commands**, **Area**, **Script Editor**,
+**Conversation Editor**, **2DA Editor**, **Module Tree and Palettes**, and
+**NUI Creator**. General lists menu commands in menu order, including
+commands without shortcuts such as Build Module and Verify Module.
+
+- Click **Add a key** (plus), then press the shortcut. Enter also works as
+  a shortcut while recording. Escape stops recording and leaves Options
+  open with your edits intact. Click a shortcut to remove it, for example
+  **Remove Ctrl+S from Save**. A command can have several shortcuts or none.
+- **Reset** restores one command's defaults. **Reset All** restores all.
+- **Export…** writes a `.json` file named `moonglow-keys.json` by default.
+  **Import…** replaces your choices and resets commands missing from that
+  file. Click **OK** to save.
+- **Conflicts** appear above the list when two commands can use the same key
+  in the same place. Window-wide commands take priority over editor keys.
+
+**Where shortcuts work**
+
 - **NUI Creator** holds the keys of its Design page, over its canvas, and in its
   Outliner while the Outliner has the arrow keys:
   - Delete Element (Delete).
@@ -977,70 +839,58 @@ or Verify Module a key here. **Find a command** narrows the list to what you typ
   with the key that the project gives each one (`key`). Moonglow keeps the keys
   that you choose by the command's name.
 
-Save's key saves the module. But in a script editor that has the keyboard, it is
-that script's own Save (see [Scripts](07-scripts.md)), whichever key Save has.
+Save's shortcut saves the module, except when a script editor has focus.
+Then it saves that script. See [Scripts](07-scripts.md).
 
-Keys match exactly: Shift+Q is not Q. Text editing, Escape and Enter, Copy, Cut,
-and Paste, Delete in the area view, and the script editor's numbered bookmarks
-(Ctrl and a digit) keep their keys. A key that you give to a command of the
-whole window, alone or with Shift (a letter, a digit, Space, Delete, an arrow),
-stays the text field's while a text field has the keyboard. Keys with Ctrl or
-Alt, the function keys, and Escape work there too. On a Mac, Option with a key
-that types is the field's as well, because there it types a letter of its own.
+Modifiers must match exactly. Shift+Q and Q are different shortcuts.
+Text editing, Escape, Enter, Copy, Cut, Paste, Delete in the area view,
+and numbered script bookmarks (Ctrl and a digit) keep their keys.
+
+While you type, fields keep letters, digits, Space, Delete, and arrows,
+including with Shift. Ctrl and Alt combinations, function keys, and Escape
+still work. On a Mac, fields also keep Option combinations that type a
+character.
 
 ## Updates
 
-This page is Moonglow's own. Aurora has no such page.
+- **Check for updates automatically** runs in the background at startup,
+  when you turn it on, and once a day while Moonglow runs. It starts on for
+  self-updating packages. A newer release opens Check for Updates and adds
+  a notice under the Top Bar. See [Help › Check for Updates](02-main-window.md#updates).
+  If the check fails, Moonglow tries again a day later. Any error appears
+  only in the [debug log](13-troubleshooting.md#something-fails-without-a-word).
+- **Install updates automatically** downloads and verifies a newer release
+  in the background and installs it when you close Moonglow. The notice
+  offers **Restart Now**. This option starts off. **Always install updates**
+  turns it on. It is disabled for managed installations. See
+  [Installing an update](02-main-window.md#installing-an-update).
+- **Include pre-releases** also offers newer release candidates. It is off by
+  default. Regular releases always qualify.
+- **Last checked** shows the latest automatic check.
+- **Not reminded about** shows the release you skipped with **Don't Remind Me
+  About This Version**. **Remind Me Again** restores the notice. Later
+  versions still appear.
 
-- **Check for updates automatically** (on by default): Moonglow asks GitHub for
-  its latest release, in the background. It asks at each start (and when you
-  switch the option on), and once a day while it runs. When a newer release is
-  out, Moonglow opens the Check for Updates window on it. Then a line under the
-  Top Bar says so (see [Help › Check for
-  Updates](02-main-window.md#updates)). The check never holds up the start or
-  the window. If Moonglow is offline, or on any error, it says nothing (a line
-  in the [debug log](13-troubleshooting.md#something-fails-without-a-word) at
-  most), and it asks again a day later.
-- **Install updates automatically** (off): Moonglow downloads and verifies a
-  newer release that the automatic check finds, in the background. It installs
-  the release when Moonglow closes, so the next start is the new version, and
-  the window does not ask. The line under the Top Bar says so, and offers
-  **Restart Now**. The window's **Always install updates** switches this option
-  on. The option is grayed where Moonglow does not install updates itself (see
-  [Installing an update](02-main-window.md#installing-an-update)).
-- **Include pre-releases** (off): Moonglow offers a newer pre-release too (a
-  release candidate, to try before the release). Releases are offered whatever
-  this option says.
-- What is sent: one HTTPS request at each start, and one a day while Moonglow
-  runs, to `api.github.com`. It asks for the latest release's version, notes,
-  and page. With Include pre-releases, it asks for the twenty newest releases
-  instead. Its User-Agent is Moonglow's version (`Moonglow/3.3.0`), as GitHub
-  asks of every program. Nothing about you, your computer, or your modules is
-  sent: no identifier, path, or setting. GitHub sees the request as it sees any
-  request, from your address (or your proxy's address, where `HTTPS_PROXY` or
-  `ALL_PROXY` names one). Installing an update also downloads the release's
-  package for your copy, and its signed checksums, from `github.com` (which
-  hands the files over from its file host). It sends the same User-Agent, and
-  nothing else.
-- **Last checked**: when the automatic check last asked.
-- **Not reminded about**: the version that **Don't Remind Me About This
-  Version** put aside. **Remind Me Again** tells of it again. A later version is
-  told of anyway.
+**What the check sends.** Each check makes one HTTPS request to
+`api.github.com` for the latest version, notes, and page, or for the twenty
+newest releases if you include pre-releases. The User-Agent includes the
+Moonglow version (`Moonglow/3.3.0`). Moonglow sends no identifier, path,
+setting, or module data. GitHub sees your address or your proxy's address
+(`HTTPS_PROXY` or `ALL_PROXY`). Installation downloads the package and signed
+checksums from `github.com` and its file host with the same User-Agent.
 
-If a package manager installed Moonglow (Flatpak, Scoop, or Nix: the program in
-`/nix/store`), the package manager updates Moonglow. Thus the automatic check is
-off, and the page says how that copy is updated
-(`flatpak update io.github.moonglow_toolset.Moonglow`,
-`scoop update moonglow`, or the flake or channel that Nix took it from). For a
-Scoop or Nix copy, Help › Check for Updates asks when you choose it, and says
-the same. The page's note on what is sent names that one request, not one at
-each start. In the Flatpak, whose sandbox has no network, Help › Check for
-Updates asks nothing, and only says to update Moonglow with Flatpak. The page
-says so too, and describes no request, because nothing is sent from the Flatpak.
-The AppImage, the Windows installer and zip, and the macOS app check as
-described above, and they install updates themselves.
+**How to update** depends on how you installed Moonglow.
 
-The command-line tool, `mg`, never checks.
+| Package | Update method |
+| --- | --- |
+| AppImage, Windows installer or ZIP, macOS app | Moonglow checks and installs updates itself. |
+| Flatpak | Run `flatpak update io.github.moonglow_toolset.Moonglow`. The sandbox has no network access. Even Help › Check for Updates only shows instructions. |
+| Scoop | Run `scoop update moonglow`. |
+| Nix (under `/nix/store`) | Update through your flake or channel. |
+
+Managed packages skip automatic checks. Scoop and Nix copies contact GitHub
+once when you choose **Help › Check for Updates**. The command-line tool
+`mg` never checks.
 
 ## Theme Files
 
@@ -1114,23 +964,18 @@ Copy one to the themes folder to try it.
 | Windows | `%APPDATA%\Moonglow Toolset\data` |
 | macOS | `~/Library/Application Support/Moonglow-Toolset` |
 
-The settings are the file `app.ron` there. A setting saved by a newer Moonglow
-that this one cannot read is at its default. (This happens if you went back a
-version, or if you run two side by side.) The other settings are as you left
-them. If a setting, or the whole file, does not read at all, Moonglow keeps the
-file as it was, beside it, before it saves its own (`app.ron.unreadable-` and
-the time), and says which settings in the log. To have them back, close
-Moonglow, and put that file in `app.ron`'s place, under the version that wrote
-it.
+Moonglow saves settings in `app.ron`. If a version cannot read a setting, it
+uses that setting's default and keeps the others. This can happen when
+switching versions. Before overwriting unreadable settings or a damaged
+file, Moonglow saves a copy named `app.ron.unreadable-` followed by the time
+and logs the affected settings. To restore the copy, close Moonglow, put
+it in place of `app.ron`, and start the version that wrote it.
 
-Two Moonglows open at once share the file. Each saves the options that you
-changed in it, and leaves the others as the other window saved them, so an
-option set in one window is not put back by the other. An option changed in both
-is as the window that saved last has it. A window saves an option within a
-second after you change it, and the other window shows it at once (for example,
-the theme). An option that you changed in a window and that it did not save yet
-stays as you set it. This applies to the options of Tools › Options. Each window
-keeps its own layout: the sizes of its docks, panels, and windows, the panels it
-shows, and what is open in it. If the other window changes the game's folders or
-the language edited, this window reads the game's data again, as **OK** in
-Options does. It asks about unsaved work first.
+Open copies share this file. Each saves only the options you changed,
+usually within a second. The other windows pick up changes such as a new
+theme without losing local edits. If two windows change the same setting,
+the last save wins. Layouts, panel sizes, and open tabs remain separate.
+
+A change to game folders or editing language in another window can reload
+game data here too. As with **OK** in Options, Moonglow asks about unsaved
+work first.

@@ -3,7 +3,7 @@ type: Manual Page
 title: Troubleshooting
 description: Restore game data, graphics, and sound. Recover work and find the logs for a problem report.
 tags: [manual, troubleshooting]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T06:01:24Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T08:16:14Z }
 sources:
   - { id: installation, resource: crates/mg-resman/src/install.rs }
   - { id: checks, resource: crates/mg-ui/src/renderer_check.rs }
@@ -275,10 +275,14 @@ Include `crash-<time>.txt` from the data folder in your report. It lists
 enabled [plugins](15-plugins.md). To check whether a plugin contributed
 to the crash, start Moonglow with `--no-plugins` and try again.
 
-If a background task fails, the window may stay open. Check the log
-for failures during long jobs, autosave, plugin runs, or area loading.
-Moonglow makes a recovery copy immediately. Saving or closing without
-saving removes the copy as usual.
+If a background task crashes, the window may stay open. Moonglow tries
+to write a recovery copy of unsaved work. Check the log for confirmation.
+If the write fails, the log warns you once. Moonglow tries again at the
+next interval.
+
+**Later** keeps the crashed session's copy for the next start, even if you
+open and save the same module. See [Modules](03-modules.md) for how to
+recover or discard a copy.
 
 ## The window shows only the module tree
 

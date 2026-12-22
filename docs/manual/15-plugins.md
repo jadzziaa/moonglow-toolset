@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Install, allow, and use plugins, with their permissions and limits.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:49:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T08:16:14Z }
 sources:
   - id: providers
     resource: crates/mg-ui/src/preview_values/mod.rs
@@ -72,7 +72,8 @@ A script can do these things:
   it**.
 - Act by itself, if the plugin says so.
 
-**Haks.** The plugin asks the first time that it writes to each hak.
+**Haks.** The plugin asks the first time it writes to each hak. Close
+the hak in the hak editor before a plugin, Undo, or Redo writes it.
 
 - It adds resources to an existing hak. Moonglow keeps a copy of the old
   hak beside it (`name.hak.bak`).

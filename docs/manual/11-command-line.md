@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: How to use mg for files, game resources, modules, the server, locks, and editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T06:27:10Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:51Z }
 sources:
   - { id: plugin-list, resource: apps/mg/src/plugins.rs }
   - { id: server, resource: "crates/mg-serve/src/lib.rs, crates/mg-serve/src/window.rs, apps/mg/src/serve.rs" }
@@ -61,12 +61,83 @@ These options apply to all commands:
 | `mg pack DIR ARCHIVE` | Packs a folder into an archive. The extension sets the archive type. An existing archive is replaced only when the new one is complete. An archive inside the packed folder is not put into itself, and a note says so. The command warns if files would start past 2 GiB, because the game stops reading there. `--compile-models` compiles text models (ASCII `.mdl`) as they go in, each against its supermodel from the folder or the game. A supermodel from the game needs the game, found as the other commands find it. A model goes in as text, and the command names it, if it does not compile, if it has errors that `mg verify` would name, or if its supermodel is not found. |
 | `mg model compile IN.mdl OUT.mdl` | Compiles one text model into the binary model that the game loads. The result is the same as the game's own compiler makes. The command looks for the supermodel beside the model first, then in the game. The model's nodes take their part numbers from the supermodel. It looks for the materials (`.mtr`) that the meshes name in the same way. It prints the compiler's notes by line, which say what the compiler left out or made up. One note is a node with no `parent` line. The game leaves such a node and the nodes under it out of the model. |
 | `mg model decompile IN.mdl OUT.mdl` | Writes a binary model as the text that it compiles from. `mg cat --text` does the same for a game resource. A body part's skin can be compiled against the skeleton of the creature that wears it (Beamdog's HD bodies). The command then takes the bone names from that skeleton (`pmh0` for `pmh0_neck001`), found beside the model or in the game. Without the skeleton, the bones stay unnamed, and the text says so. |
-| `mg model info MODEL` | Shows a model's facts. MODEL is a file (text or compiled) or a name from the load order (`plc_a01`). `--module` and `--hak` work as for `mg cat`. The facts are: the classification (`effect`, `tile`, `character`, `door`, or `other`, which is byte 0 and also what a text with no `classification` line or an unknown word such as `gui` or `item` gives). The nodes, by kind. The faces (`faces` counts the triangles of every mesh, and `faces_rendered` those of the meshes that the game draws, with `render` on and not the `aabb` of a walkmesh). The vertices. Faces and vertices are counted as the game's compiler makes them from a text. As in the game, a face with two corners on one vertex after vertices are merged is left out and counted in `faces_left_out` (0 for a compiled model). If the reader passed over something in a text, such as faces past its vertices, the command says so with its line (`notes` with `--json`). The box that the drawn meshes fill, `bounds`, with `min` and `max` in the model's space at rest. Each node is placed by the positions, orientations, and scales of its parents, and a skin is at its bind pose, as its vertices lie. The box leaves out emitter particles, lights, walkmeshes, and meshes that are not drawn. `bounds` is `null` for a model that draws no mesh. The skins, with the bones that their weights move and their triangles (`skins`, each with `node`, `bones`, and `faces`). The top-level `bones` lists each bone of all the skins once. The textures of the meshes, emitters, and flares. The materials. The supermodel (`null` for none). The model's own animations, each with `length`, `transtime`, and the number of `events`, but not those from its supermodel. `--json` is for scripts. A model's text and its compiled form give the same facts, except `faces_left_out` and the notes. |
-| `mg texture convert TEXTURE… (-o FILE \| --to FOLDER)` | Converts textures between TGA, PNG, and DDS. A texture is a file (`.dds`, `.tga`, `.png`) or a name in the load order. `c_wolf.tga` is that file. `c_wolf` is the texture that the game draws. The game takes a DDS over a TGA, but it takes the TGA of a texture whose TXI has the rippling procedure (`proceduretype arturo`, not shiny water). `--module` and `--hak` work as for `mg cat`, and `--list FILE` gives more textures. `-o FILE` writes one texture, typed by its extension. `--to FOLDER` writes many, each by name, `--as dds` (the default), `tga`, or `png`. A DDS uses BioWare's format, like the game's own. `--standard` writes the `DDS ` header that other programs read. The game reads both. A DDS is DXT5 if any texel is less than opaque, and DXT1 otherwise, unless `--format dxt1` or `dxt5` chooses. DXT1 for a picture with alpha keeps the alpha in one bit, which the game draws black. A DDS has every mip level down to 1×1. `--no-mipmaps` writes only the largest level, and the client then reads past it, which gives noise at a distance. A DDS that keeps its format and size is copied, not encoded again, and gets the levels that it lacks. A DXT1 in BioWare's header is read as opaque, as its header says and as the game draws it (its one-bit texels black). A standard DXT1 keeps its bit (the cut-outs of NWN2). ATI1 and ATI2 (one or two channels: normal and height maps) are only copied, into a standard DDS at their own size. `--pow2` makes each side the nearest power of two. `--max-size N` makes the larger side N or less and keeps the shape. With `--pow2`, it halves both sides until the texture fits. `--bleed` fills the color of hidden texels (alpha 0) from the visible texels around them, and `--bleed=ALPHA` does this for texels under ALPHA. Then filtering and mip levels do not bring what was under a cut-out into its edge. Rows keep the game's order. A PNG is turned over on read and write, so it shows the right way up. With `--json`, the result has `files`, each with `input`, `from` (the file or the layer), `output`, `type`, `container` (`bioware`, `standard`, or `null` for TGA and PNG), `format` (`dxt1`, `dxt5`, `rgb8`, `rgba8`…), `width`, `height`, `mips`, `has_alpha` (a written texel is less than opaque), `reencoded`, `size`, and `source` (the input's `type`, `format`, size, and `mips`). It also has `failed`, each with `input` and `error`. Existing files are written over only with `--force`. Two textures to one file are refused before anything is written. `--dry-run` writes nothing. If a texture cannot be read or converted, the run fails after the others are written. |
+| `mg model info MODEL` | Reports model geometry, bounds, textures, bones, and animations. See [Inspecting a model](#inspecting-a-model). |
+| `mg texture convert TEXTURE… (-o FILE \| --to FOLDER)` | Converts files or installed textures between TGA, PNG, and DDS. See [Converting textures](#converting-textures). |
 | `mg texture info TEXTURE…` | Shows the facts of each texture, as many as you give. A texture is a file or a load order name, as for `mg texture convert`, and `--list FILE` gives more. The facts are: size, type (`dds`, `tga`, `png`, `plt`), DDS header (`container`: `bioware`, `standard`) and the alpha mean in BioWare's header, format (`dxt1`, `dxt5`…, `rgb8`, `rgba8`, `gray8`, or for a PNG its color type and depth, `rgba8`, `graya16`…), mip levels, whether the format holds alpha (`has_alpha`), how the largest level's texels use alpha (`alpha`: `opaque`, `binary` for only clear and opaque as a cut-out, or `blended`), a PLT's layers (`layers`: `skin`, `hair`, `metal1`… `tattoo2`), and the file's `size`. `--headers` does not read the texels' alpha (`alpha` is null) and does not unpack a PNG. An unreadable texture is reported (`failed` in `--json`), and the run fails. The 4,938 textures of the game's creatures and trees take about one second. |
 | `mg texture plt-split PLT… --to FOLDER` | Splits each PLT into two grayscale PNGs, for scripts and paint programs. A PLT is a file or a load order name (`pmh0_chest001`). `NAME.shade.png` holds each texel's shade, which is the column of its layer's palette that draws it. `NAME.layers.png` holds each texel's layer as its value: 0 skin, 1 hair, 2 and 3 metal, 4 and 5 cloth, 6 and 7 leather, 8 and 9 tattoo. Both PNGs are the right way up. With `--json`, the result has `files`, each with `shades`, `layers`, the size, and `layers_used`. `--force` and `--dry-run` work as for `mg texture convert`. |
 | `mg texture plt-join SHADES.png LAYERS.png -o OUT.plt` | Joins the two PNGs back into a PLT with the same bytes as the original. The header has a word that nwn.wiki calls unused, which is 10 in most of the game's files. The layers PNG keeps it in its text. Both PNGs must be one size, every texel gray, and each layer 0 to 9, or nothing is written. An existing file is written over only with `--force`. |
 | `mg gff INPUT [-o OUTPUT] [--module PATH] [--names]` | Converts GFF to JSON, or JSON back to GFF. The JSON is the format of neverwinter.nim and nasher, written as `nwn_gff -p` writes it, including its notation of floats (`0.0000002499999993688107`, not `2.499999993688107e-7`), its string escapes, and the fields in the file's order. The text is in Windows-1252, or uses the `encoding.2da` table of the module that you give (in its haks). `--names` names what a field's number stands for, as the raw fields view does ([The main window](02-main-window.md)), from the game's 2DAs. Examples are `"row": "Human"` beside a race's `"value"`, an item property's subtype and value (by the tables that its other fields name), a conversation line's animation, a talk-table string, a faction (by the module's factions, with `--module`), and `"__row"` on each creature skill and store page. JSON with these names reads back the same as JSON without them. |
+
+### Inspecting a model
+
+Give `mg model info` a text or compiled file, or a name from the load order
+such as `plc_a01`. Use `--module` and `--hak` as for `mg cat`. For scripts,
+add `--json`.
+
+- **Classification** is `effect`, `tile`, `character`, `door`, or `other`.
+  Byte 0, a missing `classification` line, or an unknown value such as
+  `gui` or `item` gives `other`.
+- **Geometry** includes node counts by kind, vertices, and triangles.
+  `faces` counts all meshes. `faces_rendered` counts visible meshes with
+  `render` on and excludes a walkmesh's `aabb`.
+- **Bounds** give `min` and `max` in model space at rest. Each node inherits
+  its parents' positions, orientations, and scales. Skins use their bind
+  pose. `bounds` excludes emitter particles, lights, walkmeshes, and
+  invisible meshes. With no drawn mesh the value is `null`.
+- **Skins** lists each `node`, its `bones` and `faces` in `skins`. The
+  top-level `bones` lists each weighted bone once.
+- **Resources** include mesh, emitter, and flare textures, materials, and
+  the supermodel (`null` if absent). The animation list gives `length`,
+  `transtime`, and the number of `events` for this model's own animations.
+  It excludes inherited animations.
+
+Counts follow the game's compiler. If merging vertices puts two corners of
+a face on the same vertex, the compiler drops the face. For text models,
+`faces_left_out` counts these omissions. For compiled models it is 0. If the
+reader skips text such as a face referring to a missing vertex, it reports
+the line in `notes`. These are the only differences between the text and
+compiled reports.
+
+### Converting textures
+
+Give `mg texture convert` a file (`.dds`, `.tga`, `.png`) or a name from the
+load order. For example, `c_wolf.tga` selects that file. `c_wolf` selects the
+texture the game uses. DDS normally wins. A TXI with `proceduretype arturo`
+(ripples, distinct from shiny water) selects TGA. Use `--module` and `--hak`
+as for `mg cat`, or add inputs with `--list FILE`.
+
+| Option | Effect |
+| --- | --- |
+| `-o FILE` | Write one texture in the format named by the extension. |
+| `--to FOLDER` | Write each texture by name. Choose `--as dds` (default), `tga`, or `png`. |
+| `--standard` | Write a standard `DDS ` header for other tools. The game reads this and the default BioWare format. |
+| `--format dxt1` or `dxt5` | Override the automatic choice of DXT1 for opaque textures and DXT5 for textures with any transparency. |
+| `--no-mipmaps` | Write only the largest level. The client can read past it and draw noise at a distance. Normally DDS includes levels down to 1×1. |
+| `--pow2` | Round each dimension to the nearest power of two. |
+| `--max-size N` | Limit the longer side to N while preserving proportions. With `--pow2`, halve both sides until they fit. |
+| `--bleed` or `--bleed=ALPHA` | Fill hidden colors from visible neighbors to avoid fringes after filtering. Applies at alpha 0 or below the specified threshold. |
+| `--dry-run` | Check the conversion without writing. |
+| `--force` | Allow replacement of existing files. |
+
+Two inputs targeting one file stop the run before it writes anything.
+Otherwise the command converts the readable textures and reports failure
+if any input failed.
+
+A DDS that keeps its size and format passes through without re-encoding.
+Moonglow adds missing mip levels. DXT1 stores one bit of alpha. With a
+BioWare header the game and Moonglow treat it as opaque and show those
+texels as black. Standard DXT1 preserves the bit, including NWN2 cutouts.
+ATI1 and ATI2 (one or two channels for normal and height maps) can only be
+copied at their original size into a standard DDS. Rows keep game order.
+Moonglow flips PNGs on read and write so they appear upright.
+
+With `--json`, each entry in `files` gives `input`, `from` (file or layer),
+`output`, `type`, `width`, `height`, `mips`, `size`, `reencoded`, and
+`has_alpha` (at least one output texel is less than opaque). It also gives
+the `container` (`bioware`, `standard`, or `null` for TGA and PNG), `format`
+(such as `dxt1`, `dxt5`, `rgb8`, or `rgba8`), and `source` with the input
+type, format, size, and mip count. Each entry in `failed` gives `input`
+and `error`.
 
 ## The game's resources
 
@@ -81,9 +152,9 @@ These options apply to all commands:
 | `mg tlk-import TABLE.tlk FILE [--language CODE] [--module MODULE]` | Reads a `.json` or `.csv` file of lines into a talk table and saves it, making the table if needed. Only the lines in the file are set, and the others stay. `--dry-run` says what would change. A table with no changed line is not written again. With `--json`, `saved` says whether it was written. A new table is in the `--language` language (`en`, `fr`, `de`, `it`, `es`, `pl`), or else the JSON's own `language`, or else English. Its text uses that language's codepage (Windows-1250 for Polish). `--module` writes the text by the module's `encoding.2da` (in its haks), if it has one. |
 | `mg 2da-check FOLDER` | Checks your own tables against their descriptions. It checks every `name.2da` under the folder with a `name.2da.toml` beside it. A description can give a number's range, a list or flags (which can come from a script's constants), a row of another table, or a required cell ([what a description says](03-modules.md#a-tables-description)). The command prints each wrong cell with its row and the reason. It fails if any cell is wrong, so a build can run it. `mg 2da-check TABLE.2da` checks one table, using its own description or its family's. For your `spells.2da` or `baseitems.2da` with no description, it uses Moonglow's description of the game's table. It finds the scripts and tables that a description names in the folder, or else in the game. For one table, it looks in its repository or nasher project, or in `--beside FOLDER`. The custom strings (16777216 and on) of a `strref` column are checked against the talk table that `--tlk FILE` names (a `.tlk`, or a nasher project's `.tlk.json`), or else the folder's own talk table. With neither, they are not looked up, and the command says so. No game installation is necessary. |
 | `mg 2da-set TABLE.2da COLUMN=VALUE… (--row N \| --where COLUMN=VALUE \| --append)` | Sets cells of a 2DA file and saves it as laid out, as the 2DA editor does. The layout includes whether columns are in line, their widths, row labels, tabs, and line ends. The cells go in one row: `--row N` is the row of that number, `--where` is the one row whose column has that value (`--where Label=Sword`), and `--append` adds a row at the end, numbered after the last, with its other cells empty. No match or several matches for `--where` is an error that names them. A value with a space is written in quotes. `COLUMN=` or `COLUMN=****` empties a cell. A missing column or row, or a value that a cell cannot hold (a double quote, a line break), is refused, and nothing is written. `-o FILE` writes to that file instead of `TABLE.2da`. `--dry-run` says what would change. With `--json`, the result has `row`, `appended`, `cells` (each with `column`, `from`, and `to`), and `written`. |
-| `mg 2da-diff A.2da B.2da` | Shows how two tables differ, by row number and column name, without comparing layout, case, or column order. It shows the columns and rows added and removed, and each different cell. `--edits FILE` writes an edit file for `mg apply` that sets the table in a module to B. |
-| `mg 2da-diff A.2da B.2da --base BASE.2da -o MERGED.2da` | Merges two tables that were both made from BASE, taking what either changed. A cell that both changed to different values is a conflict, as are two different rows added under one number. On a conflict, the command fails and writes nothing, unless `--prefer a` or `--prefer b` says which table to take. `--edits FILE` writes the merged table as an edit file. |
-| `mg tlk-diff A.tlk B.tlk [--base BASE.tlk -o MERGED.tlk]` | Does the same for talk tables, by line. `--lines FILE.json` writes the differing lines as a file for `mg tlk-import`. |
+| `mg 2da-diff A.2da B.2da` | Lists added and removed rows and columns, and changed cells by row number and column name. It ignores layout, case, and column order. `--edits FILE` writes an edit for `mg apply` to replace a module table with B. The target defaults to B's file name. Set it with `--resource NAME.2da`. |
+| `mg 2da-diff A.2da B.2da --base BASE.2da -o MERGED.2da` | Combines changes to BASE. If A and B give a cell different values or add different rows at the same number, the merge stops without writing. Use `--prefer a` or `--prefer b` to settle conflicts. `--edits FILE` writes the merged table as an edit. Give it a different path from `-o`. |
+| `mg tlk-diff A.tlk B.tlk [--base BASE.tlk -o MERGED.tlk]` | Compares lines using each table's language to read the text. `--lines FILE.json` writes the changes for `mg tlk-import`. For a merge, use the same language for all three tables. Moonglow keeps A's language and copies each line's original bytes. |
 | `mg tlk-alloc TABLE.tlk --from NAMES.toml` | Writes a custom talk table from strings kept by name. See [Strings by name](#strings-by-name). |
 
 ### Haks and folders of your own
@@ -107,8 +178,8 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | Command | Does |
 | --- | --- |
 | `mg info MODULE` | Shows the module's name, tag, entry area, areas, haks, talk table, game version, and resources by type. The areas are those in its area list, which are the ones that the game loads. It warns of an ARE that the list leaves out (`unlisted_areas` in the JSON). |
-| `mg find MODULE` | Finds blueprints and objects placed in the areas. These options narrow the search (`--type` and `--where` can be repeated): `--type utc,utp`. `--tag`, where `*` matches any run of characters. `--name`, words in the name as the module tree shows it (the talk table's string if the object has no name of its own, or the name in another language if it has no English name). `--resref` (the blueprint of a placed object). `--area`. `--placed` or `--blueprints`. `--where Label=Value`, a field's value, with `*` as in tags. `Label` alone finds what has the field. A field that holds a row of a game table also takes the row's label or name, for each type that it is a row of (`--where Race=Human`). `Appearance=Chest` is a placeables.2da row for a placeable, and a doortypes.2da row for a door. If two rows have that name, the command says so, and you must give the number or label. `--palette-group GROUPING/GROUP` lists a group of a [palette grouping](03-modules.md#palette-groupings) instead (`Kind/Tables`, by the grouping's id or title). `Kind/Other` lists the blueprints of no group. Every project has the built-in [Source](05-blueprints.md#where-a-blueprint-comes-from-source) grouping: `Source:Game`, `Source:Haks`, `Source:Module`, and `Source:Override` (a colon or a slash). Each JSON blueprint has its `source`. `--palette-group` can be repeated, as the palette's [Filter](05-blueprints.md#only-some-groups-filter) chooses groups. Two groups of one grouping list the blueprints of both (`--palette-group Kind/Tables --palette-group Kind/Seats`). Groups of two groupings list the blueprints in both (`--palette-group Kind/Tables --palette-group Property/Large`). The JSON's `groups` names each group given. Listed blueprints come from the standard palettes (the game's and the haks') and the module's custom palettes that offer them. With no custom palette file, the command uses the one that Build's Palettes would make, as the palette shows. Each blueprint comes with its palette, Tag, name, and category. `--type`, `--name`, and `--resref` narrow this list. |
-| `mg search MODULE` | Finds blueprints, placed objects (and the items that they hold), areas, and conversations by what they hold. All given conditions must be met (`--class fighter --feat "weapon focus (longsword)"`), or one with `--any`. `--not` before a condition leaves out what meets it (`--class fighter --not --feat alertness`), and also what holds it or is held by it. The conditions are: `--var NAME`, where `*` matches any run of characters (with `--var-type int` and `--value`). `--property TYPE` (with `--subtype`, `--value`, `--param`). `--class` (with `--levels N` or `MIN..MAX`). `--feat`. `--spell` (with `--spell-class CLASS`: known or memorized as that class). `--skill` (with `--min-rank N`). `--appearance ROW` (with `--of creature`, `placeable`, `door`, `generic-door`, `waypoint`, or `item`). `--script NAME`. Any field, by `--field LABEL` with `--int N`, `--number RANGE` (`5..10`, `0.5..`, a float), or `--text TEXT`. With `--regex`, names and texts are regular expressions (`--var '^tdod_(rent\|own)' --regex`). A row is its number or its name in the game's 2DAs and talk table, and in those of the module's haks (`--property "skill bonus" --subtype hide`). `--type uti,utc` and `--placed` or `--blueprints` narrow the search as in `mg find`. A found item blueprint is also found in the inventories of the blueprints that carry it. `--haks-and-game` also searches, read-only, the hak and game blueprints that the module lacks. Each such line ends with the layer it is read from (`key:nwn_base (read-only)`, or `"layer"` in JSON). |
+| `mg find MODULE` | Finds blueprints and placed objects by name, tag, field, or palette group. See [Finding objects](#finding-objects). |
+| `mg search MODULE` | Searches objects, inventories, areas, and conversations by what they contain. See [Searching contents](#searching-contents). |
 | `mg verify MODULE [--unused]` | Finds missing resources and custom content problems. `--unused` also finds unused resources. Each script is listed once: `unused\tx.nss\tsource and compiled`, `compiled only (no source)`, or `source only (not compiled)`. What counts as used is as for Build Module's [Unused](09-build-and-test.md#what-counts-as-used). The command fails on errors, so a build pipeline stops. It first compiles a project's scripts in memory, as [Verify Module](09-build-and-test.md#verify-module) does. |
 | `mg roundtrip MODULE [--keep COPY.mod]` | Checks that Moonglow keeps the module as it is. It saves a temporary copy without touching the module, reads it back, and compares every resource byte for byte. Then it writes every GFF and 2DA again and compares the fields and cells that it reads back, including fields that it has no name for. It lists the differences and fails if there are any. **Build › Round-Trip Check** does the same in the window. |
 | `mg model-files WHAT FOLDER [--module MODULE] [--hak PATH…] [--all] [--force] [--dry-run]` | Writes into a folder the files that the game draws one of these with: a model (`plc_a08`), a blueprint (`chest.utp`, also `.utd`, `.uti`, `.utc`, and a waypoint's `.utw` for its flag), or an area (`tavern.are`). The files are models, walkmeshes, textures, and materials. They come from the module's haks, from `--hak` haks and folders ([as for `mg cat`](#haks-and-folders-of-your-own), with no module necessary), and from anywhere else they are. Each file is listed with its layer (`from` in `--json`). A blueprint comes with itself and its row of the table that chooses its look (`placeables.2da-row-312.txt`). An area comes with its `.are`, `.git`, tileset, tiles, skybox, and the models of what is placed in it. The game's own files are left out, unless all the files are the game's or you give `--all`. Existing files are written over only with `--force`. Anything that you name that is found nowhere is reported (`missing` in `--json`). |
@@ -117,7 +188,7 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | `mg used MODULE [--add NAME] [--remove NAME] [--kind KIND]` | Works with what Unused counts as used although nothing in the module names it: the `[used]` table of the project file (beside a `.mod`, `NAME.moonglow.toml`, made if there is none). The command lists the names. `--add` and `--remove` add or remove names or globs (repeatable). `--kind` is `scripts` (the default), `conversations`, or `blueprints`. An example is a script that `ExecuteScript` runs by a name made as the script runs ([What counts as used](09-build-and-test.md#what-counts-as-used)). |
 | `mg builder-code PROJECT [CODE]` | Shows, sets, or (with `--clear`) removes your builder code in a module folder or nasher project. The code is kept in the project's `.moonglow/user.toml`, which version control leaves out. The ResRefs that the window proposes begin with your code. The command also shows what the team's `[resrefs] pattern` makes of a name. A pattern without `{code}` is its own prefix. Setting a code that holds claims in the project's claims table is reported ([Modules](03-modules.md#your-builder-code)). |
 | `mg checks` | Lists the custom content checks that `mg verify` makes, with each one's id (a finding's `check` in the JSON), group, and what it holds to be true. |
-| `mg verify MODULE --skip WHAT` | Leaves something out of the check (repeatable, or comma-separated: `--skip tilesets,models,2das`). You can leave out: a group (`references`, which is missing resources, or `tilesets`, `models`, `2das`, `objects`, `module`, or `plugins`). One check by id (`set-hole`, as `mg checks` lists them, or a plugin's check as its findings name it). A category of missing references (`references:creatures`, the categories of Build Module's Missing Resources). References that only the player's own content has (`references:override`, `references:userpatch`, `references:workshop`, or all three with `references:local`). A hak (`hak:NAME` or `NAME.hak`), or the haks that a glob matches by name (`hak:cep2*`, `hak:cep2_{core,tex}`, `cep2*.hak`). `override`. `development`. One resource (`ttr01.set`, a tileset with its tiles' models, `appearance.2da`, or a model). Resources that a glob matches on their whole name, ignoring case (`ashto_*.mdl`, `[tz]cn01.set`, `c_horse_pack?.mdl`, `{helm,ashto}_*.mdl`, by [the rule](09-build-and-test.md#verify-module) of `[used]`). A comma inside `{a,b}` does not separate words. A glob in a group, check, or category, and an unreadable glob, are refused. The project file's `[verify] skip` list applies too. Skipped items are not checked, and the tilesets and models of a hundred haks take most of a Verify's time. The JSON's `skipped` has an object for each word, with `from` (`project`, `--skip`, or both) and, for a resource or glob, `matched` (the resources left out, or the haks that a hak glob left out, as `hak:NAME`). The text output gives the same as `left out` lines. A word that leaves nothing out, or a project file word that Verify cannot read, gives a warning (on stderr, or in the JSON's `notes`). Only the rest count toward a failure. |
+| `mg verify MODULE --skip WHAT` | Excludes matching resources, haks, or checks from Verify. See [Skipping checks](#skipping-checks). |
 | `mg verify MODULE --timings` | Also prints the time of each part of the check to stderr, without changing the report. The parts are opening the module, the haks, each group's checks, the total and longest time of tilesets, 2DAs, materials, and models, and each check of the module's areas, objects, and blueprints (added up). Each of those files is read once, on every core, for all these checks. |
 | `mg verify MODULE --plugins DIR` | Also runs the checks of the plugins in `DIR` (a plugin's folder, or a folder of plugins), and their problems count with the others. A project's own plugins (its `plugins/`) run as you allowed them in Moonglow. A note says which plugins did not run. |
 | `mg verify MODULE --allow-project-plugins` | Runs all the project's script checks, even those you have not allowed. Each external program still needs its own permission. This is for a build pipeline, where nobody is asked ([A project's own plugins](15-plugins.md#a-projects-own-plugins)). |
@@ -125,11 +196,14 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | `mg plugin list DIR…` | Lists the folders' plugins with their commands, checks, events, exporters, importers, wizards, panels, [material previews](17-plugin-api.md#material-previews), and settings. For a plugin with a preview, the JSON `preview` object gives its `id` and object `kinds`. Each command includes its submenus, as in `Make › Crafting › Workbench`. Each setting has a kind, scope, and value. `--project PROJECT` adds the project's own plugins, each with your answer (`allowed`, `not asked`, `changed since allowed`, `denied`), digest, and settings values in the project. An external program's entry has its interpreter and file digest. The JSON `program` object gives `file`, `interpreter`, `description`, `digest`, and, for a folder you named, `allow_with`. |
 | `mg plugin allow PROJECT [ID…]` | Allows the project's script plugins as they are now (all of them without ids). External programs need a separate answer. Moonglow asks the same question when the project is opened. `--deny` keeps the plugins off. The answer is kept in Moonglow's own folder (`project-plugins.toml`), never in the project, by the project's place on disk, the plugin, and a digest of the plugin's files. A changed plugin is asked about again. A yes holds for the same files wherever the project is (moved or copied). |
 | `mg plugin allow PROJECT ID --external` | Allows one [external program](15-plugins.md#external-programs) with your own rights. `--deny` withdraws permission. The answer in `external-programs.toml` is for this project, id, set of files, and interpreter. |
-| `--allow-external ID=sha256:DIGEST` | Allows one program from a folder you named for this run of `mg plugin run`, `mg plugin test`, `mg verify`, `mg set`, `mg apply`, or `mg bake-walkmesh`. Repeat for more programs. Check the files first. Copy the option from `mg plugin list DIR`. The digest covers the files, excluding the interpreter found on your PATH. The program runs with your rights. Neither `--yes` nor `--allow-project-plugins` gives that permission. |
+| `--allow-external ID=sha256:DIGEST` | Allows one external program for this run of `mg plugin run`, `export`, `import`, `wizard`, or `test`, or of `mg verify`, `mg set`, `mg apply`, or `mg bake-walkmesh`. Repeat for more programs. Check the files first, then copy the option from `mg plugin list DIR`. The digest covers the files but excludes the interpreter found on your PATH. The program runs with your rights. Neither `--yes` nor `--allow-project-plugins` grants permission. |
 | `mg plugin allow --prune` | Removes script and external program answers kept for projects that are no longer on disk, such as a removed checkout or worktree, and lists each one. It does this only when you ask, never on its own. A project on an unmounted drive is not on disk either, so mount the drive first. A script can lose approval in another project that uses the same files. Each program has its own answer per project. Installed programs keep their answers. Moonglow asks again about a project that ran on it. |
 | `mg plugin check DIR…` | Reads each manifest. For a script, it checks that the code loads within 5 seconds and registers what the manifest declares. A file can be an archive of one or more plugins, checked as the installer does, along with each plugin inside it. It also reads a folder's test files (`tests/*.toml`) without running them, and finds an unreadable test file, a test of something that the manifest lacks, and a missing fixture. For a program, it reads the files without starting it. |
 | `mg plugin test PLUGIN` | Runs a plugin's own tests. PLUGIN is a plugin's folder, or a folder of plugins, in which case each plugin with tests is run, with its lines under its id. The tests are `tests/*.toml` in the plugin's folder: each with a fixture module and what the plugin's checks, commands, and events must make of it ([Writing plugins](16-writing-plugins.md#a-plugins-own-tests)). The command prints one line per test, `ok` or `FAIL` with what was wrong, a `note` under a passed test that lacked a game resource it read, and a summary. It fails if a test fails or there are none. `--module FIXTURE` runs every test on another module. The fixture is never written. A test reads game data from the game that `mg` finds (`--root`), or from the test's own `root`. With `root = false`, it reads no game. Over either, it reads its own game resources folder (`game/` beside the test file), which is all that it reads without a game. A test can run one of Moonglow's own checks on its fixture (`builtin = "tag-unique"`), by the fixture's project file. |
-| `mg plugin run MODULE PLUGIN COMMAND` | Runs a plugin's command on a module and saves, applying its edits as one command, all or none. `--answer ID=VALUE` fills a form field, and the other fields take their defaults. `--file PATH` is the file or folder that the plugin gets where it asks, in the order asked. `--yes` agrees where the plugin asks, including to the haks that it writes. Haks go into `--hak-dir DIR`, or else the user folder's `hak`. `--dry-run` prints the edits (a file that `mg apply` reads) and changes nothing. With `--event`, COMMAND is the id of something that the plugin does by itself, run as the window would run it then ([its events](17-plugin-api.md#ctxevent)). `--changed NAME` names a resource that the save changed or writes, or that was made (repeatable). With none, all the module's resources are named. `--was MODULE` is the module as before a save. Its resources are the old ones, and the different resources are what the save writes. `--select` names the objects placed or pasted, and `--by` names what made them. What a `resource-saving` handler says goes in the notes (and the JSON's `said`), and a refusal fails the run. Settings come from the module's project files, or else the defaults. `--setting ID=VALUE` gives one setting for the run. What the plugin sets (`ctx.settings:set`) is kept in the project's files. A `user` scope setting is kept where Moonglow keeps those: its own folder's `plugin-settings.json`, which it shares with the window and which a run also reads. With `--dry-run`, the command says what the plugin sets and does not keep it. |
+| `mg plugin run MODULE PLUGIN COMMAND` | Runs the command and saves its edits together. `--answer ID=VALUE` fills a form field. Unanswered fields use their defaults. Give one `--file PATH` per file or folder in the order requested. `--yes` confirms prompts, including hak writes. Haks go to `--hak-dir DIR` or the user folder's `hak`. `--dry-run` prints the edits for `mg apply` and saves nothing. |
+| `--select NAME[/PATH]` and `--open NAME[/PATH]` | Repeat `--select` to set `ctx.selection`. Use a blueprint, an area, or a placed object (`guard.utc`, `tavern.are`, `"tavern.git/Placeable List[3]"`). `--open` sets the active editor (`ctx.open`) and also accepts any module resource (`old.nss`) or a layer's copy (`nw_chest.utp@key:nwn_base`, see `mg layers`). Omit `--open` with `--event`. |
+| `--setting ID=VALUE` | Overrides a setting for this run. Otherwise the plugin uses the project's values or its defaults. `ctx.settings:set` saves project settings in the project and user settings in Moonglow's `plugin-settings.json`, shared with the window. `--dry-run` reports these changes without saving them. |
+| `mg plugin run MODULE PLUGIN COMMAND --event` | Treats COMMAND as an [event handler](17-plugin-api.md#ctxevent). Repeat `--changed NAME` for changed, saved, or new resources. The default is all resources, or the differences from `--was MODULE`, which supplies the old resources for a save. `--select` names placed or pasted objects and `--by` names what created them. A `resource-saving` refusal fails the run. Its messages appear in the notes and in `said` in JSON. |
 | `mg plugin export MODULE PLUGIN ID OUT` | Runs a plugin's exporter (plugin API 0.6), as File › Export does, writing the file OUT, or into the folder OUT for a folder exporter (made if missing). The module does not change. `--select` names what to export. An exporter for the selection warns without it. `--answer`, `--answers`, `--setting`, and `--file` work as for `mg plugin run`. `--dry-run` writes nothing. The JSON's `files` are the files written. |
 | `mg plugin import MODULE PLUGIN ID SOURCE` | Runs a plugin's importer (plugin API 0.6), as File › Import does. It reads SOURCE, a folder or a file of the kinds that its manifest names (other kinds are refused), and saves the edits as one command, all or none. The options of `mg plugin run` apply: `--yes` and `--hak-dir` for a hak that the importer writes, and `--dry-run`. |
 | `mg plugin wizard MODULE PLUGIN ID` | Runs a plugin's wizard (plugin API 0.6). Each page is answered from `--answers FILE` and `--answer ID=VALUE` over it. `--answers FILE` is a JSON object of field values by id (`{ "name": "Smithy" }`). The other fields take their defaults. The command goes from page to page and saves the edits of the wizard's Finish as one command. A page check that objects is an error. The command reports it and saves nothing. `mg plugin run` takes `--answers` too. |
@@ -139,9 +213,9 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | `mg plugin remove ID FOLDER` | Removes by id a plugin that was installed from an archive into a plugins folder. A plugin put there by hand is left alone. |
 | `mg nui new MODULE NAME` | Adds a NUI window to the module and saves: its layout (`NAME.jui`, a window with a Close button) and what the [NUI Creator](18-nui-creator.md) keeps about it (`NAME.txt`). NAME is 1 to 14 lower-case letters, digits, or underscores, because the scripts add `_o` and `_e`. A name whose resources the module has is refused. `--dry-run` lists the resources and adds none. If a nasher project's sources leave out `.jui` and `.txt` files (`src/**/*.{nss,json}`), the command says so and gives the `include` line to add (with `--json`, `left_out` and `include`). `validate` and `generate` say it too. If one `include` line would take in another target's files, `include` has several lines with a comma between them. For a window that only another target (such as a hak) packs, `validate` names that target. `left_out` can list such files, and `include` is absent if there is no line to add. |
 | `mg nui validate MODULE NAME` | Checks a NUI window as the NUI Creator does: the game's NUI functions take the layout, and every bind has a value. It prints each problem, fails on errors, and changes nothing. With `--json`, the result has `errors`, `warnings`, and `findings` (each with `severity`, `path`, and `message`). |
-| `mg nui generate MODULE NAME` | Writes the window's scripts and saves, as **Build & Compile** does in the NUI Creator: the include that opens the window (`NAME_o.nss`) and the window's event script (`NAME_e.nss`, compiled), which keeps your code. It also compiles again the scripts that include the opener, as `mg compile` does, and remembers them in the same place. The window's scripts are all or none. A window with errors, an opener or event script edited by hand, or one that does not compile, changes nothing. If a script of yours includes the opener and does not compile, the command prints it, and it keeps its old compiled script. The window is still built and saved, and the command fails, as `mg compile` does, so that a pipeline stops there. With `--json`, the result has `failed` and `errors`, as `mg compile` gives them. `--dry-run` checks and compiles, lists the resources, and writes none. `--ndb` also makes each compiled script's debug file, as `mg compile --ndb` does. To see the window in the game, use Build › Test Module. A window can send its events to the module's own event script (`event_function` in its settings). `NAME_e.nss` is then an include, compiled through a caller with the scripts that include it. A bare `return;` in a handler's section becomes `return TRUE;` there. In a script of its own, `return TRUE;` or `return FALSE;` becomes `return;`. Each change is printed with its section and line. With `--json`, the result has `returns`, each with `section`, `line`, `was`, and `now`. |
-| `mg nui render MODULE NAME` | Draws a NUI window into a PNG, as the NUI Creator's preview does, with the game's skin, pictures, and fonts from the installation and the module's haks. Nothing is selected. `-o FILE` sets the file (default `NAME.png`). `--scale S` is the UI scale from 0.25 to 4 (1 is 100%). The picture has S pixels per point. `--size WxH` sets the window's size in points instead of its geometry's. `--state STATE[:ID[@ROW]]` draws a control in a state. With an ID, it draws that control (in a list, in every row, or with `@ROW`, only that row, counted from 0). Without an ID, it draws every control in that state. The states are `normal`, `hover`, `pressed`, and `disabled`, as the State list of the Creator's View popover shows them. Repeat for more (`--state hover:send --state disabled:cancel --state pressed:read@2`). A row's state wins over its ID's state, which wins over every control's state. A control disabled by its ID disables what is in it. A control that its binds disable stays disabled. `--binds FILE.json` sets binds as a script would with `NuiSetBind`, in place of their first values. The file is one JSON object of names and values. A value is a string, a number, a boolean, an array for a list's rows, `{"r","g","b","a"}` for a color, or `{"x","y","w","h"}` for a rectangle. A list is then drawn with the rows that a character would see. The command reports a bind that no property reads, and a value that the properties reading the bind do not take, as the checks do for first values (a color without its `a`, or text for a list's row count). A number where text is bound is drawn as text without a message. `--variant NAME` shows a swap layout variant (a key of the settings' `views`) in its group, or as the whole window, in place of what the group holds at first, as `NuiSetGroupLayout` would. Repeat for other groups' variants (`--variant details --variant notes`). The whole window's variant comes first, then the others in the order given, so a group that a variant holds can show another variant. The command refuses an unknown ID, a row that its list does not have (or `@ROW` for a control in no list), an unknown variant, two variants for one group, and a repeated state. MODULE can instead be a window's `NAME.jui` file alone, with its `NAME.txt` and the pictures that it names beside it. It needs a GPU and chooses the graphics backend automatically. `--backend vulkan`, `--backend dx12` (Direct3D 12), or `--backend metal` requires one, and if it is unavailable, the command fails without writing the PNG. A recognized `WGPU_BACKEND` environment setting overrides the option, and the command says when this happens. The JSON report gives the backend in `backend`. Without the game, it draws without the skin and says so. It is the preview, not the game, so check spacing and events in Test Module. The command changes nothing. |
-| `mg nui layout MODULE NAME` | Shows where the preview puts each control, using the same layout as `render`. For each element, it gives its JSON pointer, `kind`, `id`, the binds that it reads, the text that it shows (a text field's value, or its placeholder while empty), and `x`, `y`, `w`, `h` in window points, with the window's top left corner (title bar included) at 0, 0. It also says whether the element is `hidden`, `zero_sized`, `clipped`, `out_of_view`, `overlaps` a neighbor, or cuts its text (`cut_text`). The canvas lays neighbors out apart, so `overlaps` finds only what the element's own layout puts over another element, not where the game would lay the window out differently. For text past the bottom of a box that does not scroll, `needs_height` gives the height in points that shows all of it. A non-normal `state` is given (`hover`, `pressed`, `disabled`). Each list row has its own entries, including rows out of view (`out_of_view` where scrolling would bring them into view). The limits are the first 512 rows of a list and 4,096 rows of a window's lists together. A list inside another list's row has the rows that this row shows. A list with rows left out is named in `issues`. The command also gives the window's `width`, `height`, `body`, its `title`, and whether the title is cut because it is longer than its bar (`title_cut`). `issues` has the pictures and fonts not found, and what it says of your binds. `--scale`, `--size`, `--state`, `--binds`, `--variant`, and a `.jui` file work as for `render`, so the rectangles match the picture. With a variant, paths are of the window as shown. Without `--json`, it prints one line per control. It refuses a JUI that reads as JSON but is not an object (a list or number), as the editor and `render` do. It does not need a GPU. |
+| `mg nui generate MODULE NAME` | Builds and saves the window scripts. See [Generating NUI scripts](#generating-nui-scripts). |
+| `mg nui render MODULE NAME` | Draws a PNG with the NUI Creator preview. See [Rendering a NUI window](#rendering-a-nui-window). |
+| `mg nui layout MODULE NAME` | Reports control positions, sizes, and layout problems without a GPU. See [Checking NUI layout](#checking-nui-layout). |
 | `mg nui schema` | Prints the form of the settings file (`NAME.txt`, `moonglow.nui/1`) as a JSON Schema, with each key's type, default, and use, and the form of each handler. `--jui` prints the layout's form (`NAME.jui`) as a JSON Schema, made from the checks' own tables: the window's properties and each control's properties by `type`. Each property has its value kind, and whether a bind can give it or `nw_inc_nui` makes it static. For what the checks hold beyond that, see `validate`. `--layout` prints a new window's layout, and each control as the Creator adds it, without a width. Its description says what that makes of the controls. Most controls keep 150 points. Labels, lists, and layouts take their column's width. A column is as wide as its widest control, not the window. |
 | `mg nui import MODULE SOURCE…` | Brings NUI windows into the module and saves: for each, the layout, the settings (when they are the Creator's), and the event script source (`NAME_e.nss`). The sources are `.jui` files (with what is beside them), folders, ERF archives (`.erf`, `.hak`, `.mod`), or zip files, as the NUI Creator's **Import…** brings them. It does not bring the opener or compiled scripts, which `generate` writes. A different window of the same name in the module is refused, unless you give `--replace`. `--dry-run` lists the resources. Each window is checked as `validate` checks it. |
 | `mg haks MODULE` | Shows what the module's haks provide, where they conflict, and which game resources they override. |
@@ -152,8 +226,8 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | `mg nwsync-prune REPOSITORY` | Tidies an NWSync repository, as `nwn_nwsync_prune` does. It removes data files that no manifest names and that were written more than `--min-age` seconds ago (two weeks by default), the folders that they leave, and the `.json` of removed manifests. It reports what it cannot repair: `latest` naming no manifest, a manifest without its `.json`, or a needed data file that is missing. `--dry-run` says what would go. First delete the manifests that no server names any more ([Publish to NWSync](09-build-and-test.md#publish-to-nwsync)). `--upload "COMMAND"` then sends the folder as `mg nwsync --upload` does, but manifests before data. `rsync -a --delete {part} …` removes on the server what the prune removed, a manifest before its data. |
 | `mg nwsync-status [MODULE]` | Shows how much of a module's [NWSync content](09-build-and-test.md#nwsync-content-instead-of-haks) is here, for the manifest of the server that the project names (`[nwsync] source`). `--source URL` gives another server or a repository folder (a path from where `mg` runs, or `file://…`). It then ignores the project's pinned manifest, which belongs to the project's own server, and says so. `--manifest latest\|SHA1` chooses the manifest. It shows where it found the manifest, its resources and data files, and how many of those the game's NWSync storage (only read) and Moonglow's cache (`--cache DIR`) have, how many neither has, and whether the server publishes its origins file. `--user-dir` and `--no-user-dir` work as for other commands. It asks no server without `--online`, which first asks for the latest manifest and downloads only that. It signs in where `.moonglow/user.toml` has a [sign-in](09-build-and-test.md#a-private-server) for the server, says so, and never shows the sign-in (JSON `signed_in`). |
 | `mg nwsync-pull [MODULE]` | Downloads a module's NWSync content: the server's latest (or pinned) manifest, and the data files that neither the game's NWSync storage nor the cache has. They go into the cache, never the game's storage. `--jobs N` sets the files downloaded at once (8). Each file is checked against its SHA-1. `--sample N` downloads only N files. Downloads stay, so run it again to continue. If the server is out of reach, it uses the newest manifest here, with a warning. It signs in as `nwsync-status --online` does. It fails after naming any data file that could not be downloaded. |
-| `mg nwsync-haks [MODULE]` | Writes a module's haks and talk table from its [NWSync content](09-build-and-test.md#testing-with-nwsync-content), as `mg serve` does for its server. With an origins file from the server, it writes each hak that the file names, with what it lists. Without one, it spreads the manifest's resources over the module's haks that are not on disk, each under 2 GiB. A hak or talk table on disk that is newer than the manifest is not written, and the command says it used the disk file over the manifest. The feminine talk table comes with the table. It reads from the game's NWSync storage and the cache, so run `mg nwsync-pull` first for what neither has. It writes into the cache and does not rewrite a hak that it wrote before, for any manifest. It shows each hak, whether it was written now, and how long it took. `--out DIR` puts them in `DIR/hak` and `DIR/tlk`, as hard links or else copies. `--copy` makes copies. Each file is made beside the one that it replaces and moved into place. `--out` refuses your own NWN folder, whether the game is installed or not. `--all` writes every hak that the origins file names. `--jobs N` sets how many at once (4). `--source`, `--manifest`, and `--cache` work as for `nwsync-status`. With `--source` and an origins file but no module, it writes every hak that the file names. |
-| `mg nwsync-cache-prune [MODULE]` | [Clean up Moonglow's cache](09-build-and-test.md#cleaning-up-the-cache). Preview with `--dry-run`. Set the folder with `--cache DIR`. Keep the last `--keep N` manifests you used (project setting `[nwsync] keep`, otherwise 3) and files changed within `--min-age HOURS` (default 1). The module's manifest, its pin, and each server's latest manifest stay too. JSON lists skipped manifests under `passed_over`. |
+| `mg nwsync-haks [MODULE]` | Writes haks and talk tables from [NWSync content](09-build-and-test.md#testing-with-nwsync-content). See [Writing NWSync haks](#writing-nwsync-haks). |
+| `mg nwsync-cache-prune [MODULE]` | [Clean up Moonglow's cache](09-build-and-test.md#cleaning-up-the-cache). Preview with `--dry-run`. Set the folder with `--cache DIR`. Keep the last `--keep N` manifests you used (project setting `[nwsync] keep`, otherwise 3) and files changed within `--min-age HOURS` (default 1). Recent manifests also protect the older files they need. The module's manifest, its pin, and each server's latest manifest stay too. JSON lists skipped manifests under `passed_over`. |
 | `mg attach MODULE FILE…` | Copies haks and a talk table into the user folder's `hak` and `tlk`, from anywhere or from a `.zip`, `.7z`, or `.rar` archive. It lists the haks at the top of the module's hak list in the order given, names the talk table, and saves. `--replace` replaces different files of the same names there. |
 | `mg serve MODULE` | Runs the module in the game's dedicated server and prints its logs. `--no-nwsync` takes the haks and talk table from disk, not from the project's NWSync server. See [Running a module in the server](#running-a-module-in-the-server). |
 | `mg test MODULE [--filter TEXT]` | Runs the module's `test_*` scripts in the server and reports what they assert. `--no-nwsync` works as for `mg serve`. See [Testing scripts in the server](#testing-scripts-in-the-server). |
@@ -165,7 +239,7 @@ kind and the path as you gave it: `hak:build/hak/top.hak`,
 | `mg refs MODULE NAME.EXT` | Shows where a resource is used, and the script strings that spell it. `--tag` does this for a tag. For a script, it also shows the cells of the game's 2DAs, as the module sees them, that run it (`run by the game\tspells.2da row 12, ImpactScript`, if the game is found), and the project file's `[used]` glob that counts it as used. A script string's line is shown in the codepage that the game reads scripts in, as `mg lsp` reads them: your user folder's `settings.tml` (Windows-1250 for a Polish game), or the module's own `encoding.2da` table. The scripts' bytes are unchanged. |
 | `mg rename MODULE NAME.EXT NEW` | Renames a script, area, conversation, or blueprint everywhere, and saves. `--strings` changes script strings too. A script's name in the module's own 2DAs follows (`in_tables` in `--json`). The command warns of hak table cells that still name it (`hak_cells`). `NEW` is letters, digits, and `_`, made lower case, as Aurora writes ResRefs. Other characters are refused. A NUI window (`NAME.jui`) goes with its settings and two scripts, the scripts that open it follow, and it is built again under its new name, as `mg nui generate` builds it (with `--json`, `built`, and `compiled` with what did not compile). A script of yours that opens the window and does not compile under the new name is printed and left without a compiled script, because the old one was of its text before the rename. The command still renames, builds, and saves the window, and fails, as `mg nui generate` does, so that a pipeline stops there. It also fails, with the rename saved, if it cannot build the window at all. The warning says why. Then run `mg nui generate`. |
 | `mg update-instances MODULE [NAME.EXT…]` | Makes placed objects again from their blueprints, and saves. With no blueprints named, it does all of the module's blueprints, as **Edit › Update All Instances** does. `--area AREA` does one area. |
-| `mg bake-walkmesh MODULE --area AREA --object N…` | [Bakes](04-areas.md#selecting-and-arranging-objects) the walkmeshes of placed placeables to their visual transforms, as **Position › Bake Walkmesh to Transform** does, by the project's `[bake]`. For each placeable, it makes a copy of its model in the project's hak and a row in the rows file, sets the placeable's Appearance to that row, and saves. `N` is the placeable's number in the area's list, from 0 (`mg find MODULE --type utp --area AREA` gives it). Placeables with the same transform share one bake. `--unbake` sets each back to the row that it copies. `--dry-run` says what it would make, and writes nothing. |
+| `mg bake-walkmesh MODULE --area AREA --object N…` | [Bakes](04-areas.md#selecting-and-arranging-objects) the walkmeshes of placed placeables to their visual transforms, like **Position › Bake Walkmesh to Transform**. Project settings under `[bake]` specify the hak and rows file. Moonglow copies the model into the hak, adds a row, sets Appearance to it, and saves. The same model and transform share a bake. Use `mg find MODULE --type utp --area AREA` for the index N, starting at 0. `--unbake` restores the original row. `--dry-run` previews changes. `--plugins DIR` runs save checks as for `mg set`. `--strict` also stops on warnings. |
 | `mg dialog-export MODULE NAME.dlg OUT [--language CODE]…` | Writes a conversation as plain text, CSV, Twine, or Ink, by the extension of `OUT` (`.txt`, `.csv`, `.twee`, `.ink`). A CSV has a column for each language that its lines have text in (`text_fr`, `text_de_f`…). `--language fr` adds a column to translate into. `mg dialog-import` reads these files back. |
 | `mg dialog-export MODULE NAME.dlg… --to FOLDER --format FORMAT` | Writes several conversations into a folder, made if missing, one file each named after the conversation: `NAME.ink`, `.twee`, `.txt`, or `.csv` for `--format ink`, `twine`, `text`, or `csv`. The module tree's [Export as Ink… and the rest](02-main-window.md#the-module-tree) write them the same way. `--all` writes every conversation. Existing files are written over only with `--force`. Without it, nothing is written and the files are named. A missing conversation name is reported, the others are written, and the command fails. With `--json`, the result has `written` (each with `conversation` and `file`) and `failed` (each with `conversation` and `error`). |
 | `mg dialog-import MODULE FILE [--name NAME] [--force]` | Reads a Twine or Ink story into the module as a conversation named after the file (or `--name`), or reads a CSV export's text back into its conversation, and saves. A story replaces a same-named conversation only with `--force`. Without it, the command fails and writes nothing. Where the story says none, that conversation's end scripts and other [settings of its own](06-conversations.md) stay. |
@@ -219,6 +293,215 @@ mg search mymodule.mod --class fighter --not --feat alertness
 mg search mymodule.mod --any --class fighter --feat alertness
 mg search mymodule.mod --spell heal --spell-class cleric --haks-and-game
 ```
+
+### Finding objects
+
+Use `mg find MODULE` for blueprints and placed objects.
+
+| Option | Matches |
+| --- | --- |
+| `--type utc,utp` | One or more resource types. Repeat as needed. |
+| `--tag` | Tags. A `*` matches any sequence of characters. |
+| `--name` | Words in the module tree name, including a talk table name or a translation if English is missing. |
+| `--resref` | A blueprint's ResRef, including the blueprint behind a placed object. |
+| `--area` | An area. |
+| `--placed` or `--blueprints` | Instances only or blueprints only. |
+| `--where Label=Value` | A field value. Use `*` as in tags or give `Label` alone for any value. Repeat for more fields. |
+
+For table rows you can use a number, label, or name, as in `--where Race=Human`.
+The table depends on the object. `Appearance=Chest` looks in placeables.2da
+for a placeable and doortypes.2da for a door. For duplicate names, use a
+row number or label.
+
+**Palette groups.** Use `--palette-group GROUPING/GROUP` to list a
+[palette grouping](03-modules.md#palette-groupings) by ID or title, for
+example `Kind/Tables`. `Kind/Other` lists ungrouped blueprints. All projects
+have [Source](05-blueprints.md#where-a-blueprint-comes-from-source). Use
+`Source:Game`, `Source:Haks`, `Source:Module`, or `Source:Override`. A slash
+also works in place of a colon.
+
+Repeat `--palette-group` as in the palette's
+[Filter](05-blueprints.md#only-some-groups-filter).
+
+- `--palette-group Kind/Tables --palette-group Kind/Seats` includes either
+  group within Kind.
+- `--palette-group Kind/Tables --palette-group Property/Large` requires both
+  matches across groupings.
+
+Results combine the game's and haks' standard palettes with the module's
+custom palette. If the custom file is missing, Moonglow uses what Build's
+Palettes would generate. Each blueprint shows its palette, Tag, name, and
+category. Narrow the list with `--type`, `--name`, and `--resref`. JSON includes
+each blueprint's `source` and the requested `groups`.
+
+### Searching contents
+
+`mg search MODULE` requires all conditions by default, such as
+`--class fighter --feat "weapon focus (longsword)"`. Use `--any` to accept
+one match. Put `--not` before a condition to exclude a match, its contents,
+and its holders (`--class fighter --not --feat alertness`).
+
+| Condition | Details |
+| --- | --- |
+| `--var NAME` | Use `*` for any sequence of characters. Filter with `--var-type int` and `--value`. |
+| `--property TYPE` | Add `--subtype`, `--value`, or `--param`. |
+| `--class` | Add `--levels N` or `MIN..MAX`. |
+| `--feat` | Find a feat. |
+| `--spell` | Add `--spell-class CLASS` for spells known or memorized as that class. |
+| `--skill` | Add `--min-rank N`. |
+| `--appearance ROW` | Use `--of creature`, `placeable`, `door`, `generic-door`, `waypoint`, or `item`. |
+| `--script NAME` | Match a script. |
+| `--field LABEL` | Add `--int N`, `--number RANGE` (`5..10`, `0.5..`, or a float), or `--text TEXT`. |
+| `--regex` | Treat names and text as regular expressions, for example `--var '^tdod_(rent\|own)' --regex`. |
+
+Give a row number or a name from the game's or haks' 2DAs and talk table,
+such as `--property "skill bonus" --subtype hide`. Use `--type uti,utc`,
+`--placed`, and `--blueprints` as in `mg find`. An item match includes copies
+in the inventories of blueprints that carry it.
+
+`--haks-and-game` also searches read-only blueprints missing from the module.
+Each result names its layer, such as `key:nwn_base (read-only)` (`"layer"` in
+JSON).
+
+### Skipping checks
+
+Repeat `--skip` or separate entries with commas (`--skip tilesets,models,2das`).
+A comma inside `{a,b}` stays in its pattern. The project's `[verify] skip`
+list applies too. Only checks that run count toward failure. Skipping tilesets
+and models can save time on projects with many haks.
+
+| To skip | Give |
+| --- | --- |
+| A group | `references` (missing resources), `tilesets`, `models`, `2das`, `objects`, `module`, or `plugins` |
+| One check | An ID from `mg checks` such as `set-hole`, or the ID in a plugin finding |
+| A Missing Resources category | For example, `references:creatures` |
+| References satisfied only by local content | `references:override`, `references:userpatch`, `references:workshop`, or all three with `references:local` |
+| A hak | `hak:NAME` or `NAME.hak`. Patterns include `hak:cep2*`, `hak:cep2_{core,tex}`, and `cep2*.hak`. |
+| A folder | `override` or `development` |
+| One resource | `ttr01.set` (including its tile models), `appearance.2da`, or a model |
+| Resources by pattern | `ashto_*.mdl`, `[tz]cn01.set`, `c_horse_pack?.mdl`, `{helm,ashto}_*.mdl` |
+
+Resource patterns match the whole filename, ignoring case, as for
+[Verify's](09-build-and-test.md#verify-module) `[used]` rules. Invalid patterns
+and patterns in a group, check, or category are refused.
+
+Text output lists `left out` entries. In JSON, `skipped` gives each entry's
+`from` (`project`, `--skip`, or both) and, for resources and patterns,
+`matched`. A hak pattern lists matching haks as `hak:NAME`. Unmatched entries
+and unreadable project exclusions produce warnings on stderr or in JSON
+`notes`.
+
+### Generating NUI scripts
+
+`mg nui generate MODULE NAME` works like the NUI Creator's **Build & Compile**.
+It writes the opener include (`NAME_o.nss`) and event script (`NAME_e.nss`),
+preserves your code, and compiles the event script. To try the window in the
+game, use **Build › Test Module**.
+
+- Window errors, hand edits to generated code, or a failure to compile the
+  window's scripts leave the module unchanged.
+- As with `mg compile`, the command recompiles scripts that include the
+  opener and remembers them for next time. If one of your scripts fails,
+  it keeps its old compiled copy. The window still builds and saves, but
+  the command reports the failure and returns an error to stop a pipeline.
+- `--dry-run` checks, compiles, and lists resources without writing.
+  `--ndb` writes debug files as in `mg compile --ndb`. With `--json`,
+  see `failed` and `errors`.
+
+If the module handles events through `event_function`, `NAME_e.nss` becomes
+an include compiled through its callers. A handler's bare `return;` becomes
+`return TRUE;`. In a standalone event script, `return TRUE;` and `return FALSE;`
+become `return;`. Each change reports its section and line. JSON `returns`
+entries give `section`, `line`, `was`, and `now`.
+
+### Rendering a NUI window
+
+`mg nui render MODULE NAME` draws an unselected preview using the game's
+skin, pictures, and fonts and the module's haks. Without an installation
+it reports the missing skin and draws without it. You can also supply
+`NAME.jui` with its `NAME.txt` and pictures beside it. The command leaves
+the module unchanged. Check spacing and events in Test Module.
+
+| Option | Effect |
+| --- | --- |
+| `-o FILE` | Write a PNG, by default `NAME.png`. |
+| `--scale S` | Set pixels per point from 0.25 to 4 (1 is 100%). |
+| `--size WxH` | Override the window geometry in points. |
+| `--state STATE[:ID[@ROW]]` | Choose `normal`, `hover`, `pressed`, or `disabled` as in the Creator's View popover. |
+| `--binds FILE.json` | Supply bind values as a script would with `NuiSetBind`. |
+| `--variant NAME` | Show a layout from the settings' `views` in a group or the whole window, as with `NuiSetGroupLayout`. |
+
+Without an ID, a state applies to every control. An ID applies in every
+list row unless you add `@ROW` (counting from 0). A row setting takes
+priority over an ID setting, which takes priority over a general setting.
+For example, `--state hover:send --state disabled:cancel --state pressed:read@2`.
+Disabling a container by ID disables its contents. Controls disabled by
+binds stay disabled.
+
+The binds file is one JSON object mapping names to strings, numbers,
+booleans, list row arrays, or objects with color keys `{"r","g","b","a"}`
+or rectangle keys `{"x","y","w","h"}`. Values replace initial values.
+The command reports unused binds and incompatible values, such as a color
+missing `a` or text for a row count. A number bound to text displays as text.
+
+Repeat variants for different groups (`--variant details --variant notes`).
+The whole-window variant applies first, followed by group variants in the
+order given, including groups created by earlier variants. The command
+rejects unknown IDs or variants, rows outside a list, `@ROW` on a control
+outside a list, duplicate states, and two variants for one group.
+
+Rendering needs a GPU. The backend is automatic unless you require
+`--backend vulkan`, `--backend dx12` (Direct3D 12), or `--backend metal`.
+If unavailable, the command fails without writing a PNG. A recognized
+`WGPU_BACKEND` overrides the option. The command reports this override and
+includes `backend` in JSON.
+
+### Checking NUI layout
+
+`mg nui layout MODULE NAME` uses the same layout as `render` without a GPU.
+Use the same `--scale`, `--size`, `--state`, `--binds`, `--variant`, or `.jui`
+input to match the picture. As in the editor and `render`, a JUI must be a
+JSON object. Paths reflect the selected variants.
+
+By default, you get one line per control. With `--json`, check these fields.
+
+- **Window** includes `width`, `height`, `body`, `title`, and `title_cut`
+  (the title exceeds the bar). The origin (0, 0) is the top left of the
+  window, including the title bar.
+- **Controls** give a JSON pointer, `kind`, `id`, binds, displayed text or
+  placeholder, and `x`, `y`, `w`, `h` in window points. A non-default `state`
+  appears as `hover`, `pressed`, or `disabled`.
+- **Layout** flags include `hidden`, `zero_sized`, `clipped`, `out_of_view`,
+  `overlaps`, and `cut_text`. Overlap reports cover the element's own layout.
+  They cannot predict differences in the game's layout. For text below a
+  non-scrolling box, `needs_height` gives the height needed to show it all.
+- **Lists** include offscreen rows marked `out_of_view`. Nested lists use the
+  rows visible within their parent row. The report covers the first 512
+  rows per list and 4,096 per window. Check `issues` for omitted rows,
+  missing pictures or fonts, and bind problems.
+
+### Writing NWSync haks
+
+`mg nwsync-haks [MODULE]` prepares haks and talk tables as `mg serve` does.
+It reads the game's NWSync storage and the cache. Run `mg nwsync-pull` first
+for missing content.
+
+With a server origins file, it builds each hak from the listed resources.
+Without one, it divides the manifest's resources among missing module haks,
+each under 2 GiB. Newer disk haks and talk tables take priority over the
+manifest. The command reports them and includes the feminine talk table
+when available.
+
+It reuses cached haks across manifests and reports each hak, whether it
+was written, and the time taken.
+
+- `--out DIR` puts files in `DIR/hak` and `DIR/tlk` as hard links or copies.
+  `--copy` forces copies. Each replacement is staged beside its destination.
+  `--out` refuses your NWN user folder even without the game installed.
+- `--all` writes all haks in the origins file. With `--source` and an origins
+  file, omitting the module does the same.
+- `--jobs N` sets the number to write at once (default 4). `--source`,
+  `--manifest`, and `--cache` work as for `nwsync-status`.
 
 ## Setting fields, and edit files
 
@@ -396,6 +679,9 @@ does not compile. The sources stay unchanged. A project's own talk table
 kept as JSON is made into the server's `tlk` folder, in place of the one in
 your tlk folder. With several, the command uses the game's language.
 
+- **Name and port.** `--name NAME` sets the server name (default
+  `Moonglow test server`). Use `--port PORT` for a fixed port. Otherwise
+  Moonglow chooses a free one.
 - **Private unless asked.** The server is not listed unless you give
   `--public`. It gets random player, DM, and admin passwords, which the
   command prints. `--player-password`, `--dm-password`, and
@@ -872,7 +1158,7 @@ mg --json verify mymodule.mod | jq '.findings[] | select(.severity == "error")'
 | `mg update-project MODULE [DIR] [--base PACKED]` | Takes a module or hak saved in another editor (Aurora) back into its nasher project, as `nasher unpack --removeDeleted` does. For a hak, you can omit `DIR`. The command then uses the source that `[haks]` links the hak to, in the `moonglow.toml` of the current folder or the nearest folder above it ([A hak's source](03-modules.md#a-haks-source)). Only files whose contents changed are written. New resources go where `nasher.cfg`'s rules put them, and files of resources that the module no longer has are deleted. `--target` picks the target. By default, it is the target whose file has MODULE's name (for a module where none does, the target that packs a module). `--base` gives the module as packed for the editor, so only what the editor changed (added, changed, or deleted) is taken, and files changed in the project since (a script edit, a pull) are kept. Without it, the project becomes the module. Compiled scripts (`.ncs`, `.ndb`) are never taken, and those that the project keeps among its sources stay. After ALFA's fork. |
 | `mg build DIR` | Compiles the project's scripts and packs the module, as `nasher pack` does (`--target`, `-o OUT`). It compiles the scripts changed since last compiled, as `mg compile` does. A project keeps no compiled scripts, so that is all of them, unless it keeps some among its sources. `--ndb` also makes each script's debug file (`.ndb`), packed with it. `--no-compile` packs without compiling (see below). A `--target` that packs a talk table (a `.tlk`) makes it from its `<name>.tlk.json` byte for byte, as nasher has `nwn_tlk` make it. If the project file says `[pack] compile_models = true` ([Modules](03-modules.md#the-project-file-moonglowtoml)), text models go in compiled, each against its supermodel from the project, its haks, or the game. Those that cannot be compiled are named. |
 | `mg merge-claims BASE OURS THEIRS` | Merges two copies of a project's [claims table](03-modules.md#claimed-areas), both made from BASE, area by area, and writes over OURS (`-o FILE` writes elsewhere). It takes what one side changed of an area's row. New areas of both sides are kept, theirs after ours, numbered on. An area that both sides changed differently is a conflict, which fails and writes nothing, unless you give `--prefer ours` or `--prefer theirs`. Git runs it as its merge driver: see [Merging in git](03-modules.md#merging-in-git). |
-| `mg merge-gff BASE OURS THEIRS` | Merges two copies of a GFF resource (an area, `module.ifo`, a blueprint), both made from BASE. Each copy can be a GFF, or nasher's JSON or NWNT of one. It writes over OURS (`-o FILE` writes elsewhere). `--project DIR` names the nasher project whose float places and codepage the text uses, if the project is not above the file. Placed objects merge by object. The area list merges as a union. Variables merge by name and type, inventories by item, and localized strings by language. A list's order merges in sequence. In a conversation, our line numbers are kept and their additions numbered after ours. Original lines are checked by parent, full text, and speaker even when the line counts agree. Text-only edits can merge by number when the links and other line fields stay the same. Reusing another original line's complete text and speaker can signal a move across branches. Replacing a line in place with new wording can be indistinguishable from rewriting it, so check its translations. If it succeeds, both sides’ additions stay even with `--prefer`. A `/(lines)` conflict takes one side’s lines and links together. Two different changes to one value are a conflict. On a conflict, the command fails, names each by its path, and leaves OURS as it was, unless you give `--prefer ours` or `--prefer theirs`. Beside the file (the `--path` file, or else OURS), it also writes `NAME.conflicts`, with the edits that make OURS the merge, for `mg apply`. It holds what merged, then their side of each conflict. Each edit's `note` says which of these it is (`conflict_file` in the JSON, and each conflict's `edits`). Git runs it as its merge driver: see [Merging in git](03-modules.md#merging-in-git). |
+| `mg merge-gff BASE OURS THEIRS` | Combines two edits to the same resource. See [Merging GFF files](#merging-gff-files). |
 
 `mg build` fails if a script does not compile, which suits a build pipeline:
 - `--keep-going` packs the module anyway.
@@ -888,6 +1174,36 @@ mg --json verify mymodule.mod | jq '.findings[] | select(.severity == "error")'
 
 `mg build` needs the game for `nwscript.nss` and the includes (`--root` or
 `NWN_ROOT`), except with `--no-compile`.
+
+### Merging GFF files
+
+`mg merge-gff BASE OURS THEIRS` merges two edits to a GFF resource such as
+an area or `module.ifo`. Inputs can be binary GFF or nasher JSON or NWNT.
+The result replaces OURS unless you give `-o FILE`. Use `--project DIR` for
+float precision and codepage when the nasher project is outside the file's
+parent directories.
+
+Placed objects merge by object, variables by name and type, inventory by
+item, and localized strings by language. The area list is the union of
+both copies. List order merges in sequence.
+
+**Conversations** keep our line numbers and append their new lines after
+ours. Moonglow checks original lines by parent, full text, and speaker even
+when both copies have the same number of lines. Text-only edits can merge
+by number if links and other fields stay the same. Reusing another line's
+full text and speaker can signal a move across branches. Check translations
+after replacing a line in place, which can look like a rewrite. A successful
+merge keeps both sides' additions even with `--prefer`. Resolving a
+`/(lines)` conflict takes one side's lines and links together.
+
+**Conflicts** arise when both sides change one value differently. Unless
+you choose `--prefer ours` or `--prefer theirs`, the command reports each
+path, fails, and leaves OURS unchanged. It writes `NAME.conflicts` next to
+the `--path` file or, by default, OURS. Apply it to OURS with `mg apply`.
+The file lists merged edits first, then their side of each conflict. Each
+edit is `note` identifies its group. In JSON, see `conflict_file` and each
+conflict's `edits`. To use the command as a Git merge driver, see
+[Merging in git](03-modules.md#merging-in-git).
 
 ## NWScript in other editors
 

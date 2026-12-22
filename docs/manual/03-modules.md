@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:41Z }
 sources:
   - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
   - id: folder-save
@@ -1270,13 +1270,13 @@ update = "bin/update"
 
 ## Recovering unsaved work
 
-While a module has unsaved changes, Moonglow writes a recovery copy every 5 minutes (Tools › Options › General sets the interval or turns it off).
+Moonglow checks for unsaved changes every 5 minutes. In **Tools › Options › General**, you can change the interval or turn recovery off.
 
-- Copies are in Moonglow's data folder, never beside the module or in game folders, and are removed when you save or discard.
-- If Moonglow or the computer stops first, the next start offers **Recover Unsaved Work**. Each copy is a row with its time, **Recover**, and **Discard**. A recovered copy opens as an unsaved module with its tabs: save it where you want.
-- Discard deletes nothing yet: it offers **Confirm Discard** (permanent) or **Keep**.
-- A copy that lost its note of the module's location (power failure) is offered by file name, as a never-saved module.
-- A copy belongs to its Moonglow while it runs. A second Moonglow does not offer it, and if it has the same module open, keeps its own.
+- Each window keeps its own recovery copy in Moonglow's data folder. Saving, undoing all changes, or closing without saving removes that window's copy.
+- After a crash, **Recover Unsaved Work** shows each copy and its time. Choose **Recover** to open it with its tabs as an unsaved module. Save it where you want.
+- **Later** keeps the copy for the next start. You can open and save the same module in the meantime.
+- Choose **Discard**, then **Confirm Discard** to delete the copy permanently. **Keep** cancels the deletion.
+- If the copy lost its location note, Moonglow lists it by file name and opens it as a new module.
 - As in Aurora, open conversations are also backed up as `<name>.bak` every 5 minutes.
 
 ## Module Properties
@@ -1566,22 +1566,26 @@ The **Outliner** (in the Left Dock, also with no module open) lists the hak's ty
 - **Compile Models** compiles text (ASCII) models, each against its supermodel from the hak, the module's haks, or the game, as one Undo step, with progress and Cancel (which leaves the hak). A model that fails, has errors Verify Module names, or lacks a supermodel stays text, and the log says why. `mg pack --compile-models` does this for a folder. The game reads text too, but compiled is smaller and quicker.
 - **Update from Folder** (More and Details): a hak built from a folder remembers it (across sessions once saved) and takes its current files again, as one step. Resources with no file in the folder are removed and named in the log, and **Undo** restores them.
 - **Adding:** if the hak has some files already, the editor lists them and asks **Replace**, **Skip Those** (add the rest), or **Cancel**, as Aurora does. Files the game could not read by name are left out and logged (over 16 characters, which other tools silently cut, or an unknown type). Hidden files, `Thumbs.db`, and `desktop.ini` are skipped.
-- **Extracting:** **Extract…** and **Extract All…** write to a folder. If files exist there (such as edited sources), it lists them and asks **Replace**, **Skip Those**, or **Cancel**. Progress has **Cancel**, keeping files already written.
+- **Extracting:** **Extract…** and **Extract All…** write to a folder.
+  **Replace** overwrites the listed files. **Skip Those** keeps them and
+  writes the rest. Moonglow skips and logs files that appear after the check.
+  **Cancel** stops extraction and keeps files already written.
+
 - **Undo** and **Redo** act on the hak's steps when the pointer is over the editor, Preview, Details, or Outliner, or the table has the keys.
 - Closing a hak with unsaved changes asks **Save**, **Don't Save**, or **Cancel**.
 
 ### Saving a hak
 
-**Save** writes the new hak beside the old one, one resource at a time, then moves it over, so a huge hak need not fit in memory and a failed save leaves the old whole. Save, Save As…, the editor's **OK**, and the closed-tab question's **Save** show progress with **Cancel** (leaving the old hak). OK and that Save close the tab once written.
+Moonglow writes the hak one resource at a time, then moves the finished file into place. **Save**, **Save As…**, **OK**, and **Save** when closing the tab show progress. **Cancel** stops the write. **OK** and the closing prompt close the tab after a successful save.
 
-- A hak that cannot be written (an added file gone from disk, an unwritable folder) stays open and says why, under the editor and in the question. **OK** then asks: **Save** again once fixed, **Don't Save**, or **Cancel**. Undoing or removing the addition clears the message.
-- Closing the window, File › Exit, and File › Close ask about each changed hak by name.
-- The editor reads all of a hak over 2 GiB. To split it, extract the resources past the mark, or remove the others and **Save As…**.
-- Saving the module (Ctrl+S) saves open haks too: the module at once, then each changed hak with the same window and **Cancel**. Test Module (and a project's pack), File › Exit, File › Close, or opening another module wait for them, and plugins hear of the save then. A failed or canceled hak stops the save and asks (**Don't Save** goes on).
-- A second save while one is writing is refused, and the log says why.
-- Saving a hak the module uses makes Moonglow reread it.
-- The game's own haks (in `data/hk`, also through a link folder) are not written. **Save As…** keeps changes in a copy.
-- In its own window, the hak has Preview and Details at the right and types at the left (a strip if narrow).
+- If the hak changed on disk, reopen it to see the changes. To keep your edits, use **Save As…** in another location while the resources you need are still available.
+- If a file you added is missing or the folder is read-only, the hak stays open. Check the message under the editor. Fix the problem and choose **Save** again. You can also undo the addition. **OK** offers **Save**, **Don't Save**, and **Cancel**.
+- **File › Close**, **File › Exit**, and closing the window ask about each changed hak by name.
+- **Ctrl+S** saves the module, then writes each changed hak that has a writable location. Wait for the write to finish before saving again. **Test Module**, project packing, closing, and opening another module wait for the haks. Plugins hear about the module save afterward. A failed or canceled hak save leaves the module saved. Choose **Don't Save** to continue without saving the hak.
+- Close the hak editor before you let a plugin or **Tidy Up** write the same hak.
+- Moonglow rereads a hak the module uses after a save. For the game's own haks in `data/hk`, even through a folder link, use **Save As…** to make a copy elsewhere.
+- The editor reads haks larger than 2 GiB. To split one, extract the resources past the mark, or remove them and use **Save As…**.
+- In a separate window, Preview and Details appear on the right and types on the left. In a narrow window, types appear in a strip.
 
 ### A hak's source
 
@@ -1592,7 +1596,7 @@ A team can keep a hak's files in a nasher project, and the hak editor's **Save**
 - Only changes since the hak was opened or last saved are taken. A source file changed meanwhile (a pull or hand edit) stays, unless the resource changed in the editor too, and then the editor's version wins.
 - It reads only the changed resources into memory, which can be much data after Update from Folder or a big addition. It also reads every source file, to compare. The save window says when it updates the source. A description-only save does not read the source. The log counts files written and removed.
 - If the source cannot be updated (no target for the hak), the hak stays saved, the log says why, and the notice says the source was not updated. **Update Source** (More) retries, and the next Save also takes what failed. **OK** does not close then. If you close the hak, those changes are lost to the source: use `mg update-project` with `--base`, or edit the source.
-- If Moonglow cannot read back what the save changed (another program changed the hak on disk), the hak stays saved and the source takes nothing, as the log and notice say. **Update Source** then unpacks the whole saved hak into the source, writing every resource and removing source files of absent resources, replacing source changes made after the last save. The notice stays until it succeeds.
+- If the old hak is unreadable, saving a copy may leave the source unchanged. To keep the link, save under the same file name in another folder. Check the notice before using **Update Source**. When it offers a full update, it replaces source edits with the saved hak's contents and removes files for resources the hak no longer contains. The notice stays until the update succeeds.
 - Undo does not take back a source update: use version control.
 
 A hak without a link saves as before. [`mg update-project`](11-command-line.md) follows the same link.
@@ -1715,7 +1719,7 @@ Saving keeps the file's layout:
 
 Compact starts as the file was: one space or one tab between cells counts as compact. Checking it is a change to save. A trailing row of empty cells counts as a row and is written, unlike blank lines. `mg 2da-diff -o` and its edit file also lay out as table A (or B, for an update).
 
-A table changed where it was read from (the module's Undo of its save, the hak's table replaced, or a file changed outside) is reread if nothing is unsaved. Otherwise the editor says so over the table, and Save writes yours over it.
+If another program changes a table file, you replace a table in the hak editor, or you undo a table save in the module, the editor reloads the table when you have no unsaved edits. Otherwise it warns you above the table. If **Save** first detects the change, it stops. Choose **Save** again to replace the newer table, or **Save As File…** to keep both.
 
 ### A table's description
 
@@ -1873,7 +1877,15 @@ After the archive description, Moonglow records the following details.
 
 A download `.mod` outside a checkout can name its base with a module string variable `moonglow_base` (the commit it was made from, written by the team's download script): the stamp is `Base: git 5f96447… (the module's moonglow_base)`, compared on Import like a checkout commit. A `.mod`'s variable beats the checkout it lies in (a download in a clone is the download's). A folder's or project's checkout beats its variable. The game and Aurora ignore the description (Aurora's Import shows it). `mg export` stamps too. Import says when the base is older than the module. Importing on a branch from that base and merging is git's job, as the warning says.
 
-**Export as Files…** (the window's **Export N as Files…**, or **Export › Export as Files…** on a tree resource) writes `name.ext` files into a folder as they are now, saved or not. A script takes `.ncs` (and `.ndb` if any), an area its `.git` and `.gic`, and **Include the resources they use** applies from the window.
+**Export as Files…** writes the current `name.ext` files, including unsaved
+edits. Choose **Export N as Files…** in the Export window or **Export › Export
+as Files…** in the module tree. Scripts include their `.ncs` and any `.ndb`.
+Areas include their `.git` and `.gic`. The window also offers **Include the
+resources they use**.
+
+These commands and **Copy to Scratch Folder** replace writable files of the
+same name without asking. They stop at a symbolic link or read-only file.
+If two names share a file through a hard link, only the exported name changes.
 
 **Export Files…** writes the files that the game draws an object with into a folder. It is over the picture of a placeable, door, item, or creature in its editor, and in the model viewer. You can then hand a broken placeable to its fixer without digging through haks. It writes:
 
@@ -1886,7 +1898,17 @@ A tile view (double-click a tile in the palette) also writes the walkmesh (`.wok
 
 **Export › Export Model Files…** on an area writes its `.are` and `.git`, tileset (`.set`), tile models, walkmeshes, minimaps and replacement textures, edge tiles, skybox and loading screen, and every placed creature, door, placeable, and item model. `mg model-files` does both.
 
-**Copy to Scratch Folder** (in the same **Export** menu, and **To Scratch** in the script editor and area view) writes resources to a scratch folder you choose once (Tools › Options › Folders changes it). Make it the game's or a server's `development` folder, which loads before module resources, so a compiled script sent there fixes a running game or server (Aurora users took such files from `temp0`, but Moonglow keeps the module in memory). A changed script is compiled first and logged. One that no longer compiles goes as source alone, and Moonglow removes stale compiled and debug files of its name there (both logged), because the game would still run them. Export as Files instead sends the module's old compiled script and logs that the script no longer compiles.
+**Copy to Scratch Folder** in the same **Export** menu and **To Scratch** in
+the script editor and area view use a folder you choose once. Change it in
+Tools › Options › Folders. If you choose the game or server's `development`
+folder, its files load before the module's. You can test a script change in
+a running game or server. Aurora users may know `temp0`. Moonglow keeps the
+module in memory.
+
+Moonglow compiles changed scripts first and logs the result. If compilation
+fails, **To Scratch** sends only the source and removes stale compiled and
+debug files with the same name so the game cannot run old code. **Export as
+Files** includes the module's last compiled script and logs the failure.
 
 A module opened as a folder or nasher project already has its resources as files.
 

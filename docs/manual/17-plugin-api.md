@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Complete reference to plugin API calls, values, events, limits, and the external program protocol.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-sonnet-5-6, at: 2026-12-22T05:49:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:43:16Z }
 sources:
   - { id: preview-api, resource: crates/mg-plugin/src/preview.rs }
   - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
@@ -13,73 +13,65 @@ sources:
 
 # Plugin API reference
 
-This chapter lists everything that plugin code can use in plugin
-API 0.18. The API is experimental, so a later release may change it. The
-API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
-records each change. [Writing plugins](16-writing-plugins.md) tells how
-plugins work and how to write one.
+Plugin API 0.18 is experimental. See the
+[change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
+for version differences and [Writing plugins](16-writing-plugins.md) for
+a first plugin.
 
-A plugin that is a program of its own (since API 0.17) does not use
-`require`. It calls the names in this chapter as JSON messages, as
-[Programs](#programs) tells.
+In Luau, load the API with `require("@moonglow")`. This chapter calls the
+result `mg`. Each handler receives a job context (`ctx`). Use the punctuation
+shown in the calls, including the colon in `ctx.module:gff(name)`. A `?` marks
+an optional argument.
 
-A plugin's script gets the API with `require("@moonglow")`. This chapter
-calls the API `mg`. The script registers handlers, and each handler gets
-a context (`ctx`) for its job. Make a call with a colon or a dot as this
-chapter writes it (`ctx.module:gff(name)`). You may leave out an argument
-marked `?`.
+External [programs](#programs) use the same names in JSON messages and
+need no `require` (since API 0.17).
 
-A function raises an error when it cannot do what you ask. For example,
-a resource does not exist, a path leads nowhere, or a value does not fit.
-An error that `pcall` does not catch ends the job. A command then changes
-nothing, and Moonglow reports a check as failed.
+A missing resource, invalid path, or incompatible value raises an error.
+Unless `pcall` catches it, the job stops. A failed command leaves the module
+unchanged. Moonglow reports a failed check.
 
 ## `mg`
 
-| | |
+Register each handler once under the `id` in its manifest. `mg plugin check`
+flags missing and undeclared registrations.
+
+| API | Behavior |
 | --- | --- |
-| `mg.api` | The running version of Moonglow gives its plugin API as text, currently `"0.18"`. |
-| `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
-| `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
-| `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, as it calls a command's handler. `ctx.event` tells what happened, including `ctx.event.name`. The handler may return what Undo calls its change. |
-| `mg.exporter(id, handler)` | Registers the exporter that the manifest declares as `id` (`[exporter]`; since API 0.6). `handler(ctx, out)` writes with `out` (below), and only reads the module. It may return text, which the log shows. |
-| `mg.importer(id, handler)` | Registers the importer that the manifest declares as `id` (`[importer]`; since API 0.6). `handler(ctx, source)` reads `source`, which is the `file` or the `folder` that the user chose (as `ctx.ui:open_file` and `ctx.ui:open_folder` give them). It edits with `ctx.edit`. It may return what Undo calls the change. If it does not, Undo uses "Import" and the importer's title. |
-| `mg.wizard(id, wizard)` | Registers the wizard that the manifest declares as `id` (`[wizard]`; since API 0.6). `wizard` is `{ pages = { … }, finish = function(ctx, answers) … end }` (below). `finish` makes the edits. It may return what Undo calls them. If it does not, Undo uses the wizard's title. |
-| `mg.panel(id, handler)` | Registers the panel that the manifest declares as `id` (`[panel]`; since API 0.6). `handler(ctx)` returns what the panel shows, as a list of elements (below). It only reads. |
-| `mg.layer(id, handler)` | Registers the layer that the manifest declares as `id` (`[layer]`; since API 0.12). `handler(ctx, area)` gets the resref of an area. It returns what the area's view draws in addition, as a list of entries ([below](#layers)). It only reads. |
-| `mg.preview(id, handler)` | Registers the one `[preview]` declared by a Luau plugin (API 0.18). `handler(ctx, target)` returns [material values](#material-previews) for one blueprint or placed object. |
-| `mg.image(bytes, kind?)` | A decoded picture, as an `image` (below). It can be a PNG, a TGA, or a DDS. Moonglow tells them apart by how the bytes start, or by `kind` (`"png"`, `"tga"`, `"dds"`). |
-| `mg.twoda` | Makes, reads, and writes 2DAs with `parse(bytes)`, `new(columns)`, and `kinds(name)` (below). |
-| `mg.tlk` | Makes, reads, and writes talk tables with `parse(bytes)` and `new()` (below). |
-| `mg.path(struct)` | Where a struct read with `gff` is, as a path for `ctx.edit`. It is `""` for the root, or for example `"/ClassList[0]"`. Nil for a table that is not such a struct. |
-| `mg.struct_id(struct)` | The id of a struct (since Moonglow 2.2.0). For a struct read with `gff`, Moonglow keeps the id beside its table, as it keeps the path, and never among its fields. The id of an equipped item is its slot (`Equip_ItemList`). For a struct read with `raw`, the id is its `__struct_id`. Nil for any other table. |
-| `mg.vars` | The variables that the module's project describes (in its `variables.toml`), through `describe(name)` and `described()` (below; since Moonglow 2.13.0). |
-| `mg.nwsync` | The module's NWSync content. `status()` tells whether the module's haks come from an NWSync server, and the state of that content (below; since API 0.11). |
+| `mg.api` | The API version as text, currently `"0.18"`. |
+| `mg.command(id, handler)` | `handler(ctx)` edits with `ctx.edit`. It can return an Undo label as text or `{ label = "…" }`. The command title is the default. |
+| `mg.check(id, handler)` | `handler(ctx)` returns a list of findings or nothing. An attempt to edit fails the check. |
+| `mg.on(id, handler)` | `[event]` sets `on` to an [event name](#ctxevent). When it fires, `handler(ctx)` reads `ctx.event`, including `ctx.event.name`, and can return an Undo label for edits. |
+| `mg.exporter(id, handler)` | `[exporter]` (API 0.6). `handler(ctx, out)` reads the module and writes through `out`. Returned text goes to the log. |
+| `mg.importer(id, handler)` | `[importer]` (API 0.6). `handler(ctx, source)` reads the chosen `file` or `folder`, as returned by `ctx.ui:open_file` or `ctx.ui:open_folder`, and edits with `ctx.edit`. Unless it returns an Undo label, Undo uses “Import” and the importer title. |
+| `mg.wizard(id, wizard)` | `[wizard]` (API 0.6). Give `wizard` as `{ pages = { … }, finish = function(ctx, answers) … end }`. Only `finish` edits. It can return an Undo label in place of the wizard title. |
+| `mg.panel(id, handler)` | `[panel]` (API 0.6). The read-only `handler(ctx)` returns a list of panel elements. |
+| `mg.layer(id, handler)` | `[layer]` (API 0.12). The read-only `handler(ctx, area)` takes an area ResRef and returns [entries to draw](#layers) in the area view. |
+| `mg.preview(id, handler)` | A Luau plugin can declare one `[preview]` (API 0.18). `handler(ctx, target)` returns [material values](#material-previews) for one blueprint or placed object. |
+| `mg.image(bytes, kind?)` | Decodes PNG, TGA, or DDS bytes into an `image`. Moonglow detects the format from the header unless you set `kind` (`"png"`, `"tga"`, `"dds"`). |
+| `mg.twoda` | Reads and creates 2DAs with `parse(bytes)`, `new(columns)`, and `kinds(name)`. |
+| `mg.tlk` | Reads and creates talk tables with `parse(bytes)` and `new()`. |
+| `mg.path(struct)` | Returns a `gff` struct's path for `ctx.edit`, such as `"/ClassList[0]"`. The root path is `""`. Other tables return nil. |
+| `mg.struct_id(struct)` | Returns a struct ID (since Moonglow 2.2.0). `gff` stores it alongside the path, outside the fields. An equipped item's ID is its slot (`Equip_ItemList`). `raw` uses `__struct_id`. Other tables return nil. |
+| `mg.vars` | Reads project variables from `variables.toml` with `describe(name)` and `described()` (Moonglow 2.13.0). |
+| `mg.nwsync` | `status()` reports whether haks come from an NWSync server and the state of that content (API 0.11). |
 
-Register each id once. `mg plugin check` reports an id that you register
-but the manifest does not declare, and an id that the manifest declares
-but you do not register.
+A **finding** is a table with two required fields.
 
-A **finding** is a table:
-
-| Field | |
+| Field | Value |
 | --- | --- |
-| `resource` | The resource at fault, `name.ext`. Needed. |
-| `message` | What is wrong. Needed. |
-| `at` | Where in the resource the fault is, such as a field or a row. |
-| `severity` | `"warning"` or `"error"`. If you leave it out, it is the check's severity, from the manifest. |
-| `fix` | The finding's fix, made with `ctx.fix` (below; since API 0.4). Moonglow offers it beside the finding in the log, where Verify Module writes it, and in Problems. Moonglow makes the fix only when the user asks. |
+| `resource` | Required. The resource name, `name.ext`. |
+| `message` | Required. What went wrong. |
+| `at` | Location in the resource, such as a field or row. |
+| `severity` | `"warning"` or `"error"`. Defaults to the check's severity in the manifest. |
+| `fix` | A fix from `ctx.fix` (API 0.4). Verify Module offers it beside the finding in the log and Problems. Only the user can apply it. |
 
 ### `mg.vars`
 
-These are the [described variables](03-modules.md#described-variables)
-of the module's project, as the Variables window and `mg vars` read them
-(since Moonglow 2.13.0). `mg.vars.describe(name)` gives the description
-of that exact name. If there is none, it gives the description of the
-first pattern that takes the name. Names and patterns match case, as the
-game tells names apart. `mg.vars.describe(name)` is nil when no
-description names the variable. `mg.vars.described()` is every
-description, in the file's order. A description is a table:
+These [described variables](03-modules.md#described-variables) match the
+Variables window and `mg vars` (Moonglow 2.13.0). `mg.vars.describe(name)`
+looks for an exact name, then the first matching pattern. Both are
+case-sensitive. No match returns nil. `mg.vars.described()` returns all
+descriptions in file order. Each description has these fields.
 
 | Field | |
 | --- | --- |
@@ -225,36 +217,29 @@ GFF). Each function returns `{ type = "…", value = … }`, the form that
 
 ## Exporters, importers, wizards and panels
 
-A plugin may also add these, in addition to commands, checks, and events
-(since API 0.6).
-[Writing plugins](16-writing-plugins.md#exporters-and-importers) shows an
-example of each. Each handler gets the same `ctx` as a command's handler,
-with what is selected and what is open.
+[Writing plugins](16-writing-plugins.md#exporters-and-importers) gives
+examples of all four extensions (API 0.6). Each handler gets the same `ctx`
+as a command, including the selection and open resources.
 
-An **exporter** runs when the user chooses its entry under File › Export.
-The user first chooses where it writes, in the save dialog, or in the
-folder dialog if the manifest says `to = "folder"`. That choice is the
-user's permission, and Moonglow asks nothing more. The exporter's `out`:
+**Exporters** appear under File › Export. The user chooses a destination
+file or, with `to = "folder"`, a folder. That choice grants permission to
+write there without another prompt. If the manifest specifies `for`,
+Moonglow offers the exporter only when every object in `ctx.selection`
+matches an allowed kind.
 
-| | |
+| Output | Behavior |
 | --- | --- |
-| `out.name` | The name of the file, or of the folder, that the user chose. |
-| `out:write(bytes)` | Writes the whole file. A second call replaces the first. For a folder, use `out:write(name, bytes)` to write one of its files. `name` is a name alone, not a path, and cannot begin with a dot. The file replaces any file of that name there. |
+| `out.name` | Name of the selected file or folder. |
+| `out:write(bytes)` | Set the entire file content. A second call replaces the first. For a folder, use `out:write(name, bytes)`. Give a filename without a path or leading dot. It replaces any file of that name. |
 
-Moonglow writes the output after the handler returns, and writes nothing
-if the handler fails. An exporter only reads. It fails if it edits the
-module, writes a hak, or writes into another folder. Undo has nothing to
-take back, because the module does not change and the files are not the
-module's. An exporter whose manifest says what it is `for` exports what
-is selected (`ctx.selection`). Moonglow offers it only when everything
-selected is of those kinds.
+Moonglow writes the output only if the handler succeeds. Editing the module,
+writing a hak, or writing to another folder fails the export. Undo cannot
+reverse file exports.
 
-An **importer** runs when the user chooses its entry under File › Import.
-The user first chooses what it reads. This is a file with one of the
-`extensions` in its manifest, or a folder with `from = "folder"`.
-Moonglow refuses a file of another kind before the importer runs. The
-importer's edits are one step of Undo. A hak that it writes (`ctx.hak`,
-`folder:to_hak`) goes with them, as for a command.
+**Importers** appear under File › Import. The user chooses a file matching
+the manifest's `extensions` or, with `from = "folder"`, a folder. Moonglow
+rejects other file types before the handler runs. All edits form one Undo
+step, including hak writes through `ctx.hak` or `folder:to_hak`.
 
 A **wizard** asks its `pages` one at a time, in the window of its job.
 Each page has **< Back** (grayed on the first page), **Next >** (**Finish**
@@ -1075,13 +1060,12 @@ scheme, and bring and take the doors that their tiles have.
 | `ctx.ui:copy(text)` | Puts text on the clipboard (since API 0.12), at most 1 MB, and only in a command that the user ran. Anywhere else, it is an error. `mg plugin run` logs the text. |
 | `ctx.ui:status(text?)` | Sets the plugin's line in the status bar (since API 0.13), as described below. |
 
-**The status line** starts with the plugin's name. Each plugin has one. It
-stays until the plugin sets it again or removes it with
-`ctx.ui:status(nil)`. A command, event, or check can set it. Moonglow makes
-the text one line (a line break becomes a space) and keeps at most 200
-characters. The line goes when the module closes or the plugin is disabled,
-and a job that runs on after that cannot set it again. In a panel or layer,
-`ctx.ui:status` does nothing. `mg` logs the line.
+**The status line** starts with the plugin name. A command, event, or check
+can set one line per plugin. Moonglow replaces line breaks with spaces and
+keeps up to 200 characters. Clear the line with `ctx.ui:status(nil)`.
+Closing the module or disabling the plugin clears it too. An unfinished
+job cannot restore it afterward. In panels and layers, `ctx.ui:status` does
+nothing. The `mg` command logs the line.
 
 A form's **field** is a table:
 
@@ -1172,25 +1156,28 @@ Where there is nobody to ask (a check or `mg plugin run`):
 
 ## `ctx.project`
 
-This is what the module's project says (since API 0.13). Moonglow reads it
-as the window does, when the project's files change. It is the same in a
-check, command, or event, and with `mg plugin run` and `mg verify`. Only a
-command can write to it, with `set_claim` (since API 0.14).
+Since API 0.13, checks, commands, and events can read the same project
+settings as the editor. Changes to project files also appear in the API.
+This includes `mg plugin run` and `mg verify`. Only a command can write
+through `set_claim` (API 0.14).
 
-| | |
+| Method | Result |
 | --- | --- |
-| `ctx.project:claims()` | The project's claims table (`[claims] file`; [Claimed areas](03-modules.md#claimed-areas)), as the Claims Table window reads it. It has `file`, the table's file as the project names it (`"builders/claims.2da"`), `columns`, all column names in order, and `rows`, from 1. Nil if the project names no claims table, or if Moonglow cannot read it (the log says why). It cannot read a table with git merge conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`), so resolve the conflict first. A table that does not exist yet has no rows. |
-| `ctx.project:claim(area)` | The row of one area, by its resref. Nil where the table has no row for it, or where there is no table. |
-| `ctx.project:set_claim(area, column, value?)` | Since API 0.14. Sets the cell of the claims table in the row of `area` (a resref) and in `column` (its name, in any letter case). `value` is text or a number, written as text. Nil or the text `****` writes `****`, an empty cell. Gives true, or nil and the reason if it cannot set the cell. See [Setting a claim](#setting-a-claim). |
+| `ctx.project:claims()` | The [claims table](03-modules.md#claimed-areas) from `[claims] file`. It contains `file` (the project path, such as `"builders/claims.2da"`), `columns` in order, and `rows` numbered from 1. |
+| `ctx.project:claim(area)` | The row for an area ResRef, or nil if the table or row is absent. |
+| `ctx.project:set_claim(area, column, value?)` | Sets the cell for `area` by `column` name, ignoring case. Writes `value` as text, including numbers. Nil or `****` writes an empty cell. Returns true on success, or nil and a reason. See [Setting a claim](#setting-a-claim). |
 
-A **row** has a cell for each column, by the column's name as the table
-writes it (`Area`, `Builder`, and a team's own columns, such as `World`).
-A cell is text, and a cell of `****` is nil. If two columns have the same
-name in any letter case, the row has only the first column's cell, and the
-log warns of the two. `claim(area)` finds the area in the first column named
-`Area`. Moonglow also adds two values to each row:
+If the project declares no claims table or Moonglow cannot read it,
+`ctx.project:claims()` returns nil. Check the log and resolve any Git
+conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`). A declared table whose
+file does not exist yet has zero rows.
 
-| | |
+Each **row** uses the original column names (`Area`, `Builder`, custom names
+like `World`). Values are text, with nil for `****`. Duplicate names,
+regardless of case, produce a warning. Only the first column counts.
+`claim(area)` searches the first `Area` column. Each row adds two values.
+
+| Field | Value |
 | --- | --- |
 | `merged` | True where the area's `Status` is `merged`. |
 | `holder` | The code of the builder that holds the area (the `Builder` cell, in lower case). Nil where no builder holds it. |
@@ -1556,69 +1543,62 @@ per job. Moonglow notes how many more bytes it left out.
 
 ## Limits
 
-A [material preview](#material-previews) has its own time and memory limits.
-Other jobs have these limits.
+[Material previews](#material-previews) have separate limits. The following
+limits apply to other jobs.
 
-**Memory.**
+**Memory**
 
-- A script's job has 256 MB of memory, and fails beyond that. A program has
-  the limits of [Programs](#programs).
-- Moonglow can hold up to 512 MB more for a job. This covers tables, table
-  descriptions, talk tables, decoded pictures, edits, files to write, and
-  changes to the claims table, with room to read or write a table and to list
-  its problems. A call that would pass the limit fails, and so does the job
-  unless it catches the error. A failed row edit leaves the row as it was.
-- A script can reuse the space after a table and its methods are collected.
-  Keeping only `t.get` keeps the table. A program's references last for the
-  job. The count is an estimate, not the memory used by the whole
-  application.
-- Moonglow does not decode a picture of more than 64 million pixels
-  (`mg.image`).
+- A script job fails above 256 MB. External [programs](#programs) have
+  separate limits.
+- Moonglow budgets up to 512 MB more per job for tables and descriptions,
+  talk tables, decoded images, edits, pending files, and claims changes.
+  The estimate includes room for table I/O and reporting errors. It covers
+  the job's data, not the entire application.
+- A call that exceeds the budget fails. Catch the error to continue the
+  job. A failed row edit leaves the row unchanged.
+- A script can reuse memory once the table and its methods are collected.
+  Keeping even `t.get` keeps the table alive. Program references last until
+  the job ends.
+- `mg.image` refuses pictures over 64 million pixels.
 
-**Time.**
+**Time**
 
-- The handlers of an event that runs at once, as part of the user's action (a
-  save, a paste, or the Finish of a wizard), have 5 seconds. The Plugins tab
-  sets another time. Moonglow stops handlers that run longer
-  ([`ctx.event`](#ctxevent)).
-- Where Moonglow only checks a plugin (`mg plugin check`, `mg plugin pack`,
-  or an archive about to be installed), its code has 5 seconds to load.
-- A job's time starts when its code starts to load, not while Moonglow reads
-  the plugin and sets it up. A job stopped for its time says so. An error
-  that the code raised in time is reported as itself.
-- Moonglow stops a job when the user cancels. No `pcall` catches that.
+- Synchronous [events](#ctxevent) during a save, paste, or wizard Finish
+  have a 5-second limit by default. Change it in the Plugins tab.
+- During `mg plugin check`, `mg plugin pack`, or an archive check before
+  installation, code has 5 seconds to load.
+- Timing starts when code begins to load, after Moonglow reads and prepares
+  the plugin. A timeout stops the job. An earlier script error keeps its
+  own message.
+- Cancel stops a job even inside `pcall`.
 
-**Other.**
+**Between jobs**
 
-- Moonglow keeps nothing between jobs except the plugin's settings
-  (`ctx.settings:set`). A plugin runs when the user chooses its command, when
-  its check runs with Verify Module, or when Moonglow needs a declared event,
-  panel, layer, or material preview.
-- Text must fit the module's codepage (Windows-1252, unless a hak of the
-  module has an `encoding.2da`).
+Only settings saved with `ctx.settings:set` persist as plugin state. Moonglow
+runs a plugin for a user command, Verify Module check, declared event,
+panel, layer, or material preview. Text must fit the module's codepage
+(Windows-1252 unless a module hak supplies `encoding.2da`).
 
 <a name="what-the-api-doesnt-have"></a>
 
 ## What the API does not have
 
-The plugin API has no methods for the actions below. An external program can
-use its own access to the file system outside the API. A plugin cannot:
+External programs can use their own file system access. The plugin API
+itself cannot do the following.
 
-- react to a change of the selection (except through a panel's `refresh` or a
-  material preview's `target.selected`);
-- react to an area that opens, or to a field typed into (except through the
-  `command` of a panel's field);
-- warn about a paste, or refuse one;
-- add its own editors;
-- draw in the area view beyond [layers](#layers) and
-  [material previews](#material-previews), or draw in a panel;
-- be offered to open a file by its type;
-- change what is selected;
-- write files other than haks, the files of a folder that the user chose, and
-  cells of the project's claims table;
-- read a file by the path in a setting; or
-- grant another plugin permission to run an external program. Only the user
-  can give that permission.
+- Respond to selection changes except through a panel's `refresh` or a
+  material preview's `target.selected`.
+- Respond when an area opens or a field changes, except through a panel
+  field's `command`.
+- Warn about a paste or block it.
+- Add editors, draw directly in panels, or draw in areas beyond
+  [layers](#layers) and [material previews](#material-previews).
+- Register as a file opener by type or change the current selection.
+- Write outside the supported outputs (haks, a chosen export file or
+  folder, and project claims cells).
+- Read a file just because a setting contains its path.
+- Authorize another plugin to run an external program. Only the user can
+  grant that permission.
 
 If you need one of these, say what you would use it for on the
 [issue tracker](https://github.com/jadzziaa/moonglow-toolset/issues).

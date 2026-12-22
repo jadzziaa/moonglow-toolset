@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:42:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T10:35:24Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -875,10 +875,10 @@ Mixed kinds also have Export and Delete….
 **Export as Text…**, and **Export as CSV…** (one or several conversations) ask for a folder. Each conversation
 becomes its own file named by ResRef (`gate.ink`, `gate.twee`, `gate.txt`,
 `gate.csv`), exactly as the editor's [Export](06-conversations.md) writes it,
-including unsaved changes of an open conversation. For existing files, Moonglow
-asks once, names each, and offers **Replace N**, **Skip Those** (write the
-rest), or **Cancel**. The log gives the count and place, names any file that
-fails and why, and writes the rest. On the
+including unsaved changes. Moonglow lists existing files once. **Replace N**
+replaces only the listed files. **Skip Those** keeps them and writes the rest.
+**Cancel** writes nothing. If another file appears while you decide, Moonglow
+keeps it. The log shows the destination, count, and any errors. On the
 [command line](11-command-line.md), use `mg dialog-export --to`.
 
 **Edit Copy…** copies a resource under a new ResRef (a free one is offered).
@@ -906,8 +906,9 @@ For a blueprint with placed objects, the window lists them and offers
 ([Blueprints](05-blueprints.md#the-right-click-menu)):
 
 - **Delete, Keep Instances**.
-- **Delete with N Instances**: also removes them from every area in one step,
-  except in read-only areas and in inventories and stores.
+- **Delete with N Instances** also removes placed objects in one step. The
+  count excludes read-only areas, inventories, and stores. It updates if
+  area claims change while the window is open.
 - **Cancel**.
 
 With several rows, one step deletes them all. The start area and protected
