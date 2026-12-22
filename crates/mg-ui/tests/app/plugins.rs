@@ -1469,7 +1469,8 @@ fn a_plugin_reads_a_chosen_folder_and_writes_a_hak() {
     assert!(h.state().log.entries.iter().any(|(_, s)| s.contains("Close made.hak")));
     assert_eq!(h.state().ws.as_ref().unwrap().last_step(), step);
     assert_eq!(std::fs::read(&made).unwrap(), before);
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Hak(id)));
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Hak(id)]));
+    until(&mut h, "the clean hak editor to close", |h| h.state().haks.is_empty());
     settle(&mut h);
     h.state_mut().actions.push(mg_ui::Action::Undo);
     h.run();

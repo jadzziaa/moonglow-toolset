@@ -170,9 +170,10 @@ fn a_bake_is_one_step_of_undo_and_tidied_when_unused() {
     settle(&mut h);
     assert!(h.get_by_label("Tidy Up").accesskit_node().is_disabled());
     h.get_by_label("Close mg_baked.hak in the hak editor first.");
-    h.get_by_label("Cancel").click();
-    settle(&mut h);
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Hak(open)));
+    h.key_press(egui::Key::Escape);
+    until(&mut h, "the save question to close", |h| h.query_by_label("Tidy Up").is_none());
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Hak(open)]));
+    until(&mut h, "the clean hak editor to close", |h| h.state().haks.is_empty());
     settle(&mut h);
     // Saved: no placeable uses the bake now; asked, and tidied.
     h.state_mut().actions.push(mg_ui::Action::Save);
