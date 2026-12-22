@@ -109,37 +109,30 @@ pub fn resize_at(
     lights: &mut dyn FnMut() -> [u8; 3],
 ) -> Option<Reshaped> {
     let turns = turns % 4;
-    let (mut a, mut g) = (are.clone(), git.clone());
-    for _ in 0..turns {
-        rotate_once(&mut a, &mut g);
-    }
+    // Only the tiles need turning. Keep the same shifts to compare door
+    // positions to the cut groups' hooks without cloning and turning a GIT.
+    let mut source = std::borrow::Cow::Borrowed(are);
+    let shifts: Vec<_> = (0..turns).map(|_| rotate_tiles(source.to_mut())).collect();
     let (w, h) = if turns % 2 == 1 { (height, width) } else { (width, height) };
-    let (are_edits, on_cut) = resize_tiles(are_key, &a, &g, set, index, w, h, rng, lights)?;
-    for e in are_edits {
-        if let Edit::SetField { label, value: Some(v), .. } = e {
-            a.set(&label, v);
-        }
+    let (mut resized, hooks) = resize_tiles(&source, set, index, w, h, rng, lights)?;
+    for _ in 0..(4 - turns) % 4 {
+        rotate_tiles(&mut resized);
     }
-    if turns > 0 {
-        for _ in 0..4 - turns {
-            rotate_once(&mut a, &mut Struct::new(0));
-        }
-    }
-    let mut edits = Vec::new();
-    for label in ["Width", "Height", "Tile_List"] {
-        if let Some(v) = a.get(label) {
-            edits.push(set_field(are_key, label, v.clone()));
-        }
-    }
+    let mut edits = tile_fields(are_key, resized);
     let [dx, dy] = moved_by(are, width, height, turns);
     let mut deleted = 0;
-    for (kind, on_cut) in ObjectKind::ALL.into_iter().zip(&on_cut) {
+    for kind in ObjectKind::ALL {
         let Some(objects) = git.list(kind.list()) else { continue };
         let mut kept = Vec::with_capacity(objects.len());
         let mut removed = Vec::new();
-        for (i, (s, &on_cut)) in objects.iter().zip(on_cut).enumerate() {
-            if !on_cut && point_after(are, width, height, turns, position(kind, s)).is_some() {
-                kept.push(moved(kind, s, dx, dy));
+        for (i, s) in objects.iter().enumerate() {
+            let pos = position(kind, s);
+            let on_cut = kind == ObjectKind::Door && !hooks.is_empty() && {
+                let (x, y) = shifts.iter().fold(pos, |(x, y), shift| (shift - y, x));
+                hooks.iter().any(|&(hx, hy)| (hx - x).abs() < 0.05 && (hy - y).abs() < 0.05)
+            };
+            if !on_cut && point_after(are, width, height, turns, pos).is_some() {
+                kept.push(s);
             } else {
                 removed.push(i);
             }
@@ -155,28 +148,23 @@ pub fn resize_at(
                     .map(|i| Edit::remove_item(git_key, GffPath::root(), kind.list(), i)),
             );
             deleted += gone;
+            let kept = kept.into_iter().map(|s| moved(kind, s, dx, dy)).collect();
             edits.push(set_field(git_key, kind.list(), Value::List(kept)));
         }
     }
     Some(Reshaped { edits, deleted, moved: [dx, dy] })
 }
 
-/// The tiles of [`resize`] (at the north and east): the ARE's edits, and
-/// for each kind of object (in [`ObjectKind::ALL`]'s order) which of the
-/// GIT's list go with a group the new edge cuts: the doors on the typed
-/// hooks of its tiles that are left, which become terrain tiles.
-#[allow(clippy::too_many_arguments)]
+/// The resized tiles and the door hooks of groups cut by the new edge.
 fn resize_tiles(
-    are_key: ResKey,
     are: &Struct,
-    git: &Struct,
     set: &Tileset,
     index: &TileIndex,
     width: u32,
     height: u32,
     rng: &mut fastrand::Rng,
     lights: &mut dyn FnMut() -> [u8; 3],
-) -> Option<(Vec<Edit>, Vec<Vec<bool>>)> {
+) -> Option<(Struct, Vec<(f32, f32)>)> {
     if !(2..=32).contains(&width) || !(2..=32).contains(&height) {
         return None;
     }
@@ -250,26 +238,23 @@ fn resize_tiles(
             list.push(crate::terrain::tile_struct(set, p, [main1, main2, source, source]));
         }
     }
-    let edits = vec![
-        set_field(are_key, "Width", Value::Int(width as i32)),
-        set_field(are_key, "Height", Value::Int(height as i32)),
-        set_field(are_key, "Tile_List", Value::List(list)),
-    ];
+    let mut resized = Struct::new(0);
+    resized.set("Width", Value::Int(width as i32));
+    resized.set("Height", Value::Int(height as i32));
+    resized.set("Tile_List", Value::List(list));
     let hooks: Vec<(f32, f32)> = cut
         .iter()
         .flat_map(|&(x, y)| crate::terrain::typed_hooks(set, (x, y), old.tile(x, y), 0.0))
         .map(|(_, at, _)| (at.x, at.y))
         .collect();
-    let on_cut = ObjectKind::ALL.map(|kind| {
-        let objects = git.list(kind.list()).unwrap_or(&[]);
-        let on_cut = |s: &Struct| {
-            let (x, y) = position(kind, s);
-            kind == ObjectKind::Door
-                && hooks.iter().any(|&(hx, hy)| (hx - x).abs() < 0.05 && (hy - y).abs() < 0.05)
-        };
-        objects.iter().map(on_cut).collect()
-    });
-    Some((edits, on_cut.into()))
+    Some((resized, hooks))
+}
+
+fn tile_fields(key: ResKey, mut are: Struct) -> Vec<Edit> {
+    ["Width", "Height", "Tile_List"]
+        .into_iter()
+        .filter_map(|label| Some(set_field(key, label, are.remove(label)?)))
+        .collect()
 }
 
 /// How far what stays moves east and north when [`resize_at`] resizes
@@ -361,12 +346,7 @@ pub fn rotate(
     for _ in 0..quarter_turns % 4 {
         rotate_once(&mut are, &mut git);
     }
-    let mut edits = Vec::new();
-    for label in ["Width", "Height", "Tile_List"] {
-        if let Some(v) = are.get(label) {
-            edits.push(set_field(are_key, label, v.clone()));
-        }
-    }
+    let mut edits = tile_fields(are_key, are);
     for kind in ObjectKind::ALL {
         // A turn may exchange two otherwise identical objects' positions.
         // Change their fields at the original indices, never reorder them.
@@ -393,27 +373,40 @@ pub fn rotate(
     edits
 }
 
-fn rotate_once(are: &mut Struct, git: &mut Struct) {
+/// Turn only the tile list and return the distance to shift rotated points.
+fn rotate_tiles(are: &mut Struct) -> f32 {
     let w = are.integer("Width").unwrap_or(0).max(0) as u32;
     let h = are.integer("Height").unwrap_or(0).max(0) as u32;
-    let old = are.list("Tile_List").unwrap_or(&[]).to_vec();
-    let mut list = old.clone();
-    for y in 0..h {
-        for x in 0..w {
-            let Some(mut s) = old.get((y * w + x) as usize).cloned() else { continue };
-            let o = s.integer("Tile_Orientation").unwrap_or(0);
-            s.set("Tile_Orientation", Value::Int(((o + 1) & 3) as i32));
-            let (nx, ny) = (h - 1 - y, x);
-            if let Some(slot) = list.get_mut((ny * h + nx) as usize) {
-                *slot = s;
+    let old = are.list("Tile_List").unwrap_or(&[]);
+    // Work backwards from the destination. A short list keeps any slot
+    // whose source is missing. Never walk a corrupt header's entire grid.
+    let list = old
+        .iter()
+        .enumerate()
+        .map(|(i, current)| {
+            let (w, h, i) = (u64::from(w), u64::from(h), i as u64);
+            if i >= w * h {
+                return current.clone();
             }
-        }
-    }
+            let source = (h - 1 - i % h) * w + i / h;
+            let Some(tile) = usize::try_from(source).ok().and_then(|i| old.get(i)) else {
+                return current.clone();
+            };
+            let mut tile = tile.clone();
+            let o = tile.integer("Tile_Orientation").unwrap_or(0) & 3;
+            tile.set("Tile_Orientation", Value::Int(((o + 1) & 3) as i32));
+            tile
+        })
+        .collect();
     are.set("Width", Value::Int(h as i32));
     are.set("Height", Value::Int(w as i32));
     are.set("Tile_List", Value::List(list));
+    h as f32 * TILE_SIZE
+}
+
+fn rotate_once(are: &mut Struct, git: &mut Struct) {
     // Points turn about the origin and move east by the new width.
-    let shift = h as f32 * TILE_SIZE;
+    let shift = rotate_tiles(are);
     let point = |x: f32, y: f32| (shift - y, x);
     let float = |s: &Struct, l: &str| s.float(l).unwrap_or(0.0);
     for kind in ObjectKind::ALL {
@@ -589,6 +582,20 @@ Border=A\nDefault=A\nFloor=A\n[TERRAIN TYPES]\nCount=1\n[TERRAIN0]\nName=A\n\
         assert_eq!(resized(&area(0, 0, |_, _| 0), 4, 4), None);
         assert_eq!(resized(&area(0, 3, |_, _| 0), 4, 4), None);
         assert_eq!(resized(&area(3, 0, |_, _| 0), 4, 4), None);
+    }
+
+    #[test]
+    fn rotation_is_bounded_by_the_tiles_present() {
+        let mut a = area(2, 1, |x, _| x as i32);
+        let mut g = Struct::new(0);
+        a.list_mut("Tile_List").unwrap()[0].set("Tile_Orientation", Value::Int64(i64::MAX));
+        rotate_once(&mut a, &mut g);
+        assert_eq!(a.list("Tile_List").unwrap()[0].integer("Tile_Orientation"), Some(0));
+        a.set("Width", Value::Int(2));
+        a.set("Height", Value::Dword(u32::MAX));
+        let before = a.list("Tile_List").unwrap().to_vec();
+        rotate_once(&mut a, &mut g);
+        assert_eq!(a.list("Tile_List").unwrap(), before);
     }
 
     #[test]
