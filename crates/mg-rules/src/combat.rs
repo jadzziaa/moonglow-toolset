@@ -232,9 +232,9 @@ pub struct Combat {
 }
 
 /// An equipped item the creature keeps on.
-struct Worn {
+struct Worn<'a> {
     slot: u32,
-    item: Struct,
+    item: std::borrow::Cow<'a, Struct>,
     value: ItemValue,
 }
 
@@ -357,17 +357,18 @@ impl GameData {
     /// The items a creature wears and keeps on (a blueprint names its
     /// items, read with `item`; a placed creature carries them), and the
     /// names of those the game takes off ([`wear_problem`](Self::wear_problem)).
-    fn worn(
+    fn worn<'a>(
         &self,
-        creature: &Struct,
+        creature: &'a Struct,
         item: &dyn Fn(ResRef) -> Option<Struct>,
-    ) -> (Vec<Worn>, Vec<String>) {
+    ) -> (Vec<Worn<'a>>, Vec<String>) {
+        use std::borrow::Cow;
         let (mut worn, mut off) = (Vec::new(), Vec::new());
         for entry in creature.list("Equip_ItemList").unwrap_or(&[]) {
             let it = if entry.get("BaseItem").is_some() {
-                Some(entry.clone())
+                Some(Cow::Borrowed(entry))
             } else {
-                entry.resref("EquippedRes").and_then(item)
+                entry.resref("EquippedRes").and_then(item).map(Cow::Owned)
             };
             let Some(it) = it else { continue };
             // (A creature weapon too: without Creature Weapon Proficiency
@@ -728,17 +729,13 @@ impl GameData {
                 }
             }
             None => {
-                let claws: Vec<&Worn> = slot::CREATURE_WEAPONS
-                    .iter()
-                    .filter_map(|&s| in_slot(s))
-                    .filter(|w| self.is_weapon(w.value.base_item))
-                    .collect();
-                if claws.is_empty() {
-                    hands.push(self.hand(h, HandKind::Unarmed, None, false));
-                } else {
-                    for c in claws {
-                        hands.push(self.hand(h, HandKind::CreatureWeapon, Some(c), false));
+                for claw in slot::CREATURE_WEAPONS.iter().filter_map(|&s| in_slot(s)) {
+                    if self.is_weapon(claw.value.base_item) {
+                        hands.push(self.hand(h, HandKind::CreatureWeapon, Some(claw), false));
                     }
+                }
+                if hands.is_empty() {
+                    hands.push(self.hand(h, HandKind::Unarmed, None, false));
                 }
             }
         }
@@ -959,7 +956,7 @@ impl GameData {
     }
 
     /// The ammunition a ranged weapon shoots, worn in its slot.
-    fn ammunition<'w>(&self, h: &'w HandInputs<'_>, weapon: Option<u32>) -> Option<&'w Worn> {
+    fn ammunition<'w>(&self, h: &'w HandInputs<'_>, weapon: Option<u32>) -> Option<&'w Worn<'w>> {
         let kind = self.base_int(weapon?, "AmmunitionType")?;
         let s = match kind {
             1 => slot::ARROWS,
@@ -1037,7 +1034,7 @@ fn skill_rank(sheet: &CreatureSheet, skill: usize) -> i32 {
 
 struct ArmorInputs<'a> {
     sheet: &'a CreatureSheet,
-    worn: &'a [Worn],
+    worn: &'a [Worn<'a>],
     dex: i32,
     wis: i32,
     /// armor.2da row of the armor worn (0: none or clothing).
@@ -1054,7 +1051,7 @@ struct ArmorInputs<'a> {
 
 struct HandInputs<'a> {
     sheet: &'a CreatureSheet,
-    worn: &'a [Worn],
+    worn: &'a [Worn<'a>],
     mods: [i32; 6],
     size: i32,
     size_mod: i32,

@@ -45,7 +45,7 @@ pub fn replacement_row(value: Option<i64>, rows: usize) -> Option<usize> {
 /// The `Tile_ReplaceTex` value that draws `replacetexture.2da` row `row`:
 /// one past it (`None` past what the field's byte holds).
 pub fn replacement_value(row: usize) -> Option<u8> {
-    u8::try_from(row + 1).ok()
+    u8::try_from(row).ok()?.checked_add(1)
 }
 
 /// The texture a tile model's mesh is drawn with where the tile's
@@ -174,12 +174,19 @@ fn child_kind(label: &str) -> Option<Kind> {
     })
 }
 
+fn struct_kind(file_type: &str, path: &[&str]) -> Kind {
+    path.iter().rev().find_map(|l| child_kind(l)).unwrap_or_else(|| file_kind(file_type))
+}
+
 /// The table `label` names a row of, for a field of a struct reached from
 /// the root of a file of type `file_type` (`GIT `, `UTC `…) through the
 /// fields and lists `path` (their labels, outermost first). `None`: not a
 /// row of a table known here.
 pub fn row_table(file_type: &str, path: &[&str], label: &str) -> Option<RowTable> {
-    let kind = path.iter().rev().find_map(|l| child_kind(l)).unwrap_or(file_kind(file_type));
+    row_of(struct_kind(file_type, path), label)
+}
+
+fn row_of(kind: Kind, label: &str) -> Option<RowTable> {
     let traps = t("traps", "TrapName", "Label");
     let screens = t("loadscreens", "StrRef", "Label");
     Some(match (kind, label) {
@@ -234,7 +241,7 @@ pub fn row_table(file_type: &str, path: &[&str], label: &str) -> Option<RowTable
 /// The table whose rows the items of a list stand for, by their place in
 /// it: a creature's `SkillList` has one item per row of skills.2da.
 pub fn list_table(file_type: &str, path: &[&str], list: &str) -> Option<RowTable> {
-    let kind = path.iter().rev().find_map(|l| child_kind(l)).unwrap_or(file_kind(file_type));
+    let kind = struct_kind(file_type, path);
     (kind == Kind::Creature && list == "SkillList").then(|| t("skills", "Name", "Label"))
 }
 
@@ -330,10 +337,10 @@ pub fn meaning(
     label: &str,
     sibling: &dyn Fn(&str) -> Option<i64>,
 ) -> Option<Meaning> {
-    if let Some(t) = row_table(file_type, path, label) {
+    let kind = struct_kind(file_type, path);
+    if let Some(t) = row_of(kind, label) {
         return Some(Meaning::Row(t));
     }
-    let kind = path.iter().rev().find_map(|l| child_kind(l)).unwrap_or(file_kind(file_type));
     let named = |table: String, label: &'static str| {
         let table = table.trim().to_lowercase();
         (!table.is_empty() && table != "****").then_some(Meaning::TableOf {
@@ -393,8 +400,7 @@ pub fn list_item_name(
     list: &str,
     (index, struct_id): (usize, u32),
 ) -> Option<String> {
-    let kind = path.iter().rev().find_map(|l| child_kind(l)).unwrap_or(file_kind(file_type));
-    if kind == Kind::Store && list == "StoreList" {
+    if list == "StoreList" && struct_kind(file_type, path) == Kind::Store {
         return STORE_PAGES.iter().find(|p| p.0 == struct_id).map(|p| p.1.to_string());
     }
     game?.row_name(&list_table(file_type, path, list)?, index as i64)
@@ -560,6 +566,7 @@ mod tests {
         assert_eq!(replacement_row(None, 0), None, "no table, no row");
         assert_eq!((replacement_value(0), replacement_value(254)), (Some(1), Some(255)));
         assert_eq!(replacement_value(255), None, "past the field's byte");
+        assert_eq!(replacement_value(usize::MAX), None, "no wrap to zero");
     }
 
     #[test]
