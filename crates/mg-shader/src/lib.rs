@@ -36,6 +36,8 @@ mod spirv;
 
 use std::fmt;
 
+use spirv::passes;
+
 use thiserror::Error;
 
 pub use assemble::{
@@ -161,22 +163,12 @@ pub(crate) fn to_words(a: &Assembled) -> Result<(Vec<u32>, Vec<spirv::Io>), Shad
     passes(&glsl::compile(a)?)
 }
 
-/// Moonglow's passes on glslang's words.
-pub(crate) fn passes(words: &[u32]) -> Result<(Vec<u32>, Vec<spirv::Io>), ShaderError> {
-    let words = spirv::split_samplers(words)?;
-    let words = spirv::index_lights(&words)?;
-    let words = spirv::add_spare_blocks(&words)?;
-    let words = spirv::add_draw_index(&words)?;
-    spirv::assign_locations(&words)
-}
-
 /// naga on the words: the program.
 pub(crate) fn from_words(
     a: &Assembled,
     words: &[u32],
     io: &[spirv::Io],
 ) -> Result<Program, ShaderError> {
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let options = naga::front::spv::Options {
         // (No y flip: the game's shaders are OpenGL's, whose clip space has
         // y up as wgpu's has; only the depth range differs, below.)
@@ -184,7 +176,8 @@ pub(crate) fn from_words(
         strict_capabilities: false,
         block_ctx_dump_prefix: None,
     };
-    let mut module = naga::front::spv::parse_u8_slice(&bytes, &options)
+    let mut module = naga::front::spv::Frontend::new(words.iter().copied(), &options)
+        .parse()
         .map_err(|e| ShaderError::Naga(chain(&e)))?;
     link::gl_depth_to_wgpu(&mut module).map_err(ShaderError::Naga)?;
     let reflection = reflect::bind(&mut module, io);
