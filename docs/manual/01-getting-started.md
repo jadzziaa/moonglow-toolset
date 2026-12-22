@@ -1,58 +1,80 @@
 ---
 type: Manual Page
 title: Getting started
-description: What Moonglow needs, installing it, the first start (finding the game) and a first module.
+description: Install Moonglow, find the game, and build your first playable module.
 tags: [manual, installing]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T08:03:40Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:28:58Z }
+sources:
+  - { id: packages, resource: packaging/README.md }
+  - { id: folders, resource: crates/mg-resman/src/install.rs }
+  - { id: welcome, resource: crates/mg-ui/src/welcome.rs }
+  - { id: wizard, resource: crates/mg-ui/src/wizards.rs }
 ---
 
 # Getting started
 
 ## What you need
 
-- **Neverwinter Nights: Enhanced Edition**, installed from Steam, GOG, or
-  Beamdog. Moonglow reads the game's data from the installation: the
-  tilesets, the models, the 2DA tables, the talk table, and the scripts.
-  Moonglow ships none of this data.
-- A graphics card with **Vulkan**, **Metal** (macOS), or **Direct3D 12**
-  (Windows). The area viewer and the model previews need it. If none of
-  them is there, Moonglow tries OpenGL. Everything else works without a
-  graphics card.
-- One of these systems:
-  - Linux (x86-64), on a distribution from 2022 or newer;
-  - Windows 10 or 11 (x64);
-  - macOS 11 or newer, on Apple silicon or Intel.
+Install **Neverwinter Nights: Enhanced Edition** from Steam, GOG, or
+Beamdog. Moonglow reads the game's tilesets, models, 2DA tables, talk
+table, and scripts from your installation. It includes no game data.
+
+| System | Requirements |
+| --- | --- |
+| Linux | x86-64, distribution from 2022 or later |
+| Windows | Windows 10 or 11, x64 |
+| macOS | macOS 11 or later, Apple silicon or Intel |
+
+For the area viewer and model previews, use a graphics card with Vulkan,
+Metal (macOS), or Direct3D 12 (Windows). If none is available, Moonglow
+tries OpenGL. You can use the other editors without a graphics card.
 
 ## Installing
 
-- **Linux, AppImage**: Make the file executable (`chmod +x
-  Moonglow-*.AppImage`). Then run it. To put it in your application menu,
-  use the AppImage integration of your desktop, for example Gear Lever or
+Choose one package for your system.
+
+### Linux
+
+- **AppImage**. Run `chmod +x Moonglow-*.AppImage`. Then start the file.
+  To add it to your application menu, use a tool such as Gear Lever or
   AppImageLauncher.
-- **Linux, Flatpak**: Run `flatpak install Moonglow-*.flatpak`. The
-  sandbox sees the game where Steam installs it. The sandbox also sees the
-  game's user folder. If the game is in a different folder, you must allow
-  that folder (see [Troubleshooting](13-troubleshooting.md)).
-- **Windows**: Run `Moonglow-*-setup.exe`. The installer installs Moonglow
-  for your user, without administrator rights. If you choose, it installs
-  Moonglow for all users instead. It adds a Start menu entry. If you check
-  the option, it also makes Windows open `.mod` files with Moonglow.
-- **Windows, Scoop**: Run `scoop bucket add moonglow
-  https://github.com/jadzziaa/moonglow-toolset`, then `scoop install
-  moonglow`. To get a newer release, run `scoop update moonglow`.
-- **Windows, zip**: Unpack the zip file and run `moonglow.exe`. This
-  installs nothing: you get no Start menu entry and no `.mod` association.
-- **macOS**: Open the disk image and drag **Moonglow Toolset** into
-  Applications. Apple has not notarized the app. Thus macOS refuses to open
-  it the first time. Open **System Settings › Privacy & Security**. Then
-  choose **Open Anyway** beside the message about Moonglow Toolset. On
-  macOS 14 and older, right-click the app and choose **Open** instead.
+- **Flatpak**. Run `flatpak install Moonglow-*.flatpak`. The sandbox can
+  read the usual Steam and NWN user folders. If you keep the game
+  elsewhere, [give Flatpak access to that folder](13-troubleshooting.md).
+
+### Windows
+
+- **Installer**. Run `Moonglow-*-setup.exe`. Installation for your account
+  needs no administrator rights. You can also install for all users.
+  The installer adds a Start menu entry and can associate `.mod` files
+  with Moonglow.
+- **ZIP file**. Unpack the archive. Run `moonglow.exe`. This adds no
+  Start menu entry or file association.
+- **Scoop**. Add the bucket once, then install Moonglow.
+
+```text
+scoop bucket add moonglow https://github.com/jadzziaa/moonglow-toolset
+scoop install moonglow
+```
+
+To update a Scoop installation, run `scoop update moonglow`.
+
+### macOS
+
+1. Open the disk image.
+2. Drag **Moonglow Toolset** into Applications.
+3. Open the app.
+
+Apple has not notarized the app, so macOS can block the first start.
+If it does, open **System Settings › Privacy & Security**. Choose
+**Open Anyway** beside the Moonglow Toolset message. On macOS 14 or
+earlier, right-click the app and choose **Open** instead.
 
 ## The first start
 
-Moonglow looks for the game in the folder where Steam installs it.
-Moonglow also looks for the game's user folder. Your modules, haks, talk
-tables, and override are in the user folder.
+Moonglow looks for two folders. The game folder contains `data/` and
+`bin/`. The user folder holds your modules, haks, talk tables, and
+override files.
 
 | System | Game | User folder |
 | --- | --- | --- |
@@ -60,128 +82,110 @@ tables, and override are in the user folder.
 | Windows | `C:\Program Files (x86)\Steam\steamapps\common\Neverwinter Nights` | `Documents\Neverwinter Nights` |
 | macOS | `~/Library/Application Support/Steam/steamapps/common/Neverwinter Nights` | `~/Documents/Neverwinter Nights` |
 
-Moonglow also finds these games:
+To check the game path, click **Log** in the Status Bar. Look for
+"Game data loaded from …". The log starts closed. Its last line appears
+beside **Log**. At widths of 1400 points or more, the Status Bar also
+shows the game folder on the right.
 
-- A game in a different Steam library, for example on a second drive.
-  Moonglow reads the list of libraries that Steam keeps. On Linux it
-  also checks `~/.steam/debian-installation` and the `Steam` folder under
-  `XDG_DATA_HOME` if you set that variable to an absolute path.
-- A game in `~/GOG Games/Neverwinter Nights Enhanced Edition` on Linux
-  or in the `game` folder inside it.
-- A game in GOG's usual folders on Windows: `GOG Galaxy\Games\Neverwinter
-  Nights Enhanced Edition` under Program Files, or `GOG Games\Neverwinter
-  Nights Enhanced Edition` on any drive.
-- The game that Beamdog's client installed. Moonglow looks in the
-  libraries that the client's settings list. Otherwise, it looks
-  in `Beamdog Library` in your home folder.
-- On Windows, a Steam installed in a folder of your choice. Moonglow finds
-  it through the registry, where the Steam installer records the folder.
+If Moonglow cannot find the game, or if you use GOG on macOS, set the
+folders yourself.
 
-On macOS, Moonglow looks only in Steam's folders and Beamdog's folders. If
-your game on macOS is from GOG, set its folder in Options, as below.
+1. Choose **Tools › Options › Folders**.
+2. Set **Neverwinter Nights installation** to the game folder.
+3. If necessary, set **NWN user folder (haks, override, modules)**.
 
-The log tells you where Moonglow found the game ("Game data loaded from
-…"). At first the log is closed. Its last line shows in the Status Bar at
-the bottom of the window, beside the **Log** switch. The **Log** switch
-opens the log. If the window is 1400 or more wide, the Status Bar also
-shows the game's folder at its right end.
+### Other folders Moonglow checks
 
-If the game is in a different place, for example a folder of your own,
-choose **Tools › Options › Folders**. The **Options** tab opens on that
-page. Set **Neverwinter Nights installation**. This is the folder that
-contains `data/` and `bin/`. If necessary, also set **NWN user folder
-(haks, override, modules)**.
+- **Steam**. Moonglow checks every Steam library, including those on
+  other drives. On Windows, it finds Steam through the registry.
+  On Linux, it also checks `~/.steam/debian-installation` and the
+  `Steam` folder under `XDG_DATA_HOME` if that path is absolute.
+- **GOG on Linux**. Moonglow checks
+  `~/GOG Games/Neverwinter Nights Enhanced Edition` and its `game` folder.
+- **GOG on Windows**. Moonglow checks `GOG Galaxy\Games\Neverwinter Nights Enhanced Edition`
+  under Program Files and `GOG Games\Neverwinter Nights Enhanced Edition` on any drive.
+- **Beamdog**. Moonglow checks the libraries in the client's settings.
+  Otherwise, it checks `Beamdog Library` in your home folder.
 
 ## The Welcome page
 
-When no module is open, the **Welcome** tab shows Moonglow's version. It
-also shows three columns: Recent Modules; Start and Status; and Learn. In a
-narrower window, the page has two columns: Recent Modules over Learn,
-beside Start over Status. In a window that is narrower again, it has one
-column. Where the page does not fit, it scrolls.
+With no module open, the **Welcome** tab shows the Moonglow version and
+three columns. In a narrower window, **Recent Modules** sits above
+**Learn**, beside **Start** and **Status**. The narrowest layout uses
+one column. Scroll to see any content below the window.
 
-- **Recent Modules**: This list shows the modules that you opened last,
-  newest first.
-  - Each row shows the module's name over the folder that contains it.
-  - The name of a module folder or of a nasher project has a `/` after it.
-    The name of a `.mod` or a `.nwm` has none.
-  - The folder shows `~` for your home folder. Its tooltip shows the full
-    path.
-  - At the right end of the row, the list shows when you last opened the
-    module ("2 hours ago"). A module from before Moonglow kept these times
-    shows no time until you open it again. Saving does not change the time.
-  - To open a module, click its row, or press Enter or Space on the row.
-  - Tab moves from row to row. This includes the rows below the edge of
-    the window.
-  - To take a module off the list, right-click its row and choose
-    **Remove from List**. Or press Delete on the row that Tab reached.
-    Moonglow then also forgets the module's time and the areas that it
-    remembers as recently opened in that module. Moonglow does not change
-    the module's files. If you open the module again, it comes back on the
-    list.
-  - You cannot take the open module off the list.
-  - Before you open your first module, the list says "No module opened
-    yet."
-  - **File › Recent Modules** shows the same list. Its last row,
-    **Remove from List**, names the same modules, so that you can take
-    them off.
-  - You can also drop a module's `.mod`, `.nwm`, or folder on the window.
-    The module then opens.
-- **Start**: **New Module…**, **Open Module…**, and **Open Folder…**. Each
-  shows its key, as you bound it in Tools › Options › Keyboard.
-- **Without a Module**: These commands open without a module:
-  **Open Hak…**, **New Hak**, **Open Tileset…**, **New Tileset…**,
-  **2DA File…**, **Talk Table**, **Resource Browser**, and **Appearance Gallery**. All
-  eight are also in the Tools menu.
-- **Status**: If Moonglow found the game data, this shows
-  **Game data found** and the game's folder. If Moonglow found none, it
-  tells you what to do, with an **Options…** button. **Options…** opens
-  on Folders. If there is a newer release, this column tells you, with the
-  buttons for it ([updates](02-main-window.md#updates)). While Moonglow
-  asks for updates, it shows "Checking for updates…".
-- **Learn**: This column shows **User Manual** and a link to each chapter
-  of the manual. Each link opens the manual on its chapter. The two
-  chapters on writing plugins have no link here: they are in the manual's
-  contents. Under **Help**, the column shows **Command Palette…**,
-  **Check for Updates…**, and **About Moonglow Toolset**.
+### Open a module
 
-The Status Bar shows the keys of the page: New module, Open module, and
-Go to resource or command (Quick Open).
+Drop a `.mod`, a `.nwm`, or a module folder on the window. Or choose
+**Open Module…** or **Open Folder…** under **Start**. The buttons show
+your shortcuts from **Tools › Options › Keyboard**. The Status Bar shows
+the keys for New Module, Open Module, and Quick Open.
+
+**Recent Modules** and **File › Recent Modules** list the last modules
+you opened, newest first. An empty list says "No module opened yet."
+
+- Click a row to open it. Or use Tab to reach any row, even below the
+  window, and press Enter or Space.
+- A trailing `/` marks a module folder or nasher project. A `.mod` or
+  `.nwm` archive has no slash. Below the name, `~` means your home
+  folder. Point to the path to see it in full.
+- The time on the right shows when you last opened the module. Saving
+  does not change it. Older entries show a time after you reopen them.
+
+To remove a closed module, right-click its row and choose **Remove from
+List**. You can also press Delete on the focused row or use **File ›
+Recent Modules › Remove from List**. This clears the time and recent
+areas for that module. Your files stay intact. Reopen the module to
+restore its entry.
+
+### Work without a module
+
+- **Without a Module** offers **Open Hak…**, **New Hak**, **Open
+  Tileset…**, **New Tileset…**, **2DA File…**, **Talk Table**, **Resource
+  Browser**, and **Appearance Gallery**. The **Tools** menu has the same
+  commands.
+- **Status** shows **Game data found** and the folder, or **Options…**
+  to set the folders. It shows "Checking for updates…" during a check
+  and offers [updates](02-main-window.md#updates) when available.
+- **Learn** links to the **User Manual** and its chapters. Open the two
+  plugin development chapters from the manual's contents. **Help**
+  offers **Command Palette…**, **Check for Updates…**, and **About
+  Moonglow Toolset**.
 
 ## A first module
 
-1. Choose **File › New Module…** (Ctrl+N). It asks for a
-   **Module name**. **Create** makes an empty module, as the module wizard
-   of Aurora does. Then it opens the **Area Wizard**.
-2. The Area Wizard makes an area in three steps:
-   1. Give the area a name and pick a tileset. Press **Next >**.
-   2. Choose a size. Press **Next >**.
-   3. Press **Finish**.
+1. Choose **File › New Module…** (Ctrl+N) or **New Module…** under **Start**.
+2. Enter a **Module name**.
+3. Click **Create**. Moonglow creates an empty module and opens the **Area Wizard**.
+4. Name your first area.
+5. Select a tileset.
+6. Click **Next >**.
+7. Choose the area size.
+8. Click **Next >**.
+9. Leave **Open area in the Area Viewer** checked.
+10. Click **Finish**. The area opens.
+11. In **Palette** on the right, choose a blueprint, such as a creature or placeable.
+12. Click in the area to place it.
+13. Choose **File › Save** (Ctrl+S).
+14. Save the proposed `.mod` file in the `modules` folder of your NWN user folder.
+15. Choose **Build › Test Module** (F9). Moonglow saves the module and starts the game.
+    Your first local character appears at the start location.
 
-   If **Open area in the Area Viewer** is checked, the area opens in the
-   area viewer. At first, it is checked. To make another area later,
-   choose **Wizards › Area Wizard…** (Ctrl+Alt+A). Or choose **New Area**
-   (the plus) on the tab bar of the Module panel. While no area is open in
-   front, the editor area shows **No area open**, with the buttons
-   **Area Wizard…** and **Go to Start**.
+The game looks for the module in that `modules` folder. For other test
+options, see [Test Module](09-build-and-test.md#test-module).
 
-   You can use the tileset list with the keyboard as well as with the
-   mouse. These are the keys of a list box:
-   - **Up**, **Down**, **Home**, **End**, **Page Up**, and **Page Down**
-     move the choice. **Page Up** and **Page Down** go by a page: the rows
-     in sight, less one. This is the same in every list of Moonglow. If
-     no row is chosen, these keys choose the first row, and **End**
-     chooses the last row.
-   - If you type the first letters of a tileset, the choice goes to it.
-   - At first the name field has the keyboard. **Down** in the name field
-     moves on into the list.
-3. Choose a blueprint in the **Palette** panel on the right, for example a
-   creature or a placeable. Then click in the area to place it.
-4. Choose **File › Save** (Ctrl+S). If you never saved the module, Moonglow
-   first asks where to save it. It offers the module's name as a `.mod` in
-   the `modules` folder of your user folder. The game finds the module
-   there when you test it.
-5. **Build › Test Module** (F9) saves the module. Then it starts the game
-   on the module, with your first local character at the start location.
+### Choose a tileset with the keyboard
 
-The chapters that follow tell you about each part in detail.
+The wizard starts in the name field. Press Down to enter the list.
+Type the first letters of a tileset to select it.
+
+In a list, Up and Down move one row. Home and End move to the first
+and last rows. Page Up and Page Down move by the visible row count
+minus one. With no selection, these keys select the first row except
+for End, which selects the last.
+
+### Add another area
+
+Choose **Wizards › Area Wizard…** (Ctrl+Alt+A) or click **New Area**
+(the plus sign) on the Module panel's tab bar. If no area is in front,
+**No area open** offers **Area Wizard…** and **Go to Start**.
