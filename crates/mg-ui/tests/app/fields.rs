@@ -726,6 +726,21 @@ fn text_typed_is_kept_while_another_program_has_the_keyboard() {
     assert_eq!(field(&mut h, &key).string("Tag"), Some(now.as_bytes()), "kept");
 }
 
+fn append_tag(h: &mut Harness<'_, Moonglow>, key: &ResKey, more: &str) {
+    let was = tag_of(h, key);
+    let is = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+        n.role() == egui::accesskit::Role::TextInput && n.value().as_deref() == Some(&*was)
+    };
+    let at = h.get(egui_kittest::kittest::by().predicate(is)).rect().center();
+    h.hover_at(at);
+    press(h, at, true, egui::Modifiers::NONE);
+    press(h, at, false, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.key_press(egui::Key::End);
+    h.event(egui::Event::Text(more.into()));
+    h.run_steps(2);
+}
+
 /// A Properties window has OK and Cancel, as Aurora's: Cancel sets back
 /// what the window changed since it was opened, as one step, and closes
 /// it; what was changed elsewhere meanwhile stays; OK keeps it all.
@@ -736,30 +751,13 @@ fn a_properties_window_s_cancel_sets_back_what_it_changed() {
     };
     h.run();
     let tab = Tab::Blueprint(key);
-    let tag = |h: &mut Harness<'_, Moonglow>| {
-        String::from_utf8_lossy(field(h, &key).string("Tag").unwrap_or_default()).into_owned()
-    };
-    let type_tag = |h: &mut Harness<'_, Moonglow>, more: &str| {
-        let was = tag(h);
-        let is = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
-            n.role() == egui::accesskit::Role::TextInput && n.value().as_deref() == Some(&*was)
-        };
-        let at = h.get(egui_kittest::kittest::by().predicate(is)).rect().center();
-        h.hover_at(at);
-        press(h, at, true, egui::Modifiers::NONE);
-        press(h, at, false, egui::Modifiers::NONE);
-        h.run_steps(2);
-        h.key_press(egui::Key::End);
-        h.event(egui::Event::Text(more.into()));
-        h.run_steps(2);
-    };
     let before = field(&mut h, &key);
-    let original = tag(&mut h);
+    let original = tag_of(&mut h, &key);
     // Two changes in the window, and one made elsewhere.
-    type_tag(&mut h, "_X");
+    append_tag(&mut h, &key, "_X");
     h.get_by_label("Plot").click();
     h.run_steps(3);
-    assert_eq!(tag(&mut h), format!("{original}_X"));
+    assert_eq!(tag_of(&mut h, &key), format!("{original}_X"));
     assert_ne!(field(&mut h, &key).integer("Plot"), before.integer("Plot"));
     let elsewhere = mg_edit::Edit::SetField {
         key,
@@ -773,7 +771,7 @@ fn a_properties_window_s_cancel_sets_back_what_it_changed() {
     h.get_by_label("Cancel").click();
     h.run_steps(4);
     let now = field(&mut h, &key);
-    assert_eq!(tag(&mut h), original, "the tag is set back");
+    assert_eq!(tag_of(&mut h, &key), original, "the tag is set back");
     assert_eq!(now.integer("Plot"), before.integer("Plot"), "and Plot");
     assert_eq!(now.integer("Hardness"), Some(77), "what was changed elsewhere stays");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Cancel Changes"));
@@ -782,26 +780,26 @@ fn a_properties_window_s_cancel_sets_back_what_it_changed() {
     // what is changed.
     h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
     h.run_steps(4);
-    type_tag(&mut h, "_Y");
+    append_tag(&mut h, &key, "_Y");
     h.get_by_label("OK").click();
     h.run_steps(4);
-    assert_eq!(tag(&mut h), format!("{original}_Y"), "kept");
+    assert_eq!(tag_of(&mut h, &key), format!("{original}_Y"), "kept");
     assert!(h.state().dock.find_tab(&tab).is_none(), "closed");
     // Cancel with text typed and its field not left yet: the press sets
     // the text, and Cancel sets it back.
     h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
     h.run_steps(4);
-    type_tag(&mut h, "_Z");
+    append_tag(&mut h, &key, "_Z");
     h.get_by_label("Cancel").click();
     h.run_steps(4);
-    assert_eq!(tag(&mut h), format!("{original}_Y"), "what was typed is not kept");
+    assert_eq!(tag_of(&mut h, &key), format!("{original}_Y"), "what was typed is not kept");
     assert!(h.state().dock.find_tab(&tab).is_none(), "closed");
     // And Cancel with nothing changed closes, no more.
     h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
     h.run_steps(4);
     h.get_by_label("Cancel").click();
     h.run_steps(4);
-    assert_eq!(tag(&mut h), format!("{original}_Y"));
+    assert_eq!(tag_of(&mut h, &key), format!("{original}_Y"));
 }
 
 /// With Options › General's "Closing a window cancels its changes" on, a
@@ -818,23 +816,6 @@ fn closing_a_window_cancels_its_changes_when_asked() {
     };
     h.run();
     let tab = Tab::Blueprint(key);
-    let tag = |h: &mut Harness<'_, Moonglow>| {
-        String::from_utf8_lossy(field(h, &key).string("Tag").unwrap_or_default()).into_owned()
-    };
-    let type_tag = |h: &mut Harness<'_, Moonglow>, more: &str| {
-        let was = tag(h);
-        let is = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
-            n.role() == egui::accesskit::Role::TextInput && n.value().as_deref() == Some(&*was)
-        };
-        let at = h.get(egui_kittest::kittest::by().predicate(is)).rect().center();
-        h.hover_at(at);
-        press(h, at, true, egui::Modifiers::NONE);
-        press(h, at, false, egui::Modifiers::NONE);
-        h.run_steps(2);
-        h.key_press(egui::Key::End);
-        h.event(egui::Event::Text(more.into()));
-        h.run_steps(2);
-    };
     let reopen = |h: &mut Harness<'_, Moonglow>| {
         h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
         h.run_steps(4);
@@ -842,11 +823,11 @@ fn closing_a_window_cancels_its_changes_when_asked() {
     let undoable =
         |h: &Harness<'_, Moonglow>| h.state().ws.as_ref().unwrap().can_undo().map(str::to_owned);
     let before = field(&mut h, &key);
-    let original = tag(&mut h);
+    let original = tag_of(&mut h, &key);
 
     // Off: the close button keeps what was changed, as OK does.
     assert!(!h.state().settings.close_cancels, "off by default");
-    type_tag(&mut h, "_K");
+    append_tag(&mut h, &key, "_K");
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     click_tab_close(&mut h, &tab);
@@ -855,16 +836,16 @@ fn closing_a_window_cancels_its_changes_when_asked() {
         assert!(started.elapsed().as_secs() < 10, "never closed");
         h.step();
     }
-    assert_eq!(tag(&mut h), format!("{original}_K"), "kept");
-    let kept = tag(&mut h);
+    assert_eq!(tag_of(&mut h, &key), format!("{original}_K"), "kept");
+    let kept = tag_of(&mut h, &key);
 
     // On: the close button is its Cancel. Two changes, the tag's field left.
     h.state_mut().settings.close_cancels = true;
     reopen(&mut h);
-    type_tag(&mut h, "_X");
+    append_tag(&mut h, &key, "_X");
     h.get_by_label("Plot").click();
     h.run_steps(3);
-    assert_eq!(tag(&mut h), format!("{kept}_X"));
+    assert_eq!(tag_of(&mut h, &key), format!("{kept}_X"));
     assert_ne!(field(&mut h, &key).integer("Plot"), before.integer("Plot"));
     click_tab_close(&mut h, &tab);
     let started = std::time::Instant::now();
@@ -872,24 +853,24 @@ fn closing_a_window_cancels_its_changes_when_asked() {
         assert!(started.elapsed().as_secs() < 10, "never closed");
         h.step();
     }
-    assert_eq!(tag(&mut h), kept, "the tag is set back");
+    assert_eq!(tag_of(&mut h, &key), kept, "the tag is set back");
     assert_eq!(field(&mut h, &key).integer("Plot"), before.integer("Plot"), "and Plot");
     assert_eq!(undoable(&h).as_deref(), Some("Cancel Changes"), "as one step");
     // Undo brings them back.
     h.state_mut().actions.push(mg_ui::Action::Undo);
     h.run_steps(2);
-    assert_eq!(tag(&mut h), format!("{kept}_X"), "Undo brings back the tag");
+    assert_eq!(tag_of(&mut h, &key), format!("{kept}_X"), "Undo brings back the tag");
     assert_ne!(field(&mut h, &key).integer("Plot"), before.integer("Plot"), "and Plot");
-    let undone = tag(&mut h);
+    let undone = tag_of(&mut h, &key);
 
     // Ctrl+W with text typed and its field not left yet: what was typed
     // is not kept.
     reopen(&mut h);
-    type_tag(&mut h, "_W");
+    append_tag(&mut h, &key, "_W");
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
     h.run_steps(5);
     assert!(h.state().dock.find_tab(&tab).is_none(), "the tab is closed");
-    assert_eq!(tag(&mut h), undone, "what was typed is not kept");
+    assert_eq!(tag_of(&mut h, &key), undone, "what was typed is not kept");
 
     // Close All (as the tab's menu has it) does the same.
     reopen(&mut h);
@@ -903,10 +884,10 @@ fn closing_a_window_cancels_its_changes_when_asked() {
 
     // OK still keeps.
     reopen(&mut h);
-    type_tag(&mut h, "_Y");
+    append_tag(&mut h, &key, "_Y");
     h.get_by_label("OK").click();
     h.run_steps(4);
-    assert_eq!(tag(&mut h), format!("{undone}_Y"), "OK keeps");
+    assert_eq!(tag_of(&mut h, &key), format!("{undone}_Y"), "OK keeps");
     assert!(h.state().dock.find_tab(&tab).is_none(), "closed");
 
     // Nothing changed: it just closes, no step of its own.
@@ -921,11 +902,11 @@ fn closing_a_window_cancels_its_changes_when_asked() {
     // takes the keyboard from the field, which sets its text, and that is
     // set back too.
     reopen(&mut h);
-    type_tag(&mut h, "_Z");
+    append_tag(&mut h, &key, "_Z");
     click_tab_close(&mut h, &tab);
     h.run_steps(3);
     assert!(h.state().dock.find_tab(&tab).is_none(), "closed");
-    assert_eq!(tag(&mut h), format!("{undone}_Y"), "what was typed is not kept");
+    assert_eq!(tag_of(&mut h, &key), format!("{undone}_Y"), "what was typed is not kept");
 
     // The window's own close button, with a 2DA of unsaved changes among
     // its tabs: the 2DA asks, the window stays, and what was changed in

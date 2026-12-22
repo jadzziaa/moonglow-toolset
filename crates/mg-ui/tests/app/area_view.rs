@@ -4295,18 +4295,40 @@ fn a_spawn_point_s_arrow_turns_its_facing() {
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Drop to Ground"));
 }
 
+fn set_start(h: &mut Harness<'_, Moonglow>, area: ResRef) {
+    let ifo = ResKey::parse("module", ResType::IFO).unwrap();
+    let set = |label: &str, value: mg_gff::Value| mg_edit::Edit::SetField {
+        key: ifo,
+        path: mg_edit::GffPath::root(),
+        label: label.into(),
+        value: Some(value),
+    };
+    let edits = vec![
+        set("Mod_Entry_Area", mg_gff::Value::resref(area)),
+        set("Mod_Entry_X", mg_gff::Value::Float(12.0)),
+        set("Mod_Entry_Y", mg_gff::Value::Float(31.0)),
+        set("Mod_Entry_Dir_X", mg_gff::Value::Float(1.0)),
+        set("Mod_Entry_Dir_Y", mg_gff::Value::Float(0.0)),
+    ];
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", edits)));
+    h.run_steps(3);
+}
+
+fn start_entry(h: &mut Harness<'_, Moonglow>) -> (ResRef, f32, f32, f32) {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let info = &ws.doc(&ResKey::parse("module", ResType::IFO).unwrap()).unwrap().root;
+    let f = |label: &str| info.float(label).unwrap();
+    let facing = f("Mod_Entry_Dir_Y").atan2(f("Mod_Entry_Dir_X"));
+    (info.resref("Mod_Entry_Area").unwrap(), f("Mod_Entry_X"), f("Mod_Entry_Y"), facing)
+}
+
 /// The area's menu sets the module's start location where it was opened.
 #[test]
 fn the_start_location_is_set_from_the_area_s_menu() {
     use glam::Vec3;
     let Some((mut h, area)) = area_harness("set-start") else { return };
-    let entry = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let info = ws.doc(&ResKey::parse("module", ResType::IFO).unwrap()).unwrap().root.clone();
-        let f = |label: &str| info.float(label).unwrap();
-        (info.resref("Mod_Entry_Area").unwrap(), f("Mod_Entry_X"), f("Mod_Entry_Y"))
-    };
-    let (_, x0, y0) = entry(&mut h);
+
+    let (_, x0, y0, _) = start_entry(&mut h);
     let at = screen(&h, area, Vec3::new(12.0, 31.0, 0.0));
     h.hover_at(at);
     for pressed in [true, false] {
@@ -4320,13 +4342,13 @@ fn the_start_location_is_set_from_the_area_s_menu() {
     h.run_steps(3);
     h.get_by_label("Set Start Location Here").click();
     h.run_steps(3);
-    let (in_area, x, y) = entry(&mut h);
+    let (in_area, x, y, _) = start_entry(&mut h);
     assert_eq!(in_area, area);
     assert!((x - 12.0).abs() < 0.1 && (y - 31.0).abs() < 0.1, "at {x}, {y}");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Set Start Location"));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(2);
-    let (_, x, y) = entry(&mut h);
+    let (_, x, y, _) = start_entry(&mut h);
     assert_eq!((x, y), (x0, y0), "one undo");
 }
 
@@ -4336,30 +4358,7 @@ fn the_start_location_is_set_from_the_area_s_menu() {
 fn the_start_location_is_dragged_and_turned_in_the_view() {
     use glam::Vec3;
     let Some((mut h, area)) = area_harness("drag-start") else { return };
-    let ifo = ResKey::parse("module", ResType::IFO).unwrap();
-    {
-        let set = |label: &str, value: mg_gff::Value| mg_edit::Edit::SetField {
-            key: ifo,
-            path: mg_edit::GffPath::root(),
-            label: label.into(),
-            value: Some(value),
-        };
-        let edits = vec![
-            set("Mod_Entry_Area", mg_gff::Value::resref(area)),
-            set("Mod_Entry_X", mg_gff::Value::Float(12.0)),
-            set("Mod_Entry_Y", mg_gff::Value::Float(31.0)),
-            set("Mod_Entry_Dir_X", mg_gff::Value::Float(1.0)),
-            set("Mod_Entry_Dir_Y", mg_gff::Value::Float(0.0)),
-        ];
-        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", edits)));
-    }
-    h.run_steps(3);
-    let entry = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let r = ws.doc(&ifo).unwrap().root.clone();
-        let f = |label: &str| r.float(label).unwrap();
-        (f("Mod_Entry_X"), f("Mod_Entry_Y"), f("Mod_Entry_Dir_Y").atan2(f("Mod_Entry_Dir_X")))
-    };
+    set_start(&mut h, area);
     let none = egui::Modifiers::NONE;
     let drag = |h: &mut Harness<'_, Moonglow>, path: &[Vec3]| {
         let from = screen(h, area, path[0]);
@@ -4379,7 +4378,7 @@ fn the_start_location_is_dragged_and_turned_in_the_view() {
     let west = Vec3::new(11.0, 31.0, 0.0);
     let steps: Vec<Vec3> = (0..=4).map(|k| west + Vec3::new(k as f32, k as f32, 0.0)).collect();
     drag(&mut h, &steps);
-    let (x, y, facing) = entry(&mut h);
+    let (_, x, y, facing) = start_entry(&mut h);
     assert!((x - 16.0).abs() < 0.15 && (y - 35.0).abs() < 0.15, "moved to {x}, {y}");
     assert!(facing.abs() < 1e-3, "faces as it did: {facing}");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Move Start Location"));
@@ -4397,26 +4396,26 @@ fn the_start_location_is_dragged_and_turned_in_the_view() {
     assert!(!h.state().area_views[&area].start_selected);
     click(&mut h, Vec3::new(x - 1.0, y, 0.0));
     assert!(h.state().area_views[&area].start_selected, "selected by a click");
-    assert_eq!(entry(&mut h).0, x, "a click moves nothing");
+    assert_eq!(start_entry(&mut h).1, x, "a click moves nothing");
     // By the arrow's tip, a quarter turn to the north (it is selected).
     let middle = Vec3::new(x, y, 0.0);
     let tip = |a: f32| middle + Vec3::new(a.cos(), a.sin(), 0.0) * 0.75;
     let round: Vec<Vec3> =
         (0..=6).map(|k| tip(std::f32::consts::FRAC_PI_2 * k as f32 / 6.0)).collect();
     drag(&mut h, &round);
-    let (x1, y1, facing) = entry(&mut h);
+    let (_, x1, y1, facing) = start_entry(&mut h);
     assert_eq!((x1, y1), (x, y), "turned where it is");
     assert!((facing - std::f32::consts::FRAC_PI_2).abs() < 0.05, "faces {facing}");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Turn Start Location"));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(2);
-    assert!(entry(&mut h).2.abs() < 1e-3, "one undo");
+    assert!(start_entry(&mut h).3.abs() < 1e-3, "one undo");
     // With the marker hidden, there is nothing to take hold of.
     h.state_mut().area_views.get_mut(&area).unwrap().show_start = false;
     h.run_steps(2);
     let steps: Vec<Vec3> = (0..=4).map(|k| Vec3::new(15.0 + k as f32, 35.0, 0.0)).collect();
     drag(&mut h, &steps);
-    assert_eq!(entry(&mut h).0, x, "not moved");
+    assert_eq!(start_entry(&mut h).1, x, "not moved");
 }
 
 /// The palette's Start Location (Aurora's Paint Start Location): chosen,
@@ -4428,14 +4427,8 @@ fn the_start_location_is_dragged_and_turned_in_the_view() {
 fn the_palette_s_start_location_is_placed_with_a_click() {
     use glam::Vec3;
     let Some((mut h, area)) = area_harness("start-palette") else { return };
-    let ifo = ResKey::parse("module", ResType::IFO).unwrap();
-    let entry = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let r = ws.doc(&ifo).unwrap().root.clone();
-        let f = |label: &str| r.float(label).unwrap();
-        (r.resref("Mod_Entry_Area").unwrap(), f("Mod_Entry_X"), f("Mod_Entry_Y"))
-    };
-    let was = entry(&mut h);
+
+    let was = start_entry(&mut h);
     palette_type(&mut h, "Start Location");
     h.run_steps(3);
     assert!(h.state().palette.start && h.state().palette.placing_start);
@@ -4447,7 +4440,7 @@ fn the_palette_s_start_location_is_placed_with_a_click() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().palette.placing_start);
-    assert_eq!(entry(&mut h), was);
+    assert_eq!(start_entry(&mut h), was);
     // Again, and a click.
     h.get_by_label("Place the Start Location").click();
     h.run_steps(2);
@@ -4458,7 +4451,7 @@ fn the_palette_s_start_location_is_placed_with_a_click() {
     }
     click_pos(&h, at);
     h.run_steps(3);
-    let (in_area, x, y) = entry(&mut h);
+    let (in_area, x, y, _) = start_entry(&mut h);
     assert_eq!(in_area, area);
     assert!((x - 14.0).abs() < 0.1 && (y - 26.0).abs() < 0.1, "at {x}, {y}");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Set Start Location"));
@@ -4473,30 +4466,7 @@ fn the_palette_s_start_location_is_placed_with_a_click() {
 fn the_selected_start_location_takes_the_keys_and_adjust_location() {
     use glam::Vec3;
     let Some((mut h, area)) = area_harness("keys-start") else { return };
-    let ifo = ResKey::parse("module", ResType::IFO).unwrap();
-    {
-        let set = |label: &str, value: mg_gff::Value| mg_edit::Edit::SetField {
-            key: ifo,
-            path: mg_edit::GffPath::root(),
-            label: label.into(),
-            value: Some(value),
-        };
-        let edits = vec![
-            set("Mod_Entry_Area", mg_gff::Value::resref(area)),
-            set("Mod_Entry_X", mg_gff::Value::Float(12.0)),
-            set("Mod_Entry_Y", mg_gff::Value::Float(31.0)),
-            set("Mod_Entry_Dir_X", mg_gff::Value::Float(1.0)),
-            set("Mod_Entry_Dir_Y", mg_gff::Value::Float(0.0)),
-        ];
-        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", edits)));
-    }
-    h.run_steps(3);
-    let entry = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let r = ws.doc(&ifo).unwrap().root.clone();
-        let f = |label: &str| r.float(label).unwrap();
-        (f("Mod_Entry_X"), f("Mod_Entry_Y"), f("Mod_Entry_Dir_Y").atan2(f("Mod_Entry_Dir_X")))
-    };
+    set_start(&mut h, area);
     let cursor = |h: &Harness<'_, Moonglow>| h.output().platform_output.cursor_icon;
     // A hand over its ring, none beside it.
     let ring = screen(&h, area, Vec3::new(11.0, 31.0, 0.0));
@@ -4513,12 +4483,12 @@ fn the_selected_start_location_takes_the_keys_and_adjust_location() {
     assert!(h.state().area_views[&area].start_selected);
     h.key_press(egui::Key::Q);
     h.run_steps(2);
-    let (_, _, facing) = entry(&mut h);
+    let (_, _, _, facing) = start_entry(&mut h);
     assert!((facing - 15f32.to_radians()).abs() < 1e-3, "turned to {}", facing.to_degrees());
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Turn Start Location"));
     h.key_press(egui::Key::E);
     h.run_steps(2);
-    assert!(entry(&mut h).2.abs() < 1e-3);
+    assert!(start_entry(&mut h).3.abs() < 1e-3);
     // Its menu (a right click on it) has Adjust Location, for it: its
     // bearing as an object's (facing east is 270°).
     h.hover_at(ring);
@@ -4544,7 +4514,7 @@ fn the_selected_start_location_takes_the_keys_and_adjust_location() {
     h.run_steps(1);
     h.get_by_label("OK").click();
     h.run_steps(3);
-    let (x, y, facing) = entry(&mut h);
+    let (_, x, y, facing) = start_entry(&mut h);
     assert!((x - 20.0).abs() < 1e-3 && (y - 31.0).abs() < 1e-3, "at {x}, {y}");
     assert!((facing - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "faces {facing}");
     assert!(h.state().adjust.is_none());
@@ -4563,7 +4533,7 @@ fn the_selected_start_location_takes_the_keys_and_adjust_location() {
     for key in [egui::Key::Q, egui::Key::E] {
         h.key_press(key);
         h.run_steps(2);
-        assert_eq!(entry(&mut h), (x, y, facing));
+        assert_eq!(start_entry(&mut h), (area, x, y, facing));
     }
     assert!(!h.state().area_views[&area].start_selected);
 }
@@ -6112,18 +6082,9 @@ fn a_flickering_custom_light_is_placed_dynamic_and_flickers_in_the_view() {
     assert_eq!((is_static, plot), (Some(0), Some(1)), "into a listed hak: dynamic");
 }
 
-/// With Shift held, a selected placeable has a handle that scales its
-/// model about its feet: pulled twice as far from the object, twice the
-/// size, in one undoable step, the handle following the pointer; Escape
-/// drops the drag.
-#[test]
-fn a_scale_handle_scales_a_placeable_s_model_while_shift_is_held() {
-    use glam::Vec3;
-    use mg_area::ObjectKind;
+fn place_scale_chest(h: &mut Harness<'_, Moonglow>, git_key: ResKey) -> glam::Vec3 {
     use mg_module::instances::{Placement, Placing, instance};
-    let Some((mut h, area)) = area_harness("scale-handle") else { return };
-    let git_key = ResKey::new(area, ResType::GIT);
-    let pivot = Vec3::new(12.0, 20.0, 0.0);
+    let pivot = glam::Vec3::new(12.0, 20.0, 0.0);
     {
         let app = h.state_mut();
         let game = app.game.as_deref().unwrap();
@@ -6131,7 +6092,7 @@ fn a_scale_handle_scales_a_placeable_s_model_while_shift_is_held() {
         let chest = Gff::read(&game.resman.get(&key).unwrap()).unwrap().root;
         let none = |_: ResRef| None;
         let placing = Placing { game, item: &none };
-        let at = Placement { position: [pivot.x, pivot.y, 0.0], rotation: 0.0 };
+        let at = Placement { position: pivot.to_array(), rotation: 0.0 };
         let item = instance(&placing, ResType::UTP, &chest, at, &[]).unwrap();
         let edit = mg_edit::Edit::InsertItem {
             key: git_key,
@@ -6143,12 +6104,27 @@ fn a_scale_handle_scales_a_placeable_s_model_while_shift_is_held() {
         app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", vec![edit])));
     }
     h.run_steps(3);
-    let scale = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let git = ws.doc(&git_key).unwrap();
-        let chest = &git.root.list("Placeable List").unwrap()[0];
-        mg_area::VisualTransform::read(chest).map(|v| v.scale)
-    };
+    pivot
+}
+
+fn chest_scale(h: &mut Harness<'_, Moonglow>, git: ResKey) -> Option<glam::Vec3> {
+    let git = h.state_mut().ws.as_mut().unwrap().doc(&git).unwrap();
+    let chest = &git.root.list("Placeable List").unwrap()[0];
+    mg_area::VisualTransform::read(chest).map(|v| v.scale)
+}
+
+/// With Shift held, a selected placeable has a handle that scales its
+/// model about its feet: pulled twice as far from the object, twice the
+/// size, in one undoable step, the handle following the pointer; Escape
+/// drops the drag.
+#[test]
+fn a_scale_handle_scales_a_placeable_s_model_while_shift_is_held() {
+    use glam::Vec3;
+    use mg_area::ObjectKind;
+    let Some((mut h, area)) = area_harness("scale-handle") else { return };
+    let git_key = ResKey::new(area, ResType::GIT);
+    let pivot = place_scale_chest(&mut h, git_key);
+
     {
         let view = h.state_mut().area_views.get_mut(&area).unwrap();
         view.selection = vec![(ObjectKind::Placeable, 0)];
@@ -6208,22 +6184,22 @@ fn a_scale_handle_scales_a_placeable_s_model_while_shift_is_held() {
         h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
         h.run_steps(3);
     };
-    assert_eq!(scale(&mut h), None, "no visual transform yet");
+    assert_eq!(chest_scale(&mut h, git_key), None, "no visual transform yet");
     pull(&mut h, 2.0, true, false);
-    assert_eq!(scale(&mut h), None, "Escape dropped it");
+    assert_eq!(chest_scale(&mut h, git_key), None, "Escape dropped it");
     pull(&mut h, 2.0, false, true);
-    let twice = scale(&mut h).expect("a visual transform");
+    let twice = chest_scale(&mut h, git_key).expect("a visual transform");
     assert!((twice.x - 2.0).abs() < 0.05, "scaled {twice:?}");
     assert_eq!((twice.y, twice.z), (twice.x, twice.x), "the same every way");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale"));
     // Pushed halfway in: half of that, from what it has.
     pull(&mut h, 0.5, false, false);
-    let back = scale(&mut h).unwrap();
+    let back = chest_scale(&mut h, git_key).unwrap();
     assert!((back.x - 1.0).abs() < 0.05, "scaled back {back:?}");
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(2);
-    assert_eq!(scale(&mut h), None, "an undo each");
+    assert_eq!(chest_scale(&mut h, git_key), None, "an undo each");
 }
 
 /// An area another builder holds, in a project that keeps those
@@ -6643,37 +6619,12 @@ fn a_dragon_s_box_in_an_area() {
 /// wheel turned to zoom scaled the placeable selected).
 #[test]
 fn ctrl_and_the_wheel_scale_what_is_selected() {
-    use glam::Vec3;
     use mg_area::ObjectKind;
-    use mg_module::instances::{Placement, Placing, instance};
     let Some((mut h, area)) = area_harness("scale-wheel") else { return };
     let git_key = ResKey::new(area, ResType::GIT);
-    let pivot = Vec3::new(12.0, 20.0, 0.0);
-    {
-        let app = h.state_mut();
-        let game = app.game.as_deref().unwrap();
-        let key = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
-        let chest = Gff::read(&game.resman.get(&key).unwrap()).unwrap().root;
-        let none = |_: ResRef| None;
-        let placing = Placing { game, item: &none };
-        let at = Placement { position: [pivot.x, pivot.y, 0.0], rotation: 0.0 };
-        let item = instance(&placing, ResType::UTP, &chest, at, &[]).unwrap();
-        let edit = mg_edit::Edit::InsertItem {
-            key: git_key,
-            path: mg_edit::GffPath::root(),
-            list: "Placeable List".into(),
-            index: 0,
-            item,
-        };
-        app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", vec![edit])));
-    }
-    h.run_steps(3);
-    let scale = |h: &mut Harness<'_, Moonglow>| {
-        let ws = h.state_mut().ws.as_mut().unwrap();
-        let git = ws.doc(&git_key).unwrap();
-        let chest = &git.root.list("Placeable List").unwrap()[0];
-        mg_area::VisualTransform::read(chest).map(|v| v.scale.x)
-    };
+    let pivot = place_scale_chest(&mut h, git_key);
+
+    let scale = |h: &mut Harness<'_, Moonglow>| chest_scale(h, git_key).map(|v| v.x);
     let distance = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].orbit.unwrap().distance;
     let ctrl = egui::Modifiers::COMMAND;
     // The wheel turned with Ctrl held (and still held after).

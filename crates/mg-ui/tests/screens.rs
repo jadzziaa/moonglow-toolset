@@ -6938,21 +6938,21 @@ fn exact_tiles_and_tile_height() {
     shoot(&mut h, &dir, "tile-properties-all-tiles");
 }
 
-#[test]
-#[ignore]
-fn area_grid() {
-    // The tile grid among buildings and trees: hidden behind them.
-    mg_testkit::gpu::hold();
-    let root = mg_testkit::corpus!();
-    let dir = mg_testkit::output_dir("screens");
+fn chapter_one_area(
+    root: &std::path::Path,
+    gallery: bool,
+) -> (Harness<'static, Moonglow>, mg_core::ResRef) {
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+        Moonglow::new(Some(GameInstall::new(root, None, "en")), Box::new(NoDialogs::default()));
     app.set_render_state(rs.clone());
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    if gallery {
+        app.settings.palette_gallery = true;
+    }
     let mut h = Harness::builder()
         .with_size(egui::vec2(1400.0, 900.0))
         .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
@@ -6961,6 +6961,17 @@ fn area_grid() {
     let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
     h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
     h.run_steps(5);
+    (h, area)
+}
+
+#[test]
+#[ignore]
+fn area_grid() {
+    // The tile grid among buildings and trees: hidden behind them.
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let (mut h, area) = chapter_one_area(&root, false);
     {
         let view = h.state_mut().area_views.get_mut(&area).unwrap();
         view.grid = true;
@@ -8635,22 +8646,7 @@ fn area_ghost() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    let rs = egui_kittest::wgpu::create_render_state(
-        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
-    app.set_render_state(rs.clone());
-    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1400.0, 900.0))
-        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
-        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
-    h.run_steps(3);
-    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
-    h.run_steps(5);
+    let (mut h, area) = chapter_one_area(&root, false);
     {
         let view = h.state_mut().area_views.get_mut(&area).unwrap();
         if let Some(o) = &mut view.orbit {
@@ -8730,22 +8726,7 @@ fn area_items() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    let rs = egui_kittest::wgpu::create_render_state(
-        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
-    app.set_render_state(rs.clone());
-    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1400.0, 900.0))
-        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
-        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
-    h.run_steps(3);
-    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
-    h.run_steps(5);
+    let (mut h, area) = chapter_one_area(&root, false);
     let git = ResKey::new(area, ResType::GIT);
     let first = {
         let ws = h.state_mut().ws.as_mut().unwrap();
@@ -9052,23 +9033,7 @@ fn tile_gallery_keys() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    let rs = egui_kittest::wgpu::create_render_state(
-        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
-    app.set_render_state(rs.clone());
-    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
-    app.settings.palette_gallery = true;
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1400.0, 900.0))
-        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
-        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
-    h.run_steps(3);
-    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
-    h.run_steps(5);
+    let (mut h, _) = chapter_one_area(&root, true);
     h.state_mut().palette.tiles = true;
     h.state_mut().palette.filter = "wall".into();
     for _ in 0..40 {
@@ -9116,23 +9081,7 @@ fn tile_gallery() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    let rs = egui_kittest::wgpu::create_render_state(
-        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
-    app.set_render_state(rs.clone());
-    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
-    app.settings.palette_gallery = true;
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1400.0, 900.0))
-        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
-        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
-    h.run_steps(3);
-    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
-    h.run_steps(5);
+    let (mut h, _) = chapter_one_area(&root, true);
     h.state_mut().palette.tiles = true;
     for _ in 0..40 {
         h.run_steps(2);
@@ -9180,22 +9129,7 @@ fn area_paint() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
-    let rs = egui_kittest::wgpu::create_render_state(
-        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut app =
-        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
-    app.set_render_state(rs.clone());
-    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1400.0, 900.0))
-        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
-        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
-    h.run_steps(3);
-    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
-    h.run_steps(5);
+    let (mut h, area) = chapter_one_area(&root, false);
     {
         let view = h.state_mut().area_views.get_mut(&area).unwrap();
         if let Some(o) = &mut view.orbit {
@@ -9212,11 +9146,14 @@ fn area_paint() {
         app.palette.selected = Some(ResKey::parse("plc_tree", ResType::UTP).unwrap());
         app.palette.chosen = vec![ResKey::parse("plc_shrub", ResType::UTP).unwrap()];
         app.paint = true;
+        // Placed sounds use the same random stream at variable intervals.
+        app.settings.no_placed_sounds = true;
         app.settings.paint.radius_cm = 600;
         app.settings.paint.density = 3;
     }
     h.run_steps(3);
     // A stroke across the square, let go; then the pointer beside it.
+    fastrand::seed(7);
     let rect = h.state().area_views[&area].rect;
     let (from, to) =
         (rect.center() + egui::vec2(-260.0, 40.0), rect.center() + egui::vec2(-60.0, 120.0));
@@ -10691,6 +10628,38 @@ fn edit_areas_together() {
     }
 }
 
+fn menu_module(
+    game: &mg_rules::GameData,
+    path: &std::path::Path,
+    kind: mg_rules::ObjectKind,
+    name: &str,
+    position: [f32; 3],
+) -> (mg_core::ResRef, mg_gff::Struct) {
+    use mg_module::ModuleLocation;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(game, "Menus", &mut rng).unwrap();
+    let spec = AreaSpec {
+        name: "Field".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 4,
+        height: 4,
+    };
+    let area = add_area(&mut m, game, &spec, &mut rng).unwrap();
+    let ty = kind.restype();
+    let bp = mg_gff::Gff::read(&game.resman.get_named(name, ty).unwrap()).unwrap().root;
+    let at = Placement { position, rotation: 0.3 };
+    let placing = Placing { game, item: &|_| None };
+    let object = instance(&placing, ty, &bp, at, &[]).unwrap();
+    let key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&key).unwrap().unwrap();
+    git.root.set(kind.list(), mg_gff::Value::List(vec![object]));
+    m.set_gff(key, &git).unwrap();
+    m.save_as(&ModuleLocation::Archive(path.to_owned())).unwrap();
+    (area, bp)
+}
+
 /// Menus taller than the window (the owner's ruling EM-2): in the least
 /// window (420 by 320), the Edit menu and a placed creature's menu in the
 /// area view, as they open and after the wheel over them, and Edit's
@@ -10699,35 +10668,14 @@ fn edit_areas_together() {
 #[test]
 #[ignore]
 fn menus_taller_than_the_window() {
-    use mg_module::ModuleLocation;
-    use mg_module::instances::{Placement, Placing, instance};
-    use mg_module::new::{AreaSpec, add_area, new_module};
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens-em2");
     let install = GameInstall::new(&root, None, "en");
     let game = mg_rules::GameData::open(&install).unwrap();
-    let mut rng = fastrand::Rng::with_seed(7);
-    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
-    let spec = AreaSpec {
-        name: "Field".into(),
-        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
-        width: 4,
-        height: 4,
-    };
-    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
-    let bp = game.resman.get(&ResKey::parse("nw_badger", ResType::UTC).unwrap()).unwrap();
-    let bp = mg_gff::Gff::read(&bp).unwrap();
-    let git_key = ResKey::new(area, ResType::GIT);
-    let mut git = m.gff(&git_key).unwrap().unwrap();
-    let none = |_: mg_core::ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [20.0, 20.0, 0.0], rotation: 0.3 };
-    let badger = instance(&placing, ResType::UTC, &bp.root, at, &[]).unwrap();
-    git.root.set("Creature List", mg_gff::Value::List(vec![badger]));
-    m.set_gff(git_key, &git).unwrap();
     let path = dir.join("em2-menus.mod");
-    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let (area, _) =
+        menu_module(&game, &path, mg_rules::ObjectKind::Creature, "nw_badger", [20.0, 20.0, 0.0]);
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -10805,35 +10753,19 @@ fn menus_taller_than_the_window() {
 #[test]
 #[ignore]
 fn context_menus() {
-    use mg_module::ModuleLocation;
-    use mg_module::instances::{Placement, Placing, instance};
-    use mg_module::new::{AreaSpec, add_area, new_module};
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
     let install = GameInstall::new(&root, None, "en");
     let game = mg_rules::GameData::open(&install).unwrap();
-    let mut rng = fastrand::Rng::with_seed(7);
-    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
-    let spec = AreaSpec {
-        name: "Field".into(),
-        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
-        width: 4,
-        height: 4,
-    };
-    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
-    let bp = game.resman.get(&ResKey::parse("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
-    let bp = mg_gff::Gff::read(&bp).unwrap();
-    let git_key = ResKey::new(area, ResType::GIT);
-    let mut git = m.gff(&git_key).unwrap().unwrap();
-    let none = |_: mg_core::ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [20.0, 20.0, 0.0], rotation: 0.3 };
-    let waypoint = instance(&placing, ResType::UTW, &bp.root, at, &[]).unwrap();
-    git.root.set("WaypointList", mg_gff::Value::List(vec![waypoint]));
-    m.set_gff(git_key, &git).unwrap();
     let path = dir.join("context-menus.mod");
-    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let (area, _) = menu_module(
+        &game,
+        &path,
+        mg_rules::ObjectKind::Waypoint,
+        "nw_waypoint001",
+        [20.0, 20.0, 0.0],
+    );
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -10875,36 +10807,20 @@ fn context_menus() {
 #[test]
 #[ignore]
 fn keyed_context_menus() {
-    use mg_module::ModuleLocation;
-    use mg_module::instances::{Placement, Placing, instance};
-    use mg_module::new::{AreaSpec, add_area, new_module};
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens/keyed-menus");
     let install = GameInstall::new(&root, None, "en");
     let game = mg_rules::GameData::open(&install).unwrap();
-    let mut rng = fastrand::Rng::with_seed(7);
-    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
-    let spec = AreaSpec {
-        name: "Field".into(),
-        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
-        width: 4,
-        height: 4,
-    };
-    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
-    let bp = game.resman.get(&ResKey::parse("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
-    let bp = mg_gff::Gff::read(&bp).unwrap();
-    let wp_name = game.locstring(bp.root.locstring("LocalizedName").unwrap()).unwrap();
-    let git_key = ResKey::new(area, ResType::GIT);
-    let mut git = m.gff(&git_key).unwrap().unwrap();
-    let none = |_: mg_core::ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [14.0, 14.0, 0.0], rotation: 0.3 };
-    let waypoint = instance(&placing, ResType::UTW, &bp.root, at, &[]).unwrap();
-    git.root.set("WaypointList", mg_gff::Value::List(vec![waypoint]));
-    m.set_gff(git_key, &git).unwrap();
     let path = dir.join("keyed-menus.mod");
-    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let (area, bp) = menu_module(
+        &game,
+        &path,
+        mg_rules::ObjectKind::Waypoint,
+        "nw_waypoint001",
+        [14.0, 14.0, 0.0],
+    );
+    let wp_name = game.locstring(bp.locstring("LocalizedName").unwrap()).unwrap();
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -13243,35 +13159,19 @@ fn properties_window_at_125_percent() {
 #[test]
 #[ignore]
 fn grouped_context_menus() {
-    use mg_module::ModuleLocation;
-    use mg_module::instances::{Placement, Placing, instance};
-    use mg_module::new::{AreaSpec, add_area, new_module};
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens");
     let install = GameInstall::new(&root, None, "en");
     let game = mg_rules::GameData::open(&install).unwrap();
-    let mut rng = fastrand::Rng::with_seed(7);
-    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
-    let spec = AreaSpec {
-        name: "Field".into(),
-        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
-        width: 4,
-        height: 4,
-    };
-    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
-    let bp = game.resman.get(&ResKey::parse("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
-    let bp = mg_gff::Gff::read(&bp).unwrap();
-    let git_key = ResKey::new(area, ResType::GIT);
-    let mut git = m.gff(&git_key).unwrap().unwrap();
-    let none = |_: mg_core::ResRef| None;
-    let placing = Placing { game: &game, item: &none };
-    let at = Placement { position: [20.0, 20.0, 0.0], rotation: 0.3 };
-    let waypoint = instance(&placing, ResType::UTW, &bp.root, at, &[]).unwrap();
-    git.root.set("WaypointList", mg_gff::Value::List(vec![waypoint]));
-    m.set_gff(git_key, &git).unwrap();
     let path = dir.join("menus.mod");
-    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let (area, _) = menu_module(
+        &game,
+        &path,
+        mg_rules::ObjectKind::Waypoint,
+        "nw_waypoint001",
+        [20.0, 20.0, 0.0],
+    );
     let rs = egui_kittest::wgpu::create_render_state(
         mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -13528,24 +13428,12 @@ fn script_editor_large() {
     eprintln!("{}", dir.display());
 }
 
-/// The placeables palette grouped by what each one is
-/// (`target/test-output/screens-palette-groups/`): a grouping of the
-/// project's (`[palette.kind]`, the groupings proposal's rules) on TDoD's
-/// 14,665 placeables where `MOONGLOW_HAKS` has `tdod_blueprints.hak`, else
-/// on the game's: Group by, the groups closed (`palette-grouped`), a
-/// search within them, each group with its categories
-/// (`palette-grouped-search`), and in a list, Then by Category off
-/// (`palette-grouped-flat`).
-#[test]
-#[ignore]
-fn palette_grouped_by_kind() {
+fn grouped_placeables(root: &std::path::Path, dir: &std::path::Path, extra: &str) -> Moonglow {
     use mg_schema::{ExoString, StructExt, ifo};
-    mg_testkit::gpu::hold();
-    let root = mg_testkit::corpus!();
-    let dir = mg_testkit::output_dir("screens-palette-groups");
     let user = dir.join("user");
     std::fs::create_dir_all(user.join("hak")).unwrap();
-    let tdod = (mg_testkit::builder_hak_dirs().into_iter())
+    let tdod = mg_testkit::builder_hak_dirs()
+        .into_iter()
         .map(|d| d.join("tdod_blueprints.hak"))
         .find(|h| h.is_file());
     let mut m = mg_module::Module::new();
@@ -13561,9 +13449,7 @@ fn palette_grouped_by_kind() {
     m.set_info(&info).unwrap();
     let path = dir.join("kinds.mod");
     m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
-    std::fs::write(
-        dir.join("kinds.moonglow.toml"),
-        r#"[palette.kind]
+    let kinds = r#"[palette.kind]
 types = ["utp"]
 words_of = '^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)'
 [[palette.kind.group]]
@@ -13587,11 +13473,10 @@ names = ["table", "tables", "desk", "counter"]
 [[palette.kind.group]]
 name = "Beds"
 names = ["bed", "beds", "cot", "bedroll"]
-"#,
-    )
-    .unwrap();
+"#;
+    std::fs::write(dir.join("kinds.moonglow.toml"), [kinds, extra].concat()).unwrap();
     let mut app = Moonglow::new(
-        Some(GameInstall::new(&root, Some(user), "en")),
+        Some(GameInstall::new(root, Some(user), "en")),
         Box::new(NoDialogs::default()),
     );
     app.open_module(&path);
@@ -13601,6 +13486,25 @@ names = ["bed", "beds", "cot", "bedroll"]
     (app.palette.tiles, app.palette.custom) = (false, false);
     app.palette.filter.clear();
     app.settings.palette_gallery = false;
+    eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
+    app
+}
+
+/// The placeables palette grouped by what each one is
+/// (`target/test-output/screens-palette-groups/`): a grouping of the
+/// project's (`[palette.kind]`, the groupings proposal's rules) on TDoD's
+/// 14,665 placeables where `MOONGLOW_HAKS` has `tdod_blueprints.hak`, else
+/// on the game's: Group by, the groups closed (`palette-grouped`), a
+/// search within them, each group with its categories
+/// (`palette-grouped-search`), and in a list, Then by Category off
+/// (`palette-grouped-flat`).
+#[test]
+#[ignore]
+fn palette_grouped_by_kind() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-palette-groups");
+    let mut app = grouped_placeables(&root, &dir, "");
     app.settings.palette_group_by.insert("utp".into(), "kind".into());
     let mut h = Harness::builder()
         .with_size(egui::vec2(1400.0, 1000.0))
@@ -13614,7 +13518,6 @@ names = ["bed", "beds", "cot", "bedroll"]
     h.state_mut().settings.palette_flat = vec!["utp".into()];
     h.run_steps(6);
     shoot(&mut h, &dir, "palette-grouped-flat");
-    eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
 }
 
 /// The placeables palette by where each blueprint comes from
@@ -13753,55 +13656,10 @@ fn palette_by_source() {
 #[test]
 #[ignore]
 fn palette_combined_filter() {
-    use mg_schema::{ExoString, StructExt, ifo};
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = mg_testkit::output_dir("screens-palette-filter");
-    let user = dir.join("user");
-    std::fs::create_dir_all(user.join("hak")).unwrap();
-    let tdod = (mg_testkit::builder_hak_dirs().into_iter())
-        .map(|d| d.join("tdod_blueprints.hak"))
-        .find(|h| h.is_file());
-    let mut m = mg_module::Module::new();
-    let mut info = mg_gff::Gff::new(*b"IFO ");
-    if let Some(hak) = &tdod {
-        let to = user.join("hak/tdod_blueprints.hak");
-        let _ = std::fs::remove_file(&to);
-        mg_testkit::link_or_copy(hak, &to).unwrap();
-        let mut item = ifo::MOD_HAK_LIST.new_item();
-        item.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("tdod_blueprints"));
-        info.root.set(ifo::MOD_HAK_LIST.label, mg_gff::Value::List(vec![item]));
-    }
-    m.set_info(&info).unwrap();
-    let path = dir.join("kinds.mod");
-    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
-    std::fs::write(
-        dir.join("kinds.moonglow.toml"),
-        r#"[palette.kind]
-types = ["utp"]
-words_of = '^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)'
-[[palette.kind.group]]
-name = "Plants"
-names = ["plant", "bush", "fern", "flower", "flowers", "ivy", "tree", "grass", "shrub", "weed"]
-[[palette.kind.group]]
-name = "Containers"
-names = ["chest", "barrel", "barrels", "crate", "crates", "box", "sack", "basket", "urn"]
-[[palette.kind.group]]
-name = "Food"
-names = ["food", "bread", "cheese", "meat", "fish", "fruit", "apple", "ham", "pie"]
-[[palette.kind.group]]
-name = "Lights"
-names = ["lamp", "lantern", "candle", "candles", "torch", "brazier", "chandelier"]
-[[palette.kind.group]]
-name = "Seats"
-names = ["chair", "chairs", "stool", "bench", "throne"]
-[[palette.kind.group]]
-name = "Tables"
-names = ["table", "tables", "desk", "counter"]
-[[palette.kind.group]]
-name = "Beds"
-names = ["bed", "beds", "cot", "bedroll"]
-
+    let property = r#"
 [palette.property]
 types = ["utp"]
 words_of = '^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)'
@@ -13820,20 +13678,8 @@ names = ["lit", "burning", "fire", "glowing"]
 [[palette.property.group]]
 name = "Open"
 names = ["open", "opened"]
-"#,
-    )
-    .unwrap();
-    let mut app = Moonglow::new(
-        Some(GameInstall::new(&root, Some(user), "en")),
-        Box::new(NoDialogs::default()),
-    );
-    app.open_module(&path);
-    app.palette_dock = true;
-    show_palette(&mut app);
-    app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
-    (app.palette.tiles, app.palette.custom) = (false, false);
-    app.palette.filter.clear();
-    app.settings.palette_gallery = false;
+"#;
+    let mut app = grouped_placeables(&root, &dir, property);
     let chosen = |specs: &[&str]| specs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     app.settings.palette_filter.insert("utp".into(), chosen(&["kind/Tables", "property/Large"]));
     let mut held = Some(app);
@@ -13878,7 +13724,6 @@ names = ["open", "opened"]
         }
         held = Some(h.into_state());
     }
-    eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
 }
 
 /// The theme's second round (`target/test-output/screens-theme-rows/`): a
