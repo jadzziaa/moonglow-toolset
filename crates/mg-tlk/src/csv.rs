@@ -14,34 +14,31 @@
 //!   English's, 0. The entries' flags are those of what they have, as
 //!   [`crate::json::from_json`] gives them.
 
+use std::io::Write;
+
 use mg_core::{Codepage, Language};
 
 use crate::json::{self, JsonStyle};
-use crate::{FLAG_SOUND, FLAG_SOUND_LENGTH, FLAG_TEXT, Tlk, TlkEntry};
+use crate::{Tlk, TlkEntry};
 
 /// The table as `nwn_tlk -k csv` writes it, its text read in `codepage`.
 /// Not always UTF-8: a byte of the text the codepage has no character
 /// for is written as it is.
 pub fn to_csv(tlk: &Tlk, codepage: Codepage) -> Vec<u8> {
     let mut out = Vec::new();
-    for (id, e) in tlk.entries.iter().enumerate() {
-        let sound = json::sound_bytes(e);
-        if e.text.is_empty() && sound.is_empty() {
-            continue;
-        }
-        out.extend_from_slice(format!("{id},").as_bytes());
+    json::entries(tlk, codepage, |id, text, sound, length| {
+        write!(out, "{id},").unwrap();
         if !sound.is_empty() {
             quoted(&mut out, sound);
         }
         out.push(b',');
-        let length = json::rounded(e.sound_length);
         if length > 0.0 {
             out.extend_from_slice(mg_core::nim::float(f64::from(length)).as_bytes());
         }
         out.push(b',');
-        quoted(&mut out, &json::decode(&e.text, codepage));
+        quoted(&mut out, text);
         out.push(b'\n');
-    }
+    });
     out
 }
 
@@ -63,28 +60,19 @@ pub fn from_csv(text: &[u8], codepage: Codepage) -> Result<Tlk, String> {
     let text = json::with_raw_bytes(text);
     let mut found: Vec<(usize, TlkEntry)> = Vec::new();
     for (n, row) in rows(&text)?.into_iter().enumerate() {
-        let at = format!("line {}", n + 1);
+        let at = n + 1;
         if row.len() != 4 {
-            return Err(format!("{at}: {} cells, where an entry has 4", row.len()));
+            return Err(format!("line {at}: {} cells, where an entry has 4", row.len()));
         }
         let id = (row[0].trim().parse::<u64>().ok())
             .filter(|&id| id < json::MAX_ENTRIES)
-            .ok_or_else(|| format!("{at}: {:?} is not a line's number", row[0]))?;
-        let mut entry = TlkEntry { text: json::encode(&row[3], codepage), ..Default::default() };
-        let mut sound = json::raw(&row[1]);
-        sound.truncate(16);
-        entry.sound = sound;
+            .ok_or_else(|| format!("line {at}: {:?} is not a line's number", row[0]))?;
+        let mut entry = json::read_entry(&row[3], &row[1], codepage);
         if !row[2].trim().is_empty() {
             let length = (row[2].trim().parse::<f64>().ok())
                 .filter(|l| *l >= 0.0)
-                .ok_or_else(|| format!("{at}: {:?} is not a sound's length", row[2]))?;
+                .ok_or_else(|| format!("line {at}: {:?} is not a sound's length", row[2]))?;
             entry.sound_length = length as f32;
-        }
-        if !entry.text.is_empty() {
-            entry.flags |= FLAG_TEXT;
-        }
-        if !entry.sound.is_empty() {
-            entry.flags |= FLAG_SOUND | FLAG_SOUND_LENGTH;
         }
         found.push((id as usize, entry));
     }

@@ -79,7 +79,7 @@ fn write_struct(out: &mut String, prefix: &str, s: &Struct, cp: Codepage, places
     let mut fields: Vec<&Field> = s.fields.iter().collect();
     fields.sort_by(|a, b| a.label.as_bytes().cmp(b.label.as_bytes()));
     for field in fields {
-        let label = field.label.to_string_lossy();
+        let label = String::from_utf8_lossy(field.label.as_bytes());
         let name = format!("{prefix}{label}");
         let n = |v: &dyn std::fmt::Display| v.to_string();
         match &field.value {
@@ -131,9 +131,8 @@ fn write_struct(out: &mut String, prefix: &str, s: &Struct, cp: Codepage, places
 /// its fields can be written and read back.
 pub fn nwnt_unkept_label(s: &Struct) -> Option<String> {
     for f in &s.fields {
-        let label = f.label.to_string_lossy();
-        if label.contains('.') {
-            return Some(label);
+        if f.label.as_bytes().contains(&b'.') {
+            return Some(f.label.to_string_lossy());
         }
         let inner = match &f.value {
             Value::Struct(c) => nwnt_unkept_label(c),
@@ -141,7 +140,7 @@ pub fn nwnt_unkept_label(s: &Struct) -> Option<String> {
             _ => None,
         };
         if let Some(path) = inner {
-            return Some(format!("{label}/{path}"));
+            return Some(format!("{}/{path}", f.label));
         }
     }
     None
@@ -151,7 +150,8 @@ pub fn nwnt_unkept_label(s: &Struct) -> Option<String> {
 /// [`from_nwnt`] would not read back as [`to_nwnt`] was given it, as
 /// `path: why`. The format's own limits, which `nwn_nwnt` has too:
 ///
-/// - a label with `.`, `$` or `=` in it, or one of the file's own fields
+/// - a label outside UTF-8, a repeated localized string key,
+///   or a label with `.`, `$` or `=` in it, or one of the file's own fields
 ///   (not a struct's or a list item's) that begins with a space (the
 ///   punctuation, and the trimming of a line; `[`, `]` and a space at the
 ///   end are read back, a field's name being all that is before its `$`);
@@ -167,8 +167,10 @@ pub fn nwnt_unkept(s: &Struct, codepage: Codepage) -> Option<String> {
 
 fn unkept(s: &Struct, codepage: Codepage, root: bool) -> Option<String> {
     for f in &s.fields {
-        let label = f.label.to_string_lossy();
-        if let Some(c) = label.chars().find(|c| ".$=".contains(*c)) {
+        let Ok(label) = std::str::from_utf8(f.label.as_bytes()) else {
+            return Some(format!("field label {:?} is not UTF-8", f.label));
+        };
+        if let Some(c) = label.chars().find(|c| ".$=\r\n".contains(*c)) {
             return Some(format!("{label}: NWNT can't keep a label with \"{c}\" in it"));
         }
         if root && label.trim_start() != label {
@@ -182,8 +184,13 @@ fn unkept(s: &Struct, codepage: Codepage, root: bool) -> Option<String> {
                               back as a line break)";
         let why = match &f.value {
             Value::String(v) if escaped(v) => Some(ESCAPE.to_string()),
-            Value::LocString(ls) if ls.strings.iter().any(|(_, t)| escaped(t)) => {
-                Some(ESCAPE.to_string())
+            Value::LocString(ls) => {
+                let mut seen = std::collections::HashSet::new();
+                if ls.strings.len() > 1 && ls.strings.iter().any(|(k, _)| !seen.insert(k)) {
+                    Some("NWNT cannot keep two texts with the same language key".into())
+                } else {
+                    ls.strings.iter().any(|(_, t)| escaped(t)).then(|| ESCAPE.to_string())
+                }
             }
             Value::ResRef(v) if v.iter().any(|b| matches!(b, b'\n' | b'\r')) => {
                 Some("NWNT can't keep a resource name with a line break in it".to_string())
@@ -680,11 +687,21 @@ mod tests {
         let name = LocString::from_text(Language::ENGLISH, Gender::Male, b"a\\nb".to_vec());
         assert!(unkept("Name", Value::LocString(name)).contains("backslash"));
         assert!(unkept("Ref", Value::ResRef(b"a\nb".to_vec())).contains("resource name"));
-        for label in ["a.b", "a$b", "a=b"] {
+        let repeated = LocString {
+            strings: vec![(LocStringKey(3), vec![1]), (LocStringKey(3), vec![2])],
+            ..Default::default()
+        };
+        assert!(unkept("Name", Value::LocString(repeated)).contains("same language key"));
+        for label in ["a.b", "a$b", "a=b", "a\nb"] {
             let why = unkept(label, Value::Byte(1));
             assert!(why.starts_with("L/") && why.contains("a label"), "{why}");
         }
         let mut led = Gff::new(*b"UTI ");
+        led.root.set("Ä", Value::Byte(2));
+        assert_eq!(back(&led).unwrap(), led);
+        led.root.fields[0].label = Label::from_bytes(&[0xe9]).unwrap();
+        assert!(nwnt_unkept(&led.root, cp).unwrap().contains("UTF-8"));
+        led.root.fields.clear();
         led.root.set(" a", Value::Byte(1));
         assert!(back(&led).unwrap() != led);
         assert!(nwnt_unkept(&led.root, cp).unwrap().contains("begins with a space"));

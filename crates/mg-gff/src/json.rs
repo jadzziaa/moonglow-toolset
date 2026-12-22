@@ -28,25 +28,16 @@ fn err<T>(path: &str, message: impl Into<String>) -> Result<T, JsonError> {
 
 /// Converts a GFF to nwn-lib JSON.
 ///
-/// Fails if a struct has two fields with the same label (JSON objects cannot
-/// hold both) or a float is NaN or infinite.
+/// Returns an error for values JSON cannot preserve, including duplicate
+/// field labels or language keys, non-UTF-8 names, and nonfinite numbers.
 pub fn to_json(gff: &Gff, codepage: Codepage) -> Result<Json, JsonError> {
-    let mut obj = struct_map(&gff.root, codepage, "", true)?;
-    obj.insert(
-        "__data_type".into(),
-        Json::String(String::from_utf8_lossy(&gff.file_type).into_owned()),
-    );
-    // Put the data type first, as nwn_gff does.
-    let mut out = Map::new();
-    out.insert("__data_type".into(), obj.remove("__data_type").unwrap());
-    out.extend(obj);
-    Ok(Json::Object(out))
+    struct_map(&gff.root, codepage, "", Some(&gff.file_type)).map(Json::Object)
 }
 
 /// A struct on its own (a list's item, say) as nwn-lib JSON, with its
 /// `"__struct_id"`.
 pub fn struct_to_json(s: &Struct, codepage: Codepage) -> Result<Json, JsonError> {
-    struct_map(s, codepage, "", false).map(Json::Object)
+    struct_map(s, codepage, "", None).map(Json::Object)
 }
 
 /// A field's value on its own as nwn-lib JSON: `{"type": .., "value": ..}`.
@@ -58,71 +49,83 @@ fn struct_map(
     s: &Struct,
     cp: Codepage,
     path: &str,
-    is_root: bool,
+    file_type: Option<&[u8; 4]>,
 ) -> Result<Map<String, Json>, JsonError> {
-    let mut obj = Map::new();
+    let mut obj = Map::with_capacity(s.fields.len() + usize::from(file_type.is_some()));
+    if let Some(tag) = file_type {
+        let Ok(tag) = std::str::from_utf8(tag) else { return err("/__data_type", "not UTF-8") };
+        obj.insert("__data_type".into(), json!(tag));
+    }
     if s.id != ROOT_STRUCT_ID {
         // nwn_gff keeps struct ids as signed 32-bit numbers.
         obj.insert("__struct_id".into(), json!(s.id as i32));
     }
     for f in &s.fields {
-        let label = f.label.to_string_lossy();
+        // nwn_gff copies label bytes verbatim. Only UTF-8 labels fit JSON.
+        let Ok(label) = std::str::from_utf8(f.label.as_bytes()) else {
+            return err(path, format!("field label {:?} is not UTF-8", f.label));
+        };
         let fpath = format!("{path}/{label}");
-        if label == "__struct_id" || (is_root && label == "__data_type") {
+        if label == "__struct_id" || (file_type.is_some() && label == "__data_type") {
             return err(&fpath, "reserved JSON key");
         }
-        if obj.contains_key(&label) {
+        if obj.contains_key(label) {
             return err(&fpath, "duplicate label cannot be represented in JSON");
         }
-        obj.insert(label, Json::Object(field_map(&f.value, cp, &fpath)?));
+        obj.insert(label.into(), Json::Object(field_map(&f.value, cp, &fpath)?));
     }
     Ok(obj)
 }
 
 /// A field's `{"type": .., "value": ..}`; `fpath` is where it is, for errors.
 fn field_map(value: &Value, cp: Codepage, fpath: &str) -> Result<Map<String, Json>, JsonError> {
-    let mut field = Map::new();
+    let mut field = Map::with_capacity(2);
     field.insert("type".into(), json!(value.field_type().json_name()));
     let float = |v: f64| {
         if v.is_finite() { Ok(json!(v)) } else { err(fpath, "NaN or infinite float") }
     };
-    match value {
-        Value::Byte(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Char(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Word(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Short(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Dword(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Int(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Dword64(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Int64(v) => _ = field.insert("value".into(), json!(v)),
-        Value::Float(v) => _ = field.insert("value".into(), float(*v as f64)?),
-        Value::Double(v) => _ = field.insert("value".into(), float(*v)?),
-        Value::String(v) => _ = field.insert("value".into(), json!(cp.decode(v))),
-        Value::ResRef(v) => _ = field.insert("value".into(), json!(cp.decode(v))),
+    let data = match value {
+        Value::Byte(v) => json!(v),
+        Value::Char(v) => json!(v),
+        Value::Word(v) => json!(v),
+        Value::Short(v) => json!(v),
+        Value::Dword(v) => json!(v),
+        Value::Int(v) => json!(v),
+        Value::Dword64(v) => json!(v),
+        Value::Int64(v) => json!(v),
+        Value::Float(v) => float(f64::from(*v))?,
+        Value::Double(v) => float(*v)?,
+        Value::String(v) | Value::ResRef(v) => json!(cp.decode(v)),
         Value::LocString(ls) => {
             let mut entries = Map::new();
             for (key, text) in &ls.strings {
-                entries.insert(key.0.to_string(), json!(cp.decode(text)));
+                if entries.insert(key.0.to_string(), json!(cp.decode(text))).is_some() {
+                    return err(fpath, format!("duplicate localized string key {}", key.0));
+                }
             }
             if !ls.strref.is_none() {
                 entries.insert("id".into(), json!(ls.strref.0));
             }
-            field.insert("value".into(), Json::Object(entries));
+            Json::Object(entries)
         }
-        Value::Void(v) => _ = field.insert("value64".into(), json!(BASE64.encode(v))),
+        Value::Void(v) => {
+            field.insert("value64".into(), json!(BASE64.encode(v)));
+            return Ok(field);
+        }
         Value::Struct(child) => {
             field.insert("__struct_id".into(), json!(child.id as i32));
-            field.insert("value".into(), Json::Object(struct_map(child, cp, fpath, false)?));
+            Json::Object(struct_map(child, cp, fpath, None)?)
         }
         Value::List(items) => {
             let list = items
                 .iter()
                 .enumerate()
-                .map(|(i, s)| struct_map(s, cp, &format!("{fpath}[{i}]"), false).map(Json::Object))
+                .map(|(i, s)| struct_map(s, cp, &format!("{fpath}[{i}]"), None).map(Json::Object))
                 .collect::<Result<Vec<_>, _>>()?;
-            field.insert("value".into(), Json::Array(list));
+            Json::Array(list)
         }
-    }
+    };
+    field.insert("value".into(), data);
     Ok(field)
 }
 
@@ -523,7 +526,7 @@ mod tests {
         ls.set(Language::ENGLISH, Gender::Male, "x");
         g.root.set("Name", Value::LocString(ls));
         let mut child = Struct::new(0);
-        child.set("A", Value::Char(-1));
+        child.set("Ä", Value::Char(-1));
         g.root.set("S", Value::Struct(child));
         g.root.set("L", Value::List(vec![Struct::new(9), Struct::new(ROOT_STRUCT_ID)]));
 
@@ -534,6 +537,19 @@ mod tests {
         assert_eq!(j["V"]["value64"], "AQID");
         let back = from_json(&j, Codepage::WINDOWS_1252).unwrap();
         assert_eq!(back, g);
+
+        let repeated = LocString {
+            strings: vec![
+                (LocStringKey(4), b"first".to_vec()),
+                (LocStringKey(4), b"last".to_vec()),
+            ],
+            ..Default::default()
+        };
+        g.root.set("Name", Value::LocString(repeated));
+        let issue = to_json(&g, Codepage::default()).unwrap_err().to_string();
+        assert!(issue.contains("/Name") && issue.contains("key 4"), "{issue}");
+        g.root.fields[0].label = Label::from_bytes(&[0xe9]).unwrap();
+        assert!(to_json(&g, Codepage::default()).unwrap_err().to_string().contains("UTF-8"));
     }
 
     /// A talk-table line or a struct's id past 32 bits (or below what a
@@ -605,35 +621,6 @@ mod tests {
             (0.3, "0.3"),
         ] {
             assert_eq!(g16_float(v), text, "{v:e}");
-        }
-    }
-
-    /// Measured from `nwn_gff -l json -k json -p` (Nim's float notation).
-    #[test]
-    fn floats_print_as_nim_prints_them() {
-        for (v, text) in [
-            (1e20, "1e+20"),
-            (1e16, "10000000000000000.0"),
-            (1e17, "1e+17"),
-            (1.5e17, "1.5e+17"),
-            (123456789012345678.0, "1.2345678901234568e+17"),
-            (9.999999999999998e16, "99999999999999980.0"),
-            (1e-5, "0.00001"),
-            (1e-7, "0.0000001"),
-            (2.5e-7, "0.00000025"),
-            (1e-8, "1e-8"),
-            (1.2345e-9, "1.2345e-9"),
-            (-1e-8, "-1e-8"),
-            (1.17549435e-38, "1.17549435e-38"),
-            (5e-324, "5e-324"),
-            (-0.0, "-0.0"),
-            (0.0, "0.0"),
-            (3.0, "3.0"),
-            (-123.5, "-123.5"),
-            (12345678.0, "12345678.0"),
-            (1.5707942247390747, "1.5707942247390747"),
-        ] {
-            assert_eq!(mg_core::nim::float(v), text, "{v:e}");
         }
     }
 

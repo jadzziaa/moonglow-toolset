@@ -60,9 +60,11 @@ impl TlkEntry {
 
     /// The sound resref, if the entry has a valid one.
     pub fn sound_resref(&self) -> Option<ResRef> {
-        (self.flags & FLAG_SOUND != 0 && !self.sound.is_empty())
-            .then(|| ResRef::from_bytes(&self.sound).ok())
-            .flatten()
+        let name = self.sound_name();
+        if self.flags & FLAG_SOUND == 0 || name.is_empty() {
+            return None;
+        }
+        ResRef::from_bytes(name).ok()
     }
 }
 
@@ -252,6 +254,13 @@ mod tests {
             (&read.entries[0].sound[..], read.entries[0].sound_name()),
             (&b"ab\0cd"[..], &b"ab"[..])
         );
+        assert_eq!(read.entries[0].sound_resref().as_ref().and_then(ResRef::as_str), Some("ab"));
+        let mut muted = read.entries[0].clone();
+        muted.sound[0] = 0;
+        assert_eq!(muted.sound_resref(), None);
+        muted.sound[0] = b'a';
+        muted.flags = 0;
+        assert_eq!(muted.sound_resref(), None);
         assert_eq!(read.to_bytes().unwrap(), bytes);
         let json = json::to_json(&read, json::JsonStyle::default());
         assert!(String::from_utf8(json.clone()).unwrap().contains(r#""sound":"ab\u0000cd""#));
