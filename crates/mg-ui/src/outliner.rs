@@ -1277,7 +1277,7 @@ fn tileset(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
             }
             (Some(Key::ArrowRight), Some(OutlineRow::Group(g))) if counts[g] > 0 => match open[g] {
                 false => toggled_now(app, at, g, true),
-                true => return_at(at_row + 1),
+                true => Some(at_row + 1),
             },
             (Some(Key::ArrowLeft), Some(OutlineRow::Group(g))) if open[g] => {
                 toggled_now(app, at, g, false)
@@ -1628,11 +1628,6 @@ fn toggled_now(app: &mut Moonglow, at: usize, g: usize, open: bool) -> Option<us
     crate::tileset_view::outline_rows(d)
         .iter()
         .position(|r| *r == crate::tileset_view::OutlineRow::Group(g))
-}
-
-/// The keys' row moved to `at`.
-fn return_at(at: usize) -> Option<usize> {
-    Some(at)
 }
 
 /// The Columns' tip on a column's eye, shown or hidden (the Table board's).

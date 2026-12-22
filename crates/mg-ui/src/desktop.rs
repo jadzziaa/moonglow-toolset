@@ -278,11 +278,6 @@ impl Window {
                 dock.remove_surface(s);
             }
             _ => {
-                let tabs: Vec<_> = dock
-                    .iter_all_tabs()
-                    .filter(|(p, _)| p.surface == s)
-                    .map(|(_, t)| t.clone())
-                    .collect();
                 let anchor = match &self.home {
                     Home::Group { neighbors, at, .. } => neighbors
                         .iter()
@@ -299,8 +294,12 @@ impl Window {
                         .map(|p| (p.node_path(), p.tab.0 + 1)),
                     _ => None,
                 });
-                dock.remove_surface(s);
-                for (i, t) in tabs.into_iter().enumerate() {
+                let mut surface = dock.remove_surface(s).expect("the active window");
+                let tabs = surface
+                    .iter_nodes_mut()
+                    .filter_map(Node::get_leaf_mut)
+                    .flat_map(|leaf| leaf.tabs.drain(..));
+                for (i, t) in tabs.enumerate() {
                     if let Some((path, at)) = anchor
                         && let Ok(l) = dock.leaf_mut(path)
                     {

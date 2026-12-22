@@ -2883,7 +2883,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 _ => {
                     let both: Arc<std::collections::HashSet<ResRef>> =
                         Arc::new(f.intersection(&r.passing).copied().collect());
-                    view.narrowed = Some((f.clone(), r.passing.clone(), both.clone()));
+                    view.narrowed = Some((f, r.passing.clone(), both.clone()));
                     both
                 }
             })
