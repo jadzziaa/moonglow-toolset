@@ -751,6 +751,7 @@ impl Hak {
         header.build_year = year;
         header.build_day = day;
         Ok(Saving {
+            changes: self.changes,
             path,
             header,
             items,
@@ -764,11 +765,17 @@ impl Hak {
     /// resources are no longer those that were written (it was changed
     /// meanwhile): the file is as written, the hak as it is.
     pub fn saved(&mut self, saved: Saved) -> Result<(), String> {
-        let same = self.items.len() == saved.sizes.len()
+        // Replacing resource bytes or editing the description leaves the
+        // key list alone. A delayed receipt must not discard either edit.
+        let same = self.changes == saved.changes
+            && self.items.len() == saved.sizes.len()
             && self.items.iter().zip(&saved.sizes).all(|(i, (key, _))| i.key == *key);
         if !same {
+            // Undo may have returned to the old saved position while the
+            // worker was replacing that file.
+            self.saved = None;
             return Err(format!(
-                "the hak was changed while it was saved: {} has it as it was",
+                "The hak changed during the save to {}. Use Save As to keep the newer edits.",
                 saved.path.display()
             ));
         }
@@ -869,6 +876,7 @@ impl Extraction {
 /// A save of a hak ready to be written ([`Hak::saving`]).
 #[derive(Debug)]
 pub struct Saving {
+    changes: u64,
     path: PathBuf,
     header: Header,
     items: Vec<Item>,
@@ -879,6 +887,7 @@ pub struct Saving {
 /// A hak's save, written: what [`Hak::saved`] takes.
 #[derive(Debug)]
 pub struct Saved {
+    changes: u64,
     path: PathBuf,
     archive: Opened,
     /// Each resource written, and its size as written.
@@ -930,7 +939,7 @@ impl Saving {
     /// then nothing is left of it, the file is as it was, and `None` is
     /// returned.
     pub fn write(self, step: &mut dyn FnMut(u64) -> bool) -> Result<Option<Saved>, String> {
-        let Saving { path, header, items, archive, _stash } = self;
+        let Saving { path, header, items, archive, _stash, changes } = self;
         // Check the live file in the worker, both before reading and just
         // before replacing it. Save As can still recover a renamed or
         // unlinked archive through its original handle.
@@ -966,7 +975,7 @@ impl Saving {
         written.map_err(|e| format!("{}: {e}", path.display()))?;
         let archive = Opened::open(&path)?;
         let sizes = items.iter().map(|i| (i.key, i.size)).collect();
-        Ok(Some(Saved { path, archive, sizes }))
+        Ok(Some(Saved { path, archive, sizes, changes }))
     }
 }
 
@@ -1076,8 +1085,28 @@ mod tests {
         assert_eq!(hak.changes(), 4, "read: nothing");
         let dir = std::env::temp_dir().join(format!("mg-hak-changes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        hak.save(Some(&dir.join("ours.hak"))).unwrap();
+        let path = dir.join("ours.hak");
+        hak.save(Some(&path)).unwrap();
         assert_eq!(hak.changes(), 5, "a save taken");
+
+        // An edit in flight can keep every name. Taking the old result
+        // used to drop the replacement or mark a new description clean.
+        let saving = hak.saving(None).unwrap();
+        hak.add_sources(vec![(key, Source::Bytes(b"two".as_slice().into()))]).unwrap();
+        assert!(hak.saved(saving.write(&mut |_| true).unwrap().unwrap()).is_err());
+        assert!(hak.is_dirty());
+        assert_eq!(hak.data(key).unwrap(), b"two");
+        assert_eq!(Hak::open(&path).unwrap().data(key).unwrap(), b"one");
+
+        let mut hak = Hak::open(&path).unwrap();
+        hak.set_description("Writing");
+        let saving = hak.saving(None).unwrap();
+        hak.undo();
+        assert!(!hak.is_dirty());
+        assert!(hak.saved(saving.write(&mut |_| true).unwrap().unwrap()).is_err());
+        assert!(hak.is_dirty());
+        assert_eq!(hak.description, "Ours");
+        assert_eq!(Hak::open(&path).unwrap().description, "Writing");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

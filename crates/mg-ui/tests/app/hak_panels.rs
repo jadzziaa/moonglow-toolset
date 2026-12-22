@@ -1669,11 +1669,9 @@ fn a_linked_hak_s_save_updates_its_source() {
     assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
 }
 
-/// Review 5.16's VW5: a save whose changes cannot be read back (the hak's
-/// file cut short under the editor) is written all the same; the source
-/// takes nothing, and that is said, in the log and the notice. Update
-/// Source then unpacks the whole hak into it: what the hak no longer has
-/// goes from the source too.
+/// Preserve an archive truncated outside the editor. When all the new
+/// bytes are available, Save As can still write a copy. Update Source
+/// can then take that whole copy (5.16 VW5), including removals.
 #[test]
 fn a_save_whose_changes_cannot_be_read_offers_the_whole_hak() {
     use mg_module::hak_edit::{Source, key_for};
@@ -1685,7 +1683,13 @@ fn a_save_whose_changes_cannot_be_read_offers_the_whole_hak() {
         std::fs::write(source.join(format!("hak/{n}.2da")), format!("{n} packed")).unwrap();
     }
     let path = packed_hak("ui-hak-source-whole-haks");
-    let dialogs = NoDialogs { folders: vec![source.clone()], ..Default::default() };
+    let rescued = dir.join("rescued/cep_custom.hak");
+    std::fs::create_dir_all(rescued.parent().unwrap()).unwrap();
+    let dialogs = NoDialogs {
+        folders: vec![source.clone()],
+        save: vec![rescued.clone()],
+        ..Default::default()
+    };
     let mut app = Moonglow::new(None, Box::new(dialogs));
     app.settings.no_last_area = true;
     app.open_module(&dir);
@@ -1699,8 +1703,7 @@ fn a_save_whose_changes_cannot_be_read_offers_the_whole_hak() {
     hak_tool(&mut h, hv::LINK_SOURCE).click();
     settle(&mut h);
 
-    // a replaced, c taken out; the archive the editor reads is cut short,
-    // so what c was cannot be read (a, all new, is written all the same).
+    // The replacement for a is available, but the old c is unreadable.
     let key = |n: &str| key_for(n).unwrap();
     let edited = Source::Bytes(std::sync::Arc::from(&b"a edited"[..]));
     doc_mut(&mut h, id).hak.add_sources(vec![(key("a.2da"), edited)]).unwrap();
@@ -1709,7 +1712,15 @@ fn a_save_whose_changes_cannot_be_read_offers_the_whole_hak() {
     std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(0).unwrap();
     hak_tool(&mut h, hv::SAVE).click();
     settle(&mut h);
-    assert!(!doc(&h, id).hak.is_dirty(), "the hak is saved all the same");
+    assert!(doc(&h, id).hak.is_dirty());
+    assert!(logged(&h, "changed on disk"));
+    assert_eq!(path.metadata().unwrap().len(), 0);
+    assert!(!rescued.exists());
+    hak_tool(&mut h, hv::SAVE_AS).click();
+    settle(&mut h);
+    assert!(!doc(&h, id).hak.is_dirty(), "{:?}", h.state().log.entries);
+    assert_eq!(doc(&h, id).hak.path.as_ref(), Some(&rescued));
+    assert_eq!(path.metadata().unwrap().len(), 0);
     assert!(logged(&h, "Could not read back what the save changed for cep_custom.hak's source"));
     assert_eq!(read("hak/a.2da").as_deref(), Some("a packed"), "the source took nothing");
     h.get_by_label_contains(hv::SOURCE_WHOLE_NOTICE);
