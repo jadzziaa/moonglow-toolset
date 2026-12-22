@@ -3,7 +3,7 @@
 //! single-model ones (S, F, L); wings and tails; weapons and shields.
 
 use mg_core::ResRef;
-use mg_gff::{Gff, Struct, Value};
+use mg_gff::{Gff, Struct};
 use mg_rules::GameData;
 use mg_rules::models::{self, BODY_PARTS};
 
@@ -62,24 +62,7 @@ impl CreatureLook {
 
     /// The blueprint fields [`creature`] reads for this look.
     pub fn to_utc(&self) -> Struct {
-        let mut utc = Struct::new(0);
-        utc.set("Appearance_Type", Value::Word(self.appearance));
-        utc.set("Gender", Value::Byte(self.gender));
-        utc.set("Phenotype", Value::Int(i32::from(self.phenotype)));
-        utc.set("Appearance_Head", Value::Byte(self.head));
-        for (mdlname, field, _) in BODY_PARTS {
-            let bare = matches!(mdlname, "belt" | "shor" | "shol");
-            utc.set(field, Value::Byte(if bare { 0 } else { self.body }));
-        }
-        for (field, v) in ["Color_Skin", "Color_Hair", "Color_Tattoo1", "Color_Tattoo2"]
-            .into_iter()
-            .zip(self.colors)
-        {
-            utc.set(field, Value::Byte(v));
-        }
-        utc.set("Wings_New", Value::Dword(self.wings));
-        utc.set("Tail_New", Value::Dword(self.tail));
-        utc
+        DressedLook::from(self).to_utc()
     }
 }
 

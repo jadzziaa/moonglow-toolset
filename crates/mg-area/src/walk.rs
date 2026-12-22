@@ -12,6 +12,7 @@ use glam::{Mat4, Vec2, Vec3};
 use mg_core::ResType;
 use mg_mdl::walkmesh::{DoorState, WalkmeshKind};
 use mg_mdl::{MeshExtra, Model, NodeKind};
+use mg_preview::compose::ray_box_range;
 use mg_rules::GameData;
 
 use crate::AreaModel;
@@ -793,23 +794,6 @@ fn world_aabb(min: Vec3, max: Vec3, to: Mat4) -> (Vec3, Vec3) {
         }
     }
     (wmin, wmax)
-}
-
-fn ray_box_range(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<(f32, f32)> {
-    let (mut near, mut far) = (f32::MIN, f32::MAX);
-    for axis in 0..3 {
-        if dir[axis].abs() < 1e-9 {
-            if origin[axis] < min[axis] || origin[axis] > max[axis] {
-                return None;
-            }
-            continue;
-        }
-        let a = (min[axis] - origin[axis]) / dir[axis];
-        let b = (max[axis] - origin[axis]) / dir[axis];
-        near = near.max(a.min(b));
-        far = far.min(a.max(b));
-    }
-    (near <= far && far >= 0.0).then_some((near.max(0.0), far))
 }
 
 #[cfg(test)]

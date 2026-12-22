@@ -3,6 +3,7 @@
 //! are. For handing a placeable (or a door, an item, a creature) on to
 //! whoever mends its model, without digging through the haks for them.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use mg_core::{ResRef, ResType};
@@ -248,8 +249,8 @@ impl<'a> Gatherer<'a> {
         true
     }
 
-    fn data(&self, resref: ResRef, restype: ResType) -> Option<Vec<u8>> {
-        self.rm.get(&ResKey::new(resref, restype)).ok().map(|d| d.into_owned())
+    fn data(&self, resref: ResRef, restype: ResType) -> Option<Cow<'a, [u8]>> {
+        self.rm.get(&ResKey::new(resref, restype)).ok()
     }
 
     /// An environment map by the name a model or a material gives it, as
