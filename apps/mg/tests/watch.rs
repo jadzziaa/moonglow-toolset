@@ -24,8 +24,8 @@ fn mg(root: &Path, args: &[&str]) -> Command {
     c
 }
 
-/// The next event of `kind`, within a while.
-fn events_from(child: &mut std::process::Child) -> Receiver<Value> {
+/// JSON events from a running CLI command.
+pub(super) fn events_from(child: &mut std::process::Child) -> Receiver<Value> {
     let out = child.stdout.take().unwrap();
     let (send, events) = channel();
     std::thread::spawn(move || {
@@ -53,7 +53,7 @@ fn change_script(project: &Path) -> (String, std::path::PathBuf) {
     (script, file)
 }
 
-fn next(events: &Receiver<Value>, kind: &str) -> Value {
+pub(super) fn next(events: &Receiver<Value>, kind: &str) -> Value {
     loop {
         let e = events
             .recv_timeout(Duration::from_secs(60))

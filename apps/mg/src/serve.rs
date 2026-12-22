@@ -749,7 +749,9 @@ pub(crate) fn serve(
             clean_env: true,
             args: c.args.iter().map(Into::into).collect(),
             own_group: caught,
-            die_with_parent: false,
+            // This thread owns each server through exit or restart. If mg
+            // dies before it can send exit, Linux must stop the server too.
+            die_with_parent: true,
         })?;
         port = Some(server.port);
         passwords = Passwords {
