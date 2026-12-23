@@ -3,8 +3,15 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:54:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T10:47:16Z }
 sources:
+  - { id: walls, resource: crates/mg-render/src/cutaway.rs }
+  - { id: picks, resource: crates/mg-area/src/pick.rs }
+  - { id: mask, resource: crates/mg-render/src/renderer/selection.rs }
+  - { id: depth, resource: crates/mg-render/src/framebuffer.rs }
+  - { id: present, resource: crates/mg-render/src/present.rs }
+  - { id: playback, resource: crates/mg-preview/src/play.rs }
+  - { id: motion, resource: crates/mg-area/src/scene/effects/motion.rs }
   - { id: preview-provider, resource: crates/mg-plugin/src/preview.rs }
   - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
 ---
@@ -246,36 +253,73 @@ plane lays them (`mg_render::shadow`; what is left of them is on the
 [deferred list](deferred.md)). Editor overlays (grid, selection, trigger
 polygons, walkmeshes) are drawn over the scene. Toggles like Aurora's "use area lighting" and day/night stay.
 
-Since the [shaders proposal](shaders-proposal.md) was built, the game's own
-GLSL shaders draw the 3D views by default (the Shaders switch): the install's
-programs, a hak's overrides and the custom shaders MTRs name, compiled by
-`mg-shader` (glslang, naga) and drawn by `mg-render`, each mesh with the
-program the engine chooses for it. Moonglow's own WGSL shaders draw where the
-switch is off and where a program fails (reported). Shiny water is drawn by
-the game's `fswater` with copies of the picture drawn so far (the
-[framebuffer proposal](framebuffer-proposal.md); the shaders proposal's M5
-had kept it Moonglow's, as `fswater` without them was farther from the
-client). Both paths are compared with the client's reference scenes.
-The renderer also runs offscreen for image tests (§7, L5): reference scenes are
-compared, within a tolerance, with screenshots of the same area, camera and
-time of day taken in the real client (`nwmain` with a test user directory).
+The [shaders proposal](shaders-proposal.md) introduced the game shaders
+in 2.0. The editor now uses them by default. For each mesh, `mg-render`
+selects the program the game would use. That can be a stock program,
+a hak override, or a custom program from an MTR. The `mg-shader` crate
+compiles the installed GLSL with glslang and translates the SPIR-V to
+naga modules. Verify reports failures under `shader-compile`.
 
-Running the game's own shaders was not chosen for 1.x, and exact
-stock-shader parity is not a goal of the WGSL shader. For 2.0 it is
-chosen ([the shaders proposal](shaders-proposal.md), accepted
-2026-10-21): every mesh draws with the program the engine would choose,
-compiled on the user's machine from the install's and the haks' `.shd`
-files (a hak's override of a stock include, and the custom shaders MTRs
-name, included), by native glslang (relaxed Vulkan rules) into naga. The
-WGSL shader stays as the fallback: for a program still compiling, for one
-that doesn't compile (reported by Verify, not drawn magenta) and with the
-view's Shaders switch off. The switch is on by default once the frame
-budget is met. The compiler is built (`mg-shader`, M0, 2026-10-21:
-glslang-rs, with the combined-sampler split SPIRV-Tools did in the spike
-done in Rust on the SPIR-V words): it takes all 102 programs on the
-development machine to validated naga modules, and Verify's
-`shader-compile` check reports a module's programs that don't compile.
-Nothing is drawn with them yet.
+Moonglow uses its own WGSL while a program compiles, if compilation fails,
+or if the builder turns **Shaders** off. With the game shaders on, shiny
+water uses `fswater`. The [framebuffer copies](framebuffer-proposal.md)
+provide the color and depth behind the water, bottom row first. The
+renderer makes the copies only when a draw needs them. The image tests
+compare both paths with reference scenes from the game client (§7, L5).
+
+#### Views in Rust applications
+
+An application can set `View::cutaway` or `Scene::cutaway` for one camera.
+The opening follows the player's feet even if the camera looks elsewhere.
+It affects tiles and static placeables in front of the player. Their
+shadows and collision geometry stay intact. The built-in shaders and
+the game's standard lit programs support the opening. Custom programs
+must implement keyholing to show it.[^walls]
+
+Project the opening once with `Cutaway::project`. Use the result with
+`AreaScene::ray_hit_visible` for objects or `ProjectedCutaway::cuts` for
+individual tile hits. If several rays test one pose, prepare the object
+once with `AreaScene::prepare_pick_live`. The bounds and rays then share
+the skinned vertices. A ray can pass through one face and hit another
+on the same model.[^picks]
+
+Draw the scene before the interface. These optional steps can use the
+same command encoder.
+
+* `Renderer::render_targets_with_mask` draws the scene and marks the
+  visible samples of selected instances. Read one `R32Uint` texel per
+  pixel. Bit `i` corresponds to sample `i` in `Targets::depth`. Surfaces
+  at exactly the same depth share coverage.[^mask]
+* `Targets::post_depth` gives the current scene depth, top row first,
+  even on dry frames. At 1× it returns the original view. With more
+  samples it takes the nearest depth at each pixel. Both paths give
+  `Depth32Float` and keep the raw samples.[^depth]
+* For a separate output texture, draw the interface over the effects
+  and call `Frame::present_encoded_from`. The original scene stays in
+  the targets. To capture the final picture, read the output texture.[^present]
+
+#### Playback and effects
+
+A negative speed reverses a loop in place. Events follow the direction
+of travel. A one-shot holds still at a negative speed. To limit the
+transition to idle on one explicit stop, call `stop_with_blend_cap` on
+`Player` or `Live`. The shorter of the idle transition and the cap
+determines the blend time in seconds.[^playback]
+
+Use a separate `EffectKey` for each beam, flight, or effect at a location.
+A beam follows two posed hooks. A projectile travels between two fixed
+world positions for the specified duration. Its clock starts on the
+first step. An impact needs its own call to `AreaScene::apply_effect_at`.
+Call `Live::cancel_effect` to remove one occurrence. Call `Live::reset`
+on every area entry, even when the area ID stays the same.[^motion]
+
+[^walls]: [Opening and projection](../crates/mg-render/src/cutaway.rs).
+[^picks]: [Object picks](../crates/mg-area/src/pick.rs).
+[^mask]: [Visible samples](../crates/mg-render/src/renderer/selection.rs).
+[^depth]: [Depth and framebuffer copies](../crates/mg-render/src/framebuffer.rs).
+[^present]: [Presentation](../crates/mg-render/src/present.rs).
+[^playback]: [Player](../crates/mg-preview/src/play.rs).
+[^motion]: [Beams and flights](../crates/mg-area/src/scene/effects/motion.rs).
 
 ### 5.6 Tile painting
 

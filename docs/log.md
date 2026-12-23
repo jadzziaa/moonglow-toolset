@@ -1,5 +1,15 @@
 # Update log
 
+## 2026-12-23
+
+* Updated the [renderer architecture](PLAN.md#55-renderer) and the
+  [Rust view APIs](PLAN.md#views-in-rust-applications). The examples
+  in the crates cover wall openings, picks, current depth, visible
+  samples, and presentation from a separate texture.
+* Documented [playback and effects](PLAN.md#playback-and-effects),
+  including reverse loops, a limit for a single stop, beams between
+  two objects, and independent flights and impacts.
+
 ## 2026-12-22
 
 * Expanded the [review of 5.34.0](adversarial-review-5-34.md) with
