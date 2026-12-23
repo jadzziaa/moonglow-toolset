@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Clarified how [the tileset editor](manual/04-areas.md#making-tilesets)
+  handles typing while a file changes in another program.
 * Updated the [renderer architecture](PLAN.md#55-renderer) and the
   [Rust view APIs](PLAN.md#views-in-rust-applications). The examples
   in the crates cover wall openings, picks, current depth, visible

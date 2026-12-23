@@ -3,10 +3,13 @@ type: Manual Page
 title: Areas
 description: The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T12:56:31Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: tileset-reload
+    resource: crates/mg-ui/src/tileset_view.rs
+    title: Reloading a tileset while editing another
   - id: material-previews
     resource: crates/mg-ui/src/preview_values/views.rs
   - id: shader-tip
@@ -3290,7 +3293,8 @@ The header also has:
     tileset (again if closed) at that page and row, with the field focused.
   - When the checked text (open, or on disk once closed) changes, findings stay
     listed but say "Changed since the check", "Closed without saving", or "File
-    not found", and are not counted. an Undo back counts them again.
+    not found", and are not counted. Undo restores the count when you return
+    to the checked text.
   - The Status Bar's Problems switch counts current findings, red for any error.
     A file heading's right-click, or Delete with it focused, offers **Remove
     from Problems**. Closing the module keeps tileset findings.
@@ -3308,17 +3312,20 @@ The header also has:
     it ("Render Minimap Pictures canceled (3 of 40 written)"). The log counts
     written and skipped pictures.
 
-**Changed by another program**: with **Reload haks, override and development
-when they change** on (Tools › Options › Folders › Game Content), an open
-tileset saved elsewhere is reread a moment after the last write, keeping the
-chosen tile and scroll where they still are, and the log says so. Problems marks
-its findings older than the file until Check runs again.
+**Changes from other programs**
 
-With unsaved changes, Moonglow keeps its own, and **Changed Outside Moonglow**
-asks: **Keep Moonglow's**, **Take the Files'**, or **Later**. Until you choose
-one of the first two, the header's Save writes nothing and asks again. A
-half-written, cut short, or missing file leaves the editor as it was, and the
-log says so once.
+With **Reload haks, override and development when they change** on
+(Tools › Options › Folders › Game Content), Moonglow reloads an open
+tileset shortly after another program saves it. You can keep typing in
+another tileset. Moonglow keeps the selected tile and scroll position
+when possible and records the reload in the log. Problems marks earlier
+findings as out of date until you run **Check** again.
+
+If you edited the same tileset, Moonglow keeps your changes, including
+text you just typed. In **Changed Outside Moonglow**, choose
+**Keep Moonglow's**, **Take the Files'**, or **Later**. If you choose **Later**,
+**Save** asks again before it writes anything. If the file is incomplete
+or missing, Moonglow leaves the editor as it was and logs one warning.
 
 Areas and the Tiles palette draw tilesets from the game data, so one in the
 override, development, or a hak redraws when that is reread, and one kept in the

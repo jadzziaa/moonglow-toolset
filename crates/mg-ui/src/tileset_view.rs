@@ -598,6 +598,13 @@ pub fn open_path(app: &mut Moonglow, path: PathBuf) {
     }
 }
 
+/// A change reported by the watcher, or the user's explicit choice to
+/// take the file in place of local edits.
+pub(crate) enum Reload<'a> {
+    Watch(&'a egui::Context),
+    TakeFiles,
+}
+
 /// A tileset's file at `path` heard to have changed outside Moonglow (the
 /// watch of the open tilesets' files, `outside.rs`; M5's W5, the owner's
 /// ruling of 2026-11-21): as a script's file is. Without unsaved changes
@@ -607,9 +614,8 @@ pub fn open_path(app: &mut Moonglow, path: PathBuf) {
 /// A file that can't be read, or read as a tileset (half written, gone),
 /// leaves the editor as it was, and the log says so once. What Check found
 /// of it in Problems follows by its fingerprint (`follow_all`, at the next
-/// frame's start). `take`: take the file whatever is unsaved here (Take
-/// the Files').
-pub(crate) fn changed_on_disk(app: &mut Moonglow, path: &Path, take: bool) {
+/// frame's start).
+pub(crate) fn changed_on_disk(app: &mut Moonglow, path: &Path, reload: Reload<'_>) {
     let Some(at) = app.tilesets.iter().position(|d| d.path == path) else { return };
     let shown = path.display();
     app.tilesets[at].seen = stat(path);
@@ -660,7 +666,17 @@ pub(crate) fn changed_on_disk(app: &mut Moonglow, path: &Path, take: bool) {
         d.saved = Some(d.undo.len());
         return;
     }
-    if d.is_dirty() && !take {
+    // A notification can also report unchanged bytes. Only a real
+    // replacement of this field's file needs the pending edit first.
+    if let Reload::Watch(ctx) = reload
+        && typing_in(ctx, d.id)
+        && crate::widgets::leave_text(ctx)
+    {
+        app.outside.tileset_after_text = Some(path.to_owned());
+        ctx.request_repaint();
+        return;
+    }
+    if d.is_dirty() && matches!(reload, Reload::Watch(_)) {
         if d.theirs != Some(disk) {
             d.theirs = Some(disk);
             app.ask_outside_again();
@@ -721,22 +737,15 @@ fn areas_id() -> egui::Id {
     egui::Id::unique("tileset-editor-areas")
 }
 
-/// Whether the text field with the keyboard is one of the editors of the
-/// tilesets at `paths` (all where None), by where each editor was drawn
-/// in the last pass or this one (not a tab out of sight since): a field of
-/// another editor keeps the keyboard when a tileset's file changes
-/// outside.
-pub(crate) fn typing_in(app: &Moonglow, ctx: &egui::Context, paths: Option<&[PathBuf]>) -> bool {
+/// Is the focused field in this editor, drawn this pass or the last?
+fn typing_in(ctx: &egui::Context, id: u32) -> bool {
     let Some(focus) = ctx.memory(|m| m.focused()) else { return false };
     let Some(r) = ctx.read_response(focus) else { return false };
-    let areas: Areas = ctx.data(|m| m.get_temp(areas_id())).unwrap_or_default();
     let recent = ctx.cumulative_pass_nr().saturating_sub(1);
-    app.tilesets
-        .iter()
-        .filter(|d| paths.is_none_or(|p| p.contains(&d.path)))
-        .filter_map(|d| areas.get(&d.id))
-        .any(|(pass, layer, rect)| {
-            *pass >= recent && *layer == r.layer_id && rect.intersects(r.rect)
+    ctx.data(|m| m.get_temp::<Areas>(areas_id()))
+        .and_then(|areas| areas.get(&id).copied())
+        .is_some_and(|(pass, layer, rect)| {
+            pass >= recent && layer == r.layer_id && rect.intersects(r.rect)
         })
 }
 
@@ -749,7 +758,7 @@ pub(crate) fn answered_outside(app: &mut Moonglow, mine: bool) -> Vec<String> {
                 d.keep_mine();
             }
         } else {
-            changed_on_disk(app, path, true);
+            changed_on_disk(app, path, Reload::TakeFiles);
         }
     }
     paths.iter().map(|p| p.display().to_string()).collect()
@@ -2951,7 +2960,7 @@ mod tests {
         std::fs::write(&path, &data).unwrap();
         let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
         app.tilesets.push(d);
-        changed_on_disk(&mut app, &path, false);
+        changed_on_disk(&mut app, &path, Reload::Watch(&egui::Context::default()));
         let d = &app.tilesets[0];
         assert!(!d.is_dirty() && d.theirs.is_none());
         assert_eq!(d.disk, Some(crate::problems::fingerprint(&data)));
@@ -2976,7 +2985,7 @@ mod tests {
         let id = app.tilesets[0].id;
         record_check(&mut app, id, &[finding]);
         let reload = |app: &mut Moonglow| {
-            changed_on_disk(app, &path, false);
+            changed_on_disk(app, &path, Reload::Watch(&egui::Context::default()));
             follow_all(app);
         };
         for (n, broken) in

@@ -1708,7 +1708,7 @@ fn text_typed_when_the_file_changes_outside_is_kept_and_asked_about() {
 fn text_typed_in_another_editor_keeps_the_keyboard_when_a_file_changes_outside() {
     let (mut h, path, first) = tileset_window(Mode::Tabs, "ui-w5-typed-other", 1600.0, None, false);
     let other = set_file(&Mode::Tabs.dir("ui-w5-typed-other-2"));
-    tv::open_path(h.state_mut(), other);
+    tv::open_path(h.state_mut(), other.clone());
     settle(&mut h);
     let second = h.state().tilesets.iter().position(|d| d.id != first).unwrap();
     h.state_mut().tilesets[second].page = Page::Tiles;
@@ -1719,14 +1719,34 @@ fn text_typed_in_another_editor_keeps_the_keyboard_when_a_file_changes_outside()
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     field_with(&h, "tcn01_a02_01").type_text("zzt01_typed");
     settle(&mut h);
-    std::fs::write(&path, SET.replace("Model=tcn01_a01_01", "Model=zzt01_theirs")).unwrap();
-    outside_wait(&mut h, "the first read again", |app| {
-        app.tilesets.iter().any(|d| {
-            d.id == first && d.tileset().is_some_and(|t| t.tiles[0].model == "zzt01_theirs")
-        })
+    let focus = h.ctx.memory(|m| m.focused()).expect("typing in the second tab");
+    for step in ["new", "repeat", "scan"] {
+        let model = format!("zzt01_{step}");
+        // A coalesced notification can include an unchanged file. A
+        // rescan can ask about all files, including the one with focus.
+        if step == "repeat" {
+            std::fs::write(&other, SET).unwrap();
+        }
+        std::fs::write(&path, SET.replace("Model=tcn01_a01_01", &format!("Model={model}")))
+            .unwrap();
+        if step == "scan" {
+            h.state_mut().walk_tileset_files();
+        }
+        outside_wait(&mut h, "the first read again", |app| {
+            app.tilesets
+                .iter()
+                .any(|d| d.id == first && d.tileset().is_some_and(|t| t.tiles[0].model == model))
+        });
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(focus), "{step} took the keyboard");
+        assert!(!h.state().tilesets[second].is_dirty(), "{step} set the other field");
+        field_with(&h, "zzt01_typed");
+    }
+    // When this file really changes, keep what was typed and ask.
+    std::fs::write(&other, SET.replace("Model=tcn01_a02_01", "Model=zzt01_disk")).unwrap();
+    outside_wait(&mut h, "the second changed", |app| {
+        app.outside_conflicts() == std::slice::from_ref(&other)
     });
-    assert!(h.ctx.memory(|m| m.focused()).is_some(), "the other's field keeps the keyboard");
-    assert!(!h.state().tilesets[second].is_dirty(), "its text not set by the change");
+    assert_eq!(h.state().tilesets[second].tileset().unwrap().tiles[2].model, "zzt01_typed");
 }
 
 /// A floating tileset's file changed outside (review D of M5's fix rounds

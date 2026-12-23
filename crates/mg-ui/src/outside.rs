@@ -45,9 +45,8 @@ pub(crate) struct OutsideState {
     /// And at the files of the tilesets open in the tileset editor (M5's
     /// W5).
     tilesets: Option<Watch>,
-    /// What that watch heard, kept while a text field typed in sets its
-    /// text first: the files (`None`: all of them).
-    tileset_heard: Option<Option<Vec<PathBuf>>>,
+    /// The changed file to revisit once its focused field commits.
+    pub(crate) tileset_after_text: Option<PathBuf>,
     /// The files being read on a thread of their own, after the watch saw
     /// a change.
     looking: Option<Looking>,
@@ -82,7 +81,7 @@ impl OutsideState {
     pub(crate) fn forget_module(&mut self) {
         let kept = OutsideState {
             tilesets: self.tilesets.take(),
-            tileset_heard: self.tileset_heard.take(),
+            tileset_after_text: self.tileset_after_text.take(),
             repaint: self.repaint.take(),
             walk: self.walk,
             ..Default::default()
@@ -306,7 +305,7 @@ impl Moonglow {
             .iter()
             .any(|w| w.as_ref().is_some_and(Watch::hearing))
             || self.outside.tilesets.as_ref().is_some_and(Watch::pending)
-            || self.outside.tileset_heard.is_some()
+            || self.outside.tileset_after_text.is_some()
         {
             Some("changes outside being heard")
         } else {
@@ -596,7 +595,7 @@ impl Moonglow {
     pub(crate) fn reload_changed_tilesets(&mut self, ctx: &egui::Context) {
         if self.tilesets.is_empty() || self.settings.no_auto_reload {
             self.outside.tilesets = None;
-            self.outside.tileset_heard = None;
+            self.outside.tileset_after_text = None;
             return;
         }
         let watched = |w: &Watch| w.paths().iter().eq(self.tilesets.iter().map(|d| &d.path));
@@ -605,46 +604,24 @@ impl Moonglow {
             self.outside.tilesets = Some(self.outside.start_watch(paths, false));
         }
         let watch = self.outside.tilesets.as_ref().expect("just made");
-        if watch.dead() {
-            self.outside.tileset_heard = Some(None);
-        } else if let Some(heard) = watch.take() {
-            let files = heard.files();
-            self.outside.tileset_heard = Some(match (self.outside.tileset_heard.take(), files) {
-                (Some(Some(mut was)), Some(files)) => {
-                    was.extend(files);
-                    Some(was)
-                }
-                (None, files) => files,
-                _ => None,
-            });
+        let mut heard = watch.take().unwrap_or_default();
+        if watch.dead() || heard.all {
+            // A rescan is a request to check the stamps, not a report
+            // that every open editor's file has changed.
+            heard.paths.extend(
+                self.tilesets
+                    .iter()
+                    .filter(|d| crate::tileset_view::may_have_changed(d))
+                    .map(|d| d.path.clone()),
+            );
         }
-        let Some(heard) = self.outside.tileset_heard.take() else { return };
-        // (A field of that tileset's editor typed in sets its text as it is
-        // drawn next: read after. Another editor's field keeps the keyboard.)
-        if crate::tileset_view::typing_in(self, ctx, heard.as_deref())
-            && crate::widgets::leave_text(ctx)
-        {
-            self.outside.tileset_heard = Some(heard);
-            ctx.request_repaint();
-            return;
-        }
-        let paths: Vec<PathBuf> = match heard {
-            Some(mut files) => {
-                files.sort();
-                files.dedup();
-                files
-            }
-            // (Every file looked at, as at the watch's start: only those
-            // whose time or length moved are read, on the frame.)
-            None => self
-                .tilesets
-                .iter()
-                .filter(|d| crate::tileset_view::may_have_changed(d))
-                .map(|d| d.path.clone())
-                .collect(),
-        };
-        for path in paths {
-            crate::tileset_view::changed_on_disk(self, &path, false);
+        heard.paths.extend(self.outside.tileset_after_text.take());
+        for path in heard.paths {
+            crate::tileset_view::changed_on_disk(
+                self,
+                &path,
+                crate::tileset_view::Reload::Watch(ctx),
+            );
         }
     }
 
