@@ -373,7 +373,29 @@ impl Live {
         self.entry(key).stop();
     }
 
+    /// Stop this object and limit its blend into idle to `max_seconds`
+    /// of elapsed time. A shorter idle transition stays shorter. The limit
+    /// applies only to this stop (see [`Player::stop_with_blend_cap`]).
+    ///
+    /// ```
+    /// use mg_area::{Live, ObjectKey};
+    /// use mg_preview::play::{Mode, Play};
+    ///
+    /// let mut live = Live::default();
+    /// let actor = ObjectKey(7);
+    /// live.play(actor, Play::new("walk", Mode::Loop));
+    /// // Between steps, reverse the loop without changing the current pose.
+    /// live.set_speed(actor, -1.25);
+    /// // Later, allow at most an eighth of a second to blend into idle.
+    /// live.stop_with_blend_cap(actor, 0.125);
+    /// assert!(live.playing(actor).is_none());
+    /// ```
+    pub fn stop_with_blend_cap(&mut self, key: ObjectKey, max_seconds: f32) {
+        self.entry(key).stop_with_blend_cap(max_seconds);
+    }
+
     /// The speed of what object `key` plays now ([`Player::set_speed`]).
+    /// A negative speed reverses a loop in place, including the idle.
     pub fn set_speed(&mut self, key: ObjectKey, speed: f32) {
         self.entry(key).set_speed(speed);
     }

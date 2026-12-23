@@ -82,6 +82,7 @@ fn game() -> GameData {
                 d("opened2", (-5.0, -5.0), 1.0, 0.5, ""),
                 d("opening1", (0.0, 5.0), 1.0, 0.0, "  event 0.5 hit\n"),
                 d("opening3", (0.0, 5.0), 0.75, 0.0, ""),
+                d("swing", (0.0, 4.0), 1.0, 0.0, "  event 0.25 left\n  event 0.75 right\n"),
             ],
         ),
     );
@@ -262,6 +263,65 @@ fn each_object_keeps_its_own_clock() {
     scene.step(&area, &mut b, 1.0);
     let v = view(&area, 0.0);
     assert_eq!(drawn(&scene.scene_live(&area, &v, &a)), drawn(&scene.scene_live(&area, &v, &b)));
+}
+
+/// Two copies of one model can move in opposite directions and return
+/// to the same idle over different intervals.
+#[test]
+fn loop_direction_and_stop_blend_are_per_object() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let door = |x, k| object(ObjectKind::Door, x, look("tst_door", "closed"), Some(k));
+    let area = area(&game, vec![door(3.0, 1), door(9.0, 2)]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let (a, b) = (ObjectKey(1), ObjectKey(2));
+    let contact =
+        |object, name: &str| Notice::Event { object, animation: "swing".into(), name: name.into() };
+    for key in [a, b] {
+        live.play(key, Play::new("swing", Mode::Loop));
+    }
+    assert_eq!(scene.step(&area, &mut live, 0.5), [contact(a, "left"), contact(b, "left")]);
+    live.set_speed(a, -1.25);
+    live.set_speed(b, 1.25);
+    assert_eq!(
+        scene.step(&area, &mut live, 1.0),
+        [
+            contact(a, "left"),
+            contact(a, "right"),
+            contact(a, "left"),
+            contact(b, "right"),
+            contact(b, "left"),
+            contact(b, "right"),
+        ]
+    );
+    assert_eq!(live.playing(a), Some(("swing", 0.25)));
+    assert_eq!(live.playing(b), Some(("swing", 0.75)));
+    let poses = |live: &Live| {
+        let drawn = scene.scene_live(&area, &view(&area, 0.0), live);
+        [node_x(&drawn, 0), node_x(&drawn, 1)]
+    };
+    assert_eq!(poses(&live), [1.0, 3.0]);
+    live.stop_with_blend_cap(a, 0.125);
+    live.stop(b);
+    assert!(scene.step(&area, &mut live, 0.125).is_empty());
+    let (first, second) = (live.player(a).unwrap(), live.player(b).unwrap());
+    assert_eq!((first.time(), second.time()), (0.125, 0.125));
+    assert_eq!((first.blend_weight(), second.blend_weight()), (None, Some(0.25)));
+    assert_eq!(poses(&live), [0.0, 2.25]);
+
+    // Interrupting the stop starts a normal blend from the last drawn pose.
+    live.play(a, Play::new("opened1", Mode::Loop));
+    scene.step(&area, &mut live, 0.5);
+    live.stop_with_blend_cap(a, 0.125);
+    scene.step(&area, &mut live, 0.0625);
+    assert_eq!(poses(&live), [2.5, 0.0]);
+    live.play(a, Play::new("opened1", Mode::Loop));
+    scene.step(&area, &mut live, 0.125);
+    assert_eq!(poses(&live), [3.125, 0.0]);
+    live.stop_with_blend_cap(a, 0.0);
+    scene.step(&area, &mut live, 0.0);
+    assert_eq!(poses(&live), [0.0, 0.0]);
 }
 
 /// A door asked to open plays `opening1` once and holds it; its end and
