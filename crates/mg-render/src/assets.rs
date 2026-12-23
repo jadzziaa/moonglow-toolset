@@ -134,6 +134,13 @@ pub trait Assets {
         None
     }
 
+    /// Whether the particle vertex program projects the supplied world
+    /// positions unchanged. The renderer can then cull off-screen batches.
+    /// A replacement program or include may move them into the picture.
+    fn projects_particles_in_place(&self) -> bool {
+        false
+    }
+
     /// Which source this is: a renderer keeps what it reads of each apart
     /// (a texture, an MTR of one name from two load orders is two), and
     /// lets go of a source's once its identity is let go of. A wrapper
@@ -297,6 +304,14 @@ impl Assets for ResMan {
         Some(String::from_utf8_lossy(&data).into_owned())
     }
 
+    fn projects_particles_in_place(&self) -> bool {
+        // Verify the entire include chain, including inc_transform.
+        let vertex = mg_shader::Stage::Vertex;
+        mg_shader::assemble("vsparticle", vertex, &Default::default(), self).is_ok_and(|vs| {
+            vs.files.iter().skip(1).all(|file| self.shader_origin(&file.name).is_none())
+        })
+    }
+
     fn shader_origin(&self, name: &str) -> Option<String> {
         let key = ResKey::new(ResRef::cut(name)?, ResType::SHD);
         let layer = self.layers().get(self.find(&key)?)?;
@@ -351,13 +366,16 @@ mod tests {
         let key = |n: &str| ResKey::new(ResRef::from_str(n).unwrap(), ResType::SHD);
         let mut game = MemContainer::new();
         game.insert(key("inc_lighting"), b"game's".to_vec());
+        game.insert(key("vsparticle"), b"#include \"inc_lighting\"\n".to_vec());
         game.insert(key("fslit"), b"game's fslit".to_vec());
         let mut over = MemContainer::new();
         over.insert(key("inc_lighting"), b"builder's".to_vec());
         over.insert(key("fhss_skintile"), b"builder's own".to_vec());
         let mut rm = ResMan::new();
         rm.add(priority::KEY, "key:nwn_base", LayerClass::Key, game);
+        assert!(rm.projects_particles_in_place());
         rm.add(priority::OVERRIDE, "override", LayerClass::Directory, over);
+        assert!(!rm.projects_particles_in_place());
         assert_eq!(rm.shader("inc_lighting").as_deref(), Some("builder's"));
         assert_eq!(rm.game_shader("inc_lighting").as_deref(), Some("game's"));
         assert_eq!(rm.shader_origin("inc_lighting").as_deref(), Some("override"));

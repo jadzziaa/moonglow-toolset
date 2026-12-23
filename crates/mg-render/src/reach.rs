@@ -538,6 +538,17 @@ impl Frustum {
         }))
     }
 
+    /// An entire batch can be rejected only beyond one common plane.
+    /// Leave room for matrix rounding at the edge, including in large areas.
+    pub(crate) fn hides_points(&self, points: impl Iterator<Item = Vec3> + Clone) -> bool {
+        self.0.iter().any(|plane| {
+            points.clone().all(|p| {
+                let margin = 1e-5 * (1.0 + p.abs().max_element() + plane.w.abs());
+                plane.truncate().dot(p) + plane.w < -margin
+            })
+        })
+    }
+
     /// Whether a ball is wholly out of sight.
     pub fn hides(&self, centre: Vec3, radius: f32) -> bool {
         self.0.iter().any(|p| p.truncate().dot(centre) + p.w < -radius)

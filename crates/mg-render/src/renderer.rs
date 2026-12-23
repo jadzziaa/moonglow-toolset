@@ -1213,6 +1213,8 @@ struct Cache {
     /// The particles' materials, by their texture's name: a batch's is
     /// found by that alone (kept while the materials are).
     particle_materials: HashMap<Option<String>, u32>,
+    /// Checked once per source, on the first batch outside the view.
+    particle_positions_fixed: Option<bool>,
     /// Whether the source is still held (`None`: the source of all that
     /// give none, never let go of).
     watch: Option<std::sync::Weak<u64>>,
@@ -5275,8 +5277,25 @@ impl Renderer {
 
         // Particles: punch-through, then blended by render order, then
         // additive; their textures bind like meshes'.
-        let mut batches: Vec<&crate::particles::ParticleBatch> =
-            scene.particles.iter().filter(|b| !b.vertices.is_empty()).collect();
+        // Simulation has already advanced. Avoid the upload and, for the
+        // last soft particle, the framebuffer copy. Never cull a shader
+        // that might move the batch back into the picture.
+        let mut batches: Vec<_> = scene
+            .particles
+            .iter()
+            .filter(|b| {
+                if b.vertices.is_empty() {
+                    return false;
+                }
+                let fixed = &mut self.cache.particle_positions_fixed;
+                if self.game_shaders && *fixed == Some(false) {
+                    return true;
+                }
+                !frustum.hides_points(b.vertices.iter().map(|v| Vec3::from(v.pos)))
+                    || (self.game_shaders
+                        && !*fixed.get_or_insert_with(|| assets.projects_particles_in_place()))
+            })
+            .collect();
         batches.sort_by_key(|b| {
             let rank = match b.blend {
                 ParticleBlend::PunchThrough => 0,

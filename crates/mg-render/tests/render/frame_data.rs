@@ -362,3 +362,52 @@ fn light_maps_follow_the_receivers_back_on_screen() {
     assert_eq!(drawn + added, 24);
     assert_eq!((hidden, returned), (0, 1));
 }
+
+/// A soft emitter behind the camera or beyond an edge cannot need a
+/// framebuffer copy. A batch straddling the edge still does, as can a
+/// replacement shader that moves its vertices.
+#[test]
+fn a_soft_emitter_only_needs_the_copy_when_it_may_be_seen() {
+    let Some(gpu) = gpu() else { return };
+    let (original, camera) = soft_foot_scene(&gpu, false);
+    let dir = mg_testkit::scratch_dir("render-particle-view");
+    let trial = |tag: &str, assets: &dyn mg_render::Assets, game: bool, moved: bool| {
+        let mut r = Renderer::new(&gpu, FORMAT, 4);
+        r.game_shaders = game;
+        r.soft_particles = true;
+        let mut copied = vec![];
+        for (i, x) in [40., 2.4, 0., 40.].into_iter().enumerate() {
+            let mut scene = original.clone();
+            for v in &mut scene.particles[0].vertices {
+                v.pos[0] += x;
+                v.color = [1., 0., 0., 1.];
+            }
+            // Fresh targets make it clear which frames asked for the copy.
+            let t = Targets::new(&gpu, FORMAT, 4, 96, 96);
+            r.render_targets(&gpu, assets, &scene, &camera, &t);
+            assert_eq!(r.game_shader_failures(), &[]);
+            let pic = gpu.read_rgba(&t.color);
+            save(&pic, &dir.join(format!("{tag}-{i}.png")));
+            copied.push(r.kept_for(&t).is_some_and(|v| v.copies));
+            let red = pic.data.as_chunks::<4>().0.iter().any(|p| p[0] > 128 && p[1] < 100);
+            assert_eq!(red, (x == 40.) == moved, "{tag}, x={x}");
+        }
+        eprintln!("{tag} copies: {copied:?}");
+        copied
+    };
+    let own = trial("own", &NoAssets, false, false);
+    let stock = mg_testkit::nwn_root().map(|root| {
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        trial("stock", &rm, true, false)
+    });
+    let mut custom = clip_space_assets();
+    authored_particle_pair(&mut custom);
+    let vertex = custom.shaders.get_mut("vsparticle").unwrap();
+    *vertex = vertex.replace("m_mv * vPos", "m_mv * (vPos - vec4(40., 0., 0., 0.))");
+    assert_eq!(trial("shifted", &custom, true, true), [true; 4]);
+    assert_eq!(own, [false, true, true, false]);
+    if let Some(stock) = stock {
+        assert_eq!(stock, own);
+    }
+}
