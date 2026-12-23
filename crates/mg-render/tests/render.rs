@@ -11,6 +11,8 @@ use mg_render::{
     LineShape, NoAssets, Outline, PointLight, Renderer, Scene, Targets,
 };
 
+#[path = "render/frame_data.rs"]
+mod frame_data;
 #[path = "render/shared_textures.rs"]
 mod shared_textures;
 

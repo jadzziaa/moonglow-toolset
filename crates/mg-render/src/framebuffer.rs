@@ -94,6 +94,8 @@ fn places_and_mean(samples: u32) -> (Vec<[f32; 2]>, [f32; 2]) {
 pub struct Copies {
     pub(crate) color: wgpu::TextureView,
     pub(crate) depth: wgpu::TextureView,
+    // Per target, but independent of whether a material reads the framebuffer.
+    post: std::sync::OnceLock<PostDepth>,
     /// Tells one target's copies from another's (the game's bind groups
     /// are made for one).
     pub(crate) id: u64,
@@ -213,9 +215,136 @@ impl Copies {
         Copies {
             color: make("framebuffer colour", format),
             depth: make("framebuffer depth", copy_format(device)),
+            post: Default::default(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             alive: Default::default(),
         }
+    }
+}
+
+#[derive(Debug)]
+struct PostDepth {
+    view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+
+pub(crate) fn post_source() -> String {
+    let vs = FULLSCREEN_VS;
+    format!(
+        "@group(0) @binding(0) var depth: texture_multisampled_2d<f32>;
+{vs}@fragment fn fs(@builtin(position) p: vec4<f32>) -> @builtin(frag_depth) f32 {{
+    let at = vec2<i32>(p.xy);
+    var z = textureLoad(depth, at, 0).x;
+    for (var i = 1u; i < textureNumSamples(depth); i++) {{
+        z = min(z, textureLoad(depth, at, i32(i)).x);
+    }}
+    return z;
+}}"
+    )
+}
+
+fn post_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    let name = "post depth";
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(name),
+        entries: &[crate::gpu::texture_2d(0, DEPTH_READ, true)],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(name),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(name),
+        source: wgpu::ShaderSource::Wgsl(post_source().into()),
+    });
+    crate::gpu::fullscreen_pipeline(
+        device,
+        name,
+        &pipeline_layout,
+        &module,
+        &[],
+        Some(wgpu::DepthStencilState {
+            format: crate::DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        Default::default(),
+    )
+}
+
+impl crate::Targets {
+    /// Single-sample scene depth for post effects. Call after drawing the scene,
+    /// before the interface. Rows start at the top, as for [`Self::color_view`].
+    /// Each Depth32Float texel is the nearest sample (0 near, 1 far), including
+    /// at a silhouette. [`Self::depth`] retains every original sample.
+    ///
+    /// At 1× this returns the depth view itself. With MSAA each call records a
+    /// fresh resolve in `encoder`, even when no water or particle reads depth.
+    /// Reuse the result for all effects on that picture.
+    ///
+    /// ```
+    /// # fn draw(gpu: &mg_render::Gpu, renderer: &mut mg_render::Renderer,
+    /// #         scene: &mg_render::Scene, camera: &mg_render::Camera, targets: &mg_render::Targets) {
+    /// let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    /// renderer.render_targets_encoded(gpu, &mg_render::NoAssets, scene, camera, targets, &mut encoder);
+    /// let depth = targets.post_depth(gpu, &mut encoder);
+    /// // Bind depth and encode the effects here.
+    /// gpu.submit([encoder.finish()]);
+    /// # }
+    /// ```
+    pub fn post_depth(
+        &self,
+        gpu: &crate::Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> &wgpu::TextureView {
+        if self.samples == 1 {
+            return &self.depth;
+        }
+        let device = &gpu.device;
+        let pipeline = gpu.builtins.post_depth.get_or_init(|| post_pipeline(device));
+        let post = self.copies.post.get_or_init(|| {
+            let label = Some("post depth");
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label,
+                size: self.color.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.depth),
+                }],
+            });
+            PostDepth { view: texture.create_view(&Default::default()), group }
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("post depth"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &post.view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &post.group, &[]);
+        pass.draw(0..3, 0..1);
+        &post.view
     }
 }
 
