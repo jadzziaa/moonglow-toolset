@@ -153,6 +153,18 @@ fn game() -> GameData {
          endmodelgeom tst_fire\ndonemodel tst_fire\n"
             .into(),
     );
+    add(
+        "tst_burst",
+        "newmodel tst_burst\nsetsupermodel tst_burst NULL\nclassification EFFECT\n\
+         beginmodelgeom tst_burst\nnode dummy tst_burst\n  parent NULL\nendnode\n\
+         node emitter flash\n  parent tst_burst\n  update Explosion\n  render Normal\n\
+           blend Normal\n  birthrate 1\n  lifeExp 0.25\n  sizeStart 1\n  sizeEnd 1\nendnode\n\
+         endmodelgeom tst_burst\nnewanim pulse tst_burst\n  length 1\n  animroot tst_burst\n\
+         node dummy tst_burst\n  parent NULL\nendnode\n\
+         node emitter flash\n  parent tst_burst\n  detonatekey 1\n    0.25\nendnode\n\
+         doneanim pulse tst_burst\ndonemodel tst_burst\n"
+            .into(),
+    );
     let mut rm = mg_resman::ResMan::new();
     rm.add(mg_resman::priority::KEY, "game", mg_resman::LayerClass::Key, c);
     GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH))
@@ -542,6 +554,53 @@ fn a_keyed_object_is_picked_by_its_pose() {
         assert_eq!(Some(closed.ray_hit(&r)), scene.ray_hit(&area, 0, &r));
     }
     assert!(min.x > 4.0 && max.x < 6.0, "{min} {max}");
+}
+
+/// One burst at 0.25, lasting a quarter second of real time.
+#[test]
+fn detonations_follow_the_direction_of_each_loop() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let actor = |x, k| object(ObjectKind::Creature, x, look("tst_burst", "pulse"), Some(k));
+    let area = area(&game, vec![actor(3.0, 1), actor(12.0, 2)]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let (a, b) = (ObjectKey(1), ObjectKey(2));
+    live.play(a, Play { start: 0.5, speed: -1.0, ..Play::new("pulse", Mode::Loop) });
+    live.play(b, Play::new("pulse", Mode::Loop));
+    let mut sims = HashMap::new();
+    let v = view(&area, 0.0);
+    let mut frame = |live: &mut Live, dt| {
+        scene.step(&area, live, dt);
+        let (batches, _) = scene.particles_live(&area, &v, live, &mut sims, dt, Mat4::IDENTITY);
+        assert_eq!(sims.len(), 2);
+        let mut counts = [0, 0];
+        for batch in batches {
+            for quad in batch.vertices.as_chunks::<6>().0 {
+                counts[usize::from(quad[0].pos[0] > 7.0)] += 1;
+            }
+        }
+        counts
+    };
+    assert_eq!(frame(&mut live, 0.0), [0, 0]);
+    assert_eq!(frame(&mut live, 0.125), [0, 0], "neither reached the key");
+    assert_eq!(frame(&mut live, 0.125), [1, 1], "both arrived at the key");
+    live.set_speed(a, 1.0);
+    live.pause(b, true);
+    assert_eq!(frame(&mut live, 0.125), [1, 1], "turning on a key does not repeat it");
+    assert_eq!(frame(&mut live, 0.125), [0, 0], "particles age even while paused");
+    live.set_speed(a, -1.0);
+    assert_eq!(frame(&mut live, 0.125), [0, 0]);
+    assert_eq!(frame(&mut live, 0.25), [1, 0], "crossed 0.25 on the way to 0.125");
+    assert_eq!(frame(&mut live, 0.25), [0, 0], "wrapped to 0.875 without crossing");
+    live.set_speed(a, -3.0);
+    assert_eq!(frame(&mut live, 0.25), [1, 0], "crossed again before the wrap");
+    live.set_speed(a, -3.5);
+    assert_eq!(frame(&mut live, 0.25), [1, 0], "wrapped back onto the key");
+    live.set_speed(a, -4.0);
+    assert_eq!(frame(&mut live, 0.25), [1, 0], "a full round ended at the same key");
+    live.pause(a, true);
+    assert_eq!(frame(&mut live, 0.25), [0, 0], "a paused round does not repeat");
 }
 
 /// A keyed object's particles are its own: they stay with it as an object
