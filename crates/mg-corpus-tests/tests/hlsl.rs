@@ -14,7 +14,7 @@
 //! `target/test-output/hlsl/game/` (FXC's) and its `dxc-6_0/` and so on.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mg_area::{AreaModel, AreaScene, View, overview};
 use mg_core::ResType;
@@ -54,7 +54,15 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
             areas += 1;
         }
     });
+    // Ordinary editor views leave walls intact. Also check the variants
+    // that open a foreground tile or a normal-mapped static placeable.
+    let ordinary = captured.lock().unwrap().len();
+    let game = crate::area_common::shared_game(&root);
+    let walls = ["vslit fslit opaque 0000k".into(), "vslit_nm fslit_nm opaque 0010k".into()];
+    assert_eq!(r.prepare_game_pipelines(&gpu, &game.resman, &walls), walls.len());
+    r.wait_for_game_programs();
     let pipelines = captured.lock().unwrap().clone();
+    assert_eq!(pipelines.len(), ordinary + walls.len());
     let failures_drawing = r.game_shader_failures().to_vec();
     eprintln!(
         "{areas} areas drawn: {} pipelines of the game's programs made, {} could not be",
@@ -67,16 +75,16 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
     // written alike for two pipelines (the same pair in two passes, say)
     // is kept once.
     let write_all = |model: naga::back::hlsl::ShaderModel, dir: &Path| {
-        let mut written: BTreeMap<String, (PathBuf, String, String)> = BTreeMap::new();
         let mut failures = Vec::new();
-        let mut by_text: BTreeMap<String, String> = BTreeMap::new();
-        for p in &pipelines {
+        let mut programs = BTreeMap::new();
+        for (index, p) in pipelines.iter().enumerate() {
             let options = hlsl::options_at(&p.groups, model);
             let name = format!(
-                "{}.{}{}",
+                "{}.{}{}{}",
                 p.label.replace('/', "+"),
                 p.pass.to_lowercase(),
-                if p.skinned { ".skinned" } else { "" }
+                if p.skinned { ".skinned" } else { "" },
+                if index >= ordinary { ".cutaway" } else { "" }
             );
             let stages = [
                 (ShaderStage::Vertex, &p.vs, &p.vs_entry, Some((&p.fs, p.fs_entry.as_str())), "vs"),
@@ -86,13 +94,7 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
                 let label = format!("{name}.{suffix}");
                 match hlsl::write(module, stage, entry, fragment, &options) {
                     Ok((text, ep)) => {
-                        if by_text.contains_key(&text) {
-                            continue;
-                        }
-                        by_text.insert(text.clone(), label.clone());
-                        let file = dir.join(format!("{label}.hlsl"));
-                        std::fs::write(&file, &text).unwrap();
-                        written.insert(label, (file, ep, hlsl::profile_at(stage, model)));
+                        programs.entry((text, ep, hlsl::profile_at(stage, model))).or_insert(label);
                     }
                     Err(e) => failures.push(format!("{label}: {e}")),
                 }
@@ -100,12 +102,23 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
         }
         eprintln!(
             "{} stages written in HLSL at shader model {}, in {}",
-            written.len(),
+            programs.len(),
             model.to_str(),
             dir.display()
         );
         assert!(failures.is_empty(), "not written in HLSL: {failures:#?}");
-        written.into_values().collect::<Vec<_>>()
+        // Two opaque draws with the same pair of names can differ in
+        // NO_DISCARD. Give each distinct stage a file of its own so a
+        // later variant cannot overwrite one before the compiler sees it.
+        programs
+            .into_iter()
+            .enumerate()
+            .map(|(n, ((text, ep, profile), label))| {
+                let file = dir.join(format!("{label}.{n}.hlsl"));
+                std::fs::write(&file, text).unwrap();
+                (file, ep, profile)
+            })
+            .collect::<Vec<_>>()
     };
     let report = |compiler: &str, compiled: &[hlsl::Compiled]| {
         let mut ms: Vec<u64> = compiled.iter().map(|c| c.ms).collect();
