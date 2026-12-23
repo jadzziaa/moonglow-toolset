@@ -1475,12 +1475,21 @@ impl Composed {
     /// ([`Composed::stance`]): a creature as it stands in its pause, where
     /// its box is.
     pub fn ray_hit_in(&self, stance: &Stance, origin: Vec3, dir: Vec3) -> Option<f32> {
-        let mut best: Option<f32> = None;
-        self.ray_triangles(stance, origin, dir, |t, _, _, _, _| {
-            if best.is_none_or(|b| t < b) {
-                best = Some(t);
-            }
-        });
+        self.ray_hit_in_where(stance, origin, dir, |_| true)
+    }
+
+    /// As [`Self::ray_hit_in`], skipping crossings the view has cut away.
+    /// `keep(t)` tests a distance in units of `dir`. Crossings can come in
+    /// any order. Rejected faces never hide a farther face of this model.
+    pub fn ray_hit_in_where(
+        &self,
+        stance: &Stance,
+        origin: Vec3,
+        dir: Vec3,
+        keep: impl Fn(f32) -> bool,
+    ) -> Option<f32> {
+        let mut best = None;
+        self.pick_meshes(stance, |mesh, _| best = mesh.nearer(origin, dir, best, &keep));
         best
     }
 
@@ -1673,16 +1682,18 @@ impl PreparedPick<'_> {
 
     /// Nearest hit in units of `dir`, as for [`Composed::ray_hit_in`].
     pub fn ray_hit(&self, origin: Vec3, dir: Vec3) -> Option<f32> {
+        self.ray_hit_where(origin, dir, |_| true)
+    }
+
+    /// Nearest retained hit as in [`Composed::ray_hit_in_where`].
+    pub fn ray_hit_where(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        keep: impl Fn(f32) -> bool,
+    ) -> Option<f32> {
         ray_box(origin, dir, self.bounds.0, self.bounds.1)?;
-        let mut best: Option<f32> = None;
-        for mesh in &self.meshes {
-            mesh.visit(origin, dir, |t, _, _, _, _| {
-                if best.is_none_or(|b| t < b) {
-                    best = Some(t);
-                }
-            });
-        }
-        best
+        self.meshes.iter().fold(None, |best, mesh| mesh.nearer(origin, dir, best, &keep))
     }
 }
 
@@ -1699,6 +1710,21 @@ enum PickSpace {
 }
 
 impl PickMesh<'_> {
+    fn nearer(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        mut best: Option<f32>,
+        keep: &impl Fn(f32) -> bool,
+    ) -> Option<f32> {
+        self.visit(origin, dir, |t, _, _, _, _| {
+            if best.is_none_or(|b| t < b) && keep(t) {
+                best = Some(t);
+            }
+        });
+        best
+    }
+
     fn visit(
         &self,
         origin: Vec3,

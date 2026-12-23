@@ -959,6 +959,13 @@ fn a_ray_down_through_a_table_meets_its_top_facing_up() {
     let nearest = c.ray_hit_in(&stance, from, glam::Vec3::NEG_Z).unwrap();
     let first = crossings.iter().map(|c| c.0).fold(f32::MAX, f32::min);
     assert_eq!(nearest, first);
+    // Cut through the tabletop. Its underside is still on the same model.
+    let below = |t| at(t) < (up[0] + down[0]) * 0.5;
+    let hit = c.ray_hit_in_where(&stance, from, glam::Vec3::NEG_Z, below);
+    assert_eq!(hit.map(at), Some(down[0]));
+    let kept = c.prepare_pick(&stance);
+    assert_eq!(kept.ray_hit_where(from, glam::Vec3::NEG_Z, below), hit);
+    assert_eq!(kept.ray_hit_where(from, glam::Vec3::NEG_Z, |_| false), None);
 }
 
 /// A look at creatures of custom content (GitHub issue 5): `MG_PROBE_USER`
