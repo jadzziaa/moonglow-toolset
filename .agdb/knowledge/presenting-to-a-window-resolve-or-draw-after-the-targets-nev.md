@@ -1,23 +1,22 @@
 ---
 type: Decision
-title: "Presenting to a window: draw after the targets, never resolving the scene into the surface"
-description: "Why mg-render's present path (present::Presenter, Screen) draws the resolved picture into the surface texture after render_targets at every sample count, and not by a second resolve, by making the surface the scene's resolve target, or by copy_texture_to_texture."
+title: Present the finished picture after the scene resolves
+description: "Which texture to capture or present after post effects and overlays, and why a second MSAA resolve lost the interface."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-29T10:09:14Z }
-touches: [crates/mg-render/src/present.rs, crates/mg-render/examples/window.rs]
+generated: { by: agdb/0.3.0, at: 2026-12-23T10:25:12Z }
+touches: ["crates/mg-render/src/present.rs:Presenter::encode_from", "crates/mg-render/src/present.rs:Frame::present_encoded_from", crates/mg-render/examples/window.rs]
 asks:
-  - How does the renderer present to a window surface?
-  - Why not resolve the scene straight into the surface texture?
-  - "Why was Way::Resolve removed from present?"
-  - How are sRGB surfaces handled when presenting?
-fingerprint: v2-45693b82787779d7
+  - Why did the overlay disappear on a 4× BGRA surface?
+  - Can a caller present a separate post texture without copying it back?
+  - Which view should a screenshot read after post effects?
+  - How does the presenter handle an sRGB surface?
+fingerprint: v3-15bcc30c18479618.af2622ec363260b6/4da8cffeb089afaa/ccd67fe5ce317eea.7d4d115bf20556c0.61db6414090532d8
 created: 2026-11-19
 author: augustaugur
 ---
-Decided 2026-11-19 (upstream request A6 from Moonglow Client); changed 2026-11-29.
-- The scene keeps resolving into Targets.color; the present is a separate last step. Resolving the scene straight into the surface would leave color_view stale: the watch reads targets.color_view (watch.rs look), callers draw overlays into resolve_view after render_targets (Moonglow Viewer's overlay.rs, Moonglow Client's interface), and draw_scene resolves at the end of several passes.
-- Since 2026-11-29 one way only: a full-screen triangle that textureLoads color_view, alpha forced to 1, at every sample count. The old Way::Resolve (multisampled targets of the surface's format: a no-draw pass resolving msaa_view into the surface) presented the multisampled picture, so what was drawn into color_view after the scene was lost (Moonglow Client's interface at 4x on Bgra8Unorm), and it read every sample a second time. present::Way was removed; Frame::present_encoded(gpu, encoder) presents in the caller's encoder, one submission. Test: what_is_drawn_over_the_resolved_picture_is_presented.
-- Not copy_texture_to_texture: a surface promises only RENDER_ATTACHMENT, and the formats may differ (BGRA vs RGBA).
-- sRGB: the renderer writes gamma-space values, so Screen picks a non-sRGB surface format first; an sRGB-only surface gets the values decoded in the draw (round trip within 1 step of 255, tested).
-- Tests use a stand-in texture with RENDER_ATTACHMENT | COPY_SRC only; Screen's surface-free part (Fit) is tested headless. On X11 (off-screen display) both Vulkan and GL surfaces offer Bgra8Unorm.
+Keep the scene's resolved picture in Targets.color. The scene can resolve several passes and the renderer watch reads color_view. A second resolve from msaa_view used to erase overlays on a 4× Bgra8Unorm surface. A surface promises RENDER_ATTACHMENT only, and its channel order can differ.
+
+Use Frame::present_encoded to show the scene and overlays drawn into color_view. For a separate post texture, draw the interface into that texture, pass it to Frame::present_encoded_from and read that same texture for captures. Bind by view identity. Equal sizes and formats can refer to different pictures.
+
+Both paths finish with a full-screen triangle that reads one texel per pixel and writes opaque alpha. A gamma-encoded source uses a non-sRGB view. For an sRGB surface the draw decodes it first so the surface gives back the original color within one 8-bit step. Test both directions of a change of source with what_is_presented_is_what_the_targets_hold. Also check what_is_drawn_over_the_resolved_picture_is_presented.
