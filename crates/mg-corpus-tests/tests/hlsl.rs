@@ -59,6 +59,10 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
     let ordinary = captured.lock().unwrap().len();
     let game = crate::area_common::shared_game(&root);
     let walls = [
+        "vslit fslit opaque 1000k".into(),
+        "vslit_nm fslit_nm opaque 1010k".into(),
+        "vsvt fst opaque 1000k".into(),
+        "vsvt_sm fst_sm opaque 1000k".into(),
         "vslit fslit opaque 0000k".into(),
         "vslit_nm fslit_nm opaque 0010k".into(),
         "vsvt fst opaque 0000k".into(),

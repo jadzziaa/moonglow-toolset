@@ -201,7 +201,7 @@ fn foreground_walls_in_alternating_views() {
                 let pair =
                     if kind == "tile" { ("vslit", "fslit") } else { ("vslit_nm", "fslit_nm") };
                 assert_eq!((front.vs.as_str(), front.fs.as_str()), pair);
-                assert!(!front.no_discard);
+                assert!(front.no_discard, "the opening must leave the material opaque");
                 assert!(programs.iter().any(|p| p.node == "test_figure" && p.no_discard));
             }
             assert!(off == shot(&mut renderer, &closed, &b));
@@ -305,6 +305,7 @@ fn foreground_walls_in_alternating_views() {
 /// elsewhere. An unlit decal on the same plane must open with the wall.
 #[test]
 fn opening_a_wall_preserves_solid_texels_and_cuts_decals() {
+    use mg_render::Assets;
     let root = corpus!();
     let Some(gpu) = crate::area_common::gpu() else { return };
     for (kind, txi, fragment) in [
@@ -312,11 +313,33 @@ fn opening_a_wall_preserves_solid_texels_and_cuts_decals() {
         ("cutout", "blending punchthrough", "fslit_nm"),
         ("decal", "decal 1", "fst"),
         ("decal-reflect", "decal 1\nenvmaptexture default", "fst_sm"),
+        ("mixed", "decal 1", "fst"),
+        ("custom", "", "test_cut"),
     ] {
         let mut game = crate::area_common::shared_game(&root);
         let mut files = room();
         let key = |ty| ResKey::parse("test_front", ty).unwrap();
-        if fragment == "fslit_nm" {
+        if kind == "mixed" {
+            // This override, like the original, emits no keyhole factors.
+            let vs = game.resman.shader("vsvt").unwrap();
+            files.insert(ResKey::parse("vsvt", ResType::SHD).unwrap(), vs.into_bytes());
+        } else if kind == "custom" {
+            files.insert(
+                key(ResType::MTR),
+                b"customshaderVS vsvt\ncustomshaderFS test_cut\n".to_vec(),
+            );
+            let fs = br#"#define SHADER_TYPE 2
+#define FORCE_ALLOW_DISCARD 1
+#include "inc_common"
+#if NO_DISCARD == 1
+uniform lowp float fAlphaDiscardValue;
+#endif
+void main() {
+    if (fAlphaDiscardValue > 0.1) discard;
+    gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
+}"#;
+            files.insert(ResKey::parse(fragment, ResType::SHD).unwrap(), fs.to_vec());
+        } else if fragment == "fslit_nm" {
             // Same low alpha, different meaning. With an environment
             // map it is reflectivity, even when the program ignores the
             // map. Without one, the texture is a cutout.
@@ -342,7 +365,8 @@ fn opening_a_wall_preserves_solid_texels_and_cuts_decals() {
             scene.cutaway = cutaway;
             let img = renderer.render_image(&gpu, &game.resman, &scene, &CAMERA, 480, 320);
             save(&img, &format!("material-{kind}-{which}"));
-            assert!(renderer.game_shader_failures().is_empty());
+            let failures = renderer.game_shader_failures();
+            assert!(failures.is_empty(), "{failures:?}");
             assert_eq!(renderer.drawn.game, renderer.drawn.meshes);
             let programs = renderer.game_programs.as_ref().unwrap();
             let front = programs.iter().find(|p| p.node == "test_front").unwrap();
@@ -352,7 +376,12 @@ fn opening_a_wall_preserves_solid_texels_and_cuts_decals() {
         let closed = shot("closed", None);
         let opened = shot("open", Some(CUT));
         assert!(closed == shot("again", None), "{kind} did not close");
-        if kind == "cutout" {
+        if kind == "mixed" {
+            assert!(closed.pixel(160, 165)[0] > 180);
+            assert!(closed == opened, "a partial override must keep both stages compatible");
+            continue;
+        }
+        if matches!(kind, "cutout" | "custom") {
             assert!(closed.pixel(35, 80)[2] > 180);
             assert!(opened == closed, "a discarded texel became visible");
             continue;

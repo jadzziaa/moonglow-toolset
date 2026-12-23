@@ -4,14 +4,15 @@ title: Wall cutaways need a per-draw variant and a projected player
 description: "Keep openings, material opacity and picks aligned across views, including static placeables and decals."
 tags: []
 status: stable
-generated: { by: agdb/0.3.0, at: 2026-12-23T10:46:53Z }
+generated: { by: agdb/0.3.0, at: 2026-12-23T11:02:26Z }
 touches: [crates/mg-render/src/cutaway.rs, "crates/mg-render/src/game.rs:PipelineKey", "crates/mg-render/src/game.rs:AssetSources", "crates/mg-area/src/scene.rs:AreaScene::ray_hit_visible", crates/mg-corpus-tests/tests/cutaway.rs]
 asks:
   - Why does an opaque wall stay solid with keyholing enabled?
   - Why is an off-axis opening at the center of the screen?
   - Why can one wall disappear entirely while a decal stays in the opening?
   - How do I pick a wall behind a cutaway?
-fingerprint: v3-5d26960dbf4f94d1.8072b0d42145dda6.e9830d4d274a16c4/c460ae87eabeb5d1/663fe7c7a2328f1b.0520500aea15003e/445104c0e2745365/378845cc6658cf2f.e52468ea038cb8ca.267721df83ee0c1f
+  - Why does an override miss fFragCamOffset?
+fingerprint: v3-5d26960dbf4f94d1.8072b0d42145dda6.e9830d4d274a16c4/33dd2c777e443e44/bc606e99f8bca223.0520500aea15003e/445104c0e2745365/378845cc6658cf2f.e41adcca4005911e.267721df83ee0c1f
 created: 2026-12-23
 author: August
 ---
@@ -21,4 +22,6 @@ A shadow receiver can move. A test with an ordinary moving panel receiving shado
 
 Project the opening once per camera. Test world hits on eligible geometry against the same depth, diameter, minimum height and noisy edge as the image. Filtering only the nearest hit can miss a second wall of the same object. Crossing tests concern visibility only, independently of collision queries.
 
-Opening the wall must not change its opacity elsewhere. When an otherwise solid material needs the keyhole discard, disable its ordinary alpha test per draw. Its alpha can mean reflectivity even when the program ignores the environment map. The stock unlit decal programs opt out in both stages. Enable their own opening code for this variant or the decal stays suspended in the hole.
+Opening a wall must preserve opacity elsewhere. A low alpha can mean reflectivity. Keep the material's NO_DISCARD and threshold. Permit discard only inside the opening include, then restore the macros. Lowering the threshold filled holes a custom FORCE_ALLOW_DISCARD program cut.
+
+Only enable the stock decal opening if both stages are the matching, unmodified pair. A fragment shader patched on its own can request a varying an overridden vertex program does not supply. Check a cached opening and a fresh one, with solid and cutout materials.

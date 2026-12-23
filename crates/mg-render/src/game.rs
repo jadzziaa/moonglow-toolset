@@ -411,6 +411,7 @@ impl Plan {
             matches!(
                 k,
                 Key::TextureBound(_)
+                    | Key::AlphaDiscard
                     | Key::EnvMapCube
                     | Key::TexEnvBound
                     | Key::TexEnvCubeBound
@@ -1354,8 +1355,30 @@ fn text_hash(a: &Result<mg_shader::Assembled, String>) -> u64 {
 
 impl PipelineKey {
     /// A cached and a freshly requested pair must compile the same variant.
-    fn preamble(&self, base: &Preamble) -> Preamble {
-        Preamble { keyholing: self.cutaway, no_discard: self.no_discard, ..base.clone() }
+    fn assemble(
+        &self,
+        assets: &dyn crate::Assets,
+        base: &Preamble,
+    ) -> [Result<mg_shader::Assembled, String>; 2] {
+        let preamble =
+            Preamble { keyholing: self.cutaway, no_discard: self.no_discard, ..base.clone() };
+        // A replacement stage may lack the varying the other would need.
+        // Enable the stock decal opening only on an intact pair.
+        let decal = self.cutaway
+            && matches!(
+                (self.vs.as_str(), self.fs.as_str()),
+                ("vsvt", "fst") | ("vsvt_sm", "fst_sm")
+            )
+            && assets.shader_origin(&self.vs).is_none()
+            && assets.shader_origin(&self.fs).is_none();
+        [(&self.vs, Stage::Vertex), (&self.fs, Stage::Fragment)].map(|(name, stage)| {
+            let sources = AssetSources {
+                assets,
+                decal: decal.then_some(name.as_str()),
+                shift: self.cutaway && stage == Stage::Fragment,
+            };
+            assembled(&sources, &preamble, name, stage)
+        })
     }
 
     /// What the pipeline is, for the order of its draws ([`Content`]): the
@@ -1429,9 +1452,6 @@ impl PipelineKey {
             })
             .collect::<Option<_>>()?;
         let [no_discard, skinned, tangents, twosided] = flags[..] else { return None };
-        if cutaway && no_discard {
-            return None;
-        }
         Some(PipelineKey {
             cutaway,
             vs: vs.to_ascii_lowercase(),
@@ -1886,8 +1906,7 @@ struct TemplateKey {
 
 impl TemplateKey {
     fn new(program: u32, stage: usize, plan: &Plan, d: &DrawValues<'_>) -> Self {
-        // Only textures: the material alone decides. Alpha discard can
-        // vary by draw, even for two meshes with this material.
+        // Only textures and alpha settings: the material alone decides.
         // With overrides even two MTRs sharing the empty parameters slice
         // can take different named values. Their names live in the slots.
         let (values, mtr) = match (plan.parameters, d.overrides) {
@@ -2059,32 +2078,50 @@ const ZERO_SIZE: u64 = 256;
 /// Programs from the renderer's assets.
 struct AssetSources<'a> {
     assets: &'a dyn crate::Assets,
-    cutaway: Option<Stage>,
+    decal: Option<&'a str>,
+    shift: bool,
 }
 
 impl Sources for AssetSources<'_> {
     fn shader(&self, name: &str) -> Option<(std::borrow::Cow<'_, [u8]>, String)> {
         let name = name.to_ascii_lowercase();
         let mut text = self.assets.shader(&name)?;
-        if self.cutaway.is_some()
-            && matches!(name.as_str(), "vsvt" | "fst" | "vsvt_sm" | "fst_sm")
-            && self.assets.shader_origin(&name).is_none()
-        {
-            // Both stages of the stock unlit decal pair opt out. Use
-            // their own standard include so a decal opens with its wall
-            // without changing its light, reflection or fog.
+        if self.decal == Some(name.as_str()) {
             text = text.replacen("#define KEYHOLING 0", "#define KEYHOLING 1", 1);
         }
-        if self.cutaway == Some(Stage::Fragment)
-            && name == "inc_keyhole"
-            && text.contains("gl_FragCoord")
-        {
+        if self.shift && name == "inc_keyhole" && text.contains("gl_FragCoord") {
             // The game's include measures from the middle of the screen.
             // Translate only its coordinates, in OpenGL pixels. Other uses
             // (notably framebuffer sampling) must keep their real position.
             let shifted = text.replace("gl_FragCoord", "(gl_FragCoord - mgCutawayShift)");
+            // A solid material suppresses both the opening and alpha
+            // testing. Allow discard just inside this include. Outside,
+            // preserve the material's macros and custom discard behavior.
             text = format!(
-                "#ifndef MG_CUTAWAY_SHIFT\n#define MG_CUTAWAY_SHIFT\nuniform vec4 mgCutawayShift;\n#endif\n{shifted}"
+                r#"#ifndef MG_CUTAWAY_SHIFT
+#define MG_CUTAWAY_SHIFT
+uniform vec4 mgCutawayShift;
+#ifdef discard
+#undef discard
+#define MG_RESTORE_DISCARD
+#endif
+#if NO_DISCARD == 1
+#undef NO_DISCARD
+#define NO_DISCARD 0
+#define MG_RESTORE_OPAQUE
+#endif
+{shifted}
+#ifdef MG_RESTORE_OPAQUE
+#undef NO_DISCARD
+#define NO_DISCARD 1
+#undef MG_RESTORE_OPAQUE
+#endif
+#ifdef MG_RESTORE_DISCARD
+#define discard
+#undef MG_RESTORE_DISCARD
+#endif
+#endif
+"#
             );
         }
         Some((std::borrow::Cow::Owned(text.into_bytes()), "assets".into()))
@@ -2114,7 +2151,7 @@ pub(crate) fn checked<T>(gpu: &Gpu, f: impl FnOnce() -> T) -> Result<T, String> 
 /// A pair's program assembled where the assets are (the UI's thread), for
 /// the worker to compile; or why it can't be.
 fn assembled(
-    assets: &dyn crate::Assets,
+    sources: &AssetSources<'_>,
     preamble: &Preamble,
     name: &str,
     stage: Stage,
@@ -2123,12 +2160,11 @@ fn assembled(
     // `customshaderVS fslit_nm`. The game would draw it magenta; it is
     // drawn with Moonglow's own shader.)
     let declared =
-        assets.shader(&name.to_ascii_lowercase()).and_then(|text| Stage::declared(&text));
+        sources.assets.shader(&name.to_ascii_lowercase()).and_then(|text| Stage::declared(&text));
     if let Some(other) = declared.filter(|d| *d != stage) {
         return Err(format!("it is a {} program, named for the {} stage", other.id(), stage.id()));
     }
-    let sources = AssetSources { assets, cutaway: preamble.keyholing.then_some(stage) };
-    mg_shader::assemble(name, stage, preamble, &sources).map_err(|e| e.to_string())
+    mg_shader::assemble(name, stage, preamble, sources).map_err(|e| e.to_string())
 }
 
 /// A pipeline to make.
@@ -2820,9 +2856,7 @@ impl GameShaders {
                 return self.wait_for(&made);
             }
         }
-        let preamble = key.preamble(&self.preamble);
-        let vs = assembled(assets, &preamble, &key.vs, Stage::Vertex);
-        let fs = assembled(assets, &preamble, &key.fs, Stage::Fragment);
+        let [vs, fs] = key.assemble(assets, &self.preamble);
         let made = Made::of(key, &vs, &fs);
         self.by_source.entry(source).or_default().insert(key.clone(), made.clone());
         if let Some(p) = self.pipelines.get(&made) {
@@ -2928,9 +2962,7 @@ impl GameShaders {
         format: wgpu::TextureFormat,
         samples: u32,
     ) -> bool {
-        let preamble = key.preamble(&self.preamble);
-        let vs = assembled(assets, &preamble, &key.vs, Stage::Vertex);
-        let fs = assembled(assets, &preamble, &key.fs, Stage::Fragment);
+        let [vs, fs] = key.assemble(assets, &self.preamble);
         if vs.is_err() || fs.is_err() {
             return false;
         }
@@ -4146,7 +4178,7 @@ mod tests {
                 vs: "vslit_nm".into(),
                 fs: "fs_tdod_grass".into(),
                 no_discard: i % 2 == 0,
-                cutaway: i == 1,
+                cutaway: i <= 1,
                 skinned: i % 3 == 0,
                 tangents: i % 4 == 0,
                 twosided: i % 5 == 0,
@@ -4160,7 +4192,7 @@ mod tests {
             "vslit fslit opaque 10",
             "vslit fslit glow 1000",
             "a b opaque 1000 x",
-            "a b opaque 1000k",
+            "a b opaque 1000kk",
         ] {
             assert_eq!(PipelineKey::from_line(bad), None, "{bad}");
         }
@@ -4697,15 +4729,6 @@ void main ()
         let wind = m("areaGlobalWind").offset;
         assert!((f32_at(&out, wind) - std::f32::consts::SQRT_2).abs() < 1e-5);
         assert_eq!(f32_at(&out, wind + 8), 0.0);
-
-        // A solid and a cutout wall can share material bytes. Changing
-        // the threshold must not require another template.
-        let offset = m("fAlphaDiscardValue").offset;
-        let solid = DrawValues { alpha_discard: -1.0, ..d.clone() };
-        for draw in [&solid, &d] {
-            fill_own(&plan.own, &f, draw, &mut out);
-            assert_eq!(f32_at(&out, offset), draw.alpha_discard);
-        }
 
         // The same mesh under two sets of overrides. A stage reading
         // only texture flags can still reuse one template for both.
