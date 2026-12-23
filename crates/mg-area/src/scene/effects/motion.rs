@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use mg_preview::play::{Mode, Play, Player};
 use mg_preview::vfx::{self, Hook};
 use mg_render::Gpu;
@@ -45,9 +45,13 @@ pub(super) enum Position {
     Draw(Option<Mat4>),
 }
 
+/// Keep the right axis horizontal. The shortest rotation from +Y can
+/// roll a pitched model upside down when it points south.
 fn facing(at: Vec3, direction: Vec3) -> Mat4 {
-    let axis = direction.try_normalize().unwrap_or(Vec3::Y);
-    Mat4::from_rotation_translation(Quat::from_rotation_arc(Vec3::Y, axis), at)
+    let forward = direction.normalize_or(Vec3::Y);
+    let right = forward.cross(Vec3::Z).normalize_or(Vec3::X);
+    let up = right.cross(forward);
+    Mat4::from_cols(right.extend(0.), forward.extend(0.), up.extend(0.), at.extend(1.))
 }
 
 impl Anchor {
@@ -155,9 +159,10 @@ impl Beam {
 
 impl AreaScene {
     /// Joins two posed hooks with a beam from `visualeffects.2da` (type
-    /// `B`, [`vfx::beam`]). The optional transform is local to the source
-    /// with +Y pointing toward the target. Its translation moves the start
-    /// in meters. The far end stays on its hook.
+    /// `B`, [`vfx::beam`]). The optional affine transform is local to the
+    /// source with +Y toward the target and +Z kept upright. A vertical
+    /// beam keeps +X to the right. Coincident hooks use the world axes.
+    /// Translation moves the start in meters. The far end stays on its hook.
     ///
     /// The beam waits for both objects to be added to [`Live`] and posed.
     /// A missing hook on a posed model ends it, as does losing or replacing
@@ -176,8 +181,7 @@ impl AreaScene {
         to: (ObjectKey, Hook),
         transform: Option<Mat4>,
     ) -> Result<(), EffectError> {
-        let transform = transform.unwrap_or(Mat4::IDENTITY);
-        super::check_transform(transform)?;
+        let transform = super::affine_transform(transform.unwrap_or(Mat4::IDENTITY))?;
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
         let (name, clip) = vfx::beam(game, &fx).ok_or(EffectError::NoBeam(row))?;
         let anchor = Anchor::Beam(Box::new(Beam {
@@ -194,7 +198,8 @@ impl AreaScene {
     }
 
     /// Launches one straight flight between fixed world positions in
-    /// meters. `seconds` must be finite and positive. The first
+    /// meters, facing along +Y with the same upright axes as
+    /// [`Self::apply_beam`]. `seconds` must be finite and positive. The first
     /// [`Self::step`] shows the start at age zero regardless of frame time.
     /// Subsequent steps advance the model until its age reaches `seconds`,
     /// when it disappears and emits [`crate::Notice::EffectEnded`].
@@ -284,5 +289,47 @@ impl AreaScene {
             anchor,
             removed: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pitched_effects_stay_upright_around_the_compass_and_across_south() {
+        let check = |yaw: f32, pitch: f32| {
+            // Yaw about world Z, then pitch about the model's right axis.
+            let want = Mat4::from_rotation_z(yaw) * Mat4::from_rotation_x(pitch);
+            let direction = want.y_axis.truncate() * 5.;
+            let got = facing(Vec3::ZERO, direction);
+            assert!(got.abs_diff_eq(want, 1e-5), "{yaw} {pitch}: {got:?}");
+        };
+        for i in 0..16 {
+            let yaw = i as f32 * std::f32::consts::TAU / 16.;
+            for pitch in [-1.2, -0.1, 0.1, 1.2] {
+                check(yaw, pitch);
+            }
+        }
+        for i in -20..=20 {
+            check(std::f32::consts::PI + i as f32 * 0.001, -0.01);
+        }
+    }
+
+    #[test]
+    fn vertical_and_coincident_effects_have_a_stable_right_axis() {
+        let at = Vec3::new(6., 4., 1.);
+        for (direction, forward, up) in [
+            (Vec3::Z, Vec3::Z, -Vec3::Y),
+            (-Vec3::Z, -Vec3::Z, Vec3::Y),
+            (Vec3::ZERO, Vec3::Y, Vec3::Z),
+        ] {
+            let got = facing(at, direction);
+            assert!(got.is_finite());
+            assert_eq!(got.x_axis.truncate(), Vec3::X);
+            assert_eq!(got.y_axis.truncate(), forward);
+            assert_eq!(got.z_axis.truncate(), up);
+            assert_eq!(got.w_axis.truncate(), at);
+        }
     }
 }

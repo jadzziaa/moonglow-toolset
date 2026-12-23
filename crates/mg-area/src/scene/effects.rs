@@ -52,12 +52,17 @@ pub enum EffectError {
     InvalidDuration,
 }
 
-fn check_transform(at: Mat4) -> Result<(), EffectError> {
-    if at.is_finite() && at.row(3) == glam::Vec4::W {
-        Ok(())
-    } else {
-        Err(EffectError::InvalidTransform)
+/// An affine inverse can round its bottom right entry by a few ulps.
+/// Restore the exact affine row before composing with a world transform.
+fn affine_transform(mut at: Mat4) -> Result<Mat4, EffectError> {
+    if !at.is_finite() || !at.row(3).abs_diff_eq(glam::Vec4::W, 1e-6) {
+        return Err(EffectError::InvalidTransform);
     }
+    at.x_axis.w = 0.;
+    at.y_axis.w = 0.;
+    at.z_axis.w = 0.;
+    at.w_axis.w = 1.;
+    Ok(at)
 }
 
 /// What an effect on an object of `kind` hangs on.
@@ -183,7 +188,7 @@ impl AreaScene {
         row: u32,
         at: Mat4,
     ) -> Result<Vec<String>, EffectError> {
-        check_transform(at)?;
+        let at = affine_transform(at)?;
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
         let models = self.models(game);
         let one = fx.model_at_location().into_iter().collect();

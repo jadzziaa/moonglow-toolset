@@ -1149,6 +1149,71 @@ fn reuse_and_same_area_resets_discard_old_particles_and_pending_work() {
 }
 
 #[test]
+fn a_southbound_beam_lifts_its_source_and_keeps_the_target_pinned() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, vec![creature(3., 0., None, 1), creature(3., 0., None, 2)]);
+    area.objects[0].position = Vec3::new(3., 10., 0.5);
+    let start = Vec3::new(3., 10., 2.);
+    let end = Vec3::new(3., 5., 1.5);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(SOURCE.0);
+    live.add(TARGET.0);
+    let local = Mat4::from_scale_rotation_translation(
+        Vec3::new(2., 1., 0.5),
+        glam::Quat::from_rotation_y(0.4),
+        Vec3::Z * 0.8,
+    );
+    // A small error in the last row must disappear before composition.
+    let mut rounded = local;
+    rounded.x_axis.w = f32::EPSILON;
+    rounded.w_axis.w -= f32::EPSILON;
+    scene.apply_beam(&gpu, &game, &mut live, FX, 14, SOURCE, TARGET, Some(rounded)).unwrap();
+    scene
+        .apply_projectile(&gpu, &game, &mut live, SECOND, Projectile::Spell(5), start, end, 1.)
+        .unwrap();
+    scene.step(&area, &mut live, 0.);
+    let frame = scene.scene_live(&area, &view(&area), &live);
+    let models = effects(&frame);
+    let (beam, shot) = (models[0].transform, models[1].transform);
+    assert!(
+        shot.z_axis.z > 0.99 && shot.y_axis.truncate().distance((end - start).normalize()) < 1e-6
+    );
+    assert_eq!(beam.row(3), glam::Vec4::W);
+    assert!(beam.abs_diff_eq(shot * local, 1e-6));
+    let (batches, _) =
+        scene.particles_live(&area, &view(&area), &live, &mut HashMap::new(), 0., Mat4::IDENTITY);
+    let [from, to] = ends(&batches[0]);
+    assert!(from.z > start.z + 0.79 && from.distance(beam.w_axis.truncate()) < 1e-5);
+    assert!(to.distance(end) < 1e-5);
+}
+
+#[test]
+fn an_inverse_affine_location_keeps_its_axes_and_an_exact_last_row() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    // The inverse rounds the bottom right entry to 0.99999994 on x86.
+    let inverse = Mat4::from_scale_rotation_translation(
+        Vec3::new(1.5, 0.3, 0.49),
+        glam::Quat::from_rotation_x(0.31),
+        Vec3::new(3., 4., 5.),
+    )
+    .inverse();
+    scene.apply_effect_at(&gpu, &game, &mut live, FX, 0, inverse).unwrap();
+    scene.step(&area, &mut live, 0.);
+    let frame = scene.scene_live(&area, &view(&area), &live);
+    let shown = effects(&frame)[0].transform;
+    assert_eq!(shown.row(3), glam::Vec4::W);
+    for i in 0..3 {
+        assert_eq!(shown.row(i), inverse.row(i));
+    }
+}
+
+#[test]
 fn invalid_replacements_preserve_the_existing_occurrence() {
     let game = game();
     let Some(gpu) = gpu() else { return };
@@ -1171,15 +1236,22 @@ fn invalid_replacements_preserve_the_existing_occurrence() {
     let mut beam = |row, transform| {
         scene.apply_beam(&gpu, &game, &mut live, FX, row, SOURCE, TARGET, transform)
     };
-    assert_eq!(beam(14, Some(Mat4::NAN)), Err(EffectError::InvalidTransform));
-    assert_eq!(beam(14, Some(Mat4::ZERO)), Err(EffectError::InvalidTransform));
     assert_eq!(beam(99, None), Err(EffectError::NoRow(99)));
     assert_eq!(beam(3, None), Err(EffectError::NoBeam(3)));
     assert_eq!(beam(15, None), Err(EffectError::NoBeam(15)));
-    assert_eq!(
-        scene.apply_effect_at(&gpu, &game, &mut live, FX, 0, Mat4::NAN),
-        Err(EffectError::InvalidTransform)
-    );
+    let mut projective = Mat4::IDENTITY;
+    projective.z_axis.w = 0.001;
+    let infinite = Mat4::from_translation(Vec3::splat(f32::INFINITY));
+    for bad in [Mat4::NAN, infinite, Mat4::ZERO, projective] {
+        assert_eq!(
+            scene.apply_beam(&gpu, &game, &mut live, FX, 14, SOURCE, TARGET, Some(bad)),
+            Err(EffectError::InvalidTransform)
+        );
+        assert_eq!(
+            scene.apply_effect_at(&gpu, &game, &mut live, FX, 1, bad),
+            Err(EffectError::InvalidTransform)
+        );
+    }
     assert_eq!(live.effects().collect::<Vec<_>>(), [(None, FX, 0)]);
 }
 
