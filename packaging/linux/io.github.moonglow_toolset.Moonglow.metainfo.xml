@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.36.0" date="2026-12-23">
+      <description>
+        <p>The 3D view skips light shadow maps that no pixel can use.
+        Objects outside the view can still cast shadows into it.
+        Moonglow also skips off-screen particles when the shader keeps
+        their positions. You can keep typing while another tileset reloads.
+        See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.35.0" date="2026-12-22">
       <description>
         <p>Moonglow protects edits when another program changes a module or hak.
