@@ -4882,6 +4882,7 @@ fn viewport(
         ground: sky_ground(view.orbit),
         // (No script runs in the editor: its own, the wallpaper's tint.)
         script_uniforms: None,
+        cutaway: None,
     };
     // The grass far off, put together by chunks on a thread of its own
     // (drawn tile by tile until it is, the same tufts: the picture stays as

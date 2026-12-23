@@ -190,7 +190,7 @@ pub(crate) enum Key {
     ScriptableInt(usize),
     /// `scriptableVec1` to `scriptableVec16` (`SetShaderUniformVec`).
     ScriptableVec(usize),
-    // The camera, and the player at its focus.
+    // The camera and the player.
     CameraPosition,
     CameraFocus,
     CameraPitch,
@@ -198,6 +198,11 @@ pub(crate) enum Key {
     CameraViewAngle,
     PlayerPosition,
     PlayerCameraDist,
+    KeyholeCanDissolve,
+    KeyholeDiameterMin,
+    KeyholeDiameterMax,
+    KeyholeMinZOffset,
+    CutawayShift,
     // The area (notes §B.4).
     AreaFlags,
     AreaGlobalWind,
@@ -280,6 +285,11 @@ pub(crate) fn key(name: &str) -> Key {
         "cameraViewAngle" => CameraViewAngle,
         "playerPosition" => PlayerPosition,
         "playerCameraDist" => PlayerCameraDist,
+        "keyholeCanDissolve" => KeyholeCanDissolve,
+        "keyholeDiameterMin" => KeyholeDiameterMin,
+        "keyholeDiameterMax" => KeyholeDiameterMax,
+        "keyholeMinZOffset" => KeyholeMinZOffset,
+        "mgCutawayShift" => CutawayShift,
         "areaFlags" => AreaFlags,
         "areaGlobalWind" => AreaGlobalWind,
         "areaWeatherType" => AreaWeatherType,
@@ -457,6 +467,7 @@ pub(crate) struct FrameValues {
     pub(crate) seconds: f32,
     pub(crate) eye: Vec3,
     pub(crate) target: Vec3,
+    pub(crate) cutaway: Option<crate::ProjectedCutaway>,
     pub(crate) fov_y: f32,
     /// The area's flags, wind and weather ([`crate::scene::Environment`]).
     pub(crate) environment: crate::scene::Environment,
@@ -515,6 +526,7 @@ pub(crate) struct DrawValues<'a> {
     pub(crate) bound: [bool; 16],
     pub(crate) env_cube: bool,
     pub(crate) alpha_discard: f32,
+    pub(crate) cutaway: bool,
     /// The frame's lights, each its view-space position (w 1) and its
     /// colour with ±cutoff² as alpha; and those that light the draw, in
     /// order, by their place there.
@@ -613,7 +625,7 @@ fn v3(v: Vec3, w: f32) -> [f32; 4] {
 /// (read back: 50 and 0 for the default camera of a player facing north,
 /// and -45 facing north-east; `program_choice_in_the_client` in
 /// `client_render.rs`).
-fn pitch_yaw(eye: Vec3, target: Vec3) -> (f32, f32) {
+pub(crate) fn pitch_yaw(eye: Vec3, target: Vec3) -> (f32, f32) {
     let d = (target - eye).normalize_or_zero();
     let pitch = d.dot(-Vec3::Z).clamp(-1.0, 1.0).acos().to_degrees();
     let yaw = (d.y.atan2(d.x).to_degrees() + 90.0).rem_euclid(360.0) - 180.0;
@@ -693,8 +705,19 @@ fn value<'a>(
         CameraPitch => Val::F(f.derived.pitch),
         CameraYaw => Val::F(f.derived.yaw),
         CameraViewAngle => Val::F(f.fov_y.to_degrees()),
-        PlayerPosition => Val::V(v3(f.target, 0.0)),
-        PlayerCameraDist => Val::F(f.eye.distance(f.target)),
+        PlayerPosition => {
+            Val::V(v3(f.cutaway.as_ref().map_or(f.target, |c| c.settings.player), 0.0))
+        }
+        PlayerCameraDist => {
+            Val::F(f.cutaway.as_ref().map_or_else(|| f.eye.distance(f.target), |c| c.depth))
+        }
+        KeyholeCanDissolve => Val::I(i32::from(d.cutaway)),
+        KeyholeDiameterMin => Val::F(f.cutaway.as_ref().map_or(0.0, |c| c.settings.min_diameter)),
+        KeyholeDiameterMax => Val::F(f.cutaway.as_ref().map_or(0.0, |c| c.settings.max_diameter)),
+        KeyholeMinZOffset => Val::F(f.cutaway.as_ref().map_or(0.0, |c| c.settings.min_height)),
+        CutawayShift => Val::V(f.cutaway.as_ref().map_or([0.0; 4], |c| {
+            [c.center.x * f.size.0 * 0.5, c.center.y * f.size.1 * 0.5, 0.0, 0.0]
+        })),
         AreaFlags => Val::I(f.environment.flags as i32),
         AreaGlobalWind => Val::V(v3(f.environment.wind, 0.0)),
         AreaWeatherType => Val::I(i32::from(f.environment.weather)),
@@ -972,7 +995,8 @@ pub fn part(m: &Member) -> Part {
     match key(&m.name) {
         Mv | Mvp | M | Normal | TextureMatrix | Skinmesh | BboxMin | BboxMax | MaterialAmbient
         | MaterialDiffuse | MaterialEmissive | GlobalColor | TextureBound(_) | AlphaDiscard
-        | EnvMapCube | TexEnvBound | TexEnvCubeBound | BlendMode | ParticleSoftness => Part::Draw,
+        | EnvMapCube | TexEnvBound | TexEnvCubeBound | BlendMode | ParticleSoftness
+        | KeyholeCanDissolve => Part::Draw,
         NumLights | LightPosition | LightColor | LightIndex => Part::Lights,
         Bones => Part::Bones,
         Param(name) if unfilled(&name) => Part::Frame,
@@ -990,7 +1014,7 @@ pub fn part(m: &Member) -> Part {
 
 /// The engine's uniforms the contract leaves zero (`staticLighting`, as
 /// Moonglow has no baked light, and as the client has it for every mesh
-/// at fragment lighting; the target, keyhole and wind sources' values,
+/// at fragment lighting; the target and wind sources' values,
 /// and a `scriptable…` name past the game's 16, which [`scriptable`]
 /// leaves out): the same for every draw, so the frame's, not looked up as
 /// an MTR's parameter for each.
@@ -1290,6 +1314,7 @@ pub(crate) struct PipelineKey {
     pub(crate) fs: String,
     /// The preamble's `NO_DISCARD` for the material ([`no_discard`]).
     pub(crate) no_discard: bool,
+    pub(crate) cutaway: bool,
     pub(crate) skinned: bool,
     /// The engine has tangents for the mesh ([`attribute`]).
     pub(crate) tangents: bool,
@@ -1329,6 +1354,11 @@ fn text_hash(a: &Result<mg_shader::Assembled, String>) -> u64 {
 }
 
 impl PipelineKey {
+    /// A cached and a freshly requested pair must compile the same variant.
+    fn preamble(&self, base: &Preamble) -> Preamble {
+        Preamble { keyholing: self.cutaway, no_discard: self.no_discard, ..base.clone() }
+    }
+
     /// What the pipeline is, for the order of its draws ([`Content`]): the
     /// key's line. Not its programs' texts, which the line names: they hold
     /// the preamble, so a game's patch would swap which of two touching
@@ -1338,7 +1368,8 @@ impl PipelineKey {
     }
 
     /// The key as a line of text (`vs fs pass` and its four switches as
-    /// 0 or 1: `NO_DISCARD`, skinned, tangents, two-sided), as a module's
+    /// 0 or 1: `NO_DISCARD`, skinned, tangents, two-sided, with an
+    /// optional trailing k for keyholing), as a module's
     /// pipelines are kept between sessions ([`PipelineKey::from_line`]).
     pub(crate) fn line(&self) -> String {
         use crate::particles::ParticleBlend as B;
@@ -1355,13 +1386,14 @@ impl PipelineKey {
         };
         let flag = |b: bool| if b { '1' } else { '0' };
         format!(
-            "{} {} {pass} {}{}{}{}",
+            "{} {} {pass} {}{}{}{}{}",
             self.vs,
             self.fs,
             flag(self.no_discard),
             flag(self.skinned),
             flag(self.tangents),
-            flag(self.twosided)
+            flag(self.twosided),
+            if self.cutaway { "k" } else { "" }
         )
     }
 
@@ -1386,7 +1418,10 @@ impl PipelineKey {
             "particles-punchthrough" => GamePass::Particles(B::PunchThrough),
             _ => return None,
         };
+        let cutaway = flags.ends_with('k');
         let flags: Vec<bool> = flags
+            .strip_suffix('k')
+            .unwrap_or(flags)
             .chars()
             .map(|c| match c {
                 '0' => Some(false),
@@ -1395,7 +1430,11 @@ impl PipelineKey {
             })
             .collect::<Option<_>>()?;
         let [no_discard, skinned, tangents, twosided] = flags[..] else { return None };
+        if cutaway && no_discard {
+            return None;
+        }
         Some(PipelineKey {
+            cutaway,
             vs: vs.to_ascii_lowercase(),
             fs: fs.to_ascii_lowercase(),
             no_discard,
@@ -2018,11 +2057,24 @@ pub(crate) enum Ready {
 const ZERO_SIZE: u64 = 256;
 
 /// Programs from the renderer's assets.
-struct AssetSources<'a>(&'a dyn crate::Assets);
+struct AssetSources<'a> {
+    assets: &'a dyn crate::Assets,
+    cutaway: bool,
+}
 
 impl Sources for AssetSources<'_> {
     fn shader(&self, name: &str) -> Option<(std::borrow::Cow<'_, [u8]>, String)> {
-        let text = self.0.shader(&name.to_ascii_lowercase())?;
+        let mut text = self.assets.shader(&name.to_ascii_lowercase())?;
+        if self.cutaway && name.eq_ignore_ascii_case("inc_keyhole") && text.contains("gl_FragCoord")
+        {
+            // The game's include measures from the middle of the screen.
+            // Translate only its coordinates, in OpenGL pixels. Other uses
+            // (notably framebuffer sampling) must keep their real position.
+            let shifted = text.replace("gl_FragCoord", "(gl_FragCoord - mgCutawayShift)");
+            text = format!(
+                "#ifndef MG_CUTAWAY_SHIFT\n#define MG_CUTAWAY_SHIFT\nuniform vec4 mgCutawayShift;\n#endif\n{shifted}"
+            );
+        }
         Some((std::borrow::Cow::Owned(text.into_bytes()), "assets".into()))
     }
 }
@@ -2063,7 +2115,8 @@ fn assembled(
     if let Some(other) = declared.filter(|d| *d != stage) {
         return Err(format!("it is a {} program, named for the {} stage", other.id(), stage.id()));
     }
-    mg_shader::assemble(name, stage, preamble, &AssetSources(assets)).map_err(|e| e.to_string())
+    let sources = AssetSources { assets, cutaway: preamble.keyholing && stage == Stage::Fragment };
+    mg_shader::assemble(name, stage, preamble, &sources).map_err(|e| e.to_string())
 }
 
 /// A pipeline to make.
@@ -2604,9 +2657,7 @@ impl GameShaders {
         });
         gpu.queue.write_buffer(&zero, 0, &[0; ZERO_SIZE as usize]);
         GameShaders {
-            // The game at its highest settings; no keyholing (the editor
-            // has no player to cut a view to). `NO_DISCARD` is the
-            // material's, each pipeline's ([`PipelineKey::no_discard`]).
+            // Keyholing and `NO_DISCARD` belong to the pipeline.
             preamble: Preamble { keyholing: false, ..Preamble::default() },
             pipelines: HashMap::new(),
             pending: std::collections::HashSet::new(),
@@ -2757,7 +2808,7 @@ impl GameShaders {
                 return self.wait_for(&made);
             }
         }
-        let preamble = Preamble { no_discard: key.no_discard, ..self.preamble.clone() };
+        let preamble = key.preamble(&self.preamble);
         let vs = assembled(assets, &preamble, &key.vs, Stage::Vertex);
         let fs = assembled(assets, &preamble, &key.fs, Stage::Fragment);
         let made = Made::of(key, &vs, &fs);
@@ -2865,7 +2916,7 @@ impl GameShaders {
         format: wgpu::TextureFormat,
         samples: u32,
     ) -> bool {
-        let preamble = Preamble { no_discard: key.no_discard, ..self.preamble.clone() };
+        let preamble = key.preamble(&self.preamble);
         let vs = assembled(assets, &preamble, &key.vs, Stage::Vertex);
         let fs = assembled(assets, &preamble, &key.fs, Stage::Fragment);
         if vs.is_err() || fs.is_err() {
@@ -3966,6 +4017,7 @@ mod tests {
             vs: "vslit".into(),
             fs: "fslit".into(),
             no_discard: false,
+            cutaway: false,
             skinned: false,
             tangents: true,
             twosided: false,
@@ -4082,6 +4134,7 @@ mod tests {
                 vs: "vslit_nm".into(),
                 fs: "fs_tdod_grass".into(),
                 no_discard: i % 2 == 0,
+                cutaway: i == 1,
                 skinned: i % 3 == 0,
                 tangents: i % 4 == 0,
                 twosided: i % 5 == 0,
@@ -4095,6 +4148,7 @@ mod tests {
             "vslit fslit opaque 10",
             "vslit fslit glow 1000",
             "a b opaque 1000 x",
+            "a b opaque 1000k",
         ] {
             assert_eq!(PipelineKey::from_line(bad), None, "{bad}");
         }
@@ -4791,6 +4845,7 @@ void main ()
             vs: "vslit".into(),
             fs: "fslit".into(),
             no_discard: false,
+            cutaway: false,
             skinned: false,
             tangents: false,
             twosided: false,

@@ -59,7 +59,7 @@ struct Draw {
     // The texture's turn (the game's `m_texture`: a tile's ground turned
     // with it): x = cos, y = sin.
     uv_turn: vec4<f32>,
-    // x = number of lights for this draw, y = nothing, z = first bone,
+    // x = number of lights, y = cut away foreground, z = first bone,
     // w = 1 if the mesh's tangents were made (not the model's)
     light_count: vec4<u32>,
     // Up to 32 light indices.
@@ -385,9 +385,64 @@ fn specularity(uv: vec2<f32>, duv1: vec2<f32>, duv2: vec2<f32>,
     return Surface(spec0, rough);
 }
 
+// The same four simplex corners as the pick test in cutaway.rs.
+// Integer coordinates keep the gradient lattice stable at large offsets.
+fn lattice_hash(n: u32) -> u32 {
+    return ((34u * n + 1u) * n) % 289u;
+}
+
+fn wall_noise(p: vec3<f32>) -> f32 {
+    let cell = floor(p + dot(p, vec3<f32>(1.0 / 3.0)));
+    let d = p - cell + dot(cell, vec3<f32>(1.0 / 6.0));
+    let order = step(d.yzx, d);
+    let other = 1.0 - order.zxy;
+    let corners = array(vec3<f32>(0.0), min(order, other), max(order, other), vec3<f32>(1.0));
+    let origin = cell - 289.0 * floor(cell / 289.0);
+    var value = 0.0;
+    for (var k = 0u; k < 4u; k++) {
+        let q = d - corners[k] + f32(k) / 6.0;
+        let f = max(0.6 - dot(q, q), 0.0);
+        let v = vec3<u32>(origin + corners[k]);
+        let i = lattice_hash(v.x + lattice_hash(v.y + lattice_hash(v.z))) % 49u;
+        let xy = vec2<f32>(f32(i / 7u), f32(i % 7u)) * (2.0 / 7.0) - 13.0 / 14.0;
+        let z = 1.0 - abs(xy.x) - abs(xy.y);
+        let folded = select(xy, xy - sign(xy), z <= 0.0);
+        value += f * f * f * f * dot(q, normalize(vec3<f32>(folded, z)));
+    }
+    return 42.0 * value;
+}
+
+fn wall_opening(in: VertexOut) -> f32 {
+    let offset = -in.pos_view.z - frame.cut_plane.x;
+    if (offset >= 0.0) { return 0.0; }
+    let opening = frame.cutaway;
+    let diameter = clamp(opening.z - (opening.w - opening.z) * opening.z * 12.5 / in.pos_view.z,
+                         opening.z, opening.w);
+    let size = frame.light_params.zw;
+    let pixel = vec2<f32>(in.clip.x, size.y - in.clip.y);
+    let delta = (2.0 * pixel - size * (1.0 + opening.xy)) / min(size.x, size.y);
+    let r2 = dot(delta, delta) / (diameter * diameter);
+    if (r2 >= 1.0) { return 0.0; }
+    let world = (transpose(frame.view) * vec4<f32>(in.pos_view - frame.view[3].xyz, 0.0)).xyz;
+    let height = clamp(world.z - frame.cut_plane.z - frame.cut_plane.y, 0.0, 1.0);
+    if (height <= 0.0) { return 0.0; }
+    let noise = 0.5 + 0.5 * wall_noise(world);
+    return (1.0 - r2 - 0.35 * noise + 0.5 / offset) * height;
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var c = shade(in, front);
+    if (draws[this_draw].light_count.y != 0u) {
+        let level = wall_opening(in);
+        if (level >= 0.3) {
+            discard;
+            return vec4<f32>(0.0);
+        }
+        if (level > 0.0) {
+            c = vec4<f32>(c.rgb * (1.0 - 0.8 * level * level / 0.09), c.a);
+        }
+    }
     // (A soft part drawn after the shadows, darkened where they are.)
     if (draws[this_draw].water.w > 0.5) {
         // (Within it: white is a texel alone, where none is laid.)

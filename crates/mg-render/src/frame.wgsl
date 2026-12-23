@@ -20,5 +20,9 @@ struct Frame {
     light_params: vec4<f32>,
     // x = seconds, for what moves by itself (water).
     time: vec4<f32>,
+    // Opening center in NDC, minimum and maximum diameter.
+    cutaway: vec4<f32>,
+    // Foreground depth limit, feet height and minimum height above them.
+    cut_plane: vec4<f32>,
 };
 
