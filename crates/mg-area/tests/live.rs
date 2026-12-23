@@ -576,7 +576,7 @@ fn detonations_follow_the_direction_of_each_loop() {
         assert_eq!(sims.len(), 2);
         let mut counts = [0, 0];
         for batch in batches {
-            for quad in batch.vertices.chunks_exact(6) {
+            for quad in batch.vertices.as_chunks::<6>().0 {
                 counts[usize::from(quad[0].pos[0] > 7.0)] += 1;
             }
         }
