@@ -535,9 +535,10 @@ impl Particles {
         self.update_with_beam(model, anim, time, dt, pose, transform, None);
     }
 
-    /// As [`Self::update`], with optional world-space endpoints for the
-    /// model's lightning emitters. Both ends follow the supplied points
-    /// between strikes. Other emitters still follow the model as usual.
+    /// As [`Self::update`], with optional world-space endpoints for a beam.
+    /// Lightning follows both points between strikes. Point-to-point
+    /// particles start at their own emitter and aim at the second point,
+    /// keeping their usual motion and travel time.
     #[allow(clippy::too_many_arguments)]
     pub fn update_with_beam(
         &mut self,
@@ -681,7 +682,9 @@ impl Particles {
                 continue;
             }
 
-            // Point to point: aim at the reference child.
+            // Aim at the beam target or the model's reference child.
+            // Both are in world space before a kept particle's conversion.
+            let target_world = beam.map(|[_, end]| end).or(target_world);
             let p2p = em.flags & 0x1 != 0 && target_world.is_some();
             let bezier_path = em.flags & 0x2 != 0;
             let to_space = |w: Vec3| if inherit { space.transform_point3(w) } else { w };
@@ -1799,6 +1802,61 @@ mod tests {
                 assert!(q.pos.distance(target) < 1e-4, "arrived: {:?}", q.pos);
             } else if q.age > 0.0 {
                 assert!(q.pos.z > -2.0 && q.pos.distance(target) > 1e-4, "on the way");
+            }
+        }
+    }
+
+    #[test]
+    fn point_to_point_beams_steer_toward_the_current_world_target() {
+        // The reference is 2 m below. The live target moves from 2 m
+        // east to 6 m north while the same particles are traveling.
+        for flags in [0x41, 0x403, 0x1, 0x43, 0x101, 0x103] {
+            let fountain = Emitter {
+                update: "Fountain".into(),
+                render: "Normal".into(),
+                flags,
+                ..Default::default()
+            };
+            let mut m = emitter(
+                fountain,
+                &[
+                    ("birthrate", 4.0),
+                    ("lifeexp", 2.0),
+                    ("combinetime", 0.5),
+                    ("p2p_bezier2", 1.0),
+                    ("grav", 4.0),
+                    ("drag", 1.0),
+                ],
+            );
+            m.nodes[1].position = [1.0, 0.0, 0.5];
+            let pose = crate::rest_pose(&m);
+            let from = Vec3::new(7., -3., 1.);
+            let at =
+                Mat4::from_translation(from) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            let world = at * pose[1];
+            let origin = world.w_axis.truncate();
+            let mut p = Particles::new(&m);
+            let mut advance = |target| {
+                p.update_with_beam(&m, None, 0., 0.25, &pose, at, Some([from, target]));
+                let q = &p.emitters[0].particles[0];
+                if flags & 0x140 != 0 { world.transform_point3(q.pos) } else { q.pos }
+            };
+            let first = origin + Vec3::X * 2.;
+            let moved = origin + Vec3::Y * 6.;
+            assert!(advance(first).distance(origin) < 1e-5, "keep the emitter offset");
+            let halfway = advance(first);
+            let next = advance(moved);
+            if flags & 2 != 0 {
+                // At u = 0.5 the source tangent has weight 3/8.
+                let bend = origin + Vec3::X + Vec3::Z * 0.375;
+                assert!(halfway.distance(bend) < 1e-5, "{flags:#x} bend {halfway}");
+                assert!(next.distance(moved) < 1e-5, "{flags:#x} arrival {next}");
+            } else {
+                // Acceleration 4 m/s² adds 1 m/s in each quarter second.
+                assert!(halfway.distance(origin + Vec3::X * 0.25) < 1e-5, "{flags:#x} first pull");
+                let velocity = Vec3::X + (moved - halfway).normalize();
+                let want = halfway + velocity * 0.25;
+                assert!(next.distance(want) < 1e-5, "{flags:#x} new pull {next} vs {want}");
             }
         }
     }
