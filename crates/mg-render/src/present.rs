@@ -70,9 +70,8 @@ pub struct Presenter {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
-    /// The bind group on the targets drawn from last, by their copies'
-    /// number (targets made again have another).
-    group: Option<(u64, wgpu::BindGroup)>,
+    /// Keep only the last source. A post pass can replace it at the same size.
+    group: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 impl Presenter {
@@ -118,6 +117,25 @@ impl Presenter {
         view: &wgpu::TextureView,
         format: wgpu::TextureFormat,
     ) {
+        self.encode_from(gpu, encoder, &targets.color_view, view, format);
+    }
+
+    /// Present a caller's finished picture, such as the output of a post
+    /// pass with the interface drawn over it. No copy back to the scene is
+    /// needed. To capture the same picture, read `picture` too.
+    ///
+    /// Give a single-sample 2D view with `TEXTURE_BINDING`, the size of
+    /// `view` and the same gamma-encoded colors as [`Targets::color_view`]
+    /// (e.g. `Rgba8Unorm`, without sRGB decoding). The surface gets opaque
+    /// alpha and its usual color conversion. Submit the encoder afterwards.
+    pub fn encode_from(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        picture: &wgpu::TextureView,
+        view: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+    ) {
         let pipeline = self.pipelines.entry(format).or_insert_with(|| {
             let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("present"),
@@ -133,17 +151,16 @@ impl Presenter {
                 Default::default(),
             )
         });
-        let id = targets.copies.id;
-        if self.group.as_ref().is_none_or(|(of, _)| *of != id) {
+        if self.group.as_ref().is_none_or(|(of, _)| of != picture) {
             let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("present"),
                 layout: &self.layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&targets.color_view),
+                    resource: wgpu::BindingResource::TextureView(picture),
                 }],
             });
-            self.group = Some((id, group));
+            self.group = Some((picture.clone(), group));
         }
         let Some((_, group)) = &self.group else { unreachable!("made above") };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -346,6 +363,7 @@ impl Fit {
             return false;
         }
         self.size = size;
+        self.presenter.group = None;
         self.targets = (size.0 > 0 && size.1 > 0)
             .then(|| Targets::new(gpu, self.format, self.samples, size.0, size.1));
         true
@@ -587,11 +605,42 @@ impl Frame<'_> {
     /// `encoder` (the frame's own, with what the caller encoded into it
     /// after the scene, an interface drawn into [`Targets::color_view`]),
     /// which is then submitted: one submission for both.
-    pub fn present_encoded(self, gpu: &Gpu, mut encoder: wgpu::CommandEncoder) {
+    pub fn present_encoded(self, gpu: &Gpu, encoder: wgpu::CommandEncoder) {
+        self.show(gpu, encoder, None);
+    }
+
+    /// Like [`Frame::present_encoded`], showing a separate finished picture
+    /// (see [`Presenter::encode_from`]). Encode the scene, post effects and
+    /// interface in order, then submit them all here. The original scene
+    /// stays in the targets.
+    ///
+    /// ```no_run
+    /// # use mg_render::{Gpu, present::Frame};
+    /// # fn finish(frame: Frame<'_>, gpu: &Gpu, encoder: wgpu::CommandEncoder,
+    /// #           post: &wgpu::TextureView) {
+    /// frame.present_encoded_from(gpu, encoder, post);
+    /// # }
+    /// ```
+    pub fn present_encoded_from(
+        self,
+        gpu: &Gpu,
+        encoder: wgpu::CommandEncoder,
+        picture: &wgpu::TextureView,
+    ) {
+        self.show(gpu, encoder, Some(picture));
+    }
+
+    fn show(
+        self,
+        gpu: &Gpu,
+        mut encoder: wgpu::CommandEncoder,
+        picture: Option<&wgpu::TextureView>,
+    ) {
         let Frame { screen, texture, view, configure_after } = self;
         let fit = &mut screen.fit;
         let targets = fit.targets.as_ref().expect("a frame only with targets");
-        fit.presenter.encode(gpu, &mut encoder, targets, &view, screen.config.format);
+        let source = picture.unwrap_or(&targets.color_view);
+        fit.presenter.encode_from(gpu, &mut encoder, source, &view, screen.config.format);
         gpu.submit([encoder.finish()]);
         drop(view);
         gpu.queue.present(texture);
@@ -679,6 +728,22 @@ mod tests {
         data
     }
 
+    fn overlay(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, color: wgpu::Color) {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("interface"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(color),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        });
+    }
+
     /// What is presented is what the targets read back give, drawn into
     /// each format a surface offers here (BGRA, RGBA
     /// and sRGB), from targets of either order, at one sample and four.
@@ -697,8 +762,11 @@ mod tests {
                     want.as_chunks().0.iter().collect();
                 assert!(colors.len() > 3, "a picture: {} colours", colors.len());
                 let mut presenter = Presenter::new(&gpu);
-                // (Each twice: the targets keep their picture, the
-                // multisampled one too.)
+                // Alternate with a second picture at the same size. A
+                // post pass can read the scene while writing this one.
+                let post = Targets::new(&gpu, F::Rgba8Unorm, 1, size.0, size.1);
+                let tint: [u8; 4] = [61, 124, 223, 37];
+                let [r, g, b, a] = tint.map(|c| f64::from(c) / 255.0);
                 for format in [F::Bgra8Unorm, F::Rgba8Unorm, F::Bgra8UnormSrgb].repeat(2) {
                     let surface = stand_in(&gpu, format, size);
                     let view = surface.create_view(&Default::default());
@@ -712,6 +780,16 @@ mod tests {
                     {
                         let near = (0..3).all(|c| g[c].abs_diff(w[c]) <= allowed);
                         assert!(near && g[3] == 255, "{what}: pixel {i}: {g:?}, read back {w:?}");
+                    }
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    overlay(&mut encoder, &post.color_view, wgpu::Color { r, g, b, a });
+                    presenter.encode_from(&gpu, &mut encoder, &post.color_view, &view, format);
+                    gpu.submit([encoder.finish()]);
+                    for g in read(&gpu, &surface).as_chunks::<4>().0 {
+                        assert!(
+                            (0..3).all(|c| g[c].abs_diff(tint[c]) <= allowed) && g[3] == 255,
+                            "{what}: post pixel {g:?}"
+                        );
                     }
                     assert!(read(&gpu, &targets.color) == want, "{what}: the targets kept");
                 }
@@ -760,19 +838,7 @@ mod tests {
         let view = surface.create_view(&Default::default());
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         // (The interface: here, the whole picture covered in magenta.)
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("interface"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &targets.color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 }),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            ..Default::default()
-        });
+        overlay(&mut encoder, &targets.color_view, wgpu::Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 });
         presenter.encode(&gpu, &mut encoder, &targets, &view, format);
         gpu.submit([encoder.finish()]);
         let got = read(&gpu, &surface);
@@ -870,6 +936,7 @@ mod tests {
         for none in [(0, 60), (80, 0), (0, 0)] {
             fit.resize(&gpu, none);
             assert!(fit.targets.is_none(), "{none:?}");
+            assert!(fit.presenter.group.is_none());
         }
         assert!(!fit.resize(&gpu, (0, 0)), "still none");
         assert!(fit.resize(&gpu, (33, 17)));
