@@ -1408,37 +1408,45 @@ impl ShadowMaps {
         }
     }
 
-    /// Draws the lights' maps of `plan` that their tiles don't hold as
-    /// they are already (each creature's in the tile of its place in the
-    /// plan, kept from frame to frame): how many it drew.
+    /// Only draw stale tiles that the darkening pass can sample. A caster
+    /// outside the picture can still cast onto a visible floor.
     pub(crate) fn cast_lights(
         &mut self,
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
         plan: &LightPlan,
+        camera: &Camera,
+        size: (u32, u32),
     ) -> usize {
         let maps = self.lights.get_or_insert_with(|| LightMaps::new(&gpu.device));
+        let rects = bins(&plan.lights, plan.floor, camera, size, &mut maps.bin_scratch);
+        // Layout still follows the whole plan. A camera turn alone must
+        // not change the resolution of another creature's shadow.
         let afresh = (0..plan.lights.len()).all(|k| !maps.holds(k, plan));
         maps.hold(&gpu.device, plan.lights.len(), afresh);
-        let stale: Vec<usize> = (0..plan.lights.len()).filter(|&k| !maps.holds(k, plan)).collect();
+        if afresh {
+            maps.held.fill_with(|| None);
+        }
+        let mut stale = Vec::new();
+        for (k, rect) in rects.iter().enumerate() {
+            if !maps.holds(k, plan) {
+                maps.held[k] = Some(HeldTile::of(plan, k));
+            }
+            if rect.is_some() && maps.held[k].as_ref().is_some_and(|tile| !tile.drawn) {
+                stale.push(k);
+            }
+        }
         if stale.is_empty() {
             return 0;
         }
         maps.casting.upload(gpu, &plan.casters, &plan.bones, &plan.lights);
-        // (Cleared whole where every tile is drawn again; else each tile
-        // drawn is cleared alone, the others kept.)
-        let whole = stale.len() == plan.lights.len();
-        if whole {
-            // (Every tile cleared: those past this plan's too.)
-            maps.held.iter_mut().for_each(|h| *h = None);
-        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("light shadow maps"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &maps.atlas,
                 depth_ops: Some(wgpu::Operations {
-                    load: if whole { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                    load: if afresh { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -1449,14 +1457,14 @@ impl ShadowMaps {
             let (x, y, side) = maps.tile(k);
             pass.set_viewport(x as f32, y as f32, side as f32, side as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, side, side);
-            if !whole {
+            if !afresh {
                 pass.set_pipeline(&maps.clear);
                 pass.draw(0..3, 0..1);
             }
             let range = &plan.ranges[k];
             let casters = &plan.casters[range.start as usize..range.end as usize];
             maps.casting.draw_in(&mut pass, k as u32, casters, range.start);
-            maps.held[k] = Some(HeldTile::of(plan, k));
+            maps.held[k].as_mut().expect("planned tile").drawn = true;
         }
         stale.len()
     }
@@ -1479,11 +1487,15 @@ impl ShadowMaps {
     ) {
         let Some(maps) = &mut self.lights else { return };
         let (across, down) = (size.0.max(1).div_ceil(BIN), size.1.max(1).div_ceil(BIN));
+        // The last prefix sum is the number of map references in all squares.
+        if maps.bin_scratch[(across * down) as usize] == 0 {
+            return;
+        }
         let count = [plan.lights.len() as u32, across, down, u32::from(plan.overflows())];
         let look = (plan.shadows, LIGHT_BIAS, count);
         let params = uniform(look, [[0.0; 4]; 4], Some(plan.fades), camera, size, fog);
         gpu.queue.write_buffer(&maps.params, 0, bytemuck::bytes_of(&params));
-        maps.upload_maps(gpu, plan, camera, size);
+        maps.upload_maps(gpu, plan);
         let darkener = self
             .darkeners
             .entry((format.0, format.1, true))
@@ -1565,6 +1577,9 @@ struct LightMaps {
 /// bones.
 #[derive(Debug, PartialEq)]
 struct HeldTile {
+    /// An off-screen tile retains its planned key for the atlas layout.
+    /// Its contents are valid only after the first draw for that key.
+    drawn: bool,
     light: Mat4,
     casters: Vec<((u64, usize), Mat4, Option<u32>)>,
     bones: Vec<Mat4>,
@@ -1576,6 +1591,7 @@ impl HeldTile {
         let (range, bones) = (&plan.ranges[k], &plan.bone_ranges[k]);
         let casters = &plan.casters[range.start as usize..range.end as usize];
         HeldTile {
+            drawn: false,
             light: plan.lights[k],
             casters: casters.iter().map(|c| HeldTile::key(c, bones.start)).collect(),
             bones: plan.bones[bones.start as usize..bones.end as usize].to_vec(),
@@ -1632,13 +1648,15 @@ fn atlas_layout(n: usize) -> (u32, u32) {
 /// it is behind the eye. Written to `out` as the darkening pass reads it:
 /// per square, where its maps start in the list (and one more, the end),
 /// then the list.
-pub(crate) fn bins(
+/// Returns each map's screen rectangle in squares, or `None` if no
+/// fragment can read it.
+fn bins(
     lights: &[Mat4],
     floor: f32,
     camera: &Camera,
     size: (u32, u32),
     out: &mut Vec<u32>,
-) {
+) -> Vec<Option<[u32; 4]>> {
     let (w, h) = (size.0.max(1), size.1.max(1));
     let (across, down) = (w.div_ceil(BIN), h.div_ceil(BIN));
     let n = (across * down) as usize;
@@ -1717,6 +1735,7 @@ pub(crate) fn bins(
             }
         }
     }
+    rects
 }
 
 /// The pass that clears a light's map's tile: a triangle over it at the
@@ -1839,16 +1858,9 @@ impl LightMaps {
         ((k % self.across) * self.side, (k / self.across) * self.side, self.side)
     }
 
-    /// Uploads `plan`'s maps' views, tiles and lights, and which reach each
-    /// square of the screen ([`bins`]) of a picture of `size` seen by
-    /// `camera`.
-    fn upload_maps(
-        &mut self,
-        gpu: &crate::Gpu,
-        plan: &LightPlan,
-        camera: &Camera,
-        size: (u32, u32),
-    ) {
+    /// Upload the plan and the same screen squares used to decide which
+    /// tiles to draw in [`ShadowMaps::cast_lights`].
+    fn upload_maps(&mut self, gpu: &crate::Gpu, plan: &LightPlan) {
         let atlas = (self.across * self.side) as f32;
         self.map_scratch.clear();
         for (k, light) in plan.lights.iter().enumerate() {
@@ -1859,7 +1871,6 @@ impl LightMaps {
                 source: [plan.fade_index[k], 0, 0, 0],
             });
         }
-        bins(&plan.lights, plan.floor, camera, size, &mut self.bin_scratch);
         let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         let least = std::mem::size_of::<MapData>();
         let maps = &self.map_scratch;

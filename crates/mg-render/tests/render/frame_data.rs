@@ -302,3 +302,63 @@ fn selection_honors_texture_holes_and_separates_batched_instances() {
         }
     }
 }
+
+/// The caster can be outside the view even when its shadow is visible.
+/// Maps without a screen square must be refreshed when the view widens.
+#[test]
+fn light_maps_follow_the_receivers_back_on_screen() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let (mut scene, falls) = ring_of_casters(&ground, &plate, 24, 0.0, true);
+    let (lit, _) = ring_of_casters(&ground, &plate, 24, 0.0, false);
+    let camera = |target: Vec3, fov_y| Camera {
+        eye: target + Vec3::new(0., -0.01, 18.),
+        target,
+        fov_y,
+        near: 0.1,
+        far: 100.,
+    };
+    let near = camera(falls[0], 0.1);
+    let wide = camera(Vec3::ZERO, 0.8);
+    let make = || Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    let mut renderer = make();
+    let mut control = make();
+    let draw =
+        |r: &mut Renderer, s: &Scene, c: &Camera| r.render_image(&gpu, &NoAssets, s, c, 128, 128);
+    // No screen square can sample these maps. Their atlas layout and
+    // keys still need to survive the camera turn.
+    let away = camera(Vec3::new(32., 0., 0.), 0.1);
+    let empty = draw(&mut renderer, &scene, &away);
+    assert_eq!(renderer.drawn.light_shadows, 24);
+    assert_eq!(renderer.drawn.light_maps_drawn, 0);
+    assert_eq!(empty.data, draw(&mut control, &lit, &away).data);
+    let close = draw(&mut renderer, &scene, &near);
+    let drawn = renderer.drawn.light_maps_drawn;
+    let full = draw(&mut renderer, &scene, &wide);
+    let added = renderer.drawn.light_maps_drawn;
+    assert_eq!(draw(&mut control, &scene, &wide).data, full.data);
+    assert_eq!(draw(&mut control, &scene, &near).data, close.data);
+    let plain = draw(&mut control, &lit, &near);
+    let dir = mg_testkit::scratch_dir("render-shadows-visible");
+    for (name, img) in [("close", &close), ("plain", &plain), ("wide", &full)] {
+        save(img, &dir.join(format!("{name}.png")));
+    }
+    assert!(close.pixel(64, 64)[0] < plain.pixel(64, 64)[0], "shadow from beyond the edge");
+    // Change a caster on the opposite side while it has no receiver in view.
+    scene.instances[13].transform *= Mat4::from_translation(Vec3::new(0., 0., -0.5));
+    let moved = draw(&mut renderer, &scene, &near);
+    assert_eq!(close.data, moved.data);
+    let hidden = renderer.drawn.light_maps_drawn;
+    let back = draw(&mut renderer, &scene, &wide);
+    let returned = renderer.drawn.light_maps_drawn;
+    assert_eq!(back.data, draw(&mut control, &scene, &wide).data);
+    assert_ne!(back.data, full.data);
+    save(&back, &dir.join("returned.png"));
+    eprintln!(
+        "Maps in close view {drawn}, added on widening {added}, changed outside {hidden}, on return {returned}"
+    );
+    assert!((1..24).contains(&drawn));
+    assert_eq!(drawn + added, 24);
+    assert_eq!((hidden, returned), (0, 1));
+}

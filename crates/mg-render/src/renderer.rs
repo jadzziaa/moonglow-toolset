@@ -5578,7 +5578,7 @@ impl Renderer {
                 self.drawn.sun_map_drawn = maps.cast(gpu, encoder, plan, &mut kept_view.sun);
             }
             if let Some(plan) = &light_plan {
-                self.drawn.light_maps_drawn = maps.cast_lights(gpu, encoder, plan);
+                self.drawn.light_maps_drawn = maps.cast_lights(gpu, encoder, plan, camera, size);
             }
         }
         {
