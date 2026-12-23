@@ -1842,11 +1842,11 @@ impl AreaScene {
             let transform = o.model_transform();
             let place = object_place(o);
             let now = live_now(o, shown, live);
+            let player = o.key.and_then(|k| live?.player(k));
             let (animation, time) = match &now {
                 // (A static placeable's model stands at its start, and its
                 // emitters run on, as on the view's clock: on its own.)
                 Some(_) if static_placeable(o) => {
-                    let player = o.key.and_then(|k| live?.player(k));
                     (c.idle.as_deref(), player.map_or(view.time, |p| p.time()))
                 }
                 Some(now) => now.played(),
@@ -1873,15 +1873,19 @@ impl AreaScene {
                         mg_render::particles::Particles::new_seeded(model, seed)
                     });
                     sim.ground = o.position.z;
+                    let step = player.and_then(|p| p.loop_step()).filter(|_| e.held_at.is_none());
+                    let mut update = |dt| match step {
+                        Some(s) => sim.update_looping(model, playing, t, dt, pose, at, s),
+                        None => sim.update(model, playing, t, dt, pose, at),
+                    };
                     if new {
                         let mut ahead = 0.0;
                         while ahead < PARTICLES_AHEAD {
-                            let step = PARTICLES_AHEAD_STEP;
-                            sim.update(model, playing, t, step, pose, at);
-                            ahead += step;
+                            update(PARTICLES_AHEAD_STEP);
+                            ahead += PARTICLES_AHEAD_STEP;
                         }
                     }
-                    sim.update(model, playing, t, dt, pose, at);
+                    update(dt);
                     batches.extend(sim.batches(model, playing, t, pose, at, camera));
                     thrown.extend(
                         sim.chunks(model, playing, t, pose, at).into_iter().filter_map(chunk),

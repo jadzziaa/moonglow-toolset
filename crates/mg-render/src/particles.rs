@@ -364,11 +364,39 @@ const BOUNCE_KEEP: f32 = 0.8;
 pub struct Particles {
     emitters: Vec<EmitterSim>,
     rng: Rng,
+    last_loop_step: Option<u64>,
     /// The height `bounce` particles bounce at (world space): the ground
     /// under the object; 0 unless set.
     pub ground: f32,
     /// Stopped ([`Particles::stop`]): no more are born.
     stopped: bool,
+}
+
+/// Open at the previous sample, closed at this one. On a loop, zero and
+/// the end are crossed together, once on arrival and never on departure.
+fn crossed(last: f32, now: f32, key: f32, travel: Option<f32>, length: f32) -> bool {
+    let (last, now, key) = if let Some(travel) = travel {
+        if travel == 0.0 || length <= 0.0 || !(0.0..=length).contains(&key) {
+            return false;
+        }
+        if travel.abs() >= length {
+            return true;
+        }
+        // Measure the phase in the direction the loop traveled.
+        let phase = |t: f32| {
+            if t == length {
+                0.0
+            } else if travel < 0.0 {
+                -t
+            } else {
+                t
+            }
+        };
+        (phase(last), phase(now), phase(key))
+    } else {
+        (last, now, key)
+    };
+    if last <= now { last < key && key <= now } else { key > last || key <= now }
 }
 
 /// An emitter's parameter now: keyed by the animation, else its rest value.
@@ -486,7 +514,7 @@ impl Particles {
                 bolt_age: 0.0,
             })
             .collect();
-        Particles { emitters, rng, ground: 0.0, stopped: false }
+        Particles { emitters, rng, last_loop_step: None, ground: 0.0, stopped: false }
     }
 
     /// Makes no more particles from now on: those there live out their
@@ -550,6 +578,41 @@ impl Particles {
         transform: Mat4,
         beam: Option<[Vec3; 2]>,
     ) {
+        self.advance(model, anim, time, dt, pose, transform, beam, None);
+    }
+
+    /// As [`Self::update`], with a loop step number and the signed animation
+    /// seconds traveled in it. Only detonations follow that clock. Particles
+    /// still age by `dt`, even when the animation runs backward or stands still.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_looping(
+        &mut self,
+        model: &Model,
+        anim: Option<&Animation>,
+        time: f32,
+        dt: f32,
+        pose: &[Mat4],
+        transform: Mat4,
+        step: (u64, f32),
+    ) {
+        self.advance(model, anim, time, dt, pose, transform, None, Some(step));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn advance(
+        &mut self,
+        model: &Model,
+        anim: Option<&Animation>,
+        time: f32,
+        dt: f32,
+        pose: &[Mat4],
+        transform: Mat4,
+        beam: Option<[Vec3; 2]>,
+        step: Option<(u64, f32)>,
+    ) {
+        let loop_travel =
+            step.map(|(n, seconds)| if self.last_loop_step == Some(n) { 0.0 } else { seconds });
+        self.last_loop_step = step.map(|(n, _)| n);
         let dt = dt.clamp(0.0, 0.25);
         let t = anim.map_or(time, |a| crate::anim::time_in(a, time));
         let at = anim.map(|a| (a, t));
@@ -742,10 +805,10 @@ impl Particles {
                     // A detonate key between the last time and now.
                     let keys =
                         at.and_then(|(an, _)| an.controllers.iter().find(|c| c.name == "detonate"));
-                    let fired = match (keys, e.last_time) {
-                        (Some(c), Some(last)) => c.times.iter().any(|&k| {
-                            if last <= t { last < k && k <= t } else { k > last || k <= t }
-                        }),
+                    let fired = match (keys, e.last_time, anim) {
+                        (Some(c), Some(last), Some(a)) => {
+                            c.times.iter().any(|&k| crossed(last, t, k, loop_travel, a.length))
+                        }
                         _ => false,
                     };
                     if fired { p(P::Birthrate, 0.0).max(0.0) as usize } else { 0 }
@@ -1194,6 +1257,19 @@ fn strip(
 mod tests {
     use super::*;
     use mg_mdl::{Controller, Emitter, Node};
+
+    #[test]
+    fn detonate_at_either_end_of_a_loop_fires_only_on_arrival() {
+        for key in [0.0, 1.0] {
+            assert!(crossed(0.125, 0.0, key, Some(-0.125), 1.0));
+            assert!(!crossed(0.0, 0.875, key, Some(-0.125), 1.0));
+            assert!(crossed(0.875, 0.0, key, Some(0.125), 1.0));
+            assert!(!crossed(0.0, 0.125, key, Some(0.125), 1.0));
+        }
+        // Outside live loops, decreasing time still means a forward wrap.
+        assert!(crossed(0.875, 0.125, 1.0, None, 1.0));
+        assert!(!crossed(0.875, 0.125, 0.5, None, 1.0));
+    }
 
     /// The client's `particleSoftness` (`soft_particles_in_the_client`):
     /// 10 over the larger size, none for the emitters laid along an axis.

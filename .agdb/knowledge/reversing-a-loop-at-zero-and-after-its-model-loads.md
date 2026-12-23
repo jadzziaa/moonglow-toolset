@@ -5,13 +5,15 @@ description: "How a player distinguishes a fresh start from a wrap, orders endpo
 tags: []
 status: stable
 generated: { by: agdb/0.3.0, at: 2026-12-23T09:38:09Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-23T10:49:34Z }
 touches: ["crates/mg-preview/src/play.rs:Player::advance", "crates/mg-preview/src/play.rs:events", "crates/mg-area/tests/live.rs:loop_direction_and_stop_blend_are_per_object"]
 asks:
   - Why does reversing at zero repeat a contact or finish a queued loop immediately?
   - Why can a reverse animation show the wrong pose when its model becomes available?
   - How should loop markers at zero and length be ordered when changing direction?
   - Why did a one-shot started past its end report a marker?
-fingerprint: v3-b08edb356419c2d3.48a7a31ab23df24c.b51818b90a39263e.f36d3ba29234deae
+fingerprint: v3-b08edb356419c2d3.48a7a31ab23df24c.5e967c99a24c5db2.f36d3ba29234deae
 created: 2026-12-23
 author: August
 ---

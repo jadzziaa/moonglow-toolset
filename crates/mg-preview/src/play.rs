@@ -153,6 +153,7 @@ pub struct Player {
     paused: bool,
     blend: Option<Blend>,
     changes: u64,
+    loop_step: (u64, f32),
 }
 
 impl Default for Player {
@@ -171,6 +172,7 @@ impl Player {
             paused: false,
             blend: None,
             changes: 0,
+            loop_step: (0, 0.0),
         }
     }
 
@@ -236,6 +238,7 @@ impl Player {
     /// What plays now from its start again (where its [`Play::start`]
     /// said), with no blend.
     pub fn restart(&mut self) {
+        self.loop_step.1 = 0.0;
         self.now.time = self.now.play.as_ref().map_or(0.0, |p| p.start.max(0.0));
         self.now.held = false;
         self.now.fresh = true;
@@ -281,6 +284,16 @@ impl Player {
         self.now.time
     }
 
+    /// The last loop step's number and signed animation seconds, before
+    /// wrapping. An emitter can see the same step more than once, or a
+    /// whole round in one step. Includes the idle, excludes one-shots.
+    pub fn loop_step(&self) -> Option<(u64, f32)> {
+        match self.current().map(|p| &p.mode) {
+            Some(Mode::Once(_)) => None,
+            _ => Some(self.loop_step),
+        }
+    }
+
     /// What is queued, first first.
     pub fn queued(&self) -> impl Iterator<Item = &Play> {
         self.queue.iter()
@@ -304,6 +317,7 @@ impl Player {
 
     fn change_to(&mut self, now: Playing) {
         self.now = now;
+        self.loop_step.1 = 0.0;
         self.blend = Some(Blend::Pending { cap: f32::INFINITY });
         self.changes += 1;
     }
@@ -326,6 +340,7 @@ impl Player {
         if self.paused {
             return;
         }
+        self.loop_step = (self.loop_step.0.wrapping_add(1), 0.0);
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         // (The caller's time left in this step, and since the last change
         // within it.)
@@ -389,6 +404,11 @@ impl Player {
         };
         let mut from = self.now.time;
         let travel = *left * speed;
+        // change_to clears the distance for a queued loop. Then::Loop
+        // continues the same animation, keeping the whole step.
+        if self.loop_step.1 == 0.0 {
+            self.loop_step.1 = travel;
+        }
         if !once {
             // A loop, the idle's too: round and round, an event heard at
             // each crossing; with something queued, to the end of its round.
@@ -620,6 +640,7 @@ mod tests {
             assert_eq!(step(&mut p, &anims, 1.0), [left(), right(), left()]);
             assert_eq!(p.now(), Some(("walk", 0.25)));
             p.set_speed(1.0);
+            assert_eq!(p.loop_step().unwrap().1, -1.25, "the step before the turn");
             assert_eq!(step(&mut p, &anims, 0.5), [right()]);
             p.set_speed(-1.0);
             assert_eq!(step(&mut p, &anims, 0.0), []);
@@ -671,6 +692,7 @@ mod tests {
         assert_eq!(p.now(), Some(("walk", 0.5)));
         assert_eq!(step(&mut p, &anims, 0.3125), [event("walk", "step_l"), ended("walk")]);
         assert_eq!(p.now(), Some(("die", 0.03125)));
+        assert_eq!(p.loop_step(), None);
         assert_eq!(p.blend_weight(), Some(0.5), "only the remaining caller time");
         p.set_speed(-2.0);
         assert_eq!(step(&mut p, &anims, 1.0), []);
@@ -681,6 +703,7 @@ mod tests {
             [event("die", "thud"), ended("die"), event("pause1", "blink")]
         );
         assert_eq!((p.animation(), p.time()), (None, 0.0625));
+        assert_eq!(p.loop_step().unwrap().1, 0.0625);
         assert_eq!(p.blend_weight(), Some(0.125), "normal automatic return");
     }
 
@@ -691,6 +714,7 @@ mod tests {
         p.set_speed(-0.5);
         assert_eq!(step(&mut p, &anims, 0.5), [event("pause1", "blink")]);
         assert_eq!(p.time(), 3.75);
+        assert_eq!(p.loop_step().unwrap().1, -0.25);
         p.play(Play { speed: -1.0, ..Play::new("missing", Mode::Loop) });
         assert_eq!(step(&mut p, &anims, 0.25), []);
         assert_eq!(p.time(), REBASE - 0.25);
@@ -804,6 +828,7 @@ mod tests {
             ]
         );
         assert_eq!(p.now(), Some(("walk", 0.25)));
+        assert_eq!(p.loop_step().unwrap().1, 1.25);
         assert_eq!(p.changes(), changes);
         assert_eq!(step(&mut p, &anims, 1.0).iter().filter(|h| **h == ended("walk")).count(), 0);
         // Then the next, looped at the same speed, from the time left over.
