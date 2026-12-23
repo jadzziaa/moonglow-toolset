@@ -6,6 +6,7 @@ pub mod anim;
 pub mod assets;
 pub mod backend;
 mod batch;
+mod cutaway;
 pub mod dangly;
 pub mod dx12;
 pub mod framebuffer;
@@ -27,6 +28,7 @@ mod volume;
 pub mod watch;
 
 pub use assets::{Assets, LoadedTexture, NoAssets, Palettes, colored_name, is_water, split_colors};
+pub use cutaway::{Cutaway, ProjectedCutaway};
 pub use game::ShaderStats;
 /// (For the corpus tests: the game's programs split as the renderer
 /// splits them.)

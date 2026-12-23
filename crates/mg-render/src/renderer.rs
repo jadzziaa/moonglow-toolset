@@ -108,6 +108,8 @@ struct FrameUniform {
     fog_color: [f32; 4],
     light_params: [f32; 4],
     time: [f32; 4],
+    cutaway: [f32; 4],
+    cut_plane: [f32; 4],
 }
 
 #[repr(C)]
@@ -915,7 +917,7 @@ pub struct GameProgram {
 }
 
 /// What [`GamePipelines`] are kept by ([`Renderer::game_pipelines`]).
-type GamePipelinesKey = (usize, crate::game::Traits, bool, bool, bool, crate::game::GamePass);
+type GamePipelinesKey = (usize, crate::game::Traits, bool, bool, bool, bool, crate::game::GamePass);
 
 /// The tile run's hypotheses of how the client gives a tile's meshes of one
 /// texture their alpha at night (item 6, paper A; first written for the tile
@@ -1018,7 +1020,7 @@ pub struct Renderer {
     game: crate::game::GameShaders,
     /// The pipelines of each mesh's slots ([`Renderer::game_pipelines`]): by
     /// the slots (their place), what chooses its stock pair, its
-    /// `NO_DISCARD`, whether it is skinned, and its pass.
+    /// `NO_DISCARD`, keyholing, skinning, tangents and pass.
     game_pipelines: crate::game::Fast<GamePipelinesKey, Option<GamePipelines>>,
     /// The program pair's key of each of a mesh's slots whose pipeline is
     /// still being made: asked for with it each frame until it is, not
@@ -2706,6 +2708,7 @@ impl Renderer {
                 vs: "vsparticle".into(),
                 fs: "fsparticle".into(),
                 no_discard: blend != ParticleBlend::PunchThrough,
+                cutaway: false,
                 skinned: false,
                 tangents: true,
                 twosided: false,
@@ -3015,12 +3018,14 @@ impl Renderer {
         slots: &Arc<Slots>,
         traits: crate::game::Traits,
         no_discard: bool,
+        cutaway: bool,
         skinned: bool,
         tangents: bool,
         pass: crate::game::GamePass,
     ) -> Option<GamePipelines> {
         use crate::game::{GamePass, PipelineKey};
-        let at = (Arc::as_ptr(slots) as usize, traits, no_discard, skinned, tangents, pass);
+        let at =
+            (Arc::as_ptr(slots) as usize, traits, no_discard, cutaway, skinned, tangents, pass);
         if let Some(p) = self.game_pipelines.get(&at) {
             return p.clone();
         }
@@ -3028,7 +3033,7 @@ impl Renderer {
         let key = self.game_keys_pending.remove(&at).unwrap_or_else(|| {
             let (vs, fs, _) = crate::game::program_pair(slots.custom.as_ref(), traits);
             let twosided = slots.twosided;
-            PipelineKey { vs, fs, no_discard, skinned, tangents, twosided, pass }
+            PipelineKey { vs, fs, no_discard, cutaway, skinned, tangents, twosided, pass }
         });
         let (format, samples, wait) = (self.color_format, self.sample_count, !self.game_background);
         use crate::game::Ready;
@@ -4074,7 +4079,9 @@ impl Renderer {
         let copies = copies.filter(|_| self.game_shaders);
         self.water_now = self.game_water && copies.is_some();
         let view = camera.view();
-        let proj = camera.projection(size.0 as f32 / size.1.max(1) as f32);
+        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        let proj = camera.projection(aspect);
+        let cutaway = scene.cutaway.and_then(|c| c.project(camera, aspect));
         let area_dir = view.transform_vector3(scene.area.direction).normalize_or_zero();
         // The lights' shadows: which creatures cast them from which light.
         // (The sun's, what casts them and where their map is, are worked
@@ -4103,13 +4110,20 @@ impl Renderer {
                 [max_inv, falloff, size.0 as f32, size.1 as f32]
             },
             time: [scene.time, 0.0, 0.0, 0.0],
+            cutaway: cutaway.as_ref().map_or([0.0; 4], |c| {
+                [c.center.x, c.center.y, c.settings.min_diameter, c.settings.max_diameter]
+            }),
+            cut_plane: cutaway
+                .as_ref()
+                .map_or([0.0; 4], |c| [c.limit, c.settings.player.z, c.settings.min_height, 0.0]),
         };
         gpu.queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
         // What the game's shaders share across the frame's draws.
         let game_frame = self.game_shaders.then(|| {
             let (max_intensity_inv, falloff) = attenuation_params();
             crate::game::FrameValues {
-                proj: camera.projection_gl(size.0 as f32 / size.1.max(1) as f32),
+                proj: camera.projection_gl(aspect),
+                cutaway,
                 view,
                 size: (size.0.max(1) as f32, size.1.max(1) as f32),
                 near: camera.near,
@@ -4225,12 +4239,12 @@ impl Renderer {
         // The sun's shadows' plan, on a thread of its own beside the meshes'
         // draws where there are many (every mesh of a large area tried, a
         // twentieth of its frame).
-        let aspect = size.0 as f32 / size.1.max(1) as f32;
         let plan = || crate::shadow::plan_and_receivers(scene, camera, aspect, for_volumes);
         let (shadow_plan, receivers) = std::thread::scope(|threads| {
             let apart = scene.instances.len() >= PLAN_APART && scene.shadows.is_some();
             let planning = apart.then(|| threads.spawn(plan));
             for (instance, (inst, is_sky, fade_color)) in all.enumerate() {
+                let dissolve = cutaway.is_some() && !is_sky && inst.can_cut_away();
                 // (Only where the frame has shadows: else the solid draws keep
                 // their order.) Grass too, as the client darkens it; it isn't
                 // a receiver of the map's (which bounds the map by them).
@@ -4519,16 +4533,17 @@ impl Renderer {
                     {
                         // (`NO_DISCARD`: the material's, and the mesh's alpha
                         // as it is now.)
-                        // (The skybox and shiny water: 1 whatever their
-                        // textures' alpha, read from the client.)
-                        let no_discard = traits.sky
-                            || (traits.water && slots.custom.is_none())
-                            || crate::game::no_discard(
-                                surface.textured,
-                                surface.cut,
-                                alpha,
-                                slots.transparency,
-                            );
+                        // Opaque meshes normally compile away every discard,
+                        // including the one that opens a view through a wall.
+                        let no_discard = !dissolve
+                            && (traits.sky
+                                || (traits.water && slots.custom.is_none())
+                                || crate::game::no_discard(
+                                    surface.textured,
+                                    surface.cut,
+                                    alpha,
+                                    slots.transparency,
+                                ));
                         if let Some(list) = &mut self.game_programs {
                             let (vs, fs, _) =
                                 crate::game::program_pair(slots.custom.as_ref(), traits);
@@ -4548,6 +4563,7 @@ impl Renderer {
                             slots,
                             traits,
                             no_discard,
+                            dissolve,
                             mesh.skin.is_some(),
                             // (The engine makes a mesh tangents for a render
                             // hint alone, the model's or its MTR's.)
@@ -4602,6 +4618,7 @@ impl Renderer {
                                 }),
                                 env_cube,
                                 alpha_discard: ALPHA_DISCARD,
+                                cutaway: dissolve,
                                 frame_lights,
                                 light_index: &light_set,
                                 lights: lights_id,
@@ -4837,7 +4854,7 @@ impl Renderer {
                         // tangent frame is taken from the derivatives.)
                         light_count: [
                             chosen.len() as u32,
-                            0,
+                            u32::from(dissolve),
                             bone_base,
                             u32::from(mesh.tangents_made),
                         ],
@@ -7173,9 +7190,11 @@ mod tests {
                 panic!("{name}: Frame is no struct");
             };
             assert_eq!(*span as usize, std::mem::size_of::<super::FrameUniform>(), "{name}");
-            assert_eq!(members.len(), 9, "{name}");
-            // (The last field, which the copies lacked, where it is written.)
-            let time = members.last().unwrap();
+            assert_eq!(members.len(), 11, "{name}");
+            let plane = members.last().unwrap();
+            assert_eq!((plane.name.as_deref(), plane.offset), (Some("cut_plane"), 256));
+            assert_eq!(std::mem::offset_of!(super::FrameUniform, cut_plane), 256);
+            let time = &members[8];
             assert_eq!((time.name.as_deref(), time.offset), (Some("time"), 224), "{name}");
             assert_eq!(std::mem::offset_of!(super::FrameUniform, time), 224);
         }

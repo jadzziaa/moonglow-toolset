@@ -71,6 +71,11 @@ fn nearest(places: impl Iterator<Item = (usize, Vec3)>, eye: Vec3, most: usize) 
     by.into_iter().map(|(_, i)| i).collect()
 }
 
+/// Static scenery has the same eligibility when drawn and picked.
+fn static_placeable(object: &AreaObject) -> bool {
+    object.kind == ObjectKind::Placeable && object.is_static
+}
+
 /// How to show the area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -157,6 +162,9 @@ pub struct View {
     /// server sends any: zero but for the wallpaper's tint the area's GIT
     /// gives (`tdod_wallpaper`, `scriptableVec1`: `mg_rules::tint`).
     pub script_uniforms: Option<mg_render::ScriptUniforms>,
+    /// A view through walls to the drawn player, independent of the
+    /// player's light and the camera's target. `None` leaves walls intact.
+    pub cutaway: Option<mg_render::Cutaway>,
 }
 
 impl View {
@@ -182,6 +190,7 @@ impl View {
             ground: 0.0,
             player: None,
             script_uniforms: None,
+            cutaway: None,
         }
     }
 
@@ -1627,8 +1636,7 @@ impl AreaScene {
         i: usize,
         ray: &crate::pick::Ray,
     ) -> Option<Option<f32>> {
-        let (shown, _, origin, dir) = self.ray_in_model(area, i, ray)?;
-        Some(shown.composed.ray_hit_in(&shown.stance, origin, dir))
+        self.ray_hit_visible(area, i, ray, None, None)
     }
 
     /// [`AreaScene::ray_hit`] of an object as [`Live`] has it: a keyed
@@ -1642,9 +1650,39 @@ impl AreaScene {
         ray: &crate::pick::Ray,
         live: &Live,
     ) -> Option<Option<f32>> {
+        self.ray_hit_visible(area, i, ray, Some(live), None)
+    }
+
+    /// The nearest model hit visible through a view's wall cutaway.
+    /// Project [`View::cutaway`] with [`mg_render::Cutaway::project`] once
+    /// for this camera. Pass the same `live` as the scene if it has one.
+    /// As in [`AreaScene::ray_hit`], `Some(None)` means no triangle was
+    /// hit. For hits on tiles, apply [`mg_render::ProjectedCutaway::cuts`]
+    /// directly to the world position.
+    pub fn ray_hit_visible(
+        &self,
+        area: &AreaModel,
+        i: usize,
+        ray: &crate::pick::Ray,
+        live: Option<&Live>,
+        cutaway: Option<&mg_render::ProjectedCutaway>,
+    ) -> Option<Option<f32>> {
         let (shown, _, origin, dir) = self.ray_in_model(area, i, ray)?;
-        let posed = live_stance(&area.objects[i], shown, live);
+        let object = &area.objects[i];
+        let posed = live.and_then(|live| live_stance(object, shown, live));
         let stance = posed.as_ref().unwrap_or(&shown.stance);
+        if static_placeable(object)
+            && let Some(opening) = cutaway
+        {
+            // More than one wall may belong to this placeable.
+            let hits = shown.composed.ray_crossings_in(stance, origin, dir);
+            return Some(
+                hits.into_iter()
+                    .map(|(t, _)| t)
+                    .filter(|&t| !opening.cuts(ray.at(t)))
+                    .min_by(f32::total_cmp),
+            );
+        }
         Some(shown.composed.ray_hit_in(stance, origin, dir))
     }
 
@@ -1789,7 +1827,7 @@ impl AreaScene {
             let (animation, time) = match &now {
                 // (A static placeable's model stands at its start, and its
                 // emitters run on, as on the view's clock: on its own.)
-                Some(_) if o.kind == ObjectKind::Placeable && o.is_static => {
+                Some(_) if static_placeable(o) => {
                     let player = o.key.and_then(|k| live?.player(k));
                     (c.idle.as_deref(), player.map_or(view.time, |p| p.time()))
                 }
@@ -2487,6 +2525,7 @@ impl AreaScene {
                 // (Its parts are one object: one shadow from a light.)
                 object: Some(n as u32),
                 receives_shadows: o.is_static,
+                static_placeable: static_placeable(o),
                 ..i
             }));
             // (Its own lights: it casts no shadow from them.)
@@ -2559,6 +2598,7 @@ impl AreaScene {
             // as the tiles' animations go on.)
             time: view.time,
             environment: environment(l, view.script_uniforms),
+            cutaway: view.cutaway,
             shadows: view.shadows_of(l),
             light_shadows: view.light_shadows_of(l),
             light_shadows_by_day: !view.night,
@@ -2952,7 +2992,7 @@ fn played(
     c: &Composed,
     player: &mg_preview::play::Player,
 ) -> (Option<String>, f32) {
-    if o.kind == ObjectKind::Placeable && o.is_static {
+    if static_placeable(o) {
         return (c.idle.clone(), 0.0);
     }
     let animation = match player.animation() {
@@ -3108,6 +3148,7 @@ mod tests {
             ground: 0.0,
             player: None,
             script_uniforms: None,
+            cutaway: None,
         };
         let now = |tiles: &'static [AreaTile], hidden: &'static [bool], failed, view| TilesNow {
             tiles,
@@ -3266,6 +3307,7 @@ mod tests {
             ground: 0.0,
             player: None,
             script_uniforms: None,
+            cutaway: None,
         };
         assert_eq!(object_time(ObjectKind::Placeable, true, &view), 0.0);
         assert_eq!(object_time(ObjectKind::Placeable, false, &view), 7.5);
@@ -3401,6 +3443,7 @@ mod tests {
             ground: 0.0,
             player: None,
             script_uniforms: None,
+            cutaway: None,
         };
         let s = day.shadows_of(&l).unwrap();
         assert_eq!((s.opacity, s.fade_limit), (0.3, 60.0));
@@ -3475,6 +3518,7 @@ mod tests {
             ground: 0.0,
             player: None,
             script_uniforms: None,
+            cutaway: None,
         };
         assert!(both.light_shadows_of(&l).is_some());
         let lights_alone = View { creature_shadows: false, ..both };

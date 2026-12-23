@@ -13,6 +13,8 @@ mod shared_game;
 mod area_values;
 #[path = "../areas.rs"]
 mod areas;
+#[path = "../cutaway.rs"]
+mod cutaway;
 #[path = "../effects_sweep.rs"]
 mod effects_sweep;
 #[path = "../fills_game_shaders.rs"]

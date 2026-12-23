@@ -58,6 +58,9 @@ pub struct Instance {
     /// from the client: `program_choice_in_the_client` in
     /// `client_render.rs`). A placeable's are not, however it is turned.
     pub tile: bool,
+    /// Static scenery eligible for a [`Scene::cutaway`] alongside the tiles.
+    /// Independent of [`Instance::receives_shadows`]. Off by default.
+    pub static_placeable: bool,
     /// An area's grass (the tufts the editor grows on its tiles'
     /// walkmesh): the game draws it with `vsgrass`/`fsgrass`, lit at its
     /// corners (read from the client: `surfaces_in_the_client` in
@@ -121,6 +124,7 @@ impl Instance {
             opacity: 1.0,
             unlit: false,
             tile: false,
+            static_placeable: false,
             grass: false,
             receives_shadows: false,
             casts_shadows: true,
@@ -341,6 +345,8 @@ pub struct Fog {
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     pub instances: Vec<Instance>,
+    /// Open foreground walls for this picture. `None` shows everything.
+    pub cutaway: Option<crate::Cutaway>,
     pub lights: Vec<PointLight>,
     pub area: AreaLight,
     pub fog: Option<Fog>,
