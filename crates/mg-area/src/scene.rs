@@ -1646,9 +1646,10 @@ impl AreaScene {
         live: &Live,
     ) -> Option<crate::pick::LivePick<'_>> {
         let (shown, inverse) = self.pick_model(area, i)?;
-        let posed = live_stance(&area.objects[i], shown, live);
+        let object = &area.objects[i];
+        let posed = live_stance(object, shown, live);
         let model = shown.composed.prepare_pick(posed.as_ref().unwrap_or(&shown.stance));
-        Some(crate::pick::LivePick { inverse, model })
+        Some(crate::pick::LivePick { inverse, model, static_placeable: static_placeable(object) })
     }
 
     /// How far along `ray` it meets object `i`'s model itself (its
@@ -1697,19 +1698,8 @@ impl AreaScene {
         let object = &area.objects[i];
         let posed = live.and_then(|live| live_stance(object, shown, live));
         let stance = posed.as_ref().unwrap_or(&shown.stance);
-        if static_placeable(object)
-            && let Some(opening) = cutaway
-        {
-            // More than one wall may belong to this placeable.
-            let hits = shown.composed.ray_crossings_in(stance, origin, dir);
-            return Some(
-                hits.into_iter()
-                    .map(|(t, _)| t)
-                    .filter(|&t| !opening.cuts(ray.at(t)))
-                    .min_by(f32::total_cmp),
-            );
-        }
-        Some(shown.composed.ray_hit_in(stance, origin, dir))
+        let keep = ray.visible_hits(static_placeable(object), cutaway);
+        Some(shown.composed.ray_hit_in_where(stance, origin, dir, keep))
     }
 
     /// [`AreaScene::bounds`] of an object as [`Live`] has it: a keyed

@@ -223,6 +223,35 @@ fn foreground_walls_in_alternating_views() {
             save(&unobstructed, &format!("{label}-clear"));
             assert!(on != off, "{label}");
             let mark = renderer.game_pipelines_mark();
+            // The same ray sees either the wall or the figure. The
+            // selection pass must make precisely the same switch.
+            let at = project(&CAMERA, 1.5, FEET + Vec3::Z).unwrap();
+            let pixel = (at * Vec2::new(480., 320.)).as_uvec2();
+            let full = (1u32 << a.samples) - 1;
+            for (scene, picture, visible) in [(&active, &on, true), (&closed, &off, false)] {
+                for actor in [false, true] {
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    let mask = renderer.render_targets_with_mask(
+                        &gpu,
+                        &game.resman,
+                        scene,
+                        &CAMERA,
+                        &a,
+                        &mut encoder,
+                        |part| if actor { part.object == Some(0) } else { part.can_cut_away() },
+                    );
+                    let post = a.post_depth(&gpu, &mut encoder);
+                    assert_eq!(post.texture().sample_count(), 1);
+                    gpu.submit([encoder.finish()]);
+                    assert!(*picture == gpu.read_rgba(&a.color), "{label}: picture changed");
+                    let bits = gpu.read_rgba(mask.texture()).pixel(pixel.x, pixel.y);
+                    assert_eq!(
+                        u32::from_le_bytes(bits),
+                        if visible == actor { full } else { 0 },
+                        "{label}: cut {visible}, marked actor {actor}"
+                    );
+                }
+            }
             if samples == 1 {
                 check_hits(&off, &on, &unobstructed);
                 let changed = |cut| scene(Some(cut));
@@ -256,9 +285,12 @@ fn foreground_walls_in_alternating_views() {
                 assert_eq!(mark, warm.game_pipelines_mark());
             }
             if kind == "static" {
-                let at = project(&CAMERA, 1.5, FEET + Vec3::Z).unwrap();
                 let ray = Ray::from_screen(&CAMERA, 1.5, at);
                 let hole = CUT.project(&CAMERA, 1.5);
+                let live = mg_area::Live::default();
+                let panel = loaded.prepare_pick_live(&area, 1, &live).unwrap();
+                assert!(panel.ray_hit_visible(&ray, hole.as_ref()).is_none());
+                assert_eq!(panel.ray_hit(&ray), loaded.ray_hit(&area, 1, &ray).unwrap());
                 assert!(
                     loaded.ray_hit_visible(&area, 0, &ray, None, hole.as_ref()).flatten().is_some()
                 );

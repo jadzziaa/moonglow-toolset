@@ -11,6 +11,7 @@ use crate::{AreaModel, AreaObject, ObjectKind};
 #[derive(Debug)]
 pub struct LivePick<'a> {
     pub(crate) inverse: Mat4,
+    pub(crate) static_placeable: bool,
     pub(crate) model: mg_preview::compose::PreparedPick<'a>,
 }
 
@@ -22,8 +23,19 @@ impl LivePick<'_> {
 
     /// How far along this world-space ray the object is. Tests the box first.
     pub fn ray_hit(&self, ray: &Ray) -> Option<f32> {
+        self.ray_hit_visible(ray, None)
+    }
+
+    /// Pick through the same opening as [`crate::AreaScene::ray_hit_visible`].
+    /// You can reuse this pose for views with different openings.
+    pub fn ray_hit_visible(
+        &self,
+        ray: &Ray,
+        cutaway: Option<&mg_render::ProjectedCutaway>,
+    ) -> Option<f32> {
         let local = ray.transformed(self.inverse);
-        self.model.ray_hit(local.origin, local.dir)
+        let keep = ray.visible_hits(self.static_placeable, cutaway);
+        self.model.ray_hit_where(local.origin, local.dir, keep)
     }
 }
 
@@ -35,6 +47,17 @@ pub struct Ray {
 }
 
 impl Ray {
+    /// Skip cut faces when picking a static placeable. A farther face
+    /// of the same object can still take the hit.
+    pub(crate) fn visible_hits<'a>(
+        &'a self,
+        eligible: bool,
+        cutaway: Option<&'a mg_render::ProjectedCutaway>,
+    ) -> impl Fn(f32) -> bool + 'a {
+        let hole = cutaway.filter(|_| eligible);
+        move |t| hole.is_none_or(|c| !c.cuts(self.at(t)))
+    }
+
     /// The ray through a point of the view: `at` from (0, 0) at the
     /// top-left to (1, 1) at the bottom-right; `aspect` is width / height.
     pub fn from_screen(camera: &Camera, aspect: f32, at: Vec2) -> Ray {
