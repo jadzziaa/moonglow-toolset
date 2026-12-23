@@ -411,7 +411,6 @@ impl Plan {
             matches!(
                 k,
                 Key::TextureBound(_)
-                    | Key::AlphaDiscard
                     | Key::EnvMapCube
                     | Key::TexEnvBound
                     | Key::TexEnvCubeBound
@@ -1887,7 +1886,8 @@ struct TemplateKey {
 
 impl TemplateKey {
     fn new(program: u32, stage: usize, plan: &Plan, d: &DrawValues<'_>) -> Self {
-        // Only textures and alpha settings: the material alone decides.
+        // Only textures: the material alone decides. Alpha discard can
+        // vary by draw, even for two meshes with this material.
         // With overrides even two MTRs sharing the empty parameters slice
         // can take different named values. Their names live in the slots.
         let (values, mtr) = match (plan.parameters, d.overrides) {
@@ -2059,13 +2059,25 @@ const ZERO_SIZE: u64 = 256;
 /// Programs from the renderer's assets.
 struct AssetSources<'a> {
     assets: &'a dyn crate::Assets,
-    cutaway: bool,
+    cutaway: Option<Stage>,
 }
 
 impl Sources for AssetSources<'_> {
     fn shader(&self, name: &str) -> Option<(std::borrow::Cow<'_, [u8]>, String)> {
-        let mut text = self.assets.shader(&name.to_ascii_lowercase())?;
-        if self.cutaway && name.eq_ignore_ascii_case("inc_keyhole") && text.contains("gl_FragCoord")
+        let name = name.to_ascii_lowercase();
+        let mut text = self.assets.shader(&name)?;
+        if self.cutaway.is_some()
+            && matches!(name.as_str(), "vsvt" | "fst" | "vsvt_sm" | "fst_sm")
+            && self.assets.shader_origin(&name).is_none()
+        {
+            // Both stages of the stock unlit decal pair opt out. Use
+            // their own standard include so a decal opens with its wall
+            // without changing its light, reflection or fog.
+            text = text.replacen("#define KEYHOLING 0", "#define KEYHOLING 1", 1);
+        }
+        if self.cutaway == Some(Stage::Fragment)
+            && name == "inc_keyhole"
+            && text.contains("gl_FragCoord")
         {
             // The game's include measures from the middle of the screen.
             // Translate only its coordinates, in OpenGL pixels. Other uses
@@ -2115,7 +2127,7 @@ fn assembled(
     if let Some(other) = declared.filter(|d| *d != stage) {
         return Err(format!("it is a {} program, named for the {} stage", other.id(), stage.id()));
     }
-    let sources = AssetSources { assets, cutaway: preamble.keyholing && stage == Stage::Fragment };
+    let sources = AssetSources { assets, cutaway: preamble.keyholing.then_some(stage) };
     mg_shader::assemble(name, stage, preamble, &sources).map_err(|e| e.to_string())
 }
 
@@ -4685,6 +4697,15 @@ void main ()
         let wind = m("areaGlobalWind").offset;
         assert!((f32_at(&out, wind) - std::f32::consts::SQRT_2).abs() < 1e-5);
         assert_eq!(f32_at(&out, wind + 8), 0.0);
+
+        // A solid and a cutout wall can share material bytes. Changing
+        // the threshold must not require another template.
+        let offset = m("fAlphaDiscardValue").offset;
+        let solid = DrawValues { alpha_discard: -1.0, ..d.clone() };
+        for draw in [&solid, &d] {
+            fill_own(&plan.own, &f, draw, &mut out);
+            assert_eq!(f32_at(&out, offset), draw.alpha_discard);
+        }
 
         // The same mesh under two sets of overrides. A stage reading
         // only texture flags can still reuse one template for both.

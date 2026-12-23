@@ -300,3 +300,69 @@ fn foreground_walls_in_alternating_views() {
         }
     }
 }
+
+/// Enabling the opening must preserve the material's treatment of alpha
+/// elsewhere. An unlit decal on the same plane must open with the wall.
+#[test]
+fn opening_a_wall_preserves_solid_texels_and_cuts_decals() {
+    let root = corpus!();
+    let Some(gpu) = crate::area_common::gpu() else { return };
+    for (kind, txi, fragment) in [
+        ("reflect", "envmaptexture default", "fslit_nm"),
+        ("cutout", "blending punchthrough", "fslit_nm"),
+        ("decal", "decal 1", "fst"),
+        ("decal-reflect", "decal 1\nenvmaptexture default", "fst_sm"),
+    ] {
+        let mut game = crate::area_common::shared_game(&root);
+        let mut files = room();
+        let key = |ty| ResKey::parse("test_front", ty).unwrap();
+        if fragment == "fslit_nm" {
+            // Same low alpha, different meaning. With an environment
+            // map it is reflectivity, even when the program ignores the
+            // map. Without one, the texture is a cutout.
+            files.insert(
+                key(ResType::MTR),
+                b"customshaderVS vslit_nm\ncustomshaderFS fslit_nm\n".to_vec(),
+            );
+            let img = Rgba { width: 2, height: 2, data: [220, 60, 30, 16].repeat(4) };
+            files.insert(key(ResType::TGA), mg_image::tga::write(&img, true));
+        }
+        files.insert(key(ResType::TXI), txi.as_bytes().to_vec());
+        game.resman.add(mg_resman::priority::MODULE, "room", LayerClass::Directory, files);
+        let values = Area { width: 1, height: 1, tiles: vec![Tile::new(0)], ..Default::default() };
+        let mut area = AreaModel::from_values(&game, values, None);
+        area.tiles[0].model = Some("test_wall".into());
+        let loaded = AreaScene::new(&gpu, &game, &area);
+        let mut scene = loaded.scene(&area, &View { lit: false, ..View::of(&area) });
+        scene.area.ambient = Vec3::ONE;
+        let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        renderer.game_shaders = true;
+        renderer.game_programs = Some(Vec::new());
+        let mut shot = |which, cutaway| {
+            scene.cutaway = cutaway;
+            let img = renderer.render_image(&gpu, &game.resman, &scene, &CAMERA, 480, 320);
+            save(&img, &format!("material-{kind}-{which}"));
+            assert!(renderer.game_shader_failures().is_empty());
+            assert_eq!(renderer.drawn.game, renderer.drawn.meshes);
+            let programs = renderer.game_programs.as_ref().unwrap();
+            let front = programs.iter().find(|p| p.node == "test_front").unwrap();
+            assert_eq!(front.fs, fragment);
+            img
+        };
+        let closed = shot("closed", None);
+        let opened = shot("open", Some(CUT));
+        assert!(closed == shot("again", None), "{kind} did not close");
+        if kind == "cutout" {
+            assert!(closed.pixel(35, 80)[2] > 180);
+            assert!(opened == closed, "a discarded texel became visible");
+            continue;
+        }
+        // Away from the opening, the wall stays solid. The opening
+        // itself shows the blue rear wall.
+        let edge = closed.pixel(35, 80);
+        assert!(edge[0] > edge[2]);
+        assert_eq!(opened.pixel(35, 80), edge, "{kind}");
+        assert!(closed.pixel(160, 165)[0] > 180);
+        assert!(opened.pixel(160, 165)[2] > 180, "{kind}");
+    }
+}

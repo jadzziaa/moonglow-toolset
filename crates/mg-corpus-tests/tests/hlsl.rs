@@ -9,7 +9,7 @@
 //! of an area through Direct3D 12, where nothing of the game's programs
 //! had been seen drawn. The pipelines are those the shipped modules' areas
 //! make (each drawn once, from above: tiles, placeables, creatures,
-//! doors), as the renderer gives them to wgpu
+//! doors) plus the wall opening variants, as given to wgpu
 //! (`Renderer::capture_game_modules`), with their layouts. In
 //! `target/test-output/hlsl/game/` (FXC's) and its `dxc-6_0/` and so on.
 
@@ -55,10 +55,15 @@ fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {
         }
     });
     // Ordinary editor views leave walls intact. Also check the variants
-    // that open a foreground tile or a normal-mapped static placeable.
+    // for a tile, a normal-mapped static placeable and both decal pairs.
     let ordinary = captured.lock().unwrap().len();
     let game = crate::area_common::shared_game(&root);
-    let walls = ["vslit fslit opaque 0000k".into(), "vslit_nm fslit_nm opaque 0010k".into()];
+    let walls = [
+        "vslit fslit opaque 0000k".into(),
+        "vslit_nm fslit_nm opaque 0010k".into(),
+        "vsvt fst opaque 0000k".into(),
+        "vsvt_sm fst_sm opaque 0000k".into(),
+    ];
     assert_eq!(r.prepare_game_pipelines(&gpu, &game.resman, &walls), walls.len());
     r.wait_for_game_programs();
     let pipelines = captured.lock().unwrap().clone();

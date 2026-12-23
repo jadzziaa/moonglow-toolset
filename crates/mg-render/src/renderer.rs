@@ -4544,15 +4544,15 @@ impl Renderer {
                         // as it is now.)
                         // Opaque meshes normally compile away every discard,
                         // including the one that opens a view through a wall.
-                        let no_discard = !dissolve
-                            && (traits.sky
-                                || (traits.water && slots.custom.is_none())
-                                || crate::game::no_discard(
-                                    surface.textured,
-                                    surface.cut,
-                                    alpha,
-                                    slots.transparency,
-                                ));
+                        let solid = traits.sky
+                            || (traits.water && slots.custom.is_none())
+                            || crate::game::no_discard(
+                                surface.textured,
+                                surface.cut,
+                                alpha,
+                                slots.transparency,
+                            );
+                        let no_discard = solid && !dissolve;
                         if let Some(list) = &mut self.game_programs {
                             let (vs, fs, _) =
                                 crate::game::program_pair(slots.custom.as_ref(), traits);
@@ -4626,7 +4626,10 @@ impl Renderer {
                                     bound.get(i).copied().unwrap_or(false)
                                 }),
                                 env_cube,
-                                alpha_discard: ALPHA_DISCARD,
+                                // Compile the opening's discard without
+                                // also cutting holes in a solid texture
+                                // whose alpha encodes reflectivity.
+                                alpha_discard: if dissolve && solid { -1.0 } else { ALPHA_DISCARD },
                                 cutaway: dissolve,
                                 frame_lights,
                                 light_index: &light_set,
