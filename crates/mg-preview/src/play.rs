@@ -76,7 +76,8 @@ pub struct Play {
     /// ignored).
     pub animation: String,
     pub mode: Mode,
-    /// How fast it plays: 1 as made; at 2 it takes half its length.
+    /// Speed as a multiple of the original rate. Negative values play a
+    /// loop backward from [`start`](Self::start) and hold a one-shot still.
     pub speed: f32,
     /// Where in it it starts (seconds).
     pub start: f32,
@@ -131,11 +132,15 @@ impl Playing {
 
 /// A blend into what plays from the pose drawn before it changed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Blend {
-    /// Seconds since the change.
-    elapsed: f32,
-    /// The new animation's `transtime`, looked up at the next step.
-    length: Option<f32>,
+enum Blend {
+    /// The next step looks up the new animation's transition time.
+    Pending {
+        cap: f32,
+    },
+    Running {
+        elapsed: f32,
+        length: f32,
+    },
 }
 
 /// What one object plays and where it is in it ([`crate::play`]).
@@ -190,10 +195,39 @@ impl Player {
         self.change_to(Playing::idle());
     }
 
-    /// The speed of what plays now (1: as made; 0 stands it still).
+    /// Like [`stop`](Self::stop), but blend into idle for at most
+    /// `max_seconds` of the caller's time. Zero or a negative value
+    /// switches immediately. A nonfinite value leaves the duration uncapped.
+    /// The idle starts at zero at its own speed. This limit applies only
+    /// to this transition, never to a later stop or an automatic return.
+    pub fn stop_with_blend_cap(&mut self, max_seconds: f32) {
+        self.stop();
+        if max_seconds.is_finite() {
+            self.blend = (max_seconds > 0.0).then_some(Blend::Pending { cap: max_seconds });
+        }
+    }
+
+    /// Change speed without restarting, blending again, or repeating a
+    /// marker at the current time. A negative speed reverses a loop
+    /// (including idle) and holds a one-shot still. Zero holds either still.
+    ///
+    /// ```
+    /// use mg_mdl::Animation;
+    /// use mg_preview::play::{Mode, Play, Player};
+    ///
+    /// let walk = Animation { length: 1.0, ..Animation::default() };
+    /// let mut player = Player::new();
+    /// let mut events = Vec::new();
+    /// player.play(Play::new("walk", Mode::Loop));
+    /// player.step(0.5, &|_| Some(&walk), &mut events);
+    /// player.set_speed(-1.25);
+    /// player.step(1.0, &|_| Some(&walk), &mut events);
+    /// assert_eq!(player.time(), 0.25);
+    /// ```
     pub fn set_speed(&mut self, speed: f32) {
-        let speed = if speed.is_finite() { speed.max(0.0) } else { 1.0 };
+        let speed = if speed.is_finite() { speed } else { 1.0 };
         match &mut self.now.play {
+            Some(p) if matches!(p.mode, Mode::Once(_)) => p.speed = speed.max(0.0),
             Some(p) => p.speed = speed,
             None => self.idle_speed = speed,
         }
@@ -257,9 +291,8 @@ impl Player {
     /// it has run its course, or if the new animation's `transtime` is 0
     /// (or not looked up yet: a step does).
     pub fn blend_weight(&self) -> Option<f32> {
-        let b = self.blend?;
-        let length = b.length.filter(|l| *l > 0.0)?;
-        (b.elapsed < length).then(|| (b.elapsed / length).max(0.0))
+        let Blend::Running { elapsed, length } = self.blend? else { return None };
+        Some(elapsed / length)
     }
 
     /// How many times what plays has changed (a play, a stop, a one-shot's
@@ -271,7 +304,7 @@ impl Player {
 
     fn change_to(&mut self, now: Playing) {
         self.now = now;
-        self.blend = Some(Blend { elapsed: 0.0, length: None });
+        self.blend = Some(Blend::Pending { cap: f32::INFINITY });
         self.changes += 1;
     }
 
@@ -280,7 +313,10 @@ impl Player {
     /// onto `heard` in the order they happened. `find` looks an animation
     /// up by name in the model and its supermodels, `None` being the
     /// object's idle: an animation it does not find plays as one of no
-    /// length (a one-shot of it ends at once).
+    /// length (a one-shot of it ends at once). Loop events follow the
+    /// direction of travel. Reaching a wrap crosses both endpoints, in
+    /// order, even if the step ends exactly there. Events at the same
+    /// time keep their model order in either direction.
     pub fn step<'a>(
         &mut self,
         dt: f32,
@@ -304,19 +340,15 @@ impl Player {
                 Advanced::Changed => changed_at = Some(left),
             }
         }
-        match (&mut self.blend, changed_at) {
-            (Some(b), Some(since)) => *b = Blend { elapsed: since, length: None },
-            (Some(b), None) => b.elapsed += dt,
-            _ => {}
-        }
-        if let Some(b) = &mut self.blend {
-            if b.length.is_none() {
-                b.length = Some(find(self.now.name()).map_or(0.0, |a| a.transtime.max(0.0)));
+        let (elapsed, length) = match self.blend {
+            None => return,
+            Some(Blend::Pending { cap }) => {
+                let transition = find(self.now.name()).map_or(0.0, |a| a.transtime.max(0.0));
+                (changed_at.unwrap_or(dt), transition.min(cap))
             }
-            if b.length.is_some_and(|l| b.elapsed >= l) {
-                self.blend = None;
-            }
-        }
+            Some(Blend::Running { elapsed, length }) => (elapsed + dt, length),
+        };
+        self.blend = (elapsed < length).then_some(Blend::Running { elapsed, length });
     }
 
     /// Plays what plays for up to `left` seconds of the caller's time; if
@@ -338,55 +370,78 @@ impl Player {
         if self.now.held {
             return Advanced::Done;
         }
-        let asked = self.now.name().map(str::to_string);
-        let a = find(asked.as_deref());
+        let mut fresh = std::mem::replace(&mut self.now.fresh, false);
+        let asked = self.now.name();
+        let a = find(asked);
         let length = a.map_or(0.0, |a| a.length.max(0.0));
-        let speed = self.now.play.as_ref().map_or(self.idle_speed, |p| p.speed.max(0.0));
-        let fresh = std::mem::replace(&mut self.now.fresh, false);
+        let once = matches!(self.now.play.as_ref().map(|p| &p.mode), Some(Mode::Once(_)));
+        let speed = self.now.play.as_ref().map_or(self.idle_speed, |p| p.speed);
+        let speed = if once || !speed.is_finite() { speed.max(0.0) } else { speed };
+        let reverse = speed < 0.0;
         // (Events are heard by the name asked, the idle's by its own.)
         let hear = |from: f32, to: f32, inclusive: bool, heard: &mut Vec<Heard>| {
-            if let Some(a) = a {
-                events(a, asked.as_deref().unwrap_or(&a.name), from, to, inclusive, heard);
+            // A forward play can start past its end. It crossed nothing.
+            if let Some(a) = a
+                && (reverse || from <= to)
+            {
+                events(a, asked.unwrap_or(&a.name), from, to, inclusive, heard);
             }
         };
-        let from = self.now.time;
-        let to = from + *left * speed;
-        let once = matches!(self.now.play.as_ref().map(|p| &p.mode), Some(Mode::Once(_)));
+        let mut from = self.now.time;
+        let travel = *left * speed;
         if !once {
             // A loop, the idle's too: round and round, an event heard at
             // each crossing; with something queued, to the end of its round.
             if length <= 0.0 {
                 if !self.queue.is_empty() {
-                    return self.give_way(left, *left * speed, speed, heard);
+                    return self.give_way(left, travel.abs(), speed.abs(), heard);
                 }
                 // (Its time runs on, for parts that have one of the name,
                 // taken back by an hour once it reaches one.)
-                self.now.time = if to >= REBASE { to % REBASE } else { to };
+                let time = (from + travel).rem_euclid(REBASE);
+                self.now.time = if time < REBASE { time } else { 0.0 };
                 *left = 0.0;
                 return Advanced::Done;
             }
-            if !self.queue.is_empty() && to >= length {
-                hear(from, length, fresh, heard);
-                return self.give_way(left, to - length, speed, heard);
+            let (start, end) = if reverse { (length, 0.0) } else { (0.0, length) };
+            // A loop that started without a model can have a clock much
+            // longer than the animation by the time it becomes available.
+            if reverse && from > length {
+                from %= length;
             }
-            let (mut start, mut inclusive, mut end) = (from, fresh, to);
-            if end >= length {
-                hear(start, length, inclusive, heard);
-                // (The whole rounds after it in one sum, `%` being exact:
-                // the events of a few of them heard. An endless time, from
-                // an endless speed, comes to the start.)
-                let over = end - length;
-                end = if over.is_finite() { over % length } else { 0.0 };
-                let rounds = ((over - end) / length).round();
-                for _ in 0..(rounds.min(LOOP_ROUNDS_HEARD as f32) as usize) {
-                    hear(0.0, length, true, heard);
+            // Zero is the same pose as the end of the preceding round.
+            // Leaving it backward starts a full round, without recrossing
+            // either endpoint. A new play still hears its starting event.
+            if reverse && from == 0.0 {
+                if fresh {
+                    hear(0.0, 0.0, true, heard);
                 }
-                (start, inclusive) = (0.0, true);
+                from = length;
+                fresh = false;
             }
-            hear(start, end, inclusive, heard);
-            self.now.time = end;
+            let mut to = from + travel;
+            let over = if reverse { -to } else { to - length };
+            if over >= 0.0 {
+                hear(from, end, fresh, heard);
+                if !self.queue.is_empty() {
+                    return self.give_way(left, over, speed.abs(), heard);
+                }
+                // Compute the phase in one go even if the step spans
+                // more rounds than we can report.
+                let tail = if over.is_finite() { over % length } else { 0.0 };
+                let rounds = ((over - tail) / length).round() as usize;
+                for _ in 0..rounds.min(LOOP_ROUNDS_HEARD) {
+                    hear(start, end, true, heard);
+                }
+                from = start;
+                fresh = true;
+                to = if reverse { length - tail } else { tail };
+            }
+            hear(from, to, fresh, heard);
+            self.now.time = if to == length { 0.0 } else { to };
             return Advanced::Done;
         }
+        let to = from + travel;
         if to < length {
             hear(from, to, fresh, heard);
             self.now.time = to;
@@ -449,13 +504,15 @@ enum Advanced {
     Changed,
 }
 
-/// Pushes the events of `a` (named `name`) whose times are in `from..=to`
-/// (`from` itself only if `inclusive`), in time order.
+/// Push events in crossing order, including the arrival but only
+/// including the departure on a fresh start or wrap.
 fn events(a: &Animation, name: &str, from: f32, to: f32, inclusive: bool, heard: &mut Vec<Heard>) {
+    let reverse = from > to;
+    let (lo, hi) = if reverse { (to, from) } else { (from, to) };
     let mut crossed: Vec<&(f32, String)> = (a.events.iter())
-        .filter(|(t, _)| (*t > from || (inclusive && *t >= from)) && *t <= to)
+        .filter(|(t, _)| lo <= *t && *t <= hi && (inclusive || *t != from))
         .collect();
-    crossed.sort_by(|x, y| x.0.total_cmp(&y.0));
+    crossed.sort_by(|x, y| if reverse { y.0.total_cmp(&x.0) } else { x.0.total_cmp(&y.0) });
     heard.extend(
         crossed
             .into_iter()
@@ -547,6 +604,126 @@ mod tests {
         assert!(close(p.time(), 0.25), "{}", p.time());
     }
 
+    #[test]
+    fn reverse_crosses_each_contact_in_order_from_either_speed_input() {
+        let anims = model();
+        let left = || event("walk", "step_l");
+        let right = || event("walk", "step_r");
+        for initial in [true, false] {
+            let mut p = Player::new();
+            let speed = if initial { -1.25 } else { 1.0 };
+            p.play(Play { start: 0.5, speed, ..Play::new("walk", Mode::Loop) });
+            let changes = p.changes();
+            if !initial {
+                p.set_speed(-1.25);
+            }
+            assert_eq!(step(&mut p, &anims, 1.0), [left(), right(), left()]);
+            assert_eq!(p.now(), Some(("walk", 0.25)));
+            p.set_speed(1.0);
+            assert_eq!(step(&mut p, &anims, 0.5), [right()]);
+            p.set_speed(-1.0);
+            assert_eq!(step(&mut p, &anims, 0.0), []);
+            assert_eq!(step(&mut p, &anims, 0.5), [left()]);
+            assert_eq!(p.changes(), changes);
+            p.stop();
+            assert_eq!(step(&mut p, &anims, 0.125), [event("pause1", "blink")]);
+            assert_eq!(p.time(), 0.125, "a reversed play leaves the idle running forward");
+        }
+    }
+
+    #[test]
+    fn a_wrap_hears_both_endpoints_once_even_when_turning_there() {
+        let mut anims = model();
+        anims[0].events.extend([
+            (0.0, "start".into()),
+            (1.0, "end".into()),
+            (0.0, "also_start".into()),
+            (1.0, "also_end".into()),
+        ]);
+        let mut p = Player::new();
+        p.play(Play { start: 0.5, speed: -1.0, ..Play::new("walk", Mode::Loop) });
+        let marks =
+            |names: &[&str]| names.iter().map(|name| event("walk", name)).collect::<Vec<_>>();
+        let backward = ["step_r", "step_l", "start", "also_start", "end", "also_end"];
+        assert_eq!(step(&mut p, &anims, 0.5), marks(&backward[1..]));
+        assert_eq!(p.time(), 0.0);
+        assert_eq!(step(&mut p, &anims, 0.0), []);
+        p.set_speed(1.0);
+        assert_eq!(
+            step(&mut p, &anims, 1.0),
+            marks(&["step_l", "step_r", "end", "also_end", "start", "also_start"])
+        );
+        p.set_speed(-1.0);
+        assert_eq!(
+            step(&mut p, &anims, 2.25),
+            [marks(&backward), marks(&backward), marks(&["step_r"])].concat()
+        );
+        assert_eq!(p.time(), 0.75);
+    }
+
+    #[test]
+    fn a_reverse_loop_plays_to_zero_before_the_queue_takes_over() {
+        let anims = model();
+        let mut p = Player::new();
+        p.play(Play { speed: -2.0, ..Play::new("walk", Mode::Loop) });
+        p.queue(Play { speed: 0.5, ..Play::new("die", Mode::Once(Then::Idle)) });
+        assert_eq!(step(&mut p, &anims, 0.25), [event("walk", "step_r")]);
+        assert_eq!(p.now(), Some(("walk", 0.5)));
+        assert_eq!(step(&mut p, &anims, 0.3125), [event("walk", "step_l"), ended("walk")]);
+        assert_eq!(p.now(), Some(("die", 0.03125)));
+        assert_eq!(p.blend_weight(), Some(0.5), "only the remaining caller time");
+        p.set_speed(-2.0);
+        assert_eq!(step(&mut p, &anims, 1.0), []);
+        assert_eq!(p.now(), Some(("die", 0.03125)), "one-shots still clamp at zero");
+        p.set_speed(0.5);
+        assert_eq!(
+            step(&mut p, &anims, 1.0),
+            [event("die", "thud"), ended("die"), event("pause1", "blink")]
+        );
+        assert_eq!((p.animation(), p.time()), (None, 0.0625));
+        assert_eq!(p.blend_weight(), Some(0.125), "normal automatic return");
+    }
+
+    #[test]
+    fn reverse_idle_and_missing_loops_keep_a_wrapped_clock() {
+        let anims = model();
+        let mut p = Player::new();
+        p.set_speed(-0.5);
+        assert_eq!(step(&mut p, &anims, 0.5), [event("pause1", "blink")]);
+        assert_eq!(p.time(), 3.75);
+        p.play(Play { speed: -1.0, ..Play::new("missing", Mode::Loop) });
+        assert_eq!(step(&mut p, &anims, 0.25), []);
+        assert_eq!(p.time(), REBASE - 0.25);
+        p.set_speed(1.0);
+        assert_eq!(step(&mut p, &anims, 0.25), []);
+        assert_eq!(p.time(), 0.0);
+        p.stop_with_blend_cap(0.0);
+        assert_eq!(step(&mut p, &anims, 0.5), [event("pause1", "blink")]);
+        assert_eq!(p.time(), 3.75);
+    }
+
+    #[test]
+    fn a_reverse_loop_picks_up_the_phase_when_the_model_becomes_available() {
+        let anims = model();
+        let mut p = Player::new();
+        p.play(Play { speed: -1.0, ..Play::new("walk", Mode::Loop) });
+        assert!(step(&mut p, &[], 0.125).is_empty());
+        assert_eq!(p.time(), REBASE - 0.125);
+        assert_eq!(step(&mut p, &anims, 0.125), [event("walk", "step_r")]);
+        assert_eq!(p.time(), 0.75);
+    }
+
+    #[test]
+    fn a_one_shot_does_not_run_backward_even_when_started_past_its_end() {
+        let anims = model();
+        let mut p = Player::new();
+        p.play(Play { start: 0.5, speed: -1.0, ..Play::new("walk", Mode::Once(Then::Hold)) });
+        assert_eq!(step(&mut p, &anims, 1.0), []);
+        assert_eq!(p.now(), Some(("walk", 0.5)));
+        p.play(Play { start: 1.0, ..Play::new("die", Mode::Once(Then::Hold)) });
+        assert_eq!(step(&mut p, &anims, 0.0), [ended("die")]);
+    }
+
     /// A loop far shorter than a step (a hak's model can give any length
     /// above zero) goes round in one sum, not one pass a round, and its
     /// events are heard for a few rounds, not for every one.
@@ -560,15 +737,20 @@ mod tests {
                 events: vec![(0.0, "blink".into())],
                 ..Default::default()
             }];
-            let mut p = Player::new();
-            let heard = step(&mut p, &anims, 0.1);
-            let _ = send.send((heard.len(), p.time()));
+            for speed in [1.0, -1.0] {
+                let mut p = Player::new();
+                p.set_speed(speed);
+                let heard = step(&mut p, &anims, 0.1);
+                let _ = send.send((heard.len(), p.time()));
+            }
         });
-        let (heard, time) = got
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("a step of a tiny loop never ended");
-        assert!((1..=LOOP_ROUNDS_HEARD + 2).contains(&heard), "{heard}");
-        assert!((0.0..1e-10).contains(&time), "{time}");
+        for direction in ["forward", "reverse"] {
+            let (heard, time) = got
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a step of a tiny loop never ended");
+            assert!((1..=LOOP_ROUNDS_HEARD + 2).contains(&heard), "{direction}: {heard}");
+            assert!((0.0..1e-10).contains(&time), "{direction}: {time}");
+        }
     }
 
     #[test]
@@ -745,6 +927,56 @@ mod tests {
         step(&mut p, &anims, 0.125);
         assert!(p.blend_weight().is_some_and(|f| close(f, 0.25)));
         assert_eq!(p.animation(), None);
+    }
+
+    #[test]
+    fn a_stop_caps_only_its_own_blend_and_leaves_the_idle_clock_alone() {
+        let anims = model();
+        for (cap, halfway, at_eighth) in [
+            (0.0, None, None),
+            (-1.0, None, None),
+            (0.125, Some(0.5), None),
+            (1.0, Some(0.125), Some(0.25)),
+            (f32::NAN, Some(0.125), Some(0.25)),
+        ] {
+            let mut p = Player::new();
+            p.set_speed(2.0);
+            step(&mut p, &anims, 0.5);
+            p.play(Play { speed: 0.5, ..Play::new("walk", Mode::Loop) });
+            p.queue(Play::new("wave", Mode::Loop));
+            let changes = p.changes();
+            p.stop_with_blend_cap(cap);
+            assert_eq!(p.changes(), changes + 1);
+            assert!(p.queued().next().is_none());
+            assert_eq!(p.time(), 0.0);
+            assert_eq!(step(&mut p, &anims, 0.0625), [event("pause1", "blink")]);
+            assert_eq!(p.time(), 0.125);
+            assert_eq!(p.blend_weight(), halfway, "cap {cap}");
+            step(&mut p, &anims, 0.0625);
+            assert_eq!(p.blend_weight(), at_eighth, "cap {cap}");
+            assert_eq!(p.time(), 0.25);
+        }
+    }
+
+    #[test]
+    fn interrupting_a_capped_stop_restores_the_next_animations_own_transition() {
+        let anims = model();
+        let mut p = Player::new();
+        for dt in [0.0, 0.0625] {
+            p.stop_with_blend_cap(0.125);
+            if dt > 0.0 {
+                step(&mut p, &anims, dt);
+            }
+            p.play(Play::new("walk", Mode::Once(Then::Idle)));
+            step(&mut p, &anims, 0.125);
+            assert_eq!(p.blend_weight(), Some(0.5), "walk");
+            step(&mut p, &anims, 1.0);
+            assert_eq!(p.blend_weight(), Some(0.25), "automatic return");
+            p.stop_with_blend_cap(0.125);
+            p.stop();
+            step(&mut p, &anims, 0.125);
+            assert_eq!(p.blend_weight(), Some(0.25), "later stop");
+        }
     }
 
     #[test]

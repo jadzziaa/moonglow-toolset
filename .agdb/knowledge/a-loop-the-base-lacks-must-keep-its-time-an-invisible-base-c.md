@@ -5,12 +5,14 @@ description: "Why mg_preview::play keeps a missing loop's time running, and why 
 tags: []
 status: stable
 generated: { by: agdb/0.2.0, at: 2026-11-28T11:11:00Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-23T10:14:04Z }
 touches: [crates/mg-preview/src/play.rs, crates/mg-corpus-tests/tests/live_scenes.rs]
 asks:
   - Why does the Player keep time for an animation the model lacks?
   - Why did a cat creature freeze when played through Live?
   - Why compare stepped poses at the summed float time instead of 1.3?
-fingerprint: v2-54445e9052bc6d4e
+fingerprint: v3-c2aff92c403b8f71.3b1de325e9827738/ec3b5d5af4702c4d/e457a3af20492101.3b2507ca3b6a3b81/956d46f177cacdaa/364797fa89680c25
 created: 2026-11-28
 author: augustaugur
 ---
