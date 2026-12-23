@@ -27,7 +27,8 @@ use crate::live::{Drawn, EffectKey, Live, Notice, ObjectKey};
 mod effects;
 use crate::walk::Walkmesh;
 use crate::{AreaModel, AreaObject, AreaTile, Lighting, ObjectKind, TILE_SIZE};
-pub use effects::{EffectError, placed_models};
+pub(crate) use effects::Anchor;
+pub use effects::{EffectError, Projectile, placed_models};
 
 /// How many objects' particles are simulated in a frame at most (an area
 /// of hundreds of torches still draws at once): those nearest the view.
@@ -602,22 +603,22 @@ pub struct SimKey {
     /// A visual effect's ([`AreaScene::apply_effect`]): on `object`, or at
     /// a location where that is `None`.
     effect: Option<EffectKey>,
-    /// A gone effect model's particles living out: by its number
-    /// ([`crate::live::Leftover`]), no effect's.
-    leftover: Option<u64>,
+    /// One application, even if the effect key and model are reused
+    /// before a draw. Its remaining particles keep this after it ends.
+    serial: Option<u64>,
     at: (usize, usize),
 }
 
 impl SimKey {
     const fn placed(at: (usize, usize)) -> SimKey {
-        SimKey { object: None, effect: None, leftover: None, at }
+        SimKey { object: None, effect: None, serial: None, at }
     }
 
     /// Of keyed object `object`'s model `model` (its address), its
     /// `source`th that emits.
     fn keyed(object: ObjectKey, source: usize, model: &mg_mdl::Model) -> SimKey {
         let at = (source, std::ptr::from_ref(model) as usize);
-        SimKey { object: Some(object), effect: None, leftover: None, at }
+        SimKey { object: Some(object), effect: None, serial: None, at }
     }
 
     /// Of effect `effect` on `object` (`None`: at a location), its
@@ -625,12 +626,13 @@ impl SimKey {
     fn of_effect(
         object: Option<ObjectKey>,
         effect: EffectKey,
+        serial: u64,
         n: usize,
         source: usize,
         model: &mg_mdl::Model,
     ) -> SimKey {
         let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
-        SimKey { object, effect: Some(effect), leftover: None, at }
+        SimKey { object, effect: Some(effect), serial: Some(serial), at }
     }
 
     /// Of a gone effect model's particles living out (leftover `serial`),
@@ -638,7 +640,7 @@ impl SimKey {
     /// ([`SimKey::of_effect`]) less the effect.
     fn of_leftover(serial: u64, n: usize, source: usize, model: &mg_mdl::Model) -> SimKey {
         let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
-        SimKey { object: None, effect: None, leftover: Some(serial), at }
+        SimKey { object: None, effect: None, serial: Some(serial), at }
     }
 
     /// The seed of its simulation's random numbers: each its own.
@@ -667,7 +669,7 @@ fn carry_over<T>(
     let kind = |place: usize| place / OBJECT_PLACES;
     let (key_place, key_look) = key.at;
     let from = (sims.keys())
-        .filter(|k| k.object.is_none())
+        .filter(|k| k.object.is_none() && k.serial.is_none())
         .filter(|k| k.at.1 == key_look && kind(k.at.0) == kind(key_place) && !wanted.contains(k))
         // (The nearest place: the one it most likely was.)
         .min_by_key(|k| k.at.0.abs_diff(key_place))
@@ -2148,7 +2150,8 @@ impl AreaScene {
     /// `sight` (as [`View::sight`] has it: give the view's) keeps the pose
     /// it had, its time running on; one holding still as it was (paused,
     /// held at a one-shot's end, a static placeable) keeps its pose too.
-    /// Either is posed once where it has none of its look.
+    /// Either is posed once where it has none of its look. A beam's
+    /// endpoints are posed even outside the view so their hooks stay current.
     /// [`Usage::posed`] counts those posed anew.
     pub fn step_seen(
         &self,
@@ -2162,6 +2165,14 @@ impl AreaScene {
         let mut notices = Vec::new();
         let mut heard = Vec::new();
         let mut posed = 0;
+        // Either end of a visible beam can be outside the view. Its hook
+        // still needs the pose from this step.
+        let mut endpoints = std::collections::HashSet::<ObjectKey>::new();
+        if sight.is_some() {
+            for effect in live.effects.values() {
+                endpoints.extend(effect.anchor.beam_keys());
+            }
+        }
         // (No wind: how an area's wind swings them in the client is not
         // read yet.)
         let wind = Vec3::ZERO;
@@ -2196,7 +2207,7 @@ impl AreaScene {
                     && e.from.is_none()
                     && d.animation == animation
                     && d.time.to_bits() == time.to_bits();
-                if out_of(sight, o, shown) {
+                if out_of(sight, o, shown) && !endpoints.contains(&key) {
                     d.stale = !same;
                     (d.animation, d.time) = (animation, time);
                     e.swing.settle();

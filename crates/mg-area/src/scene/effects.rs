@@ -1,5 +1,6 @@
 //! Visual effects in the area, for a game client: applied by the caller's
-//! keys ([`AreaScene::apply_effect`], [`AreaScene::apply_effect_at`]),
+//! keys ([`AreaScene::apply_effect`], [`AreaScene::apply_effect_at`],
+//! [`AreaScene::apply_beam`], [`AreaScene::apply_projectile`]),
 //! held in its [`Live`], stepped with the objects ([`AreaScene::step`])
 //! and drawn with them ([`AreaScene::scene_live`],
 //! [`AreaScene::particles_live`]). What a row shows and how its models
@@ -25,6 +26,11 @@ use crate::live::{
 };
 use crate::{AreaModel, ObjectKind};
 
+mod motion;
+pub(crate) use motion::Anchor;
+use motion::Position;
+pub use motion::Projectile;
+
 /// Why an effect was not applied.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EffectError {
@@ -34,6 +40,24 @@ pub enum EffectError {
     /// No object of the area has the key, or it is drawn as no model.
     #[error("no object of key {0:?} drawn in the area")]
     NoObject(ObjectKey),
+    #[error("visualeffects.2da row {0} has no beam model")]
+    NoBeam(u32),
+    #[error("spells.2da row {0} has no projectile model")]
+    NoProjectile(u32),
+    #[error("cannot load effect model {0}")]
+    NoModel(String),
+    #[error("expected a finite affine transform or finite flight path")]
+    InvalidTransform,
+    #[error("flight duration must be finite and positive")]
+    InvalidDuration,
+}
+
+fn check_transform(at: Mat4) -> Result<(), EffectError> {
+    if at.is_finite() && at.row(3) == glam::Vec4::W {
+        Ok(())
+    } else {
+        Err(EffectError::InvalidTransform)
+    }
 }
 
 /// What an effect on an object of `kind` hangs on.
@@ -131,7 +155,11 @@ impl AreaScene {
             host.composed.effect_lamps(&[light], &load)
         });
         self.keep(models);
-        live.effects.insert((Some(object), effect), started(&fx, made, lamps, None, applied));
+        live.insert_effect(
+            Some(object),
+            effect,
+            started(&fx, made, lamps, Anchor::Object, applied),
+        );
         Ok(missing)
     }
 
@@ -144,6 +172,8 @@ impl AreaScene {
     /// its end 3 s and then gone with its particles, as the client's do; a
     /// duration row's model with none stays until
     /// [`Live::remove_effect_at`]. A lighting effect gives no light there.
+    /// Use a finite affine transform in world meters. This can show an
+    /// impact independently of any [`Self::apply_projectile`] flight.
     pub fn apply_effect_at(
         &mut self,
         gpu: &Gpu,
@@ -153,14 +183,15 @@ impl AreaScene {
         row: u32,
         at: Mat4,
     ) -> Result<Vec<String>, EffectError> {
+        check_transform(at)?;
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
         let models = self.models(game);
         let one = fx.model_at_location().into_iter().collect();
         let (made, missing) = self.effect_models(gpu, &models, one);
         self.keep(models);
         let made = made.into_iter().map(|(hook, c)| (hook, c, None)).collect();
-        let started = started(&fx, made, Vec::new(), Some(at), Applied::AtLocation);
-        live.effects.insert((None, effect), started);
+        let started = started(&fx, made, Vec::new(), Anchor::Location(at), Applied::AtLocation);
+        live.insert_effect(None, effect, started);
         Ok(missing)
     }
 
@@ -246,7 +277,8 @@ impl AreaScene {
     ) -> usize {
         let mut heard = Vec::new();
         let mut posed = 0;
-        let Live { objects, effects, leftovers, leftover_serial } = live;
+        let Live { objects, effects, leftovers, .. } = live;
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         // (Gone models' particles: let go once lived out, or after the
         // longest.)
         leftovers.retain_mut(|l| {
@@ -254,14 +286,13 @@ impl AreaScene {
             !l.done.load(Ordering::Relaxed) && l.age <= LEFTOVER_LONGEST
         });
         // (A model gone, its particles left to live out where it stood.)
-        let mut leave = |from: (Option<ObjectKey>, EffectKey, usize), m: &mut EffectModel| {
+        let mut leave = |serial, from, m: &mut EffectModel| {
             let Some(d) = m.drawn.take() else { return };
             if !m.composed.emits() {
                 return;
             }
-            *leftover_serial += 1;
             leftovers.push(Leftover {
-                serial: *leftover_serial,
+                serial,
                 from,
                 composed: m.composed.clone(),
                 world: d.world,
@@ -272,6 +303,18 @@ impl AreaScene {
             });
         };
         effects.retain(|&(object, key), e| {
+            // Time before launch belongs to neither the flight nor its
+            // animation and emitters. A pending beam also starts fresh.
+            let first = e.anchor.moving() && e.models.first().is_some_and(|m| m.drawn.is_none());
+            let dt = if first { 0.0 } else { dt };
+            let fixed = match e.anchor.step(self, area, at, objects, dt) {
+                Position::Pending => return true,
+                Position::Ended => {
+                    notices.push(Notice::EffectEnded { object, effect: key });
+                    return false;
+                }
+                Position::Draw(world) => world,
+            };
             // (Removed without a `cessation`: gone at once, its particles
             // with it.)
             for m in e.models.iter_mut().filter(|m| m.gone) {
@@ -295,7 +338,7 @@ impl AreaScene {
                     // (Its cessation played: gone, its particles left to
                     // live out.)
                     m.gone = true;
-                    leave((object, key, n), m);
+                    leave(e.serial, (object, key, n), m);
                     continue;
                 }
                 let stands = if m.player.held() { FIRED_HOLD } else { m.still };
@@ -310,7 +353,7 @@ impl AreaScene {
                     m.drawn = None;
                     continue;
                 }
-                let world = match (e.at, &host) {
+                let world = match (fixed, &host) {
                     (Some(at), _) => Some(at),
                     (None, Some((transform, shown, pose))) => {
                         let rest = &shown.composed.base().rest;
@@ -331,7 +374,7 @@ impl AreaScene {
                     // (Swung by its own animation, as the client swings
                     // one: not by its object's moving.)
                     c.swing(&mut m.swing, &pose, dt, Vec3::ZERO);
-                    EffectDrawn { world, pose, animation, time }
+                    EffectDrawn { world, pose, animation, time, first }
                 });
             }
             let ended = e.models.iter().all(|m| m.gone) && (e.removed || !e.lasting);
@@ -408,14 +451,24 @@ impl AreaScene {
                     let mut batches = Vec::new();
                     let mut keys = Vec::new();
                     for em in c.emitting(d.animation.as_deref(), d.time) {
-                        let key = SimKey::of_effect(object, effect, n, em.source, em.model);
+                        let key =
+                            SimKey::of_effect(object, effect, e.serial, n, em.source, em.model);
                         let at = d.world * em.transform;
                         let t = em.held_at.unwrap_or(d.time);
                         let sim = sims.entry(key).or_insert_with(|| {
                             particles::Particles::new_seeded(em.model, key.seed())
                         });
                         sim.ground = d.world.w_axis.z;
-                        sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                        let dt = if d.first { 0.0 } else { dt };
+                        sim.update_with_beam(
+                            em.model,
+                            em.animation,
+                            t,
+                            dt,
+                            &em.pose,
+                            at,
+                            e.anchor.ends(),
+                        );
                         batches.extend(sim.batches(
                             em.model,
                             em.animation,
@@ -443,7 +496,7 @@ impl AreaScene {
             let mut any = false;
             for em in c.emitting(l.animation.as_deref(), l.time) {
                 let key = SimKey::of_leftover(l.serial, n, em.source, em.model);
-                let owned = SimKey::of_effect(object, effect, n, em.source, em.model);
+                let owned = SimKey::of_effect(object, effect, l.serial, n, em.source, em.model);
                 if let Some(mut sim) = sims.remove(&owned) {
                     sim.stop();
                     sims.insert(key, sim);
@@ -472,7 +525,7 @@ fn started(
     fx: &vfx::VisualEffect,
     made: Vec<(Hook, Arc<Composed>, Option<usize>)>,
     lamps: Vec<mg_render::anim::Lamp>,
-    at: Option<Mat4>,
+    anchor: Anchor,
     applied: Applied,
 ) -> Effect {
     let mut lasting = applied == Applied::Kept;
@@ -493,18 +546,30 @@ fn started(
             }
             sequence.for_each(|p| player.queue(p));
             let follow = fx.follows(hook);
-            EffectModel {
-                composed,
-                node,
-                follow,
-                player,
-                gone: false,
-                held: 0.0,
-                still,
-                drawn: None,
-                swing: Default::default(),
-            }
+            EffectModel::new(composed, node, follow, player, still)
         })
         .collect();
-    Effect { row: fx.row, lasting, models, lamps, at, removed: false }
+    Effect { serial: 0, row: Some(fx.row), lasting, models, lamps, anchor, removed: false }
+}
+
+impl EffectModel {
+    fn new(
+        composed: Arc<Composed>,
+        node: Option<usize>,
+        follow: bool,
+        player: Player,
+        still: f32,
+    ) -> Self {
+        Self {
+            composed,
+            node,
+            follow,
+            player,
+            gone: false,
+            held: 0.0,
+            still,
+            drawn: None,
+            swing: Default::default(),
+        }
+    }
 }

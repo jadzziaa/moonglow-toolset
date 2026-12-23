@@ -532,6 +532,23 @@ impl Particles {
         pose: &[Mat4],
         transform: Mat4,
     ) {
+        self.update_with_beam(model, anim, time, dt, pose, transform, None);
+    }
+
+    /// As [`Self::update`], with optional world-space endpoints for the
+    /// model's lightning emitters. Both ends follow the supplied points
+    /// between strikes. Other emitters still follow the model as usual.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_beam(
+        &mut self,
+        model: &Model,
+        anim: Option<&Animation>,
+        time: f32,
+        dt: f32,
+        pose: &[Mat4],
+        transform: Mat4,
+        beam: Option<[Vec3; 2]>,
+    ) {
         let dt = dt.clamp(0.0, 0.25);
         let t = anim.map_or(time, |a| crate::anim::time_in(a, time));
         let at = anim.map(|a| (a, t));
@@ -613,12 +630,14 @@ impl Particles {
                 }
                 e.bolt_age += dt;
                 let delay = p(P::LightningDelay, 0.0).max(0.0);
-                if let Some(target) = target_world
+                let ends = beam.or_else(|| target_world.map(|end| [here, end]));
+                if let Some([start, target]) = ends
                     && (e.bolt.is_empty() || e.bolt_age >= delay)
                 {
                     e.bolt_age = 0.0;
                     let rng = &mut self.rng;
-                    let radius = p(P::LightningRadius, 0.0).max(0.0);
+                    let radius =
+                        if beam.is_some() { 0.0 } else { p(P::LightningRadius, 0.0).max(0.0) };
                     let end = target
                         + Vec3::new(
                             rng.range(-1.0, 1.0),
@@ -629,7 +648,7 @@ impl Particles {
                         .unwrap_or_else(|| p(P::Birthrate, 0.0))
                         .clamp(0.0, 9.0) as u32;
                     let scale = p(P::LightningScale, 0.0).max(0.0);
-                    let mut bolt = vec![here, end];
+                    let mut bolt = vec![start, end];
                     for _ in 0..subdiv.max(1) {
                         let mut next = Vec::with_capacity(bolt.len() * 2);
                         for w in bolt.windows(2) {
@@ -647,6 +666,16 @@ impl Particles {
                         bolt = next;
                     }
                     e.bolt = bolt;
+                } else if let Some([start, end]) = beam {
+                    // Each subdivision halves the interval. Distribute the
+                    // motion over it without rerolling the bolt's jitter.
+                    let last = e.bolt.len() - 1;
+                    let (a, b) = (start - e.bolt[0], end - e.bolt[last]);
+                    for (i, p) in e.bolt.iter_mut().enumerate().take(last).skip(1) {
+                        *p += a.lerp(b, i as f32 / last as f32);
+                    }
+                    e.bolt[0] = start;
+                    e.bolt[last] = end;
                 }
                 e.last_time = Some(t);
                 continue;
@@ -1694,6 +1723,38 @@ mod tests {
         // Soft by its size, as the client's bolts are
         // (`reading_soft_particles_of_lightning_and_linked`: 20 at 0.5).
         assert!((b[0].softness - 10.0 / 0.2).abs() < 1e-3, "{}", b[0].softness);
+    }
+
+    #[test]
+    fn a_beam_moves_both_ends_without_restriking() {
+        let e =
+            Emitter { update: "Lightning".into(), render: "Linked".into(), ..Default::default() };
+        let m = emitter(
+            e,
+            &[
+                ("birthrate", 3.0),
+                ("lightningradius", 1.0),
+                ("lightningscale", 1.0),
+                ("lightningdelay", 0.5),
+            ],
+        );
+        let pose = crate::rest_pose(&m);
+        let mut p = Particles::new(&m);
+        let mut step = |ends, dt| {
+            p.update_with_beam(&m, None, 0.0, dt, &pose, Mat4::IDENTITY, Some(ends));
+            p.emitters[0].bolt.clone()
+        };
+        let first = step([Vec3::ZERO, Vec3::Y * 4.0], 0.0);
+        let ends = [Vec3::X, Vec3::Y * 4.0 + Vec3::Z];
+        let moved = step(ends, 0.25);
+        assert_eq!([moved[0], moved[8]], ends);
+        for i in 0..=8 {
+            let shift = Vec3::X.lerp(Vec3::Z, i as f32 / 8.0);
+            assert!(moved[i].distance(first[i] + shift) < 1e-5);
+        }
+        let next = step(ends, 0.25);
+        assert_eq!([next[0], next[8]], ends);
+        assert_ne!(next[4], moved[4], "a new strike after the delay");
     }
 
     #[test]

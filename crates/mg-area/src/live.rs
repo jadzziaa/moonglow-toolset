@@ -46,6 +46,8 @@ use mg_preview::compose::{Composed, Pose, Swing};
 use mg_preview::play::{Heard, Mode, Play, Player, Then};
 use mg_preview::vfx;
 
+use crate::scene::Anchor;
+
 /// A caller's key for an object of an area (a game client's: the
 /// server's object id), kept on the object ([`crate::AreaObject::key`])
 /// and by what runs for it: its playback ([`Live`]) and its particles
@@ -69,14 +71,14 @@ pub enum Notice {
     Event { object: ObjectKey, animation: String, name: String },
     /// A visual effect is gone: an instant one has played out (its
     /// models' impacts and the while they stand after them), or a removed
-    /// one ([`Live::remove_effect`]) its `cessation`. `object` is
-    /// `None` for an effect at a location ([`crate::AreaScene::apply_effect_at`]).
-    /// Heard once; the effect is no more in [`Live::effects`].
+    /// one ([`Live::remove_effect`]) its `cessation`, a projectile reached
+    /// its destination or a beam lost an endpoint during a step. `object`
+    /// is `None` for locations, beams and projectiles. Heard once.
     EffectEnded { object: Option<ObjectKey>, effect: EffectKey },
 }
 
 impl Notice {
-    /// The object it is of: `None` for an effect at a location.
+    /// The object it is of, if any.
     pub fn object(&self) -> Option<ObjectKey> {
         match self {
             Notice::Ended { object, .. } | Notice::Event { object, .. } => Some(*object),
@@ -92,10 +94,10 @@ impl Notice {
     }
 }
 
-/// A caller's key for a visual effect it applies
-/// ([`crate::AreaScene::apply_effect`]): with its object's key, the
-/// effect's own (a game client's: the effect's row, or the server's id
-/// for it). An effect at a location has it alone.
+/// A caller's key for one occurrence of an effect. Object effects are
+/// keyed by object and effect together. Locations, beams and projectiles
+/// share a separate set of keys. Give simultaneous occurrences distinct
+/// keys even when their models and endpoints are identical.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EffectKey(pub u64);
 
@@ -109,8 +111,8 @@ pub struct Live {
     /// Effects' models gone after their `cessation` whose particles live
     /// out: no effect's any more.
     pub(crate) leftovers: Vec<Leftover>,
-    /// The next leftover's number.
-    pub(crate) leftover_serial: u64,
+    /// Distinguishes successive uses of the same key in a particle cache.
+    serial: u64,
 }
 
 /// An effect's model gone after its `cessation` whose particles live out
@@ -176,16 +178,16 @@ pub enum EffectDuration {
 /// models, each with its own player, and its light.
 #[derive(Debug)]
 pub(crate) struct Effect {
-    /// Its `visualeffects.2da` row.
-    pub(crate) row: u32,
+    pub(crate) serial: u64,
+    /// Its `visualeffects.2da` row. A travel model has none.
+    pub(crate) row: Option<u32>,
     /// A duration effect (`D`): it lasts until it is removed.
     pub(crate) lasting: bool,
     pub(crate) models: Vec<EffectModel>,
     /// A lighting effect's light, in its object's space as it stands
     /// ([`mg_preview::compose::Composed::effect_lamps`]).
     pub(crate) lamps: Vec<mg_render::anim::Lamp>,
-    /// Where it is, for one at a location.
-    pub(crate) at: Option<Mat4>,
+    pub(crate) anchor: Anchor,
     /// Removed: its models play their `cessation`, or are gone.
     pub(crate) removed: bool,
 }
@@ -217,6 +219,8 @@ pub(crate) struct EffectModel {
 /// An effect's model as a step posed it.
 #[derive(Debug)]
 pub(crate) struct EffectDrawn {
+    /// A moving effect's launch frame, drawn without prewarming particles.
+    pub(crate) first: bool,
     pub(crate) world: Mat4,
     pub(crate) pose: Pose,
     pub(crate) animation: Option<String>,
@@ -256,17 +260,53 @@ pub(crate) struct Drawn {
 }
 
 impl Live {
+    /// Clears playback and all effects, including pending beams, flights
+    /// and lingering particles. Call on every area reset, even when
+    /// reentering the same area. The next particle draw drops old effects.
+    pub fn reset(&mut self) {
+        self.objects.clear();
+        self.effects.clear();
+        self.leftovers.clear();
+    }
+
     /// Starts object `key`'s own clock at 0, standing in its idle: called
-    /// as the caller lists it. Added again, it starts again.
+    /// as the caller lists it. Add it again when replacing it, even with
+    /// an identical look. This ends any beams attached to the old object.
     pub fn add(&mut self, key: ObjectKey) {
-        self.objects.insert(key, Entry::default());
+        if self.objects.insert(key, Entry::default()).is_some() {
+            self.effects.retain(|_, e| !e.anchor.beam_keys().contains(&key));
+        }
     }
 
     /// Forgets object `key`, and the effects on it: taken out of the
     /// area, or drawn as the area view draws it from then on.
     pub fn forget(&mut self, key: ObjectKey) {
         self.objects.remove(&key);
-        self.effects.retain(|(object, _), _| *object != Some(key));
+        self.effects
+            .retain(|(object, _), e| *object != Some(key) && !e.anchor.beam_keys().contains(&key));
+    }
+
+    pub(crate) fn insert_effect(
+        &mut self,
+        object: Option<ObjectKey>,
+        key: EffectKey,
+        mut e: Effect,
+    ) {
+        self.serial = self.serial.wrapping_add(1);
+        e.serial = self.serial;
+        self.effects.insert((object, key), e);
+    }
+
+    /// Whether a beam, projectile or location effect is pending or active.
+    pub fn has_effect(&self, effect: EffectKey) -> bool {
+        self.effects.contains_key(&(None, effect))
+    }
+
+    /// Immediately discards a beam, projectile or location effect, even
+    /// before its first step. Returns whether it existed. No cessation,
+    /// impact or end notice is produced.
+    pub fn cancel_effect(&mut self, effect: EffectKey) -> bool {
+        self.effects.remove(&(None, effect)).is_some()
     }
 
     /// Removes effect `effect` from object `object`: each of its models
@@ -279,13 +319,17 @@ impl Live {
     }
 
     /// Removes effect `effect` at a location, as [`Live::remove_effect`]
-    /// removes one from an object.
+    /// removes one from an object. Beams and flights cancel immediately.
     pub fn remove_effect_at(&mut self, effect: EffectKey) {
         self.remove((None, effect));
     }
 
     fn remove(&mut self, key: (Option<ObjectKey>, EffectKey)) {
         let Some(e) = self.effects.get_mut(&key).filter(|e| !e.removed) else { return };
+        if e.anchor.moving() {
+            self.effects.remove(&key);
+            return;
+        }
         e.removed = true;
         for m in e.models.iter_mut().filter(|m| !m.gone) {
             if m.composed.animation(Some(vfx::CESSATION)).is_some() {
@@ -296,11 +340,11 @@ impl Live {
         }
     }
 
-    /// The effects applied and not yet ended: on which object (`None`: at
-    /// a location), their keys and their `visualeffects.2da` rows, in
-    /// order.
+    /// Applied visual effect rows, by object (`None` for a location or
+    /// beam) and key. Projectiles have no visual effect row. Use
+    /// [`Self::has_effect`] to check a projectile's key.
     pub fn effects(&self) -> impl Iterator<Item = (Option<ObjectKey>, EffectKey, u32)> + '_ {
-        self.effects.iter().map(|(&(o, k), e)| (o, k, e.row))
+        self.effects.iter().filter_map(|(&(o, k), e)| Some((o, k, e.row?)))
     }
 
     /// How many gone effect models' particles are living out.
@@ -308,12 +352,12 @@ impl Live {
         self.leftovers.len()
     }
 
-    /// How many models of effect `effect` on `object` (`None`: at a
-    /// location) are drawn: those not yet gone.
+    /// How many models of the effect remain. A beam waiting for an
+    /// endpoint or a flight awaiting launch counts as zero.
     pub fn effect_models(&self, object: Option<ObjectKey>, effect: EffectKey) -> usize {
-        self.effects
-            .get(&(object, effect))
-            .map_or(0, |e| e.models.iter().filter(|m| !m.gone).count())
+        self.effects.get(&(object, effect)).map_or(0, |e| {
+            e.models.iter().filter(|m| !m.gone && (!e.anchor.moving() || m.drawn.is_some())).count()
+        })
     }
 
     /// What model `model` of effect `effect` on `object` plays, as its

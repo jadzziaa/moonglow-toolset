@@ -156,8 +156,8 @@ impl VisualEffect {
 }
 
 /// A `progfx.2da` row: a programmed effect, which the engine draws itself
-/// (skin overlays, glows, beams, projectiles…), of which only the lights
-/// (type 4: [`light`]) are drawn here.
+/// (skin overlays, glows, beams, projectiles…). See [`light`] for type 4
+/// and [`beam`] for type 7.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProgFx {
     pub row: u32,
@@ -185,6 +185,28 @@ pub fn progfx(game: &GameData, row: u32) -> Option<ProgFx> {
     };
     let label = cell(&t, r, "Label").unwrap_or_default().to_string();
     Some(ProgFx { row, label, kind, sounds })
+}
+
+/// The model and optional animation of a beam. A `B` row names a type 7
+/// programmed effect in `ProgFX_Duration`. Its `Param1` names the model
+/// and `Param2` can name a clip absent from that model.
+pub fn beam(game: &GameData, effect: &VisualEffect) -> Option<(String, Option<String>)> {
+    (effect.kind == Kind::Beam).then_some(())?;
+    let row = effect.progfx[1]? as usize;
+    let t = game.table("progfx").ok()?;
+    (cell_int(&t, row, "Type") == Some(7)).then_some(())?;
+    Some((
+        cell(&t, row, "Param1")?.to_ascii_lowercase(),
+        cell(&t, row, "Param2").map(str::to_ascii_lowercase),
+    ))
+}
+
+/// The travel model of a spell (`spells.2da`, `ProjModel`). The caller
+/// decides whether to launch it, its flight time and whether to show an
+/// impact separately.
+pub fn projectile(game: &GameData, spell: u32) -> Option<String> {
+    let t = game.table("spells").ok()?;
+    cell(&t, spell as usize, "ProjModel").map(str::to_ascii_lowercase)
 }
 
 /// The light a lighting effect gives while it lasts: its
