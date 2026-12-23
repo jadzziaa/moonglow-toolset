@@ -188,6 +188,7 @@ pub(crate) fn depth_compare(sky: bool) -> wgpu::CompareFunction {
 }
 
 mod kept;
+pub(crate) mod selection;
 pub use kept::{STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, TextureMemory};
 mod pictures;
 use pictures::{PictureKey, Pictures};
@@ -730,6 +731,7 @@ struct Draw<'a> {
     /// of one mesh together ([`crate::batch`]).
     bounds: Option<Bounds>,
     instance: u32,
+    selected: bool,
     /// A solid draw the sun's shadows fall on: drawn before the others,
     /// the shadows laid between.
     receives: bool,
@@ -3888,7 +3890,7 @@ impl Renderer {
         size: (u32, u32),
     ) {
         self.draw_scene(
-            gpu, assets, scene, camera, target, resolve, depth, size, None, false, None,
+            gpu, assets, scene, camera, target, resolve, depth, size, None, false, None, None,
         );
     }
 
@@ -3921,6 +3923,7 @@ impl Renderer {
             Some(copies),
             false,
             None,
+            None,
         );
     }
 
@@ -3946,6 +3949,7 @@ impl Renderer {
             targets.size,
             Some(&targets.copies),
             true,
+            None,
             None,
         );
     }
@@ -3992,6 +3996,7 @@ impl Renderer {
             Some(&targets.copies),
             true,
             Some(encoder),
+            None,
         );
     }
 
@@ -4032,6 +4037,7 @@ impl Renderer {
         copies: Option<&crate::framebuffer::Copies>,
         stable_targets: bool,
         given: Option<&mut wgpu::CommandEncoder>,
+        selection: Option<selection::Request<'_>>,
     ) {
         // (A scene drawn into a caller's encoder reads what this one is
         // about to write to the queue, unless its encoder was submitted
@@ -4231,6 +4237,7 @@ impl Renderer {
             let apart = scene.instances.len() >= PLAN_APART && scene.shadows.is_some();
             let planning = apart.then(|| threads.spawn(plan));
             for (instance, (inst, is_sky, fade_color)) in all.enumerate() {
+                let selected = !is_sky && selection.as_ref().is_some_and(|s| (s.mark)(inst));
                 // (Only where the frame has shadows: else the solid draws keep
                 // their order.) Grass too, as the client darkens it; it isn't
                 // a receiver of the map's (which bounds the map by them).
@@ -4623,6 +4630,7 @@ impl Renderer {
                             let geometry = crate::game::Geometry::Mesh(mesh);
                             let mut draw =
                                 self.game.push(p, material, geometry, dynamic_range, f, &d);
+                            draw.selected = selected && pass.depth_write();
                             // (A solid draw that reads the framebuffer's copies,
                             // shiny water through `fswater`, or whose material
                             // samples the framebuffer: after them, and after
@@ -4667,6 +4675,7 @@ impl Renderer {
                                         game_batch,
                                         bounds,
                                         instance: instance as u32,
+                                        selected,
                                         receives: false,
                                         // (A see-through mesh drawn in one
                                         // part that reads the copy, shiny
@@ -4702,6 +4711,7 @@ impl Renderer {
                                         game_batch: batches.0,
                                         bounds,
                                         instance: instance as u32,
+                                        selected,
                                         receives: soft_receives && !reads_fb,
                                         late: reads_fb,
                                         after_soft: false,
@@ -4868,6 +4878,7 @@ impl Renderer {
                         game_batch: None,
                         bounds,
                         instance: instance as u32,
+                        selected,
                         receives: (receives && pass == Pass::Opaque && !own_water) || soft_receives,
                         late: false,
                         after_soft: own_water,
@@ -5902,6 +5913,16 @@ impl Renderer {
                 }
                 self.drawn.outlines = outlines.len();
             }
+        }
+        if let Some(request) = selection {
+            self.draw_mask(
+                encoder,
+                request.mask,
+                frame_group.as_ref().expect("frame group built above"),
+                &draws,
+                &order,
+                game_draws.iter().chain(&game_blended),
+            );
         }
         if let Some((queries, i)) = &stamps {
             stamp(encoder, queries, i + 1);

@@ -96,6 +96,7 @@ pub struct Copies {
     pub(crate) depth: wgpu::TextureView,
     // Per target, but independent of whether a material reads the framebuffer.
     post: std::sync::OnceLock<PostDepth>,
+    pub(crate) selection: std::sync::OnceLock<crate::renderer::selection::Mask>,
     /// Tells one target's copies from another's (the game's bind groups
     /// are made for one).
     pub(crate) id: u64,
@@ -216,6 +217,7 @@ impl Copies {
             color: make("framebuffer colour", format),
             depth: make("framebuffer depth", copy_format(device)),
             post: Default::default(),
+            selection: Default::default(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             alive: Default::default(),
         }
@@ -243,12 +245,16 @@ pub(crate) fn post_source() -> String {
     )
 }
 
-fn post_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    let name = "post depth";
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some(name),
-        entries: &[crate::gpu::texture_2d(0, DEPTH_READ, true)],
-    });
+/// A single-sample pass reading a target's depth views.
+pub(crate) fn depth_reader(
+    device: &wgpu::Device,
+    name: &str,
+    entries: &[wgpu::BindGroupLayoutEntry],
+    source: String,
+    color: &[Option<wgpu::ColorTargetState>],
+) -> wgpu::RenderPipeline {
+    let layout = device
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(name), entries });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(name),
         bind_group_layouts: &[Some(&layout)],
@@ -256,15 +262,15 @@ fn post_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(name),
-        source: wgpu::ShaderSource::Wgsl(post_source().into()),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     crate::gpu::fullscreen_pipeline(
         device,
         name,
         &pipeline_layout,
         &module,
-        &[],
-        Some(wgpu::DepthStencilState {
+        color,
+        color.is_empty().then_some(wgpu::DepthStencilState {
             format: crate::DEPTH_FORMAT,
             depth_write_enabled: Some(true),
             depth_compare: Some(wgpu::CompareFunction::Always),
@@ -304,7 +310,15 @@ impl crate::Targets {
             return &self.depth;
         }
         let device = &gpu.device;
-        let pipeline = gpu.builtins.post_depth.get_or_init(|| post_pipeline(device));
+        let pipeline = gpu.builtins.post_depth.get_or_init(|| {
+            depth_reader(
+                device,
+                "post depth",
+                &[crate::gpu::texture_2d(0, DEPTH_READ, true)],
+                post_source(),
+                &[],
+            )
+        });
         let post = self.copies.post.get_or_init(|| {
             let label = Some("post depth");
             let texture = device.create_texture(&wgpu::TextureDescriptor {

@@ -159,3 +159,146 @@ fn post_depth_tracks_the_current_view_even_without_water() {
         }
     }
 }
+
+/// Compare the original picture with the marked one and read each pixel's sample bits.
+fn coverage(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    assets: &TestAssets,
+    targets: &Targets,
+    scene: &Scene,
+    selected: u32,
+    out: &std::path::Path,
+) -> mg_image::Rgba {
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 6.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    renderer.render_targets(gpu, assets, scene, &camera, targets);
+    let image = gpu.read_rgba(&targets.color);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let mask = renderer.render_targets_with_mask(
+        gpu,
+        assets,
+        scene,
+        &camera,
+        targets,
+        &mut encoder,
+        |i| i.object == Some(selected),
+    );
+    gpu.submit([encoder.finish()]);
+    assert!(renderer.game_shader_failures().is_empty());
+    assert_eq!(renderer.drawn.game > 0, renderer.game_shaders);
+    assert_eq!(image.data, gpu.read_rgba(&targets.color).data);
+    let mut covered = gpu.read_rgba(mask.texture());
+    for p in covered.data.as_chunks_mut::<4>().0 {
+        let bits = u32::from_le_bytes(*p);
+        assert_eq!(bits >> targets.samples, 0);
+        let gray = ((255 * bits.count_ones() + targets.samples / 2) / targets.samples) as u8;
+        *p = [gray, gray, gray, 255];
+    }
+    save(&image, &out.with_extension("png"));
+    save(&covered, &out.with_extension("mask.png"));
+    covered
+}
+
+#[test]
+fn visible_samples_follow_the_marked_pose_and_the_nearer_edge() {
+    let Some(gpu) = gpu() else { return };
+    let dir = mg_testkit::scratch_dir("render-selection");
+    let assets = two_bone_programs();
+    let body = Arc::new(GpuModel::new(&gpu, Arc::new(two_bone_quad([1., 0., 0.]))));
+    let wall = Arc::new(GpuModel::new(&gpu, Arc::new(two_bone_quad([0., 0., 1.]))));
+    let pose = |o, model, x, z| Instance {
+        object: Some(o),
+        pose: Some(Arc::new(two_bone_pose(Vec3::new(x, 0., z)))),
+        ..Instance::new(model, Mat4::IDENTITY)
+    };
+    for samples in sample_counts(&gpu).into_iter().filter(|n| matches!(n, 1 | 4)) {
+        let targets = Targets::new(&gpu, FORMAT, samples, 128, 96);
+        let mut r = Renderer::new(&gpu, FORMAT, samples);
+        for game in [false, true] {
+            r.game_shaders = game;
+            // The same model is visible on the left but belongs to another object.
+            for (n, (x, selected)) in [(0., 7), (1., 7), (1., 99), (0., 7)].into_iter().enumerate()
+            {
+                let scene = Scene {
+                    instances: vec![
+                        pose(7, body.clone(), x, 0.),
+                        pose(8, body.clone(), -2.1, 0.),
+                        pose(9, wall.clone(), 0., 1.),
+                    ],
+                    area: AreaLight { ambient: Vec3::ONE, ..Default::default() },
+                    ..Default::default()
+                };
+                let path = dir.join(format!("pose-{game}-{samples}x-{n}"));
+                let mask = coverage(&gpu, &mut r, &assets, &targets, &scene, selected, &path);
+                let visible = mask.data.as_chunks::<4>().0.iter().filter(|p| p[0] > 0).count();
+                if n == 1 {
+                    assert!(visible > 200, "no moving mesh");
+                    assert!((0..96).all(|y| (0..86).all(|x| mask.pixel(x, y)[0] == 0)));
+                    assert_eq!(mask.pixel(94, 48)[0], 255);
+                    if samples > 1 {
+                        // The foreground ends across the moving mesh. Inspect
+                        // that edge, not just the outside of the silhouette.
+                        assert!((85..90).any(|x| matches!(mask.pixel(x, 48)[0], 1..=254)));
+                    }
+                } else {
+                    assert_eq!(visible, 0, "hidden, unmarked or stale");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn selection_honors_texture_holes_and_separates_batched_instances() {
+    let Some(gpu) = gpu() else { return };
+    let dir = mg_testkit::scratch_dir("render-selection-cards");
+    let mut assets = clip_space_assets();
+    assets.txis.insert("card".into(), mg_image::txi::Txi::parse(b"blending punchthrough\n"));
+    let mut data = [255u8; 4].repeat(32 * 32);
+    for y in 8..24 {
+        for x in 8..24 {
+            data[4 * (32 * y + x) + 3] = 0;
+        }
+    }
+    assets
+        .textures
+        .insert("card".into(), mg_image::Rgba { width: 32, height: 32, data }.into_texture(true));
+    assets.shaders.insert("fslit".into(), "#define SHADER_TYPE 2
+        varying vec2 vUv;
+        uniform sampler2D texUnit0;
+        void main() { vec4 t = texture2D(texUnit0, vUv); if (t.a <= 0.2) discard; gl_FragColor = t; }".into());
+    let mut model = quad();
+    let NodeKind::Mesh(m) = &mut model.nodes[1].kind else { unreachable!() };
+    m.textures[0] = Some("card".into());
+    m.uvs[0] = vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
+    let scene = Scene {
+        instances: [(-1.25, 3), (1.25, 4)]
+            .into_iter()
+            .map(|(x, id)| Instance {
+                object: Some(id),
+                ..Instance::new(model.clone(), Mat4::from_translation(Vec3::X * x))
+            })
+            .collect(),
+        area: AreaLight { ambient: Vec3::ONE, ..Default::default() },
+        ..Default::default()
+    };
+    for samples in sample_counts(&gpu).into_iter().filter(|n| matches!(n, 1 | 4)) {
+        let targets = Targets::new(&gpu, FORMAT, samples, 128, 96);
+        let mut r = Renderer::new(&gpu, FORMAT, samples);
+        for game in [false, true] {
+            r.game_shaders = game;
+            let path = dir.join(format!("card-{game}-{samples}x"));
+            let mask = coverage(&gpu, &mut r, &assets, &targets, &scene, 4, &path);
+            assert_eq!(mask.pixel(88, 48)[0], 0, "transparent hole");
+            assert_eq!(mask.pixel(102, 48)[0], 255, "opaque edge");
+            assert!((0..96).all(|y| (0..64).all(|x| mask.pixel(x, y)[0] == 0)), "unmarked twin");
+        }
+    }
+}

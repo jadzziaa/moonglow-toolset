@@ -63,6 +63,8 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
         ("present".into(), present::draw_source(wgpu::TextureFormat::Bgra8Unorm)),
         ("present_srgb".into(), present::draw_source(wgpu::TextureFormat::Bgra8UnormSrgb)),
         ("post_depth".into(), framebuffer::post_source()),
+        ("selection".into(), renderer::selection::source(false)),
+        ("selection_msaa".into(), renderer::selection::source(true)),
     ];
     out.push(("watch_gl".into(), watch::source(1, true)));
     out.push(("framebuffer_gl".into(), framebuffer::source(1, true)));

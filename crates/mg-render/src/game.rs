@@ -1552,6 +1552,8 @@ pub(crate) struct GameDraw<'a> {
     bones: [Option<u32>; 2],
     /// The instance it is drawn as: its place in the order of draws.
     instance: u32,
+    /// Include this mesh in the requested instance mask.
+    pub(crate) selected: bool,
     /// Drawn after the framebuffer's copy, which it reads (shiny water
     /// through `fswater`): among the solid draws, last.
     pub(crate) late: bool,
@@ -3145,6 +3147,7 @@ impl GameShaders {
             places,
             bones,
             instance: 0,
+            selected: false,
             late: false,
             receives: false,
             shaded: false,
