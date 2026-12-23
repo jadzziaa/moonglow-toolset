@@ -7,8 +7,9 @@
   in the crates cover wall openings, picks, current depth, visible
   samples, and presentation from a separate texture.
 * Documented [playback and effects](PLAN.md#playback-and-effects),
-  including reverse loops, a limit for a single stop, beams between
-  two objects, and independent flights and impacts.
+  including reverse loops, particle bursts at the start of a loop, a
+  limit for a single stop, beams between two objects, and independent
+  flights and impacts.
 
 ## 2026-12-22
 

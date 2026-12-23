@@ -3,7 +3,7 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T10:47:16Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T11:09:29Z }
 sources:
   - { id: walls, resource: crates/mg-render/src/cutaway.rs }
   - { id: picks, resource: crates/mg-area/src/pick.rs }
@@ -11,6 +11,7 @@ sources:
   - { id: depth, resource: crates/mg-render/src/framebuffer.rs }
   - { id: present, resource: crates/mg-render/src/present.rs }
   - { id: playback, resource: crates/mg-preview/src/play.rs }
+  - { id: emitters, resource: crates/mg-render/src/particles.rs }
   - { id: motion, resource: crates/mg-area/src/scene/effects/motion.rs }
   - { id: preview-provider, resource: crates/mg-plugin/src/preview.rs }
   - { id: preview-host, resource: crates/mg-ui/src/preview_values/mod.rs }
@@ -273,7 +274,7 @@ An application can set `View::cutaway` or `Scene::cutaway` for one camera.
 The opening follows the player's feet even if the camera looks elsewhere.
 It affects tiles and static placeables in front of the player. Their
 shadows and collision geometry stay intact. The built-in shaders and
-the game's standard lit programs support the opening. Custom programs
+the game's standard lit and decal programs support the opening. Custom programs
 must implement keyholing to show it.[^walls]
 
 Project the opening once with `Cutaway::project`. Use the result with
@@ -306,6 +307,11 @@ transition to idle on one explicit stop, call `stop_with_blend_cap` on
 `Player` or `Live`. The shorter of the idle transition and the cap
 determines the blend time in seconds.[^playback]
 
+For a separate particle simulation, pass the step from `Player::loop_step`
+to `Particles::update_looping`. A burst fires on arrival at its key,
+including the first frame of a new loop or restart. The particles still
+age in real time. `AreaScene::particles_live` does this for you.[^emitters]
+
 Use a separate `EffectKey` for each beam, flight, or effect at a location.
 A beam follows two posed hooks. A projectile travels between two fixed
 world positions for the specified duration. Its clock starts on the
@@ -319,6 +325,7 @@ on every area entry, even when the area ID stays the same.[^motion]
 [^depth]: [Depth and framebuffer copies](../crates/mg-render/src/framebuffer.rs).
 [^present]: [Presentation](../crates/mg-render/src/present.rs).
 [^playback]: [Player](../crates/mg-preview/src/play.rs).
+[^emitters]: [Particle simulation](../crates/mg-render/src/particles.rs).
 [^motion]: [Beams and flights](../crates/mg-area/src/scene/effects/motion.rs).
 
 ### 5.6 Tile painting

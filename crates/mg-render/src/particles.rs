@@ -376,9 +376,11 @@ pub struct Particles {
 /// the end are crossed together, once on arrival and never on departure.
 fn crossed(last: f32, now: f32, key: f32, travel: Option<f32>, length: f32) -> bool {
     let (last, now, key) = if let Some(travel) = travel {
-        if travel == 0.0 || length <= 0.0 || !(0.0..=length).contains(&key) {
+        if travel == 0.0 || length <= 0.0 || !length.is_finite() || !key.is_finite() {
             return false;
         }
+        // A key rounded just past the end still belongs to the wrap.
+        let key = key.clamp(0.0, length);
         if travel.abs() >= length {
             return true;
         }
@@ -581,9 +583,10 @@ impl Particles {
         self.advance(model, anim, time, dt, pose, transform, beam, None);
     }
 
-    /// As [`Self::update`], with a loop step number and the signed animation
-    /// seconds traveled in it. Only detonations follow that clock. Particles
-    /// still age by `dt`, even when the animation runs backward or stands still.
+    /// As [`Self::update`], with the step number, signed animation seconds
+    /// traveled, and an inclusive starting time on the first step of a play.
+    /// Pass the result of `mg_preview::play::Player::loop_step` unchanged.
+    /// Only detonations follow that clock. Particles still age by `dt`.
     #[allow(clippy::too_many_arguments)]
     pub fn update_looping(
         &mut self,
@@ -593,7 +596,7 @@ impl Particles {
         dt: f32,
         pose: &[Mat4],
         transform: Mat4,
-        step: (u64, f32),
+        step: (u64, f32, Option<f32>),
     ) {
         self.advance(model, anim, time, dt, pose, transform, None, Some(step));
     }
@@ -608,11 +611,15 @@ impl Particles {
         pose: &[Mat4],
         transform: Mat4,
         beam: Option<[Vec3; 2]>,
-        step: Option<(u64, f32)>,
+        step: Option<(u64, f32, Option<f32>)>,
     ) {
-        let loop_travel =
-            step.map(|(n, seconds)| if self.last_loop_step == Some(n) { 0.0 } else { seconds });
-        self.last_loop_step = step.map(|(n, _)| n);
+        let (loop_travel, start) = match step {
+            Some((n, _, _)) if self.last_loop_step == Some(n) => (Some(0.0), None),
+            Some((_, seconds, start)) => (Some(seconds), start),
+            None => (None, None),
+        };
+        self.last_loop_step = step.map(|(n, ..)| n);
+        let start = start.zip(anim).map(|(t, a)| crate::anim::time_in(a, t));
         let dt = dt.clamp(0.0, 0.25);
         let t = anim.map_or(time, |a| crate::anim::time_in(a, time));
         let at = anim.map(|a| (a, t));
@@ -805,10 +812,12 @@ impl Particles {
                     // A detonate key between the last time and now.
                     let keys =
                         at.and_then(|(an, _)| an.controllers.iter().find(|c| c.name == "detonate"));
-                    let fired = match (keys, e.last_time, anim) {
-                        (Some(c), Some(last), Some(a)) => {
-                            c.times.iter().any(|&k| crossed(last, t, k, loop_travel, a.length))
-                        }
+                    // On a new play the previous sample belongs to an
+                    // unrelated interval. Include the new starting key once.
+                    let fired = match (keys, start.or(e.last_time), anim) {
+                        (Some(c), Some(last), Some(a)) => c.times.iter().any(|&k| {
+                            start == Some(k) || crossed(last, t, k, loop_travel, a.length)
+                        }),
                         _ => false,
                     };
                     if fired { p(P::Birthrate, 0.0).max(0.0) as usize } else { 0 }
@@ -1260,7 +1269,7 @@ mod tests {
 
     #[test]
     fn detonate_at_either_end_of_a_loop_fires_only_on_arrival() {
-        for key in [0.0, 1.0] {
+        for key in [0.0, 1.0, 1.0001] {
             assert!(crossed(0.125, 0.0, key, Some(-0.125), 1.0));
             assert!(!crossed(0.0, 0.875, key, Some(-0.125), 1.0));
             assert!(crossed(0.875, 0.0, key, Some(0.125), 1.0));

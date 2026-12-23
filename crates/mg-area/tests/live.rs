@@ -162,7 +162,10 @@ fn game() -> GameData {
          endmodelgeom tst_burst\nnewanim pulse tst_burst\n  length 1\n  animroot tst_burst\n\
          node dummy tst_burst\n  parent NULL\nendnode\n\
          node emitter flash\n  parent tst_burst\n  detonatekey 1\n    0.25\nendnode\n\
-         doneanim pulse tst_burst\ndonemodel tst_burst\n"
+         doneanim pulse tst_burst\nnewanim flash tst_burst\n  length 1\n  animroot tst_burst\n\
+         node dummy tst_burst\n  parent NULL\nendnode\n\
+         node emitter flash\n  parent tst_burst\n  detonatekey 1\n    0\nendnode\n\
+         doneanim flash tst_burst\ndonemodel tst_burst\n"
             .into(),
     );
     let mut rm = mg_resman::ResMan::new();
@@ -566,8 +569,6 @@ fn detonations_follow_the_direction_of_each_loop() {
     let scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     let (a, b) = (ObjectKey(1), ObjectKey(2));
-    live.play(a, Play { start: 0.5, speed: -1.0, ..Play::new("pulse", Mode::Loop) });
-    live.play(b, Play::new("pulse", Mode::Loop));
     let mut sims = HashMap::new();
     let v = view(&area, 0.0);
     let mut frame = |live: &mut Live, dt| {
@@ -582,6 +583,12 @@ fn detonations_follow_the_direction_of_each_loop() {
         }
         counts
     };
+    live.play(a, Play { speed: -1.0, ..Play::new("flash", Mode::Loop) });
+    live.play(b, Play::new("flash", Mode::Loop));
+    assert_eq!(frame(&mut live, 0.0), [1, 1], "warmup must not consume a key at zero");
+    assert_eq!(frame(&mut live, 0.25), [0, 0]);
+    live.play(a, Play { start: 0.5, speed: -1.0, ..Play::new("pulse", Mode::Loop) });
+    live.play(b, Play::new("pulse", Mode::Loop));
     assert_eq!(frame(&mut live, 0.0), [0, 0]);
     assert_eq!(frame(&mut live, 0.125), [0, 0], "neither reached the key");
     assert_eq!(frame(&mut live, 0.125), [1, 1], "both arrived at the key");
@@ -601,6 +608,27 @@ fn detonations_follow_the_direction_of_each_loop() {
     assert_eq!(frame(&mut live, 0.25), [1, 0], "a full round ended at the same key");
     live.pause(a, true);
     assert_eq!(frame(&mut live, 0.25), [0, 0], "a paused round does not repeat");
+
+    // Reuse both simulations. The old samples (0.3125 and 0.1875)
+    // must not turn the first short step into a trip around the loop.
+    live.pause(a, false);
+    live.pause(b, false);
+    live.play(a, Play { start: 0.3125, speed: 0.0, ..Play::new("pulse", Mode::Loop) });
+    live.play(b, Play::new("pulse", Mode::Loop));
+    assert_eq!(frame(&mut live, 0.1875), [0, 0]);
+    live.play(a, Play { start: 0.5, speed: -1.0, ..Play::new("pulse", Mode::Loop) });
+    live.restart(b);
+    assert_eq!(frame(&mut live, 0.125), [0, 0], "the previous play ended elsewhere");
+    assert_eq!(frame(&mut live, 0.125), [1, 1], "the first real crossing");
+
+    // An initial key fires exactly once in either direction, including
+    // on a restart before the old particles have died.
+    live.play(a, Play { speed: -1.0, ..Play::new("flash", Mode::Loop) });
+    live.play(b, Play::new("flash", Mode::Loop));
+    assert_eq!(frame(&mut live, 0.25), [1, 1], "the key at zero");
+    assert_eq!(frame(&mut live, 0.0), [1, 1], "the same sample");
+    live.restart(b);
+    assert_eq!(frame(&mut live, 0.0625), [1, 2], "only the restarted actor fires");
 }
 
 /// A keyed object's particles are its own: they stay with it as an object

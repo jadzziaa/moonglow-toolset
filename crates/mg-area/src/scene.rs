@@ -1873,19 +1873,19 @@ impl AreaScene {
                         mg_render::particles::Particles::new_seeded(model, seed)
                     });
                     sim.ground = o.position.z;
-                    let step = player.and_then(|p| p.loop_step()).filter(|_| e.held_at.is_none());
-                    let mut update = |dt| match step {
-                        Some(s) => sim.update_looping(model, playing, t, dt, pose, at, s),
-                        None => sim.update(model, playing, t, dt, pose, at),
-                    };
                     if new {
+                        // Warm up a steady fountain at a fixed pose. Only
+                        // the visible update consumes a loop's first step.
                         let mut ahead = 0.0;
                         while ahead < PARTICLES_AHEAD {
-                            update(PARTICLES_AHEAD_STEP);
+                            sim.update(model, playing, t, PARTICLES_AHEAD_STEP, pose, at);
                             ahead += PARTICLES_AHEAD_STEP;
                         }
                     }
-                    update(dt);
+                    match player.and_then(|p| p.loop_step()).filter(|_| e.held_at.is_none()) {
+                        Some(s) => sim.update_looping(model, playing, t, dt, pose, at, s),
+                        None => sim.update(model, playing, t, dt, pose, at),
+                    }
                     batches.extend(sim.batches(model, playing, t, pose, at, camera));
                     thrown.extend(
                         sim.chunks(model, playing, t, pose, at).into_iter().filter_map(chunk),

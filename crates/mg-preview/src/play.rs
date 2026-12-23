@@ -153,7 +153,9 @@ pub struct Player {
     paused: bool,
     blend: Option<Blend>,
     changes: u64,
-    loop_step: (u64, f32),
+    step_number: u64,
+    travel: f32,
+    loop_start: Option<f32>,
 }
 
 impl Default for Player {
@@ -172,7 +174,9 @@ impl Player {
             paused: false,
             blend: None,
             changes: 0,
-            loop_step: (0, 0.0),
+            step_number: 0,
+            travel: 0.0,
+            loop_start: None,
         }
     }
 
@@ -238,7 +242,8 @@ impl Player {
     /// What plays now from its start again (where its [`Play::start`]
     /// said), with no blend.
     pub fn restart(&mut self) {
-        self.loop_step.1 = 0.0;
+        self.travel = 0.0;
+        self.loop_start = None;
         self.now.time = self.now.play.as_ref().map_or(0.0, |p| p.start.max(0.0));
         self.now.held = false;
         self.now.fresh = true;
@@ -284,13 +289,15 @@ impl Player {
         self.now.time
     }
 
-    /// The last loop step's number and signed animation seconds, before
-    /// wrapping. An emitter can see the same step more than once, or a
-    /// whole round in one step. Includes the idle, excludes one-shots.
-    pub fn loop_step(&self) -> Option<(u64, f32)> {
+    /// The last step of a loop or idle, for a particle simulation.
+    /// Returns its number, signed seconds before wrapping, and the
+    /// inclusive starting time if the loop just began or restarted.
+    /// A continuing loop excludes its previous sample. A one-shot
+    /// returns `None`.
+    pub fn loop_step(&self) -> Option<(u64, f32, Option<f32>)> {
         match self.current().map(|p| &p.mode) {
             Some(Mode::Once(_)) => None,
-            _ => Some(self.loop_step),
+            _ => Some((self.step_number, self.travel, self.loop_start)),
         }
     }
 
@@ -317,7 +324,8 @@ impl Player {
 
     fn change_to(&mut self, now: Playing) {
         self.now = now;
-        self.loop_step.1 = 0.0;
+        self.travel = 0.0;
+        self.loop_start = None;
         self.blend = Some(Blend::Pending { cap: f32::INFINITY });
         self.changes += 1;
     }
@@ -340,7 +348,9 @@ impl Player {
         if self.paused {
             return;
         }
-        self.loop_step = (self.loop_step.0.wrapping_add(1), 0.0);
+        self.step_number = self.step_number.wrapping_add(1);
+        self.travel = 0.0;
+        self.loop_start = None;
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         // (The caller's time left in this step, and since the last change
         // within it.)
@@ -406,8 +416,9 @@ impl Player {
         let travel = *left * speed;
         // change_to clears the distance for a queued loop. Then::Loop
         // continues the same animation, keeping the whole step.
-        if self.loop_step.1 == 0.0 {
-            self.loop_step.1 = travel;
+        if self.travel == 0.0 {
+            self.travel = travel;
+            self.loop_start = fresh.then_some(from);
         }
         if !once {
             // A loop, the idle's too: round and round, an event heard at
