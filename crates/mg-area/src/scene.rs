@@ -1596,24 +1596,50 @@ impl AreaScene {
         Some(BareLight { color: lamp.color, on: true, reach: lamp.cutoff, stock: false })
     }
 
-    /// Object `i`'s model as shown, the inverse of where it stands, and
-    /// `ray`'s origin and direction in the model's own space; `None` for an
-    /// object without a model to meet (see [`AreaScene::ray_hit`]).
-    fn ray_in_model(
-        &self,
-        area: &AreaModel,
-        i: usize,
-        ray: &crate::pick::Ray,
-    ) -> Option<(&Arc<Shown>, glam::Mat4, Vec3, Vec3)> {
+    fn pick_model(&self, area: &AreaModel, i: usize) -> Option<(&Arc<Shown>, Mat4)> {
         let shown = self.objects.get(i).and_then(Option::as_ref)?;
         let o = area.objects.get(i)?;
         if self.as_arrow(o, Some(shown)) || !shown.composed.has_meshes() {
             return None;
         }
-        let inverse = o.model_transform().inverse();
-        let (origin, dir) =
-            (inverse.transform_point3(ray.origin), inverse.transform_vector3(ray.dir));
-        Some((shown, inverse, origin, dir))
+        Some((shown, o.model_transform().inverse()))
+    }
+
+    fn ray_in_model(
+        &self,
+        area: &AreaModel,
+        i: usize,
+        ray: &crate::pick::Ray,
+    ) -> Option<(&Arc<Shown>, Mat4, Vec3, Vec3)> {
+        let (shown, inverse) = self.pick_model(area, i)?;
+        let local = ray.transformed(inverse);
+        Some((shown, inverse, local.origin, local.dir))
+    }
+
+    /// Prepare one object's live pose for a group of rays. This shares the
+    /// skinned vertices across the bounds check and every ray. Returns
+    /// `None` for objects without a model to meet, as [`Self::ray_hit_live`]
+    /// does. For a single ray use that method directly.
+    ///
+    /// ```
+    /// # fn pick(scene: &mg_area::AreaScene, area: &mg_area::AreaModel, live: &mg_area::Live,
+    /// #         i: usize, center: &mg_area::pick::Ray, margin: &[mg_area::pick::Ray]) -> Option<f32> {
+    /// let object = scene.prepare_pick_live(area, i, live)?;
+    /// object.ray_hit(center).or_else(|| {
+    ///     margin.iter().filter_map(|ray| object.ray_hit(ray)).min_by(f32::total_cmp)
+    /// })
+    /// # }
+    /// ```
+    pub fn prepare_pick_live(
+        &self,
+        area: &AreaModel,
+        i: usize,
+        live: &Live,
+    ) -> Option<crate::pick::LivePick<'_>> {
+        let (shown, inverse) = self.pick_model(area, i)?;
+        let posed = live_stance(&area.objects[i], shown, live);
+        let model = shown.composed.prepare_pick(posed.as_ref().unwrap_or(&shown.stance));
+        Some(crate::pick::LivePick { inverse, model })
     }
 
     /// How far along `ray` it meets object `i`'s model itself (its

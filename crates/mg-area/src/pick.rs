@@ -6,6 +6,27 @@ use mg_render::Camera;
 
 use crate::{AreaModel, AreaObject, ObjectKind};
 
+/// One object as it stood at [`crate::AreaScene::prepare_pick_live`].
+/// Its pose and placement stay fixed for all rays in a pick.
+#[derive(Debug)]
+pub struct LivePick<'a> {
+    pub(crate) inverse: Mat4,
+    pub(crate) model: mg_preview::compose::PreparedPick<'a>,
+}
+
+impl LivePick<'_> {
+    /// The model's box in object space.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        self.model.bounds()
+    }
+
+    /// How far along this world-space ray the object is. Tests the box first.
+    pub fn ray_hit(&self, ray: &Ray) -> Option<f32> {
+        let local = ray.transformed(self.inverse);
+        self.model.ray_hit(local.origin, local.dir)
+    }
+}
+
 /// A ray from `origin` along `dir` (unit length).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ray {
@@ -41,12 +62,16 @@ impl Ray {
     /// The distance to a box (`min`, `max` in the space `transform` places),
     /// if the ray meets it.
     pub fn hits_box(&self, min: Vec3, max: Vec3, transform: Mat4) -> Option<f32> {
-        let inverse = transform.inverse();
-        let origin = inverse.transform_point3(self.origin);
-        let dir = inverse.transform_vector3(self.dir);
-        // An affine map keeps the ray's parameter: the distance is a world
-        // distance even when the transform scales.
-        mg_preview::compose::ray_box(origin, dir, min, max)
+        let local = self.transformed(transform.inverse());
+        mg_preview::compose::ray_box(local.origin, local.dir, min, max)
+    }
+
+    // Preserve the ray's parameter even when the object is scaled.
+    pub(crate) fn transformed(&self, inverse: Mat4) -> Ray {
+        Ray {
+            origin: inverse.transform_point3(self.origin),
+            dir: inverse.transform_vector3(self.dir),
+        }
     }
 
     /// The distance to a flat outline (at its points' mean height), if the

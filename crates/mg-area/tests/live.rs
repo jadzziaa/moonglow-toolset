@@ -466,6 +466,8 @@ fn a_keyed_object_is_picked_by_its_pose() {
     scene.step(&area, &mut live, 0.1);
     assert_eq!(scene.ray_hit_live(&area, 0, &ray, &live), Some(None));
     assert!(matches!(scene.ray_hit_live(&area, 0, &ray_at_rest, &live), Some(Some(_))));
+    let closed = scene.prepare_pick_live(&area, 0, &live).unwrap();
+    assert!(scene.prepare_pick_live(&area, 1, &live).is_none());
     live.play(ObjectKey(1), Play::new("opened1", Mode::Loop));
     scene.step(&area, &mut live, 1.0);
     assert!(matches!(scene.ray_hit_live(&area, 0, &ray, &live), Some(Some(_))));
@@ -473,6 +475,12 @@ fn a_keyed_object_is_picked_by_its_pose() {
     // Not as it stands at rest.
     assert_eq!(scene.ray_hit(&area, 0, &ray), Some(None));
     let (min, max) = scene.bounds_live(&area, 0, &live);
+    let opened = scene.prepare_pick_live(&area, 0, &live).unwrap();
+    assert_eq!(opened.bounds(), (min, max));
+    for r in [ray, ray_at_rest] {
+        assert_eq!(Some(opened.ray_hit(&r)), scene.ray_hit_live(&area, 0, &r, &live));
+        assert_eq!(Some(closed.ray_hit(&r)), scene.ray_hit(&area, 0, &r));
+    }
     assert!(min.x > 4.0 && max.x < 6.0, "{min} {max}");
 }
 
