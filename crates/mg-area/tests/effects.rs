@@ -13,13 +13,15 @@ use glam::{Mat4, Vec3};
 use mg_area::values::{Area, Look, Object, Tile};
 use mg_area::{
     AreaModel, AreaScene, EffectDuration, EffectError, EffectKey, Live, Notice, ObjectKey,
-    ObjectKind, View,
+    ObjectKind, Projectile, View,
 };
 
 /// Applied for a while (`DURATION_TYPE_PERMANENT`).
 const KEPT: EffectDuration = EffectDuration::Lasting;
 use mg_core::ResType;
 use mg_preview::Preview;
+use mg_preview::vfx::Hook;
+use mg_render::particles::ParticleBatch;
 use mg_render::{Instance, Scene};
 use mg_resman::{MemContainer, ResKey};
 use mg_rules::GameData;
@@ -71,7 +73,8 @@ fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
 /// 12 one of two (`tst_vroot` on the impact point, `tst_vburst` on the
 /// medium ground), 13 a duration effect on the head whose model's
 /// dangly strip its own animation swings (`tst_vdang`: its node at the
-/// origin in `impact`, a metre east in `duration`).
+/// origin in `impact`, a metre east in `duration`), 14 a beam whose
+/// strikes are three seconds apart.
 const COLUMNS: [&str; 9] = [
     "Label",
     "Type_FD",
@@ -134,6 +137,26 @@ fn game() -> GameData {
         still("tst_vhd", "cessation", 0.5),
     ];
     add("tst_vhd", ResType::MDL, effect_model("tst_vhd", &vhd));
+    add(
+        "tst_beam",
+        ResType::MDL,
+        effect_model("tst_beam", &[still("tst_beam", "pulse", 1.0)]).replace(
+            "endmodelgeom",
+            "node emitter bolt\n  parent tst_beam\n  position 0 1 0\n  update Lightning\n  \
+             render Linked\n  blend Lighten\n  birthrate 3\n  lightningDelay 3\n  \
+             lightningScale 0.2\n  lightningRadius 1\n  sizeStart 0.1\nendnode\n\
+             node reference far\n  parent bolt\n  position 0 6 0\nendnode\nendmodelgeom",
+        ),
+    );
+    add(
+        "tst_shot",
+        ResType::MDL,
+        effect_model("tst_shot", &[still("tst_shot", "travel01", 0.5), still("tst_shot", "impact", 1.0)]).replace(
+            "endmodelgeom",
+            "node emitter trail\n  parent tst_shot\n  lifeExp 4\n  sizeStart 0.1\n  \
+             birthrate 20\n  update Fountain\n  render Normal\n  blend Normal\nendnode\nendmodelgeom",
+        ),
+    );
     add(
         "tst_vroot",
         ResType::MDL,
@@ -339,14 +362,20 @@ fn game() -> GameData {
                     "****",
                 ]),
             ),
+            (14, r(["VFX_BEAM", "B", "0", "****", "****", "****", "****", "****", "8"])),
+            (15, r(["VFX_BAD_BEAM", "B", "0", "****", "****", "****", "****", "****", "7"])),
         ],
     );
     add("visualeffects", ResType::TWODA, effects);
     let progfx = table(
-        &["Label", "Type", "Param1", "Param3", "Param7"],
-        &[(7, vec!["LightWhite10m", "4", "Whi_10m", "0", "tst_light"])],
+        &["Label", "Type", "Param1", "Param2", "Param3", "Param7"],
+        &[
+            (7, vec!["LightWhite10m", "4", "Whi_10m", "****", "0", "tst_light"]),
+            (8, vec!["Beam", "7", "TST_BEAM", "Pulse", "****", "****"]),
+        ],
     );
     add("progfx", ResType::TWODA, progfx);
+    add("spells", ResType::TWODA, table(&["Label", "ProjModel"], &[(5, vec!["Shot", "TST_SHOT"])]));
     let mut rm = mg_resman::ResMan::new();
     rm.add(mg_resman::priority::KEY, "game", mg_resman::LayerClass::Key, c);
     GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH))
@@ -862,4 +891,418 @@ fn a_model_put_down_by_a_layer_is_drawn_as_a_placed_one() {
     assert!(turn.angle_between(glam::Quat::from_rotation_z(0.6)) < 1e-3);
     assert!(scene.placed_hook(&with, 0, &fx, mg_preview::vfx::Hook::Head).is_none());
     assert!(scene.placed_hook(&with, 9, &fx, mg_preview::vfx::Hook::Root).is_none());
+}
+
+const SECOND: EffectKey = EffectKey(41);
+const SOURCE: (ObjectKey, Hook) = (ObjectKey(1), Hook::Head);
+const TARGET: (ObjectKey, Hook) = (ObjectKey(2), Hook::Head);
+
+/// Midpoints of the first and last edges of the drawn lightning strip.
+fn ends(batch: &ParticleBatch) -> [Vec3; 2] {
+    let v = &batch.vertices;
+    let middle = |i: usize| (Vec3::from(v[i].pos) + Vec3::from(v[i + 1].pos)) * 0.5;
+    [middle(0), middle(v.len() - 2)]
+}
+
+#[test]
+fn a_beam_waits_for_both_poses_and_tracks_their_hooks_between_strikes() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, vec![creature(3., 0., None, 1), creature(9., 0., None, 2)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let mut sims = HashMap::new();
+    let mut bolts = |area: &AreaModel, scene: &AreaScene, live: &Live| {
+        scene.particles_live(area, &view(area), live, &mut sims, 0.1, Mat4::IDENTITY).0
+    };
+    let offset = Some(Mat4::from_translation(Vec3::Z * 0.25));
+    scene.apply_beam(&gpu, &game, &mut live, FX, 14, SOURCE, TARGET, offset).unwrap();
+    live.add(SOURCE.0);
+    scene.step(&area, &mut live, 0.25);
+    assert!(live.has_effect(FX));
+    assert_eq!(live.effect_models(None, FX), 0);
+    assert!(effects(&scene.scene_live(&area, &view(&area), &live)).is_empty());
+    assert!(bolts(&area, &scene, &live).is_empty());
+
+    live.add(TARGET.0);
+    scene.step(&area, &mut live, 0.25);
+    assert_eq!(live.effect_player(None, FX, 0).unwrap().now(), Some(("pulse", 0.0)));
+    let a = bolts(&area, &scene, &live);
+    assert_eq!(a.len(), 1);
+    let [start, end] = ends(&a[0]);
+    assert!(start.distance(Vec3::new(3.5, 5., 1.75)) < 1e-5, "{start}");
+    assert!(end.distance(Vec3::new(9.25, 5., 1.5)) < 1e-5, "{end}");
+
+    // Both actors keep playing outside the view. Move the target as well.
+    let away = mg_render::Camera {
+        eye: Vec3::new(5., 5., 10.),
+        target: Vec3::new(5., 6., 30.),
+        fov_y: 0.6,
+        near: 0.1,
+        far: 100.,
+    };
+    area.objects[1].position.x -= 1.0;
+    scene.step_seen(&area, &mut live, 0.25, Some(&mg_area::Sight::of(&away, 1.0)));
+    let b = bolts(&area, &scene, &live);
+    let [new_start, new_end] = ends(&b[0]);
+    assert!(new_start.distance(start + Vec3::X * 0.25) < 1e-5);
+    assert!(new_end.distance(end - Vec3::X * 0.75) < 1e-5);
+    assert_eq!(live.effect_player(None, FX, 0).unwrap().now(), Some(("pulse", 0.25)));
+
+    // A second beam on the same target is another occurrence.
+    scene.apply_beam(&gpu, &game, &mut live, SECOND, 14, SOURCE, TARGET, None).unwrap();
+    scene.step(&area, &mut live, 0.);
+    assert_eq!(bolts(&area, &scene, &live).len(), 2);
+    assert!(live.cancel_effect(FX));
+    assert!(!live.cancel_effect(FX));
+    assert_eq!(live.effects().collect::<Vec<_>>(), [(None, SECOND, 14)]);
+    assert_eq!(bolts(&area, &scene, &live).len(), 1);
+    live.forget(TARGET.0);
+    assert!(!live.has_effect(SECOND));
+    assert!(bolts(&area, &scene, &live).is_empty());
+}
+
+#[test]
+fn beams_cannot_flash_or_reattach_to_replacements() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, vec![creature(2., 0., None, 1), placeable(6., 2)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let root = (TARGET.0, Hook::Root);
+    let beam = |scene: &mut AreaScene, live: &mut Live| {
+        scene.apply_beam(&gpu, &game, live, FX, 14, SOURCE, root, None).unwrap();
+    };
+    beam(&mut scene, &mut live);
+    live.add(TARGET.0);
+    scene.step(&area, &mut live, 0.1);
+    assert!(live.has_effect(FX));
+    live.add(TARGET.0);
+    assert!(!live.has_effect(FX), "target replaced while waiting for the source");
+    beam(&mut scene, &mut live);
+    scene.step(&area, &mut live, 0.1);
+    live.forget(SOURCE.0);
+    assert!(!live.has_effect(FX), "even the end that has never been listed");
+    beam(&mut scene, &mut live);
+    live.remove_effect_at(FX);
+    live.add(SOURCE.0);
+    assert!(scene.step(&area, &mut live, 0.1).is_empty());
+    assert!(effects(&scene.scene_live(&area, &view(&area), &live)).is_empty());
+    let mut sims = HashMap::new();
+    let mut bolts = |area: &AreaModel, scene: &AreaScene, live: &Live| {
+        scene.particles_live(area, &view(area), live, &mut sims, 0.1, Mat4::IDENTITY).0
+    };
+    assert!(bolts(&area, &scene, &live).is_empty());
+    beam(&mut scene, &mut live);
+    scene.step(&area, &mut live, 0.1);
+    assert!(live.cancel_effect(FX), "after posing but before drawing");
+    assert!(effects(&scene.scene_live(&area, &view(&area), &live)).is_empty());
+    assert!(bolts(&area, &scene, &live).is_empty());
+    for key in [SOURCE.0, TARGET.0] {
+        beam(&mut scene, &mut live);
+        scene.step(&area, &mut live, 0.1);
+        assert!(ends(&bolts(&area, &scene, &live)[0])[1].distance(Vec3::new(6., 5., 0.25)) < 1e-5);
+        live.add(key);
+        assert!(!live.has_effect(FX));
+        assert!(bolts(&area, &scene, &live).is_empty());
+    }
+    let ended = [Notice::EffectEnded { object: None, effect: FX }];
+    scene.apply_beam(&gpu, &game, &mut live, FX, 14, SOURCE, TARGET, None).unwrap();
+    assert_eq!(scene.step(&area, &mut live, 0.1), ended, "missing head hook");
+    assert!(bolts(&area, &scene, &live).is_empty());
+    beam(&mut scene, &mut live);
+    scene.step(&area, &mut live, 0.1);
+    area.objects[1].preview = Some(Preview::model("tst_hooked"));
+    scene.update_objects(&gpu, &game, &area, &[1]);
+    assert_eq!(scene.step(&area, &mut live, 0.1), ended, "the look changed");
+    area.objects[1].preview = Some(Preview::model("tst_box"));
+    scene.update_objects(&gpu, &game, &area, &[1]);
+    beam(&mut scene, &mut live);
+    scene.step(&area, &mut live, 0.1);
+    area.objects.remove(0);
+    scene.remove_object(&area, 0);
+    assert_eq!(scene.step(&area, &mut live, 0.1), ended);
+    assert!(scene.step(&area, &mut live, 0.1).is_empty());
+    assert!(bolts(&area, &scene, &live).is_empty());
+}
+
+#[test]
+fn identical_flights_have_independent_clocks_and_no_automatic_impact() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, Vec::new());
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let v = view(&area);
+    let mut live = Live::default();
+    let (start, end) = (Vec3::new(1., 2., 1.), Vec3::new(7., 4., 3.));
+    let mut sims = HashMap::new();
+    let mut trails = |scene: &AreaScene, live: &Live, dt| {
+        scene.particles_live(&area, &v, live, &mut sims, dt, Mat4::IDENTITY).0
+    };
+    for (key, shot) in [(FX, Projectile::Model("tst_shot")), (SECOND, Projectile::Spell(5))] {
+        scene.apply_projectile(&gpu, &game, &mut live, key, shot, start, end, 0.708).unwrap();
+    }
+    assert!(scene.step(&area, &mut live, 30.).is_empty());
+    let frame = scene.scene_live(&area, &v, &live);
+    let flights = effects(&frame);
+    assert_eq!(flights.len(), 2);
+    for shot in flights {
+        assert_eq!(at(shot), start);
+        assert!(shot.transform.y_axis.truncate().distance((end - start).normalize()) < 1e-5);
+    }
+    assert!(trails(&scene, &live, 30.).is_empty(), "no particles before launch");
+    assert!(scene.step(&area, &mut live, 0.354).is_empty());
+    assert_eq!(trails(&scene, &live, 0.354).len(), 2);
+    assert!(live.cancel_effect(FX));
+    assert_eq!(trails(&scene, &live, 0.).len(), 1);
+    let frame = scene.scene_live(&area, &v, &live);
+    let flights = effects(&frame);
+    assert_eq!(flights.len(), 1);
+    assert_eq!(at(flights[0]), (start + end) * 0.5);
+    assert_eq!(live.effect_player(None, SECOND, 0).unwrap().now(), Some(("travel01", 0.354)));
+    assert_eq!(
+        scene.step(&area, &mut live, 0.354),
+        [Notice::EffectEnded { object: None, effect: SECOND }]
+    );
+    assert!(!live.has_effect(SECOND));
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
+    assert!(trails(&scene, &live, 0.354).is_empty());
+    assert!(scene.step(&area, &mut live, 1.).is_empty());
+    let hit = Vec3::new(12., 9., 0.);
+    scene.apply_effect_at(&gpu, &game, &mut live, FX, 0, Mat4::from_translation(hit)).unwrap();
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(at(effects(&scene.scene_live(&area, &v, &live))[0]), hit);
+    assert_eq!(live.effect_player(None, FX, 0).unwrap().now(), Some(("impact", 0.1)));
+    // A later flight has no authority over an impact already playing.
+    scene
+        .apply_projectile(&gpu, &game, &mut live, SECOND, Projectile::Spell(5), start, end, 0.708)
+        .unwrap();
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(effects(&scene.scene_live(&area, &v, &live)).len(), 2);
+    assert!(live.cancel_effect(SECOND));
+    assert_eq!(live.effect_player(None, FX, 0).unwrap().now(), Some(("impact", 0.2)));
+    assert_eq!(at(effects(&scene.scene_live(&area, &v, &live))[0]), hit);
+}
+
+#[test]
+fn reuse_and_same_area_resets_discard_old_particles_and_pending_work() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(2., 0., None, 1), creature(8., 0., None, 2)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let mut sims = HashMap::new();
+    let mut draw = |scene: &AreaScene, live: &Live| {
+        scene.particles_live(&area, &view(&area), live, &mut sims, 0.2, Mat4::IDENTITY).0
+    };
+    let shot = |scene: &mut AreaScene, live: &mut Live| {
+        scene
+            .apply_projectile(&gpu, &game, live, FX, Projectile::Spell(5), Vec3::ZERO, Vec3::X, 1.)
+            .unwrap();
+    };
+    // Hold the model so reusing its key also reuses the same GPU data.
+    let _held = scene.placed_model(&gpu, &game, "tst_shot").unwrap();
+    for reset in [false, true] {
+        live.add(SOURCE.0);
+        live.add(TARGET.0);
+        shot(&mut scene, &mut live);
+        scene.step(&area, &mut live, 0.);
+        assert!(draw(&scene, &live).is_empty());
+        scene.step(&area, &mut live, 0.2);
+        assert_eq!(draw(&scene, &live).len(), 1);
+        if reset {
+            scene.apply_beam(&gpu, &game, &mut live, SECOND, 14, SOURCE, TARGET, None).unwrap();
+            scene
+                .apply_beam(
+                    &gpu,
+                    &game,
+                    &mut live,
+                    EffectKey(42),
+                    14,
+                    SOURCE,
+                    (ObjectKey(3), Hook::Root),
+                    None,
+                )
+                .unwrap();
+            scene
+                .apply_effect_at(&gpu, &game, &mut live, EffectKey(43), 0, Mat4::IDENTITY)
+                .unwrap();
+            scene.step(&area, &mut live, 0.2);
+            assert_eq!(draw(&scene, &live).len(), 2);
+            live.reset();
+            assert!(live.is_empty() && !live.has_effect(FX) && live.effects().next().is_none());
+            assert_eq!(live.leftovers(), 0);
+            live.add(SOURCE.0);
+            live.add(TARGET.0);
+        }
+        shot(&mut scene, &mut live);
+        assert!(scene.step(&area, &mut live, 1.5).is_empty());
+        assert!(draw(&scene, &live).is_empty());
+        assert_eq!(effects(&scene.scene_live(&area, &view(&area), &live)).len(), 1);
+        live.reset();
+        assert!(draw(&scene, &live).is_empty());
+    }
+    shot(&mut scene, &mut live);
+    assert!(live.cancel_effect(FX));
+    scene.step(&area, &mut live, 0.1);
+    assert!(effects(&scene.scene_live(&area, &view(&area), &live)).is_empty());
+}
+
+#[test]
+fn invalid_replacements_preserve_the_existing_occurrence() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    scene.apply_effect_at(&gpu, &game, &mut live, FX, 0, Mat4::IDENTITY).unwrap();
+    let mut shot = |model, end, seconds| {
+        scene.apply_projectile(&gpu, &game, &mut live, FX, model, Vec3::ZERO, end, seconds)
+    };
+    for seconds in [0., -1., f32::INFINITY, f32::NAN] {
+        assert_eq!(shot(Projectile::Spell(5), Vec3::Y, seconds), Err(EffectError::InvalidDuration));
+    }
+    assert_eq!(shot(Projectile::Spell(5), Vec3::NAN, 1.), Err(EffectError::InvalidTransform));
+    assert_eq!(shot(Projectile::Spell(4), Vec3::Y, 1.), Err(EffectError::NoProjectile(4)));
+    assert_eq!(
+        shot(Projectile::Model("absent"), Vec3::Y, 1.),
+        Err(EffectError::NoModel("absent".into()))
+    );
+    let mut beam = |row, transform| {
+        scene.apply_beam(&gpu, &game, &mut live, FX, row, SOURCE, TARGET, transform)
+    };
+    assert_eq!(beam(14, Some(Mat4::NAN)), Err(EffectError::InvalidTransform));
+    assert_eq!(beam(14, Some(Mat4::ZERO)), Err(EffectError::InvalidTransform));
+    assert_eq!(beam(99, None), Err(EffectError::NoRow(99)));
+    assert_eq!(beam(3, None), Err(EffectError::NoBeam(3)));
+    assert_eq!(beam(15, None), Err(EffectError::NoBeam(15)));
+    assert_eq!(
+        scene.apply_effect_at(&gpu, &game, &mut live, FX, 0, Mat4::NAN),
+        Err(EffectError::InvalidTransform)
+    );
+    assert_eq!(live.effects().collect::<Vec<_>>(), [(None, FX, 0)]);
+}
+
+/// The installed models exercise the full path from rows through live
+/// poses to visible pixels. Compare the same frame with and without each
+/// effect so the actors' own movement cannot satisfy the test.
+#[test]
+fn stock_beam_and_projectile_draw_between_posed_creatures() {
+    let root = mg_testkit::corpus!();
+    let install = mg_resman::GameInstall::new(&root, None, "en");
+    let game = GameData::new(
+        mg_testkit::shared_resman(&install).unwrap(),
+        GameData::open_tlk(&install).unwrap(),
+    );
+    let Some(gpu) = gpu() else { return };
+    let actor = |key, x, angle, model: &str, idle: &str| {
+        let look = Preview { idle: Some(idle.into()), ..Preview::model(model) };
+        Object {
+            key: Some(ObjectKey(key)),
+            ..Object::new(ObjectKind::Creature, Vec3::new(x, 5., 0.), angle, Look::Model(look))
+        }
+    };
+    let turn = std::f32::consts::FRAC_PI_2;
+    let mut area = area(
+        &game,
+        vec![
+            actor(1, 7.5, -turn, "c_goblina", "pause1"),
+            actor(2, 12.5, turn, "c_ogrea", "cpause1"),
+        ],
+    );
+    for tile in &mut area.tiles {
+        tile.model = Some("ttr01_p03_01".into());
+    }
+    area.lighting.sun.ambient = 0x8e7365;
+    area.lighting.sun.diffuse = 0x98abc6;
+    area.lighting.sun_direction = Some(Vec3::new(-3., -5., 6.).normalize());
+    let view = view(&area);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let camera = mg_render::Camera {
+        eye: Vec3::new(10., -2.5, 5.9),
+        target: Vec3::new(10., 5., 1.25),
+        fov_y: 0.52,
+        near: 0.1,
+        far: 100.,
+    };
+    let mut renderer = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
+    let mut render =
+        |frame: &Scene| renderer.render_image(&gpu, &game.resman, frame, &camera, 640, 360).data;
+    let mut live = Live::default();
+    live.add(SOURCE.0);
+    live.add(TARGET.0);
+    let mut sims = HashMap::new();
+    scene
+        .apply_beam(&gpu, &game, &mut live, FX, 73, SOURCE, (TARGET.0, Hook::Impact), None)
+        .unwrap();
+    scene.step(&area, &mut live, 0.);
+    let first = ends(&scene.particles_live(&area, &view, &live, &mut sims, 0., camera.view()).0[0]);
+    scene.step(&area, &mut live, 0.354);
+    let mut beam = scene.scene_live(&area, &view, &live);
+    beam.particles = scene.particles_live(&area, &view, &live, &mut sims, 0.01, camera.view()).0;
+    let mut expected = [Vec3::ZERO; 2];
+    for (i, (model, clip, hook)) in
+        [("c_goblina", "pause1", Hook::Head), ("c_ogrea", "cpause1", Hook::Impact)]
+            .into_iter()
+            .enumerate()
+    {
+        let c = scene.placed_model(&gpu, &game, model).unwrap();
+        let pose = c.sample(Some(clip), 0.354);
+        let node =
+            mg_preview::vfx::hook_node(&c.base().model, mg_preview::vfx::Target::Creature, hook)
+                .unwrap()
+                .unwrap();
+        expected[i] = (area.objects[i].model_transform() * pose.base()[node]).w_axis.truncate();
+    }
+    let pinned = beam
+        .particles
+        .iter()
+        .filter(|b| {
+            let [a, b] = ends(b);
+            a.distance(expected[0]) < 1e-4 && b.distance(expected[1]) < 1e-4
+        })
+        .count();
+    assert!(pinned > 0, "no bolt pinned to {expected:?}");
+    assert!(first[0].distance(expected[0]) > 1e-4 && first[1].distance(expected[1]) > 1e-4);
+    let beam = render(&beam);
+    assert!(live.cancel_effect(FX));
+    let without = render(&scene.scene_live(&area, &view, &live));
+    scene
+        .apply_projectile(
+            &gpu,
+            &game,
+            &mut live,
+            SECOND,
+            Projectile::Spell(58),
+            expected[0],
+            expected[1],
+            0.708,
+        )
+        .unwrap();
+    let mut fire = Vec::new();
+    for dt in std::iter::once(0.).chain(std::iter::repeat_n(0.059, 6)) {
+        scene.step(&area, &mut live, dt);
+        fire = scene.particles_live(&area, &view, &live, &mut sims, dt, camera.view()).0;
+    }
+    assert!(!fire.is_empty());
+    let mut shot = scene.scene_live(&area, &view, &live);
+    let glow = render(&shot);
+    shot.particles = fire;
+    let shot = render(&shot);
+    assert!(live.cancel_effect(SECOND));
+    assert!(scene.particles_live(&area, &view, &live, &mut sims, 0., camera.view()).0.is_empty());
+    let after = render(&scene.scene_live(&area, &view, &live));
+    assert!(glow != after, "the travel model lights the scene");
+    for (name, with, bare) in [("beam", beam, without), ("shot", shot, glow)] {
+        let changed = with
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(bare.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(i, (a, b))| (270..370).contains(&(i % 640)) && a != b)
+            .count();
+        eprintln!("{name} changed {changed} pixels in the center strip");
+        assert!(changed > 50, "{name} must cross the gap between the two creatures");
+    }
 }
