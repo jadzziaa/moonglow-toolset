@@ -13,7 +13,7 @@ use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClas
 use objc2_app_kit::{
     NSAppKitVersionNumber, NSAppKitVersionNumber10_12, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSApplication, NSApplicationPresentationOptions, NSBackingStoreType,
-    NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
+    NSColor, NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSFilenamesPboardType,
     NSRequestUserAttentionType, NSScreen, NSView, NSWindowButton, NSWindowDelegate,
     NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
     NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
@@ -84,6 +84,7 @@ pub(crate) struct State {
     app_delegate: Retained<ApplicationDelegate>,
 
     window: Retained<WinitWindow>,
+    file_drag: RefCell<crate::window::FileDrag>,
 
     // During `windowDidResize`, we use this to only send Moved if the position changed.
     //
@@ -367,24 +368,28 @@ declare_class!(
     unsafe impl NSDraggingDestination for WindowDelegate {
         /// Invoked when the dragged image enters destination bounds or frame
         #[method(draggingEntered:)]
-        fn dragging_entered(&self, sender: &NSObject) -> bool {
+        fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
             trace_scope!("draggingEntered:");
+            if self.send_files(sender, false) {
+                NSDragOperation::Copy
+            } else {
+                NSDragOperation::None
+            }
+        }
 
-            use std::path::PathBuf;
-
-            let pb: Retained<NSPasteboard> = unsafe { msg_send_id![sender, draggingPasteboard] };
-            let filenames = match pb.propertyListForType(unsafe { NSFilenamesPboardType }) {
-                Some(filenames) => filenames,
-                None => return false.into(),
-            };
-            let filenames: Retained<NSArray<NSString>> = unsafe { Retained::cast(filenames) };
-
-            filenames.into_iter().for_each(|file| {
-                let path = PathBuf::from(file.to_string());
-                self.queue_event(WindowEvent::HoveredFile(path));
-            });
-
-            true
+        #[method(draggingUpdated:)]
+        fn dragging_updated(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            let position = self.drag_position(sender);
+            let mut drag = self.ivars().file_drag.borrow_mut();
+            if drag.hover.is_none() {
+                return NSDragOperation::None;
+            }
+            if drag.hover != Some(position) {
+                drag.hover = Some(position);
+                drop(drag);
+                self.request_redraw();
+            }
+            NSDragOperation::Copy
         }
 
         /// Invoked when the image is released
@@ -396,24 +401,9 @@ declare_class!(
 
         /// Invoked after the released image has been removed from the screen
         #[method(performDragOperation:)]
-        fn perform_drag_operation(&self, sender: &NSObject) -> bool {
+        fn perform_drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
             trace_scope!("performDragOperation:");
-
-            use std::path::PathBuf;
-
-            let pb: Retained<NSPasteboard> = unsafe { msg_send_id![sender, draggingPasteboard] };
-            let filenames = match pb.propertyListForType(unsafe { NSFilenamesPboardType }) {
-                Some(filenames) => filenames,
-                None => return false.into(),
-            };
-            let filenames: Retained<NSArray<NSString>> = unsafe { Retained::cast(filenames) };
-
-            filenames.into_iter().for_each(|file| {
-                let path = PathBuf::from(file.to_string());
-                self.queue_event(WindowEvent::DroppedFile(path));
-            });
-
-            true
+            self.send_files(sender, true)
         }
 
         /// Invoked when the dragging operation is complete
@@ -426,6 +416,7 @@ declare_class!(
         #[method(draggingExited:)]
         fn dragging_exited(&self, _sender: Option<&NSObject>) {
             trace_scope!("draggingExited:");
+            self.ivars().file_drag.borrow_mut().hover = None;
             self.queue_event(WindowEvent::HoveredFileCancelled);
         }
     }
@@ -720,6 +711,7 @@ impl WindowDelegate {
         let delegate = mtm.alloc().set_ivars(State {
             app_delegate: app_delegate.retain(),
             window: window.retain(),
+            file_drag: Default::default(),
             previous_position: Cell::new(flip_window_screen_coordinates(window.frame())),
             previous_scale_factor: Cell::new(scale_factor),
             resize_increments: Cell::new(resize_increments),
@@ -814,6 +806,42 @@ impl WindowDelegate {
     #[track_caller]
     pub(crate) fn id(&self) -> WindowId {
         self.window().id()
+    }
+
+    pub(crate) fn file_drag_position(&self, dropped: usize) -> Option<PhysicalPosition<f64>> {
+        self.ivars().file_drag.borrow_mut().position(dropped)
+    }
+
+    fn drag_position(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> PhysicalPosition<f64> {
+        // The content view has its origin at the upper left, just like mouse_motion.
+        let point = self.view().convertPoint_fromView(unsafe { sender.draggingLocation() }, None);
+        LogicalPosition::new(point.x, point.y).to_physical(self.scale_factor())
+    }
+
+    fn send_files(&self, sender: &ProtocolObject<dyn NSDraggingInfo>, dropped: bool) -> bool {
+        self.ivars().file_drag.borrow_mut().hover = None;
+        let position = self.drag_position(sender);
+        let pb = unsafe { sender.draggingPasteboard() };
+        let Some(files) = pb.propertyListForType(unsafe { NSFilenamesPboardType }) else {
+            return false;
+        };
+        let files: Retained<NSArray<NSString>> = unsafe { Retained::cast(files) };
+        {
+            let mut drag = self.ivars().file_drag.borrow_mut();
+            drag.hover = Some(position);
+            if dropped {
+                drag.release(files.len());
+            }
+        }
+        for file in files {
+            let path = file.to_string().into();
+            self.queue_event(if dropped {
+                WindowEvent::DroppedFile(path)
+            } else {
+                WindowEvent::HoveredFile(path)
+            });
+        }
+        true
     }
 
     pub(crate) fn queue_event(&self, event: WindowEvent) {

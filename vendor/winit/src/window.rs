@@ -36,6 +36,38 @@ pub struct Window {
     pub(crate) window: platform_impl::Window,
 }
 
+// File drags have their own coordinates. A source can grab the pointer, so
+// CursorMoved may be absent for the entire drag. Keep the released batch
+// independent of the next hover until the UI consumes its DroppedFile events.
+#[cfg(any(x11_platform, windows_platform, macos_platform))]
+#[derive(Debug, Default)]
+pub(crate) struct FileDrag {
+    pub(crate) hover: Option<PhysicalPosition<f64>>,
+    pending: Option<(usize, PhysicalPosition<f64>)>,
+    ambiguous: bool,
+}
+
+#[cfg(any(x11_platform, windows_platform, macos_platform))]
+impl FileDrag {
+    pub(crate) fn release(&mut self, count: usize) {
+        let position = self.hover.take();
+        if count != 0 {
+            // egui combines all files received before the next UI pass.
+            self.ambiguous |= self.pending.is_some() || position.is_none();
+            self.pending = position.map(|p| (count, p));
+        }
+    }
+
+    pub(crate) fn position(&mut self, dropped: usize) -> Option<PhysicalPosition<f64>> {
+        if dropped == 0 {
+            return self.hover;
+        }
+        let pending = self.pending.take();
+        let ambiguous = std::mem::take(&mut self.ambiguous);
+        pending.filter(|(n, _)| !ambiguous && *n == dropped).map(|(_, p)| p)
+    }
+}
+
 impl fmt::Debug for Window {
     fn fmt(&self, fmtr: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmtr.pad("Window { .. }")
@@ -564,6 +596,18 @@ impl Window {
         let _span = tracing::debug_span!("winit::Window::scale_factor",).entered();
 
         self.window.maybe_wait_on_main(|w| w.scale_factor())
+    }
+
+    /// Moonglow: read the current file hover (zero) or consume a drop of this many files.
+    #[doc(hidden)]
+    pub fn file_drag_position(&self, dropped: usize) -> Option<PhysicalPosition<f64>> {
+        #[cfg(any(x11_platform, windows_platform, macos_platform))]
+        return self.window.maybe_wait_on_main(|w| w.file_drag_position(dropped));
+        #[cfg(not(any(x11_platform, windows_platform, macos_platform)))]
+        {
+            let _ = dropped;
+            None
+        }
     }
 
     /// Queues a [`WindowEvent::RedrawRequested`] event to be emitted that aligns with the windowing

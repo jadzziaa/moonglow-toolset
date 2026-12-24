@@ -317,6 +317,15 @@ impl Window {
         x11_or_wayland!(match self; Window(w) => w.id())
     }
 
+    #[cfg(x11_platform)]
+    pub(crate) fn file_drag_position(&self, dropped: usize) -> Option<PhysicalPosition<f64>> {
+        match self {
+            Window::X(w) => w.shared_state.lock().unwrap().file_drag.position(dropped),
+            #[cfg(wayland_platform)]
+            Window::Wayland(_) => None,
+        }
+    }
+
     #[inline]
     pub fn set_title(&self, title: &str) {
         x11_or_wayland!(match self; Window(w) => w.set_title(title));

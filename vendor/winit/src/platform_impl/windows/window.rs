@@ -148,6 +148,10 @@ impl Window {
         Some(unsafe { IsWindowVisible(self.window) == 1 })
     }
 
+    pub(crate) fn file_drag_position(&self, dropped: usize) -> Option<PhysicalPosition<f64>> {
+        self.window_state_lock().file_drag.position(dropped)
+    }
+
     #[inline]
     pub fn request_redraw(&self) {
         // NOTE: mark that we requested a redraw to handle requests during `WM_PAINT` handling.
@@ -1181,6 +1185,7 @@ impl InitData<'_> {
             let file_drop_runner = self.event_loop.runner_shared.clone();
             let file_drop_handler = FileDropHandler::new(
                 win.window,
+                win.window_state.clone(),
                 Box::new(move |event| {
                     if let Ok(e) = event.map_nonuser_event() {
                         file_drop_runner.send_event(e)

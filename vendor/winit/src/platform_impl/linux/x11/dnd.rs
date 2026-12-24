@@ -43,22 +43,33 @@ pub struct Dnd {
     // Populated by XdndEnter event handler
     pub version: Option<c_long>,
     pub type_list: Option<Vec<xproto::Atom>>,
-    // Populated by XdndPosition event handler
-    pub source_window: Option<xproto::Window>,
-    // Populated by SelectionNotify event handler (triggered by XdndPosition event handler)
-    pub result: Option<Result<Vec<PathBuf>, DndDataParseError>>,
+    pub windows: Option<(xproto::Window, xproto::Window)>, // source, destination
+    // XdndDrop can precede the reply to our one selection request.
+    pub requested: Option<xproto::Timestamp>,
+    pub dropped: bool,
+    pub paths: Option<Vec<PathBuf>>,
 }
 
 impl Dnd {
     pub fn new(xconn: Arc<XConnection>) -> Result<Self, X11Error> {
-        Ok(Dnd { xconn, version: None, type_list: None, source_window: None, result: None })
+        Ok(Dnd {
+            xconn,
+            version: None,
+            type_list: None,
+            windows: None,
+            requested: None,
+            dropped: false,
+            paths: None,
+        })
     }
 
     pub fn reset(&mut self) {
         self.version = None;
         self.type_list = None;
-        self.source_window = None;
-        self.result = None;
+        self.windows = None;
+        self.requested = None;
+        self.dropped = false;
+        self.paths = None;
     }
 
     pub unsafe fn send_status(
@@ -69,7 +80,8 @@ impl Dnd {
     ) -> Result<(), X11Error> {
         let atoms = self.xconn.atoms();
         let (accepted, action) = match state {
-            DndState::Accepted => (1, atoms[XdndActionPrivate]),
+            // Bit 1 asks the source to keep sending positions within the window.
+            DndState::Accepted => (3, atoms[XdndActionPrivate]),
             DndState::Rejected => (0, atoms[DndNone]),
         };
         self.xconn

@@ -743,6 +743,10 @@ impl WgpuWinitRunning<'_> {
                 return Ok(EventResult::Wait);
             };
             let mut raw_input = egui_winit.take_egui_input(window);
+            let drops =
+                raw_input.dropped_files.len() + integration.pending_raw_input.dropped_files.len();
+            let drag_window = (drops != 0 || !raw_input.hovered_files.is_empty())
+                .then(|| Arc::clone(window));
 
             let show_ui = mode != PassMode::LogicOnly
                 && (is_visible || is_viewport_or_descendant_visible(viewports, viewport_id) || {
@@ -753,6 +757,10 @@ impl WgpuWinitRunning<'_> {
 
             integration.pre_update();
 
+            // Leave the native release point pending until the UI sees the files.
+            if show_ui && let Some(window) = drag_window {
+                file_drag_position(&integration.egui_ctx, &window, viewport_id, drops);
+            }
             raw_input.time = Some(integration.beginning.elapsed().as_secs_f64());
             raw_input.viewports = viewports
                 .iter()
@@ -1238,6 +1246,24 @@ fn create_window(
     Ok((window, viewport_builder))
 }
 
+// Moonglow's HAK editor needs the file drag, even if the OS sent PointerGone.
+// Do not synthesize egui pointer events or influence normal mouse interaction.
+fn file_drag_position(ctx: &egui::Context, window: &Window, viewport: ViewportId, drops: usize) {
+    let id = egui::Id::unique(("moonglow.file-drop", viewport));
+    let point = window.file_drag_position(drops).and_then(|p| {
+        let scale = egui_winit::pixels_per_point(ctx, window);
+        let at = egui::pos2(p.x as f32 / scale, p.y as f32 / scale);
+        at.is_finite().then_some(at)
+    });
+    ctx.data_mut(|data| {
+        if let Some(at) = point {
+            data.insert_temp(id, at);
+        } else {
+            data.remove::<egui::Pos2>(id);
+        }
+    });
+}
+
 /// Is this viewport, or any of its (transitive) descendant viewports, visible?
 ///
 /// Immediate viewports are rendered inline while their parent's UI runs, so even
@@ -1370,6 +1396,9 @@ fn render_immediate_viewport(
         egui_winit::update_viewport_info(&mut viewport.info, egui_ctx, window, false);
 
         let mut input = egui_winit.take_egui_input(window);
+        if !input.dropped_files.is_empty() || !input.hovered_files.is_empty() {
+            file_drag_position(egui_ctx, window, input.viewport_id, input.dropped_files.len());
+        }
         input.viewports = viewports
             .iter()
             .map(|(id, viewport)| (*id, viewport.info.clone()))

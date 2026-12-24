@@ -185,7 +185,7 @@ pub struct EpiIntegration {
 
     /// Input that we have received, but not yet given to egui,
     /// because we haven't run any pass since (see [`Self::update_logic_only`]).
-    pending_raw_input: egui::RawInput,
+    pub(super) pending_raw_input: egui::RawInput,
 
     pending_full_output: egui::FullOutput,
 
@@ -397,6 +397,9 @@ impl EpiIntegration {
 
         // No pass consumed the input, so save it for the next one:
         self.pending_raw_input = raw_input;
+        // egui-winit supplies the current hover again on every frame. Retaining
+        // these would duplicate the paths and outlive a canceled file drag.
+        self.pending_raw_input.hovered_files.clear();
 
         if close_requested {
             let canceled = logic_output
