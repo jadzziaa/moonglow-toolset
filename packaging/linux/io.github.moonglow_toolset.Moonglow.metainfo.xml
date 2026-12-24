@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.38.0" date="2026-12-24">
+      <description>
+        <p>You can drop resource files directly into a hak editor, even
+        without an open module. The hint names the destination. One Undo
+        reverses the batch.</p>
+        <p>On X11, Moonglow now accepts a quick drop even if the file
+        list arrives later. See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.37.0" date="2026-12-24">
       <description>
         <p>In Resources, you can export several models, materials, or TXI
