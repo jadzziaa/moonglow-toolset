@@ -10,6 +10,7 @@ verified:
   - { by: codex/gpt-6.3-astra, at: 2026-12-24T02:34:35Z }
   - { by: codex/gpt-6.3-astra, at: 2026-12-24T02:54:04Z }
   - { by: codex/gpt-6.3-astra, at: 2026-12-24T03:03:16Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-24T03:08:23Z }
 touches: ["crates/mg-ui/src/browser.rs:plan_export", "crates/mg-ui/src/browser.rs:export_as_job", "crates/mg-ui/src/browser.rs:export_rows", "crates/mg-ui/src/browser/dependencies.rs:gather", crates/mg-ui/tests/app/resources.rs, "crates/mg-ui/src/browser.rs:requested_source", "crates/mg-ui/src/tileset_view.rs:mount_tileset_dir", "crates/mg-ui/src/tileset_view.rs:unmount_tileset_dir", "crates/mg-ui/src/browser.rs:Viewed::load", "crates/mg-ui/src/model_view.rs:Source::data", "crates/mg-ui/src/open_tabs.rs:tab_there"]
 asks:
   - Why are indices safe for Resources selection but unsafe for a saved tab?
@@ -19,7 +20,7 @@ asks:
   - Why can Export N as Files show a different count from the resource count?
   - Why does rendering minimaps invalidate a pending export?
   - Why did Save As from a read-only Workshop tab save different bytes from the row?
-fingerprint: v3-64bd184a99ee1786.c4bdd905b50c53a8.bb46eeaef4f68c82.2b40fce46ec9d06e.ee5d6022b63f6a28.69b1fe2798cb5316.3b9a365648226f72.52adf38e1a004bf8.cc226da721d6547a.6b84989a9fd71ea2.e409e36058a502af.c831db7f82d6882a/cfcb3917ed5ea4ce/942689b1c202d9ba
+fingerprint: v3-64bd184a99ee1786.c4bdd905b50c53a8.bb46eeaef4f68c82.2b40fce46ec9d06e.ee5d6022b63f6a28.69b1fe2798cb5316.3b9a365648226f72.52adf38e1a004bf8.cc226da721d6547a.6b84989a9fd71ea2.e409e36058a502af.c831db7f82d6882a/4ae347cd6df88028/80b189242fd7c4d0
 created: 2026-12-16
 author: August
 ---

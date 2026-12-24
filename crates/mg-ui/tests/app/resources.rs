@@ -2701,6 +2701,9 @@ pub(super) fn dependency_app(dialogs: NoDialogs) -> Moonglow {
             format!("texture0 direct{i}\ntexture1 pack_b\n").into_bytes(),
         );
         files.insert(key("pack_c.txi"), format!("envmaptexture env{i}\n").into_bytes());
+        if i != 1 {
+            files.insert(key("pack_only.mtr"), format!("texture0 direct{i}\n").into_bytes());
+        }
         files.insert(key("shared.tga"), vec![i as u8]);
         files.insert(key("pack_a.pwk"), vec![i as u8]);
         if i == 0 {
@@ -2754,8 +2757,11 @@ fn copy_menu(h: &mut Harness<'_, Moonglow>, name: &str, index: usize) {
 fn resources_save_the_clicked_copy_even_with_repeated_labels() {
     let dir = mg_testkit::scratch_dir("ui-save-duplicate");
     let (raw, text) = (dir.join("renamed.mdl"), dir.join("readable.mdl"));
-    let app =
-        dependency_app(NoDialogs { save: vec![text.clone(), raw.clone()], ..Default::default() });
+    let unique = dir.join("only.mtr");
+    let app = dependency_app(NoDialogs {
+        save: vec![unique.clone(), text.clone(), raw.clone()],
+        ..Default::default()
+    });
     let mut h = harness(app, 1000., 680.);
     settle(&mut h);
     // The read-only tab has only a label. Never offer Save As or Copy to
@@ -2782,6 +2788,15 @@ fn resources_save_the_clicked_copy_even_with_repeated_labels() {
     assert_eq!(std::fs::read_to_string(text).unwrap(), mg_mdl::decompile(&original).unwrap());
     copy_menu(&mut h, "pack_a.mdl", 0);
     h.get_by_label("1 file selected");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    // Only the later of the two identically named layers has this file.
+    copy_menu(&mut h, "pack_only.mtr", 1);
+    popup_item(&h, "View").click();
+    settle(&mut h);
+    h.get_by_label("Save As…").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read(unique).unwrap(), b"texture0 direct2\n");
 }
 
 #[test]
