@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T02:50:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -29,7 +29,7 @@ sources:
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-24T02:54:05Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
 ---
 
 # The main window
@@ -79,7 +79,7 @@ Quick Open, and the hak editor list.
 
 | Menu | Commands |
 | --- | --- |
-| File | New Module…, Open Module…, Open Folder…, Recent Modules (with [Remove from List](01-getting-started.md#the-welcome-page)), Save, Save As…, [Save As Folder…](03-modules.md#opening-and-saving), Save As nasher Project…, Project ([the project's commands](03-modules.md#the-projects-commands): its update and its submit), Import…, Import Files…, Import Folder… (also imports [files that you drop onto the window](03-modules.md#import-and-export)), Export…, [Export Changed Resources…](03-modules.md#import-and-export), Import Conversation…, Close, and Exit. |
+| File | New Module…, Open Module…, Open Folder…, Recent Modules (with [Remove from List](01-getting-started.md#the-welcome-page)), Save, Save As…, [Save As Folder…](03-modules.md#opening-and-saving), Save As nasher Project…, Project ([the project's commands](03-modules.md#the-projects-commands): its update and its submit), Import…, Import Files…, Import Folder… (see also [where dropped files go](03-modules.md#import-and-export)), Export…, [Export Changed Resources…](03-modules.md#import-and-export), Import Conversation…, Close, and Exit. |
 | Edit | Undo, Redo, Module Properties, Builder Code… ([your code](03-modules.md#your-builder-code), for a module folder or a nasher project), Claims Table… ([who holds each area](03-modules.md#claimed-areas), in a project that keeps claims), Resize Area…, Rotate Area…, Tile Heights (submenu: Shift Height… and Flatten Tiles…), Fill Selected Tiles, Fill Selected Tiles with Copied Tiles ([filling tiles](04-areas.md#filling-tiles)), Change Tileset… ([Areas](04-areas.md)), Find Instance…, Prefabs, Edit Areas Together…, Update All Instances… ([for every blueprint](05-blueprints.md#update-instances)), Find and Replace Text…, Find References…, Advanced Search…, Convert Indentation to Tabs, and Convert Indentation to Spaces. |
 | View | Left Dock, Right Dock, Properties Panel, Reference Pane, Log, Wrap Lines, Copy Log, Save Log…, Clear Log, Go to Start Location, Split Editor, Tab Menu, Interface Size, Bring All Editors Back, Hide All Panels, and Reset Layout. |
 | Wizards | Area Wizard…, Creature Wizard…, a wizard for each other blueprint type (Door, Encounter, Item, Placeable, Sound, Store, Trigger, Waypoint), and the wizards of enabled plugins. |

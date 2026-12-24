@@ -1771,6 +1771,7 @@ pub struct Moonglow {
     /// once the rows are laid out.
     pub(crate) tree_to_match: bool,
     pub import: Option<ImportDraft>,
+    pub(crate) drops: transfer::drops::State,
     pub(crate) pending_import: Option<transfer::PendingImport>,
     /// An action waiting for the answer to "save changes?".
     pub confirm_discard: Option<Action>,
@@ -2341,6 +2342,7 @@ impl Moonglow {
             tree_fold: None,
             tree_to_match: false,
             import: None,
+            drops: Default::default(),
             pending_import: None,
             confirm_discard: None,
             module_failed: None,

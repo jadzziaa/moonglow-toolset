@@ -1038,6 +1038,11 @@ impl TabViewer for Viewer<'_> {
         if self.app.desktop.input_blocked {
             ui.disable();
         }
+        // Include a floating editor's own panels, before they take their
+        // share of the pane. Hidden tabs never draw a body.
+        if let Tab::Hak(id) = tab {
+            self.app.drops.pane(ui, *id);
+        }
         // A little room round what a tab shows. (The dock is given no window
         // margin, `Moonglow::ui`, and takes its tabs' from that: without
         // this they sat flush against their pane's edge.)

@@ -335,6 +335,14 @@ pub(crate) fn openers() -> Vec<Opener> {
             h.state_mut().module_folder = Some("/somewhere/sample.mod".into())
         }),
         Opener::new("module_props.rs:attach_window#1", "Add Haks and Talk Table", module, attach),
+        Opener::new("transfer/drops.rs:choose#1", "Add Dropped Files", module, |h| {
+            mg_ui::hak_view::new_hak(h.state_mut());
+            settle(h);
+            let path = h.state().module_path().unwrap().with_extension("txi");
+            std::fs::write(&path, "mipmap 1").unwrap();
+            crate::modules::drop_files(h, &[path]);
+        })
+        .states(vec![("module", |h| h.get_by_label("Import into sample.mod").click())]),
         Opener::new("transfer.rs:ask_ui#1", "Export", module_with_archive, |h| {
             h.state_mut().actions.push(mg_ui::Action::ExportDialog(vec![script()]));
             settle(h);

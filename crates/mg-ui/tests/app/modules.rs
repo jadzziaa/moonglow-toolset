@@ -1399,7 +1399,7 @@ fn import_files_compiles_a_script_that_comes_alone() {
 
 /// A file dropped onto the window, as the window's system hands it over.
 #[derive(Debug)]
-struct DroppedFile(std::path::PathBuf);
+pub(crate) struct DroppedFile(pub(crate) std::path::PathBuf);
 
 impl egui::DroppedFile for DroppedFile {
     fn path(&self) -> &std::path::Path {

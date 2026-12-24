@@ -3,13 +3,22 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T12:12:04Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
 sources:
-  - { id: conversation-merge, resource: "crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs" }
+  - id: file-drops
+    resource: crates/mg-ui/src/transfer/drops.rs
+    title: File drops in the main window and detached editors
+  - id: hak-add
+    resource: crates/mg-ui/src/hak_view.rs
+    title: Add Files and replacement choices in the hak editor
+  - id: conversation-merge
+    resource: crates/mg-module/src/merge/align.rs, apps/mg/tests/merge_gff.rs
   - id: folder-save
-    resource: "crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt"
+    resource: crates/mg-ui/src/lib.rs, Action::SaveAsFolderDialog and Action::SaveAt
   - id: folder-destination
-    resource: "crates/mg-module/src/folder.rs, check_new_destination"
+    resource: crates/mg-module/src/folder.rs, check_new_destination
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
 ---
 
 # Modules
@@ -1757,6 +1766,20 @@ The **Outliner** (in the Left Dock, also with no module open) lists the hak's ty
 
 ### Changing a hak
 
+You can drop resource files directly into a hak editor, even without an
+open module. This works in a tab, a floating window, or a separate desktop
+window.
+
+1. Drag the files over the visible editor for the destination hak.
+2. Check the destination in the hint.
+3. Drop the files.
+4. If **Add Dropped Files** opens, select the destination.
+5. If you selected a destination, click **Continue**.
+
+The editor adds the files as **Add Files…** does. One **Undo** reverses
+the batch. **Save** writes the hak and updates any linked source.
+To add a folder to a hak, use **Add Folder…**.
+
 - **Compile Models** compiles text (ASCII) models, each against its supermodel from the hak, the module's haks, or the game, as one Undo step, with progress and Cancel (which leaves the hak). A model that fails, has errors Verify Module names, or lacks a supermodel stays text, and the log says why. `mg pack --compile-models` does this for a folder. The game reads text too, but compiled is smaller and quicker.
 - **Update from Folder** (More and Details): a hak built from a folder remembers it (across sessions once saved) and takes its current files again, as one step. Resources with no file in the folder are removed and named in the log, and **Undo** restores them.
 - **Adding:** if the hak has some files already, the editor lists them and asks **Replace**, **Skip Those** (add the rest), or **Cancel**, as Aurora does. Files the game could not read by name are left out and logged (over 16 characters, which other tools silently cut, or an unknown type). Hidden files, `Thumbs.db`, and `desktop.ini` are skipped.
@@ -2189,7 +2212,19 @@ Importing over your files can undo those changes. Import on a branch
 from the named commit, then merge it. The warning can also identify
 **other work**, an unknown commit, or uncommitted changes.
 
-**Files dropped on the window** import as Import Files does, into the open module, with a hint while dragging. A lone `.erf` imports as Import…, a lone `.mod` opens (asking about unsaved work), and a hak opens in the hak editor. With no module open nothing imports, and the log says so. Under Wayland on Linux, winit (the windowing library) does not yet receive drops: run `WAYLAND_DISPLAY= moonglow` for an X11 window that does.
+**Files dropped on the window.** The hint shows the destination.
+
+- Drop loose files on [a hak editor](#changing-a-hak) to add them to that hak.
+- Drop loose files elsewhere to review them in **Import Resources** for the open module.
+- A folder goes to the open module. Without an open module, a module folder or a nasher project opens on its own.
+- A single `.hak` opens in the hak editor. A single `.mod` or `.nwm` opens as a module.
+- A single `.erf` goes to **Import…** for the open module.
+
+If Moonglow cannot tell which editor received the files, **Add Dropped Files**
+lists the destinations. **Cancel** leaves all files unchanged.
+
+On Linux, winit does not receive drops under Wayland. For an X11 window,
+run `WAYLAND_DISPLAY= moonglow`.
 
 **What is not imported is listed with the reason** and the rest comes in. Not imported:
 

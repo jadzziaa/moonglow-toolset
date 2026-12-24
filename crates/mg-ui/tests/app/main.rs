@@ -70,6 +70,7 @@ mod game_data_holders;
 mod gpu_memory;
 mod grid;
 mod hak_closing;
+mod hak_drops;
 mod hak_panels;
 mod hak_tab_names;
 mod handles;

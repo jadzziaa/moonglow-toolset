@@ -113,9 +113,6 @@ pub(crate) struct Kept {
     /// Whether the module has areas, by the workspace's identity and
     /// revision (No area open's Go to Start).
     areas: Option<((u64, u64), bool)>,
-    /// What the files dragged over the window become, by their paths and
-    /// whether a module is open (`transfer::drop_ui`, once per drag).
-    pub(crate) drag: Option<(Vec<PathBuf>, bool, crate::transfer::Dropped)>,
 }
 
 impl Kept {

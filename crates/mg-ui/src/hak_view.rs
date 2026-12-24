@@ -2433,7 +2433,7 @@ fn compile_models(app: &mut Moonglow, i: usize) {
 
 /// Adds files to hak `i`: at once, unless the hak has some of them
 /// already, which is asked about first (as Aurora's hak editor asks).
-fn add(app: &mut Moonglow, i: usize, files: Vec<PathBuf>) {
+pub(crate) fn add(app: &mut Moonglow, i: usize, files: Vec<PathBuf>) {
     let replaced = app.haks[i].hak.replaced_by(&files);
     if replaced.is_empty() {
         let added = app.haks[i].hak.add_files(&files);
