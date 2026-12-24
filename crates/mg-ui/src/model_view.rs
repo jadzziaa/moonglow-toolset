@@ -681,7 +681,7 @@ impl Source {
         match self {
             Source::Copy { key: k, layer } if k == key => {
                 let rm = &app.game.as_deref()?.resman;
-                let at = rm.layers().iter().position(|l| l.label == *layer)?;
+                let at = crate::browser::requested_source(rm, *key, Some(layer)).ok()?;
                 rm.get_in(at, key).ok().map(|d| d.into_owned())
             }
             Source::Hak { .. } => own_resources(app, self)?.get(key).ok().map(|d| d.into_owned()),
@@ -742,6 +742,9 @@ fn preview_on(app: &Moonglow, source: &Source, wearer: &Wearer) -> Result<Previe
     let game = app.game.as_deref().ok_or("No game data.")?;
     let Some((restype, object)) = source_object(app, source)? else {
         let key = source.key().expect("a model is a resource");
+        if let Source::Copy { layer, .. } = source {
+            crate::browser::requested_source(&game.resman, key, Some(layer))?;
+        }
         return Ok(Preview::model(&key.resref.to_string()));
     };
     let read = |k: &ResKey| resource_data(app, k).and_then(|d| Gff::read(&d).ok());
@@ -1056,7 +1059,7 @@ pub(crate) fn previewable(t: ResType) -> bool {
 /// A preview's models on the GPU, from the module first, then the game.
 fn compose(app: &Moonglow, source: &Source, preview: &Preview) -> Result<Composed, String> {
     let vp = app.viewport.as_ref().ok_or("No GPU: the model viewer needs one.")?;
-    let game = app.game.as_deref().ok_or("No game data.")?;
+    app.game.as_ref().ok_or("No game data.")?;
     let own = own_resources(app, source);
     let load = |name: &str| -> Option<Arc<Model>> {
         let k = ResKey::parse(name, ResType::MDL)?;
@@ -1064,14 +1067,12 @@ fn compose(app: &Moonglow, source: &Source, preview: &Preview) -> Result<Compose
         // them; a hak's being edited, all from it over the load order.)
         let data = match source {
             Source::Copy { key, .. } if *key == k => source.data(app, &k),
-            Source::Hak { .. } => {
-                own.as_ref().and_then(|rm| rm.get(&k).ok()).map(|d| d.into_owned())
-            }
-            _ => None,
-        };
-        let data = data
-            .or_else(|| app.ws.as_ref().and_then(|w| w.module.get(&k).map(<[u8]>::to_vec)))
-            .or_else(|| game.resman.get(&k).ok().map(|d| d.into_owned()))?;
+            _ => own
+                .as_ref()
+                .and_then(|rm| rm.get(&k).ok())
+                .map(|d| d.into_owned())
+                .or_else(|| resource_data(app, &k)),
+        }?;
         Model::read(&data).ok().map(Arc::new)
     };
     Composed::new(&vp.gpu, preview, &load)

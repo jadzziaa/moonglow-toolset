@@ -1068,7 +1068,7 @@ pub(crate) fn save_as(app: &mut Moonglow, key: ResKey, layer: Option<&str>, as_t
 
 /// A saved tab or a command can name a layer but cannot distinguish
 /// two copies with that label. Only a browser row has its exact index.
-fn requested_source(
+pub(crate) fn requested_source(
     rm: &mg_resman::ResMan,
     key: ResKey,
     layer: Option<&str>,
@@ -1076,30 +1076,34 @@ fn requested_source(
     let Some(label) = layer else {
         return rm.find(&key).ok_or_else(|| format!("{key} is not in the load order."));
     };
-    let mut matches = rm.copies(&key).into_iter().filter(|&i| rm.layers()[i].label == label);
+    let mut matches = rm
+        .layers()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| (l.label == label && rm.contains_in(i, &key)).then_some(i));
     let source = matches.next().ok_or_else(|| format!("{label} has no {key}."))?;
     if matches.next().is_some() {
         return Err(format!(
-            "More than one layer named {label} has {key}. Choose the copy in Resources."
+            "More than one layer named {label} has {key}. To save a copy, right-click its row in Resources."
         ));
     }
     Ok(source)
 }
 
 fn save_from_layer(app: &mut Moonglow, key: ResKey, source: usize, as_text: bool) {
-    let Some(game) = &app.game else { return };
-    let data = match export_bytes(&game.resman, key, source, as_text) {
-        Ok((data, _)) => data,
-        Err(e) => {
-            app.log.error(e);
-            return;
-        }
-    };
+    let Some(game) = app.game.clone() else { return };
+    match export_bytes(&game.resman, key, source, as_text) {
+        Ok((data, _)) => save_bytes(app, key, &data),
+        Err(e) => app.log.error(e),
+    }
+}
+
+fn save_bytes(app: &mut Moonglow, key: ResKey, data: &[u8]) {
     let Some(path) = app.dialogs.save_file(FileKind::Any, Some(&PathBuf::from(key.to_string())))
     else {
         return;
     };
-    match mg_module::write_replacing(&path, &data) {
+    match mg_module::write_replacing(&path, data) {
         Ok(()) => app.log.info(format!("Saved {key} to {}", path.display())),
         Err(e) => app.log.error(format!("Could not write {}: {e}", path.display())),
     }
@@ -2447,13 +2451,11 @@ impl Browser {
 impl Viewed {
     /// The copy the game reads, or (`layer`, by its label) the one that
     /// layer has.
-    fn load(game: &mg_rules::GameData, key: ResKey, layer: Option<&str>) -> Option<Viewed> {
+    fn load(game: &mg_rules::GameData, key: ResKey, layer: Option<&str>) -> Result<Viewed, String> {
         let rm = &game.resman;
-        let at = match layer {
-            Some(label) => rm.layers().iter().position(|l| l.label == label)?,
-            None => rm.find(&key)?,
-        };
-        let data = rm.get_in(at, &key).ok()?.into_owned();
+        let at = requested_source(rm, key, layer)?;
+        let data =
+            rm.get_in(at, &key).map_err(|e| format!("Could not read {key}: {e}"))?.into_owned();
         let origin = rm.layers()[at].label.clone();
         let codepage = game.codepage();
         let content = if key.restype.is_gff() {
@@ -2487,7 +2489,7 @@ impl Viewed {
         } else {
             Content::Binary(hex(&data[..data.len().min(512)]).into())
         };
-        Some(Viewed { data, origin, content, made: made(), bytes: Default::default() })
+        Ok(Viewed { data, origin, content, made: made(), bytes: Default::default() })
     }
 }
 
@@ -2696,7 +2698,7 @@ pub(crate) fn resource_ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey, layer: O
     let viewed = match app.viewed.get(&at) {
         Some(v) => v.clone(),
         None => match Viewed::load(game, key, layer) {
-            Some(mut v) => {
+            Ok(mut v) => {
                 // (A picture decoded off the frame, a PLT from the game's
                 // palettes; a sound the game is silent on said, once: as
                 // the hak editor's Preview does, M5's W6.)
@@ -2712,11 +2714,8 @@ pub(crate) fn resource_ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey, layer: O
                 app.viewed.insert(at, v.clone());
                 v
             }
-            None => {
-                match layer {
-                    Some(layer) => ui.label(format!("{layer} has no {key} now.")),
-                    None => ui.label(format!("{key} is not in the load order.")),
-                };
+            Err(e) => {
+                ui.label(e);
                 return;
             }
         },
@@ -2763,14 +2762,8 @@ pub(crate) fn resource_ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey, layer: O
             app.actions.push(Action::OpenTab(tab));
         }
     }
-    if save
-        && let Some(path) =
-            app.dialogs.save_file(FileKind::Any, Some(&PathBuf::from(key.to_string())))
-    {
-        match mg_module::write_replacing(&path, &viewed.data) {
-            Ok(()) => app.log.info(format!("Saved {key} to {}", path.display())),
-            Err(e) => app.log.error(format!("Could not write {}: {e}", path.display())),
-        }
+    if save {
+        save_bytes(app, key, &viewed.data);
     }
     if let Content::TwoDa(l) = &viewed.content {
         let tab = match layer {

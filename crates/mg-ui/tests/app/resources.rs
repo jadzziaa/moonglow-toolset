@@ -2754,15 +2754,20 @@ fn copy_menu(h: &mut Harness<'_, Moonglow>, name: &str, index: usize) {
 fn resources_save_the_clicked_copy_even_with_repeated_labels() {
     let dir = mg_testkit::scratch_dir("ui-save-duplicate");
     let (raw, text) = (dir.join("renamed.mdl"), dir.join("readable.mdl"));
-    let mut app =
+    let app =
         dependency_app(NoDialogs { save: vec![text.clone(), raw.clone()], ..Default::default() });
-    // A saved tab has only the label. It must leave the choice and both
-    // file dialogs to the browser, where each row has a unique source.
-    let key = ResKey::from_filename("pack_a.mdl").unwrap();
-    app.run(mg_ui::Action::SaveResource(key, Some("hak:same".into())));
-    assert!(app.log.entries.last().unwrap().1.contains("Choose the copy in Resources"));
-    assert!(!raw.exists());
     let mut h = harness(app, 1000., 680.);
+    settle(&mut h);
+    // The read-only tab has only a label. Never offer Save As or Copy to
+    // Module on the first layer's bytes when a different copy was opened.
+    copy_menu(&mut h, "pack_a.mdl", 2);
+    popup_item(&h, "View").click();
+    settle(&mut h);
+    h.get_by_label_contains("More than one layer named hak:same");
+    assert!(h.query_by_label("Copy to Module").is_none());
+    assert!(h.query_by_label("Save As…").is_none());
+    let key = ResKey::from_filename("pack_a.mdl").unwrap();
+    close_tab(h.state_mut(), &Tab::ResourceCopy { key, layer: "hak:same".into() });
     settle(&mut h);
     choose_resource(&mut h, "pack_a.mdl", 0, egui::Modifiers::NONE);
     for action in ["Save As…", "Save as Text…"] {

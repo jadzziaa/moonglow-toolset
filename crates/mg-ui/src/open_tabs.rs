@@ -799,8 +799,8 @@ impl Moonglow {
             Tab::ResourceCopy { key, layer } | Tab::ModelCopy { key, layer } => {
                 game.is_some_and(|g| {
                     let rm = &g.resman;
-                    (rm.layers().iter().position(|l| l.label == *layer))
-                        .is_some_and(|i| rm.get_in(i, key).is_ok())
+                    crate::browser::requested_source(rm, *key, Some(layer))
+                        .is_ok_and(|i| rm.get_in(i, key).is_ok())
                 })
             }
             Tab::Tile { tileset, .. } => {
