@@ -19,6 +19,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("blueprint/situated.rs:portrait#1", &["OK", "Cancel"], None),
     ("blueprint/situated.rs:setup_transition#1", &["OK", "Cancel"], None),
     ("blueprint_wizard.rs:ui#1", &["< Back", "Next >", "Finish", "Cancel"], Some(WIZARD)),
+    ("browser/dependencies.rs:window#1", &["Choose Folder…", "Cancel"], None),
     ("builder_code.rs:window#1", &["OK", "No Code", "Cancel"], None),
     ("build_view.rs:window#1", &["Build", "Mark as Used", "Export…", "Done"], None),
     ("bulk.rs:update_window#1", &["Update 2", "Cancel"], None),

@@ -491,6 +491,22 @@ pub(crate) fn command_output(h: &mut Harness<'static, Moonglow>) {
 pub(crate) fn openers() -> Vec<Opener> {
     vec![
         Opener::new(
+            "browser/dependencies.rs:window#1",
+            "Export with Dependencies",
+            || Some(harness(crate::resources::dependency_app(NoDialogs::default()), 1280., 720.)),
+            |h| {
+                h.get_all_by_label("pack_a.mdl").nth(2).unwrap().click();
+                settle(h);
+                h.get_all_by_label("pack_a.mdl").nth(2).unwrap().click_secondary();
+                settle(h);
+                h.get_by_label("Export Selected with Dependencies…").click();
+            },
+        )
+        .states(vec![
+            ("selected copy", |h| h.get_by_label("Selected (1)").click()),
+            ("missing texture", |h| h.get_by_label("Missing (1)").click()),
+        ]),
+        Opener::new(
             "widgets.rs:files_already#1",
             "Files Already in the Hak",
             hak_with_a_file,
