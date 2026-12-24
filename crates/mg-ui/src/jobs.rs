@@ -66,6 +66,11 @@ impl Progress {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    /// For a recursive walk that checks for cancellation between files.
+    pub(crate) fn cancel_flag(&self) -> &AtomicBool {
+        &self.cancel
+    }
+
     fn note(&self) -> String {
         self.note.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -78,6 +83,8 @@ pub struct Context {
     pub module: Module,
     /// The game data, the module layered in as it was then.
     pub game: Option<Arc<GameData>>,
+    /// The load order after the job refreshed the module layer.
+    pub load_order: u64,
     pub progress: Arc<Progress>,
     /// The module's NWSync content as the window knew it then, for a
     /// plugin's `mg.nwsync.status()` (none where its project names no
@@ -434,7 +441,15 @@ impl Moonglow {
             (None, None)
         };
         let statuses = self.plugins.statuses.clone();
-        let context = Context { module, game, progress: progress.clone(), nwsync, haks, statuses };
+        let context = Context {
+            module,
+            game,
+            load_order: self.load_order,
+            progress: progress.clone(),
+            nwsync,
+            haks,
+            statuses,
+        };
         // (The context, and its share of the game data, is dropped when
         // the work returns: before `finish` may change the game data.)
         let thread =

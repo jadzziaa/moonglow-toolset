@@ -2671,3 +2671,370 @@ fn resources_export_rejects_aliases_before_either_batch_writes() {
     assert_eq!(conflicts(&h), 2);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
 }
+
+const WITH_FILES: &str = "Export Selected with Dependencies…";
+
+fn export_model(name: &str, texture: &str, parent: &str) -> Vec<u8> {
+    let source = format!(
+        "newmodel {name}\nsetsupermodel {name} {parent}\nclassification Character\n\
+        setanimationscale 1\nbeginmodelgeom {name}\nnode dummy {name}\n parent NULL\nendnode\n\
+        node trimesh box\n parent {name}\n bitmap {texture}\n verts 3\n 0 0 0\n 1 0 0\n 0 1 0\n\
+        faces 1\n 0 1 2 1 0 0 0 0\nendnode\nendmodelgeom {name}\ndonemodel {name}\n"
+    );
+    mg_mdl::compile::compile(source.as_bytes(), &Default::default()).unwrap().binary
+}
+
+/// The top two layers have the same names as the selected lower copies.
+/// The two models share a material and a supermodel from the active stack.
+pub(super) fn dependency_app(dialogs: NoDialogs) -> Moonglow {
+    use mg_resman::{LayerClass, MemContainer, ResMan, priority};
+    let key = |name: &str| ResKey::from_filename(name).unwrap();
+    let mut rm = ResMan::new();
+    for (i, layer) in ["hak:top", "hak:same", "hak:same"].into_iter().enumerate() {
+        let mut files = MemContainer::new();
+        let texture = ["top", "middle", "shared"][i];
+        files.insert(key("pack_a.mdl"), export_model(texture, texture, "parent"));
+        files.insert(
+            key("pack_b.mtr"),
+            format!("texture0 direct{i}\ntexture1 pack_b\n").into_bytes(),
+        );
+        files.insert(key("pack_c.txi"), format!("envmaptexture env{i}\n").into_bytes());
+        files.insert(key("shared.tga"), vec![i as u8]);
+        files.insert(key("pack_a.pwk"), vec![i as u8]);
+        if i == 0 {
+            files.insert(key("pack_d.mdl"), export_model("second", "shared", "parent"));
+            files.insert(key("pack_b.dds"), b"active image".to_vec());
+            files.insert(key("pack_raw.nss"), b"// unchanged\r\n".to_vec());
+            files.insert(
+                key("shared.mtr"),
+                b"texture0 pack_keep\ntexture1 missing_map\ncustomshaderfs lit\n".to_vec(),
+            );
+            files.insert(key("lit.shd"), b"#include \"private_inc\"\n".to_vec());
+            for name in [
+                "direct2.dds",
+                "env2.tga",
+                "direct1.dds",
+                "env1.tga",
+                "private_inc.shd",
+                "unused.tga",
+                "top.tga",
+                "middle.tga",
+            ] {
+                files.insert(key(name), name.as_bytes());
+            }
+        }
+        rm.add(priority::HAK_USER, layer, LayerClass::Erf, files);
+    }
+    let mut stock = MemContainer::new();
+    stock.insert(key("parent.mdl"), export_model("parent", "unused", "NULL"));
+    stock.insert(key("pack_keep.tga"), b"selected game file".to_vec());
+    rm.add(priority::KEY, "key:base", LayerClass::Key, stock);
+    let game = mg_rules::GameData::new(rm, mg_tlk::Tlk::new(Language::ENGLISH));
+    let mut app = Moonglow::new_with_game(None, Some(game), Box::new(dialogs));
+    app.browser.filter = "pack_".into();
+    show_resources(&mut app);
+    app
+}
+
+fn export_picture(h: &mut Harness<'_, Moonglow>, name: &str) {
+    if std::env::var_os("MG_SHOT").is_some() {
+        mg_testkit::gpu::hold();
+        h.render().unwrap().save(mg_testkit::test_output().join(format!("{name}.png"))).unwrap();
+    }
+}
+
+fn copy_menu(h: &mut Harness<'_, Moonglow>, name: &str, index: usize) {
+    h.get_all_by_label(name).nth(index).unwrap().click_secondary();
+    settle(h);
+}
+
+#[test]
+fn resources_save_the_clicked_copy_even_with_repeated_labels() {
+    let dir = mg_testkit::scratch_dir("ui-save-duplicate");
+    let (raw, text) = (dir.join("renamed.mdl"), dir.join("readable.mdl"));
+    let app =
+        dependency_app(NoDialogs { save: vec![text.clone(), raw.clone()], ..Default::default() });
+    let mut h = harness(app, 1000., 680.);
+    settle(&mut h);
+    choose_resource(&mut h, "pack_a.mdl", 0, egui::Modifiers::NONE);
+    for action in ["Save As…", "Save as Text…"] {
+        copy_menu(&mut h, "pack_a.mdl", 2);
+        assert!(h.query_by_label(WITH_FILES).is_none());
+        assert!(h.query_by_label("Export Selected as Files…").is_none());
+        h.get_by_label(action).click();
+        settle(&mut h);
+    }
+    let original = export_model("shared", "shared", "parent");
+    assert_eq!(std::fs::read(raw).unwrap(), original);
+    assert_eq!(std::fs::read_to_string(text).unwrap(), mg_mdl::decompile(&original).unwrap());
+    copy_menu(&mut h, "pack_a.mdl", 0);
+    h.get_by_label("1 file selected");
+}
+
+#[test]
+fn resources_export_dependencies_of_the_selected_copies() {
+    let dir = mg_testkit::scratch_dir("ui-dependency-selection");
+    let (all, own) = (dir.join("all"), dir.join("own"));
+    let mut app =
+        dependency_app(NoDialogs { folders: vec![own.clone(), all.clone()], ..Default::default() });
+    app.background_jobs = true;
+    let mut h = harness(app, 1050., 690.);
+    settle(&mut h);
+    for (name, index) in [
+        ("pack_a.mdl", 2),
+        ("pack_b.mtr", 2),
+        ("pack_c.txi", 2),
+        ("pack_d.mdl", 0),
+        ("pack_keep.tga", 0),
+        ("pack_raw.nss", 0),
+    ] {
+        choose_resource(&mut h, name, index, egui::Modifiers::COMMAND);
+    }
+    copy_menu(&mut h, "pack_raw.nss", 0);
+    h.get_by_label("6 files selected");
+    h.get_all_by_label("Models as text").last().unwrap().click();
+    settle(&mut h);
+    assert!(h.state().browser.models_as_text);
+    if h.query_by_label(WITH_FILES).is_none() {
+        copy_menu(&mut h, "pack_raw.nss", 0);
+    }
+    export_picture(&mut h, "export-menu");
+    h.get_by_label(WITH_FILES).click();
+    settle(&mut h);
+    h.get_by_label("Export with Dependencies");
+    let cursor = h.state().browser.cursor.unwrap();
+    h.key_press(egui::Key::ArrowUp);
+    settle(&mut h);
+    assert_eq!(h.state().browser.cursor, Some(cursor));
+    h.get_by_label("14 files to export");
+    h.get_by_label("Dependencies (8)");
+    h.get_by_label("Include game dependencies (1)");
+    export_picture(&mut h, "export-review");
+    h.get_by_label("Selected (6)").click();
+    settle(&mut h);
+    assert_eq!(h.query_all_by_label_contains("layer 3").count(), 3);
+    h.get_by_label("key:base (layer 4) · game");
+    export_picture(&mut h, "export-selected");
+    h.get_by_label("Missing (1)").click();
+    settle(&mut h);
+    h.get_by_label("missing_map");
+    assert!(!all.exists());
+    h.get_by_label("Choose Folder…").click();
+    settle(&mut h);
+    let suffixes = ["hak_same/pack_a.mdl", "pack_d.mdl", "parent.mdl"];
+    for suffix in suffixes {
+        let data = std::fs::read(all.join(suffix)).unwrap();
+        assert!(!mg_mdl::is_binary(&data), "{suffix}");
+        assert!(mg_mdl::Model::read(&data).is_ok(), "{suffix}");
+    }
+    let check = |out: &std::path::Path| {
+        assert_eq!(std::fs::read_dir(out.join("hak_same")).unwrap().count(), 3);
+        assert_eq!(
+            std::fs::read(out.join("hak_same/pack_b.mtr")).unwrap(),
+            b"texture0 direct2\ntexture1 pack_b\n"
+        );
+        assert_eq!(
+            std::fs::read(out.join("hak_same/pack_c.txi")).unwrap(),
+            b"envmaptexture env2\n"
+        );
+        assert_eq!(std::fs::read(out.join("pack_keep.tga")).unwrap(), b"selected game file");
+        assert_eq!(std::fs::read(out.join("pack_raw.nss")).unwrap(), b"// unchanged\r\n");
+        assert_eq!(std::fs::read(out.join("shared.tga")).unwrap(), [0]);
+        assert_eq!(std::fs::read(out.join("pack_a.pwk")).unwrap(), [0]);
+        for name in ["shared.mtr", "lit.shd", "pack_b.dds", "direct2.dds", "env2.tga"] {
+            assert!(out.join(name).is_file(), "{name}");
+        }
+        for name in [
+            "pack_a.mdl",
+            "pack_b.mtr",
+            "pack_c.txi",
+            "private_inc.shd",
+            "unused.tga",
+            "top.tga",
+            "middle.tga",
+            "direct1.dds",
+            "env1.tga",
+        ] {
+            assert!(!out.join(name).exists(), "{name}");
+        }
+    };
+    check(&all);
+    h.get_by_label("Models as text").click();
+    settle(&mut h);
+    copy_menu(&mut h, "pack_a.mdl", 2);
+    h.get_by_label(WITH_FILES).click();
+    settle(&mut h);
+    h.get_by_label("Include game dependencies (1)").click();
+    settle(&mut h);
+    h.get_by_label("13 files to export");
+    h.get_by_label("Choose Folder…").click();
+    settle(&mut h);
+    check(&own);
+    assert!(!own.join("parent.mdl").exists());
+    assert_eq!(
+        std::fs::read(own.join(suffixes[0])).unwrap(),
+        export_model("shared", "shared", "parent")
+    );
+    assert_eq!(
+        std::fs::read(own.join(suffixes[1])).unwrap(),
+        export_model("second", "shared", "parent")
+    );
+}
+
+#[test]
+fn resources_review_can_be_cancelled_and_rechecks_the_load_order() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-dependency-reload");
+    let user = user_folder(&dir, &["override"]);
+    let folder = user.join("override");
+    std::fs::write(folder.join("pack_m.mtr"), "texture0 pack_img\n").unwrap();
+    std::fs::write(folder.join("pack_more.mtr"), "texture0 other\n").unwrap();
+    std::fs::write(folder.join("pack_img.tga"), "old").unwrap();
+    let out = dir.join("out");
+    let mut app = game_app_with(
+        root,
+        Some(user),
+        NoDialogs { folders: vec![out.clone()], ..Default::default() },
+    );
+    show_resources(&mut app);
+    app.browser.filter = "pack_m".into();
+    app.browser.restypes.insert(ResType::MTR);
+    let mut h = harness(app, 1000., 680.);
+    settle(&mut h);
+    choose_resource(&mut h, "pack_m.mtr", 0, egui::Modifiers::NONE);
+    let review = |h: &mut Harness<'_, Moonglow>| {
+        copy_menu(h, "pack_m.mtr", 0);
+        assert!(h.query_by_label("Models as text").is_none());
+        h.get_by_label(WITH_FILES).click();
+        settle(h);
+        h.get_by_label("2 files to export");
+    };
+    review(&mut h);
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(!out.exists());
+    review(&mut h);
+    let reload = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let before = h.state().load_orders();
+        std::fs::write(folder.join(name), "new").unwrap();
+        h.state_mut().run(mg_ui::Action::ReloadResources);
+        settle(h);
+        assert!(h.state().load_orders() > before);
+    };
+    reload(&mut h, "pack_new.tga");
+    assert!(h.query_by_label("Choose Folder…").is_none());
+    assert!(h.state().log.entries.iter().any(|(_, s)| s.contains("load order changed")));
+    assert!(!out.exists());
+    std::fs::create_dir(&out).unwrap();
+    let existing = out.join("pack_img.tga");
+    std::fs::write(&existing, "mine").unwrap();
+    choose_resource(&mut h, "pack_m.mtr", 0, egui::Modifiers::NONE);
+    review(&mut h);
+    h.get_by_label("Choose Folder…").click();
+    settle(&mut h);
+    h.get_by_label("Files Already in the Folder");
+    let cursor = h.state().browser.cursor.unwrap();
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    assert_eq!(h.state().browser.cursor, Some(cursor));
+    reload(&mut h, "pack_other.tga");
+    h.get_by_label("Replace 1").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read(existing).unwrap(), b"mine");
+    assert!(!out.join("pack_m.mtr").exists());
+}
+
+#[test]
+fn resources_dependency_collisions_stop_before_writing() {
+    let dir = mg_testkit::scratch_dir("ui-dependency-collisions");
+    let mut h = harness(
+        dependency_app(NoDialogs { folders: vec![dir.clone()], ..Default::default() }),
+        1000.,
+        680.,
+    );
+    settle(&mut h);
+    choose_resource(&mut h, "pack_b.mtr", 1, egui::Modifiers::NONE);
+    choose_resource(&mut h, "pack_b.mtr", 2, egui::Modifiers::COMMAND);
+    copy_menu(&mut h, "pack_b.mtr", 1);
+    h.get_by_label(WITH_FILES).click();
+    settle(&mut h);
+    h.get_by_label("Choose Folder…").click();
+    settle(&mut h);
+    assert!(h.state().log.entries.iter().any(|(_, s)| s.contains("would both write")));
+    assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
+}
+
+#[test]
+fn resources_failed_text_conversion_never_replaces_with_binary() {
+    let dir = mg_testkit::scratch_dir("ui-dependency-conversion");
+    let mut app = dependency_app(NoDialogs { folders: vec![dir.clone(); 2], ..Default::default() });
+    let game = std::sync::Arc::get_mut(app.game.as_mut().unwrap()).unwrap();
+    let mut files = mg_resman::MemContainer::new();
+    let bad = vec![0u8; 16];
+    assert!(mg_mdl::is_binary(&bad) && mg_mdl::decompile(&bad).is_err());
+    for name in ["parent.mdl", "pack_broken.mdl"] {
+        files.insert(ResKey::from_filename(name).unwrap(), bad.clone());
+        std::fs::write(dir.join(name), b"mine").unwrap();
+    }
+    game.resman.add(8000, "override", mg_resman::LayerClass::Erf, files);
+    app.browser.models_as_text = true;
+    let mut h = harness(app, 1000., 680.);
+    settle(&mut h);
+    for (selected, action, bad) in [
+        ("pack_broken.mdl", "Export Selected as Files…", "pack_broken.mdl"),
+        ("pack_d.mdl", WITH_FILES, "parent.mdl"),
+    ] {
+        choose_resource(&mut h, selected, 0, egui::Modifiers::NONE);
+        copy_menu(&mut h, selected, 0);
+        h.get_by_label(action).click();
+        settle(&mut h);
+        if action == WITH_FILES {
+            h.get_by_label("Choose Folder…").click();
+            settle(&mut h);
+        }
+        h.get_by_label("Replace 1").click();
+        settle(&mut h);
+        assert_eq!(std::fs::read(dir.join(bad)).unwrap(), b"mine");
+        let last = &h.state().log.entries.last().unwrap().1;
+        assert!(last.contains(bad) && last.contains("as text"), "{last}");
+    }
+}
+
+#[test]
+fn resources_gather_after_refreshing_the_edited_module() {
+    let dir = mg_testkit::scratch_dir("ui-dependency-module");
+    let path = sample_module(&dir);
+    let out = dir.join("out");
+    let user = user_folder(&dir, &["override"]);
+    std::fs::write(user.join("override/pack_dirty.mtr"), "texture0 missing_map\n").unwrap();
+    let mut app = game_app_with(
+        mg_testkit::corpus!(),
+        Some(user),
+        NoDialogs { folders: vec![out.clone()], ..Default::default() },
+    );
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    show_resources(&mut app);
+    app.browser.filter = "pack_dirty".into();
+    let mut h = harness(app, 1000., 680.);
+    settle(&mut h);
+    choose_resource(&mut h, "pack_dirty.mtr", 0, egui::Modifiers::NONE);
+    copy_menu(&mut h, "pack_dirty.mtr", 0);
+    let order = h.state().load_orders();
+    // The new texture is in the workspace. The first job publishes it
+    // to the module layer before following the material's references.
+    h.state_mut()
+        .ws
+        .as_mut()
+        .unwrap()
+        .module
+        .set(ResKey::from_filename("missing_map.tga").unwrap(), b"just added".to_vec());
+    h.get_by_label(WITH_FILES).click();
+    settle(&mut h);
+    assert!(h.state().load_orders() > order);
+    h.get_by_label("Missing (0)");
+    h.get_by_label("missing_map.tga");
+    h.get_by_label("Choose Folder…").click();
+    settle(&mut h);
+    assert_eq!(std::fs::read(out.join("missing_map.tga")).unwrap(), b"just added");
+}
