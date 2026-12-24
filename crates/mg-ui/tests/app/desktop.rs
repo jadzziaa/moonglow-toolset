@@ -336,7 +336,7 @@ fn a_detached_hak_receives_its_own_files_even_without_focus() {
         child.borrow_mut().drop = Some((path.clone(), Some(pos)));
         frame(&mut app, &ctx, 4.);
         assert_eq!(app.haks[0].hak.items().len(), 1, "{:?}", app.log.entries);
-        child.borrow_mut().drop = Some((path, Some(pos)));
+        child.borrow_mut().drop = Some((path.clone(), Some(pos)));
         frame(&mut app, &ctx, 5.);
         assert!(app.haks[0].adding.is_some());
         child.borrow_mut().away = false;
@@ -344,6 +344,31 @@ fn a_detached_hak_receives_its_own_files_even_without_focus() {
         frame(&mut app, &ctx, 6.);
         assert!(app.haks[0].adding.is_none());
         assert!(app.haks[1].hak.items().is_empty() && app.import.is_none());
+
+        // The point for the previous drop is gone. If this viewport
+        // disappears with the chooser up, the next drop still works.
+        frame(&mut app, &ctx, 7.);
+        child.borrow_mut().drop = Some((path.clone(), None));
+        frame(&mut app, &ctx, 8.);
+        assert!(app.haks[0].adding.is_none() && app.import.is_none());
+        app.run(Action::CloseTab(tab));
+        frame(&mut app, &ctx, 9.);
+        frame(&mut app, &ctx, 10.);
+        let at = app.dock.find_tab(&Tab::Hak(app.haks[1].id)).unwrap();
+        let pos = app.dock.leaf(at.node_path()).unwrap().viewport.center();
+        let input = RawInput {
+            time: Some(11.),
+            dropped_files: vec![std::sync::Arc::new(crate::modules::DroppedFile(path))],
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            crate::hak_drops::point(ui.ctx(), Some(pos));
+            app.ui(ui);
+        })
+        .textures_delta
+        .clear();
+        assert_eq!(app.haks[1].hak.items().len(), 1, "{:?}", app.log.entries);
+        assert!(app.import.is_none());
     })
     .join()
     .unwrap();

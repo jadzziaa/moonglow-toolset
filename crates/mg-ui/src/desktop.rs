@@ -502,6 +502,7 @@ impl Moonglow {
             .iter()
             .filter_map(|w| Some((w.id, active(&self.dock, w.surface)?)))
             .collect();
+        self.drops.retain_hosts(|host| existing.iter().any(|(id, _)| *id == host));
         if let Some((tab, group)) = self.desktop.pending.take()
             && self.dock.find_tab(&tab).is_some()
         {

@@ -9,7 +9,7 @@ use mg_core::ResType;
 use mg_uikit::Controls as _;
 
 use super::{Dropped, dropped_to, named};
-use crate::{Moonglow, Tab, hak_view, widgets};
+use crate::{Action, Moonglow, Tab, hak_view, widgets};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -25,6 +25,14 @@ struct Pane {
 }
 
 impl State {
+    /// A detached window can go away without another pass to consume a
+    /// pending question. Its files must never reach the restored editor.
+    pub(crate) fn retain_hosts(&mut self, live: impl Fn(ViewportId) -> bool) {
+        let present = |id| id == ViewportId::ROOT || live(id);
+        self.drags.retain(|&id, _| present(id));
+        self.choice.take_if(|c| !present(c.host));
+    }
+
     pub(crate) fn pane(&mut self, ui: &Ui, id: u32) {
         if self.choice.is_none()
             && ui.input(|i| i.raw.hovered_files.is_empty() && i.raw.dropped_files.is_empty())
@@ -140,34 +148,38 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
     let host = ctx.viewport_id();
     let mut panes = std::mem::take(&mut app.drops.panes);
     let previous = app.drops.drags.remove(&host);
-    let (hovered, dropped) = ctx.input(|i| {
-        let hovered: Vec<PathBuf> =
-            i.raw.hovered_files.iter().filter_map(|f| f.path.clone()).collect();
-        let dropped: Vec<PathBuf> = i
-            .raw
-            .dropped_files
-            .iter()
-            .map(|f| f.path().to_path_buf())
-            .filter(|p| !p.as_os_str().is_empty())
-            .collect();
-        (hovered, dropped)
+    let incoming = ctx.input(|i| {
+        if !i.raw.dropped_files.is_empty() {
+            let files: Vec<_> = i
+                .raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect();
+            return (!files.is_empty()).then_some((files, true));
+        }
+        // Some systems give the paths only at the drop.
+        (!i.raw.hovered_files.is_empty())
+            .then(|| (i.raw.hovered_files.iter().filter_map(|f| f.path.clone()).collect(), false))
     });
-    let dropping = !dropped.is_empty();
-    if !dropping && hovered.is_empty() && app.drops.choice.is_none() {
+    if incoming.is_none() && app.drops.choice.is_none() {
         return false;
     }
     let blocked = blocked
         || app.busy()
         || ctx.input(|i| i.viewport().close_requested() || i.viewport().minimized == Some(true))
-        || app.actions.iter().any(crate::desktop::project_action)
+        || app.actions.iter().any(|a| {
+            crate::desktop::project_action(a)
+                || matches!(
+                    a,
+                    Action::CloseTab(_) | Action::CloseTabs(_) | Action::MinimizeWindow(_, true)
+                )
+        })
         || !app.side_closing.is_empty()
         || app.confirm_discard.is_some();
     panes.retain(|p| app.haks.iter().any(|h| h.id == p.id));
-    if let Some(choice) = &app.drops.choice {
-        if choice.host != host {
-            return false;
-        }
-        let choice = app.drops.choice.take().unwrap();
+    if let Some(choice) = app.drops.choice.take_if(|c| c.host == host) {
         if !blocked
             && choice.options.iter().all(|to| match *to {
                 Destination::Hak(id) => panes.iter().any(|p| p.id == id),
@@ -178,7 +190,9 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
         }
         return true;
     }
+    let Some((paths, dropping)) = incoming else { return false };
     if blocked
+        || app.drops.choice.is_some()
         || widgets::dialog_open(ctx)
         || widgets::dialog_drawn(ctx)
         || ctx.memory(|m| m.top_modal_layer().is_some())
@@ -191,7 +205,6 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
         }
         return false;
     }
-    let paths = if dropping { dropped } else { hovered };
     let open = app.ws.is_some();
     let prior = previous.filter(|d| d.paths == paths);
     let last = prior.as_ref().and_then(|d| d.last);
