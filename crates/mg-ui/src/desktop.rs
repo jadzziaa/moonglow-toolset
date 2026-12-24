@@ -692,6 +692,9 @@ impl Moonglow {
         if focused && !blocked {
             self.note_worked(&ctx);
         }
+        // A native file drag can reach an unfocused editor. Keep its
+        // destination and replacement questions in the receiving window.
+        let dropped = crate::transfer::drops::ui(self, &ctx, blocked);
         self.pressed_side_tab = pressed;
         self.pointer_on_bars = bars;
         input.exchange(self);
@@ -712,9 +715,10 @@ impl Moonglow {
             crate::side_doc::closing_window(self, &ctx);
         }
         if !blocked
-            && (self.desktop.local == Some(w.id)
+            && (dropped
+                || self.desktop.local == Some(w.id)
                 || (self.desktop.local.is_none() && focused && !widgets::dialog_open(&ctx)))
-            && !self.desktop.dialogs_drawn
+            && (dropped || !self.desktop.dialogs_drawn)
         {
             self.editor_dialogs(ui);
             self.desktop.dialogs_drawn = true;

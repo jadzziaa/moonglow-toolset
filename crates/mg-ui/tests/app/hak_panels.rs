@@ -1633,11 +1633,15 @@ fn a_linked_hak_s_save_updates_its_source() {
 
     // A pull changes c; the editor changes a and adds d, and saves.
     std::fs::write(source.join("hak/c.2da"), "c pulled").unwrap();
-    doc_mut(&mut h, id)
-        .hak
-        .add_sources(vec![(key("a.2da"), bytes("a edited")), (key("d.2da"), bytes("d new"))])
-        .unwrap();
+    let files = [dir.join("a.2da"), dir.join("d.2da")];
+    std::fs::write(&files[0], "a edited").unwrap();
+    std::fs::write(&files[1], "d new").unwrap();
+    crate::hak_drops::point(&h.ctx, Some(crate::hak_drops::center(&h, id)));
+    crate::modules::drop_files(&mut h, &files);
+    h.get_by_label("Replace 1").click();
     settle(&mut h);
+    assert_eq!(read("hak/a.2da").as_deref(), Some("a packed"));
+    assert!(read("hak/d.2da").is_none());
     hak_tool(&mut h, hv::SAVE).click();
     settle(&mut h);
     assert!(!doc(&h, id).hak.is_dirty(), "saved");
