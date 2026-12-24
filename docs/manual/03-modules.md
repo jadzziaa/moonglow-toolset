@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T17:07:35Z }
 sources:
   - id: file-drops
     resource: crates/mg-ui/src/transfer/drops.rs
@@ -18,7 +18,7 @@ sources:
   - id: folder-destination
     resource: crates/mg-module/src/folder.rs, check_new_destination
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-24T17:07:35Z }
 ---
 
 # Modules
@@ -1770,7 +1770,7 @@ You can drop resource files directly into a hak editor, even without an
 open module. This works in a tab, a floating window, or a separate desktop
 window.
 
-1. Drag the files over the visible editor for the destination hak.
+1. Drag the files over the hak editor or its active tab.
 2. Check the destination in the hint.
 3. Drop the files.
 4. If **Add Dropped Files** opens, select the destination.

@@ -72,7 +72,11 @@ fn loose_files_use_add_files_with_or_without_a_module() {
                 }
                 settle(&mut h);
                 let id = h.state().haks[0].id;
-                let at = center(&h, id);
+                let at = if module && !saved {
+                    h.state().tab_rect(&Tab::Hak(id)).unwrap().center()
+                } else {
+                    center(&h, id)
+                };
                 let files = ["mist.txi", "mist.mdl", "mist.ncs"].map(|n| dir.join(n));
                 let bytes = [
                     b"blending additive\n".as_slice(),
@@ -157,6 +161,12 @@ fn conflicts_and_refusals_stay_with_the_target() {
         if action != "Cancel" {
             assert_eq!(hak.items().len(), 2);
             hak.undo();
+            let summary = if action == "Skip Those" {
+                "Added 1 file"
+            } else {
+                "Added 1 file and replaced 1 file"
+            };
+            assert!(h.state().log.entries.iter().any(|(_, s)| s == summary));
             assert!(h.state().log.entries.iter().any(|(_, s)| s.contains("invalid name.txi")));
         }
         assert!(!h.state().haks[0].hak.is_dirty());

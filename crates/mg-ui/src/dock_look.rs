@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use mg_uikit::dock::DocTabMark;
 
-use crate::{Action, Moonglow, tabs};
+use crate::{Action, Moonglow, Tab, tabs};
 
 /// The Split Editor button's tip.
 pub(crate) const SPLIT_TIP: &str = "Move the tab in front to another editor group";
@@ -41,6 +41,11 @@ impl Moonglow {
             let hovered = pointer.is_some_and(|p| {
                 shown.contains(p) && ctx.layer_id_at(p).is_none_or(|l| l == layer)
             });
+            // A file drop can end on the active hak label. Undo there
+            // belongs to the same document as a drop on its contents.
+            if active && hovered && matches!(tab, Tab::Hak(_)) {
+                self.undo_under_pointer = Some(tab.clone());
+            }
             let parts = mg_uikit::shell::doc_tab_parts(rect, look.title.width, look.modified);
             let mut state = None;
             if tab.closeable() && (active || hovered) && shown.contains_rect(parts.close) {

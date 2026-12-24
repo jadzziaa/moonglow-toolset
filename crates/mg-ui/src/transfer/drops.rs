@@ -117,7 +117,8 @@ fn accept(app: &mut Moonglow, destination: Destination, files: Vec<PathBuf>) {
     }
 }
 
-fn choose(app: &mut Moonglow, ctx: &Context, mut choice: Choice) {
+fn choose(app: &mut Moonglow, ctx: &Context, mut choice: Choice) -> ViewportId {
+    let host = choice.host;
     let shown = widgets::modal(ctx, "Add Dropped Files").show_foot(ctx, |ui| {
         widgets::fit_min_width(ui, 360.);
         widgets::fit_width(ui, 360.);
@@ -136,15 +137,19 @@ fn choose(app: &mut Moonglow, ctx: &Context, mut choice: Choice) {
         Some(answer) if answer.pressed.main() => {
             if let Some(to) = choice.selected {
                 accept(app, to, choice.paths);
+                if matches!(to, Destination::Module(_)) {
+                    return ViewportId::ROOT;
+                }
             }
         }
         _ => app.drops.choice = Some(choice),
     }
+    host
 }
 
-/// Called once after each viewport's dock. A drop can bring up a question
-/// in this viewport even when the file manager still has keyboard focus.
-pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
+/// Called after each dock. Return the window that owns the next question,
+/// even when the file manager still has keyboard focus.
+pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> Option<ViewportId> {
     let host = ctx.viewport_id();
     let mut panes = std::mem::take(&mut app.drops.panes);
     let previous = app.drops.drags.remove(&host);
@@ -164,7 +169,7 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
             .then(|| (i.raw.hovered_files.iter().filter_map(|f| f.path.clone()).collect(), false))
     });
     if incoming.is_none() && app.drops.choice.is_none() {
-        return false;
+        return None;
     }
     let blocked = blocked
         || app.busy()
@@ -186,11 +191,11 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
                 Destination::Module(id) => app.ws.as_ref().is_some_and(|ws| ws.identity() == id),
             })
         {
-            choose(app, ctx, choice);
+            return Some(choose(app, ctx, choice));
         }
-        return true;
+        return None;
     }
-    let Some((paths, dropping)) = incoming else { return false };
+    let (paths, dropping) = incoming?;
     if blocked
         || app.drops.choice.is_some()
         || widgets::dialog_open(ctx)
@@ -203,7 +208,7 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
         if dropping {
             app.log.warn("Finish the current operation before you drop files.");
         }
-        return false;
+        return None;
     }
     let open = app.ws.is_some();
     let prior = previous.filter(|d| d.paths == paths);
@@ -214,14 +219,23 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
     let at = ctx.data(|d| d.get_temp::<egui::Pos2>(id)).filter(|p| p.is_finite());
     let target = at.and_then(|pos| {
         let layer = ctx.layer_id_at(pos)?;
-        panes.iter().find(|p| p.layer == layer && p.rect.contains(pos))
+        // A visible editor owns its label too. Use only the part of the
+        // active tab still in sight when the tab bar scrolls.
+        panes.iter().find(|p| {
+            p.layer == layer
+                && (p.rect.contains(pos)
+                    || app
+                        .tab_rects
+                        .get(&Tab::Hak(p.id))
+                        .is_some_and(|(_, shown)| shown.contains(pos)))
+        })
     });
     let said = if drag.loose && last.is_some_and(|id| !panes.iter().any(|p| p.id == id)) {
         // Closing or hiding the editor during a drag must not send its
         // files to the module or to a window newly exposed beneath it.
         if dropping {
             app.log.warn("The hak editor is no longer visible. Drop the files again.");
-            return false;
+            return None;
         }
         drag.last = last;
         "The hak editor is no longer visible. Drag the files again.".into()
@@ -231,7 +245,7 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
         if dropping {
             accept(app, Destination::Hak(pane.id), drag.paths);
             ctx.request_repaint();
-            return true;
+            return Some(host);
         }
         drag.last = Some(pane.id);
         format!("Drop to add files to {}", hak_name(app, pane.id))
@@ -242,19 +256,15 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
                 options.push(Destination::Module(ws.identity()));
             }
             let description = format!("Choose a destination for {}.", named(&drag.paths));
-            choose(
-                app,
-                ctx,
-                Choice { host, description, paths: drag.paths, options, selected: None },
-            );
-            return true;
+            let choice = Choice { host, description, paths: drag.paths, options, selected: None };
+            return Some(choose(app, ctx, choice));
         }
         "Drop to choose a destination".into()
     } else {
         if dropping {
             app.take_dropped(drag.paths);
             ctx.request_repaint_of(ViewportId::ROOT);
-            return false;
+            return Some(ViewportId::ROOT);
         }
         drag.last = None;
         match &drag.usual {
@@ -278,7 +288,7 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> bool {
     };
     app.drops.drags.insert(host, drag);
     hint(ctx, said);
-    false
+    None
 }
 
 fn hint(ctx: &egui::Context, said: String) {

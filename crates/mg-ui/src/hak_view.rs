@@ -763,7 +763,12 @@ fn open_tab(app: &mut Moonglow, hak: Hak) -> u32 {
 }
 
 fn report(app: &mut Moonglow, added: &Added) {
-    app.log.info(format!("Added {} files, replaced {}", added.added, added.replaced));
+    use crate::text::count;
+    app.log.info(match (added.added, added.replaced) {
+        (n, 0) => format!("Added {}", count(n, "file")),
+        (0, n) => format!("Replaced {}", count(n, "file")),
+        (n, r) => format!("Added {} and replaced {}", count(n, "file"), count(r, "file")),
+    });
     for (path, why) in &added.skipped {
         app.log.warn(format!("Left out {}: {why}", path.display()));
     }

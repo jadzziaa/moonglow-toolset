@@ -375,6 +375,63 @@ fn a_detached_hak_receives_its_own_files_even_without_focus() {
 }
 
 #[test]
+fn a_detached_hak_hands_module_import_back_to_the_main_window() {
+    use egui::Key::{Enter, Escape, Space, Tab as Next};
+    use egui::ViewportCommand as Cmd;
+    std::thread::spawn(|| {
+        let dir = mg_testkit::scratch_dir("ui-desktop-hak-import");
+        let path = dir.join("rain.txi");
+        std::fs::write(&path, "rain").unwrap();
+        let mut app = app_in(Mode::Tabs, vec![]);
+        app.open_module(&sample_module(&dir));
+        let (ctx, child) = controlled();
+        let mut main = MainWindow::default();
+        main.step(&mut app, &ctx);
+        mg_ui::hak_view::new_hak(&mut app);
+        let tab = Tab::Hak(app.haks[0].id);
+        main.step(&mut app, &ctx);
+        app.move_to_desktop(tab.clone(), false);
+        main.step(&mut app, &ctx);
+        main.step(&mut app, &ctx);
+        assert!(!app.dock.find_tab(&tab).unwrap().surface.is_main());
+
+        for point in [None, Some(egui::pos2(1040., 9.))] {
+            main.hidden = true;
+            main.focused = false;
+            child.borrow_mut().away = false;
+            child.borrow_mut().drop = Some((path.clone(), point));
+            main.step(&mut app, &ctx);
+            if point.is_none() {
+                // Select the module and activate Continue in the child.
+                main.step(&mut app, &ctx);
+                for key in [Next, Next, Space, Next, Enter] {
+                    child.borrow_mut().key(key, egui::Modifiers::NONE);
+                    main.step(&mut app, &ctx);
+                }
+            }
+            assert_eq!(app.import.as_ref().unwrap().resources.len(), 1);
+            assert!(main.queued.contains(&Cmd::Minimized(false)));
+            assert!(main.queued.contains(&Cmd::Focus));
+
+            main.hidden = false;
+            main.focused = true;
+            child.borrow_mut().away = true;
+            main.step(&mut app, &ctx);
+            let mut keyboard = Child::default();
+            keyboard.key(Escape, egui::Modifiers::NONE);
+            main.events = keyboard.events;
+            main.step(&mut app, &ctx);
+            assert!(app.import.is_none());
+            assert!(app.haks[0].hak.items().is_empty());
+            assert!(!app.ws.as_ref().unwrap().module.is_dirty());
+            main.step(&mut app, &ctx);
+        }
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn main_save_and_close_include_a_held_desktop_tag_once() {
     std::thread::spawn(|| {
         let dir = mg_testkit::scratch_dir("desktop-held-tag");

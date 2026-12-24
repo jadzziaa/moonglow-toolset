@@ -687,15 +687,16 @@ impl Moonglow {
             .show_inside(ui, &mut tabs::Viewer { app: self });
         self.dock = dock;
         self.doc_tab_parts(ui);
-        self.tab_buttons = buttons;
-        self.tab_rects = rects;
-        self.dragged_tab = dragged;
         if focused && !blocked {
             self.note_worked(&ctx);
         }
-        // A native file drag can reach an unfocused editor. Keep its
-        // destination and replacement questions in the receiving window.
-        let dropped = crate::transfer::drops::ui(self, &ctx, blocked);
+        // A native drag can reach an unfocused editor. Use this window's
+        // visible tab labels before restoring the main window's rectangles.
+        let drop_host = crate::transfer::drops::ui(self, &ctx, blocked);
+        let dropped = drop_host == Some(w.id);
+        self.tab_buttons = buttons;
+        self.tab_rects = rects;
+        self.dragged_tab = dragged;
         self.pressed_side_tab = pressed;
         self.pointer_on_bars = bars;
         input.exchange(self);
@@ -715,7 +716,13 @@ impl Moonglow {
             self.desktop.closing_drawn = true;
             crate::side_doc::closing_window(self, &ctx);
         }
-        if !blocked
+        if drop_host == Some(ViewportId::ROOT) {
+            // The child may still show its chooser this frame. Release
+            // its keyboard grab before Import Resources opens in the main window.
+            self.desktop.local = None;
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, Cmd::Minimized(false));
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, Cmd::Focus);
+        } else if !blocked
             && (dropped
                 || self.desktop.local == Some(w.id)
                 || (self.desktop.local.is_none() && focused && !widgets::dialog_open(&ctx)))

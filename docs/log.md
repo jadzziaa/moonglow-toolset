@@ -1,5 +1,12 @@
 # Update log
 
+## 2026-12-24
+
+* Updated [the File menu](manual/02-main-window.md) and the
+  [drop instructions](manual/03-modules.md#import-and-export). They explain
+  how to [add files to a hak](manual/03-modules.md#changing-a-hak) and
+  when Moonglow asks for a destination.
+
 ## 2026-12-23
 
 * Documented [export with dependencies](manual/02-main-window.md#export)
