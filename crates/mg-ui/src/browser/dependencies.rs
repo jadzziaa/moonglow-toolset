@@ -18,6 +18,7 @@ enum Page {
     Selected,
     Dependencies,
     Missing,
+    Unreadable,
 }
 
 #[derive(Debug)]
@@ -29,6 +30,7 @@ pub(super) struct Review {
     selected: usize,
     game: usize,
     missing: Vec<String>,
+    unreadable: Vec<String>,
     include_game: bool,
     models: bool,
     page: Page,
@@ -39,7 +41,7 @@ pub(super) fn start(app: &mut Moonglow, rows: Vec<Row>) {
         "Find Dependencies",
         move |cx| {
             let game = cx.game.as_deref().ok_or(ORDER_CHANGED)?;
-            gather(&game.resman, rows, cx.load_order, &cx.progress)
+            gather(&game.resman, rows, &cx.progress)
         },
         |app, result| match result {
             Ok(review) if !current_order(app, review.load_order) => app.log.error(ORDER_CHANGED),
@@ -49,15 +51,10 @@ pub(super) fn start(app: &mut Moonglow, rows: Vec<Row>) {
     );
 }
 
-fn gather(
-    rm: &ResMan,
-    mut rows: Vec<Row>,
-    load_order: u64,
-    progress: &Progress,
-) -> Result<Review, String> {
+fn gather(rm: &ResMan, mut rows: Vec<Row>, progress: &Progress) -> Result<Review, String> {
     let selected = rows.len();
     let mut models = false;
-    let mut explicit = HashSet::new();
+    let mut explicit = HashSet::with_capacity(selected);
     let mut walk = Gatherer::new(rm).with_cancel(progress.cancel_flag());
     for (i, row) in rows.iter().enumerate() {
         if !progress.advance(i, selected) {
@@ -78,6 +75,7 @@ fn gather(
         }
     }
     let missing = walk.missing().to_vec();
+    let unreadable: Vec<_> = walk.unreadable().map(|key| key.to_string()).collect();
     let mut stock = Vec::new();
     for file in walk.into_files() {
         if progress.cancelled() {
@@ -96,8 +94,24 @@ fn gather(
     }
     let game = stock.len();
     rows.extend(stock);
-    let page = if rows.len() > selected { Page::Dependencies } else { Page::Selected };
-    Ok(Review { load_order, rows, selected, game, missing, models, include_game: true, page })
+    let page = if !unreadable.is_empty() {
+        Page::Unreadable
+    } else if rows.len() > selected {
+        Page::Dependencies
+    } else {
+        Page::Selected
+    };
+    Ok(Review {
+        load_order: progress.load_order,
+        rows,
+        selected,
+        game,
+        missing,
+        unreadable,
+        models,
+        include_game: true,
+        page,
+    })
 }
 
 impl Review {
@@ -106,29 +120,39 @@ impl Review {
     }
 
     fn list(&mut self, ui: &mut Ui, rm: &ResMan) {
-        let count = self.count();
-        let dependencies = count - self.selected;
+        let dependencies = self.count() - self.selected;
+        let mut n = 0;
+        let mut rows = 0;
         ui.horizontal_wrapped(|ui| {
-            for (page, title, n) in [
+            for (page, title, size) in [
                 (Page::Selected, "Selected", self.selected),
                 (Page::Dependencies, "Dependencies", dependencies),
                 (Page::Missing, "Missing", self.missing.len()),
+                (Page::Unreadable, "Unreadable", self.unreadable.len()),
             ] {
-                ui.selectable_value(&mut self.page, page, format!("{title} ({n})"));
+                if page == Page::Unreadable && size == 0 {
+                    continue;
+                }
+                ui.selectable_value(&mut self.page, page, format!("{title} ({size})"));
+                if self.page == page {
+                    n = size;
+                }
+                rows = rows.max(size);
             }
         });
-        let n = match self.page {
-            Page::Selected => self.selected,
-            Page::Dependencies => dependencies,
-            Page::Missing => self.missing.len(),
-        };
+        if !self.unreadable.is_empty() {
+            ui.label("Unreadable files may have other dependencies.");
+        }
         let height = ui
             .text_style_height(&egui::TextStyle::Body)
             .max(ui.text_style_height(&egui::TextStyle::Monospace));
+        // Size for the longest list so changing tabs leaves the footer in place.
+        let step = height + ui.spacing().item_spacing.y;
         let room = (ui.ctx().content_rect().height() - 240.).clamp(70., 210.);
+        let visible = rows.min((room / step) as usize).max(1);
         egui::ScrollArea::vertical()
             .id_salt(("dependency-list", self.page))
-            .max_height(room)
+            .max_height(visible as f32 * step - ui.spacing().item_spacing.y)
             .auto_shrink([false, false])
             .show_rows(ui, height, n.max(1), |ui, range| {
                 if n == 0 {
@@ -144,11 +168,16 @@ impl Review {
                         ui.monospace(&self.missing[i]);
                         continue;
                     }
+                    if self.page == Page::Unreadable {
+                        ui.monospace(&self.unreadable[i]);
+                        continue;
+                    }
                     let index = if self.page == Page::Selected { i } else { self.selected + i };
                     let row = &self.rows[index];
                     let file = row.key.to_string();
                     let source = row.source.expect("only real files");
-                    let game = if rm.layers()[source].is_stock() { " · game" } else { "" };
+                    let stock = rm.layers().get(source).is_some_and(mg_resman::Layer::is_stock);
+                    let game = if stock { " · game" } else { "" };
                     let copy = if row.over.is_some() { " · overridden" } else { "" };
                     let origin = format!("{} (layer {}){game}{copy}", row.layer, source + 1);
                     ui.columns(2, |cols| {
@@ -185,9 +214,8 @@ pub(super) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                 .on_hover_text("Convert all compiled models in this export to source text");
         }
         review.list(ui, &game.resman);
-        let n = review.count();
-        ui.label(if n == 1 { "1 file to export".into() } else { format!("{n} files to export") });
-        ((), widgets::Foot::new().main("Choose Folder…", true).cancel())
+        let count = format!("{} to export", crate::text::count(review.count(), "file"));
+        ((), widgets::Foot::new().note(count).main("Choose Folder…", true).cancel())
     });
     match shown {
         Some(answer) if answer.pressed.main() => {

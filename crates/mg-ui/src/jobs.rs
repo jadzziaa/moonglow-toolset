@@ -34,6 +34,8 @@ const _: fn() = || {
 /// window reads.
 #[derive(Debug, Default)]
 pub struct Progress {
+    /// The load order after the job refreshed the module layer.
+    pub(crate) load_order: u64,
     done: AtomicUsize,
     total: AtomicUsize,
     cancel: AtomicBool,
@@ -83,8 +85,6 @@ pub struct Context {
     pub module: Module,
     /// The game data, the module layered in as it was then.
     pub game: Option<Arc<GameData>>,
-    /// The load order after the job refreshed the module layer.
-    pub load_order: u64,
     pub progress: Arc<Progress>,
     /// The module's NWSync content as the window knew it then, for a
     /// plugin's `mg.nwsync.status()` (none where its project names no
@@ -431,7 +431,7 @@ impl Moonglow {
             None => Module::new(),
         };
         crate::trace::note(format!("job starts: {title}"));
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress { load_order: self.load_order, ..Default::default() });
         let game = self.game.as_ref().filter(|_| reads_game).cloned();
         let (nwsync, haks) = if needs_module {
             let nwsync = self.plugin_nwsync();
@@ -441,15 +441,7 @@ impl Moonglow {
             (None, None)
         };
         let statuses = self.plugins.statuses.clone();
-        let context = Context {
-            module,
-            game,
-            load_order: self.load_order,
-            progress: progress.clone(),
-            nwsync,
-            haks,
-            statuses,
-        };
+        let context = Context { module, game, progress: progress.clone(), nwsync, haks, statuses };
         // (The context, and its share of the game data, is dropped when
         // the work returns: before `finish` may change the game data.)
         let thread =

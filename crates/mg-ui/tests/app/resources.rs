@@ -2190,7 +2190,9 @@ fn compiled_models_are_saved_as_text() {
     app.browser.models_as_text = true;
     app.run(mg_ui::Action::SaveResources(vec![(key, None)]));
     assert!(is_text(&text.join("plc_a01.mdl")));
-    assert!(app.log.entries.iter().any(|(_, m)| m.contains("1 compiled models as text")));
+    assert!(app.log.entries.iter().any(|(_, m)| {
+        m.starts_with("Exported 1 resource to ") && m.ends_with("(1 compiled model as text)")
+    }));
 }
 
 /// The raw fields view names what a number stands for: an area's music,
@@ -2752,8 +2754,14 @@ fn copy_menu(h: &mut Harness<'_, Moonglow>, name: &str, index: usize) {
 fn resources_save_the_clicked_copy_even_with_repeated_labels() {
     let dir = mg_testkit::scratch_dir("ui-save-duplicate");
     let (raw, text) = (dir.join("renamed.mdl"), dir.join("readable.mdl"));
-    let app =
+    let mut app =
         dependency_app(NoDialogs { save: vec![text.clone(), raw.clone()], ..Default::default() });
+    // A saved tab has only the label. It must leave the choice and both
+    // file dialogs to the browser, where each row has a unique source.
+    let key = ResKey::from_filename("pack_a.mdl").unwrap();
+    app.run(mg_ui::Action::SaveResource(key, Some("hak:same".into())));
+    assert!(app.log.entries.last().unwrap().1.contains("Choose the copy in Resources"));
+    assert!(!raw.exists());
     let mut h = harness(app, 1000., 680.);
     settle(&mut h);
     choose_resource(&mut h, "pack_a.mdl", 0, egui::Modifiers::NONE);
@@ -2989,6 +2997,9 @@ fn resources_failed_text_conversion_never_replaces_with_binary() {
         h.get_by_label(action).click();
         settle(&mut h);
         if action == WITH_FILES {
+            h.get_by_label("Unreadable (1)");
+            h.get_by_label("Unreadable files may have other dependencies.");
+            h.get_by_label("parent.mdl");
             h.get_by_label("Choose Folder…").click();
             settle(&mut h);
         }

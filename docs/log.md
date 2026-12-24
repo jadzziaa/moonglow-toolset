@@ -2,6 +2,9 @@
 
 ## 2026-12-23
 
+* Documented [export with dependencies](manual/02-main-window.md#export)
+  in Resources. The manual explains which copies Moonglow reads and how to
+  export compiled models as text.
 * Clarified how [the tileset editor](manual/04-areas.md#making-tilesets)
   handles typing while a file changes in another program.
 * Updated the [renderer architecture](PLAN.md#55-renderer) and the

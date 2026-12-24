@@ -41,6 +41,8 @@ pub struct Gatherer<'a> {
     missing: Vec<String>,
     /// Those names, to tell one met before.
     missed: HashSet<String>,
+    /// Files found in the load order whose references we could not inspect.
+    unreadable: BTreeSet<ResKey>,
     /// The textures gathered, each with how deep in a chain of textures
     /// naming textures it was followed from at the shallowest: one met
     /// again no shallower names nothing new.
@@ -62,6 +64,7 @@ impl<'a> Gatherer<'a> {
             seen: BTreeSet::new(),
             missing: Vec::new(),
             missed: HashSet::new(),
+            unreadable: BTreeSet::new(),
             textures: BTreeMap::new(),
             replaced: BTreeSet::new(),
             walked: BTreeSet::new(),
@@ -91,6 +94,12 @@ impl<'a> Gatherer<'a> {
     /// all.
     pub fn missing(&self) -> &[String] {
         &self.missing
+    }
+
+    /// These files are present, but a read or model parse failed. Their
+    /// own dependencies can be absent from the list.
+    pub fn unreadable(&self) -> impl Iterator<Item = ResKey> + '_ {
+        self.unreadable.iter().copied()
     }
 
     fn miss(&mut self, name: String) {
@@ -138,7 +147,7 @@ impl<'a> Gatherer<'a> {
         set: Option<&mg_set::Tileset>,
         git: Option<&Struct>,
     ) {
-        let read = |g: &Gatherer<'_>, name: ResRef| {
+        let read = |g: &mut Gatherer<'_>, name: ResRef| {
             let data = g.data(name, ResType::SET)?;
             mg_set::Tileset::parse(&data, game.codepage()).ok()
         };
@@ -291,11 +300,26 @@ impl<'a> Gatherer<'a> {
         true
     }
 
-    fn data(&self, resref: ResRef, restype: ResType) -> Option<Cow<'a, [u8]>> {
+    fn data(&mut self, resref: ResRef, restype: ResType) -> Option<Cow<'a, [u8]>> {
         if self.cancelled() {
             return None;
         }
-        self.rm.get(&ResKey::new(resref, restype)).ok()
+        let key = ResKey::new(resref, restype);
+        self.rm
+            .get(&key)
+            .inspect_err(|_| {
+                self.unreadable.insert(key);
+            })
+            .ok()
+    }
+
+    fn read_model(&mut self, resref: ResRef) -> Option<Model> {
+        let data = self.data(resref, ResType::MDL)?;
+        Model::read(&data)
+            .inspect_err(|_| {
+                self.unreadable.insert(ResKey::new(resref, ResType::MDL));
+            })
+            .ok()
     }
 
     /// An environment map by the name a model or a material gives it, as
@@ -398,10 +422,9 @@ impl<'a> Gatherer<'a> {
             return;
         }
         self.walkmeshes(resref);
-        let Some(model) = self.data(resref, ResType::MDL).and_then(|d| Model::read(&d).ok()) else {
-            return;
-        };
-        self.walk(&model, Some(resref), depth);
+        if let Some(model) = self.read_model(resref) {
+            self.walk(&model, Some(resref), depth);
+        }
     }
 
     fn walkmeshes(&mut self, resref: ResRef) {
@@ -469,7 +492,7 @@ impl<'a> Gatherer<'a> {
             self.miss(key.to_string());
             return;
         }
-        if let Some(link) = self.data(resref, ResType::MDL).and_then(|d| Model::read(&d).ok()) {
+        if let Some(link) = self.read_model(resref) {
             self.supermodel(&link, depth + 1);
         }
     }
@@ -679,6 +702,26 @@ mod tests {
         assert_eq!(gather.files().len(), expected.len());
         assert_eq!(gather.files().iter().map(|f| f.key).collect::<BTreeSet<_>>(), expected.into());
         assert_eq!(gather.missing(), ["missing", "absent.shd"]);
+        assert_eq!(gather.unreadable().count(), 0);
+    }
+
+    #[test]
+    fn unreadable_chunk_and_supermodel_are_found_but_not_walked() {
+        let names = ["mg_chunk.mdl", "mg_parent.mdl"].map(|s| ResKey::from_filename(s).unwrap());
+        let mut files = MemContainer::new();
+        for key in names {
+            files.insert(key, vec![0; 16]);
+        }
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK_USER, "hak:broken", LayerClass::Erf, files);
+        let mut gather = Gatherer::new(&rm);
+        let model = MODEL.replace("setsupermodel mg_fog NULL", "setsupermodel mg_fog mg_parent");
+        gather
+            .add_dependencies(ResKey::from_filename("mg_fog.mdl").unwrap(), model.as_bytes())
+            .unwrap();
+        assert_eq!(gather.unreadable().collect::<Vec<_>>(), names);
+        assert_eq!(gather.files().iter().map(|f| f.key).collect::<Vec<_>>(), names);
+        assert_eq!(gather.missing(), ["mg_wood", "fxpa_smoke"]);
     }
 
     #[test]

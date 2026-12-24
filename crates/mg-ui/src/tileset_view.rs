@@ -2322,20 +2322,18 @@ fn mount_tileset_dir(app: &mut Moonglow, dir: &Path) -> bool {
         mg_resman::LayerClass::Directory,
         mg_resman::DirContainer::open(dir),
     );
+    app.load_order_changed();
     true
 }
 
 /// Unmounts the tileset's folder; false while something else holds the
 /// game data (and the folder is still mounted).
 fn unmount_tileset_dir(app: &mut Moonglow) -> bool {
-    app.release_game_data();
-    match crate::exclusive(&mut app.game) {
-        Some(game) => {
-            game.resman.remove(MINIMAP_LAYER);
-            true
-        }
-        None => app.game.is_none(),
+    let Some(game) = crate::exclusive(&mut app.game) else { return app.game.is_none() };
+    if game.resman.remove(MINIMAP_LAYER).is_some() {
+        app.load_order_changed();
     }
+    true
 }
 
 /// Gives `d`'s unnamed tiles their picture names, as one undoable change.
@@ -2403,7 +2401,10 @@ fn prepare_minimap_plan(app: &mut Moonglow, d: &TilesetDoc) -> Option<MinimapJob
 fn finish_minimap_job(app: &mut Moonglow, mut job: MinimapJob, canceled: bool) {
     // (Held by something else, the folder is let go of on a later frame:
     // `minimap_progress`.)
-    job.unmounting = job.mounted && !unmount_tileset_dir(app);
+    if job.mounted {
+        app.release_game_data();
+        job.unmounting = !unmount_tileset_dir(app);
+    }
     let noun = if job.written == 1 { "picture" } else { "pictures" };
     if canceled {
         app.log.info(format!(
@@ -2571,19 +2572,12 @@ fn minimap_progress(app: &mut Moonglow, ctx: &egui::Context) {
         // the 3D views and the haks' model views hold it, which take it
         // again whenever they draw, it is let go of here: with no job and
         // no thread holding it, nothing is waited for.)
-        let had_game = app.game.is_some();
         if crate::exclusive(&mut app.game).is_none() && !app.busy() && !app.game_data_held() {
             app.release_game_data();
         }
-        match crate::exclusive(&mut app.game) {
-            Some(game) => {
-                game.resman.remove(MINIMAP_LAYER);
-            }
-            None if had_game => {
-                app.minimap_job = Some(job);
-                ctx.request_repaint_after(std::time::Duration::from_millis(250));
-            }
-            None => {}
+        if !unmount_tileset_dir(app) {
+            app.minimap_job = Some(job);
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         return;
     }
@@ -3172,12 +3166,16 @@ mod tests {
         let mut d = tiles_doc(&dir, 3);
         let mut app = app_with_game(crate::settings::FilesThere::Ask);
         app.background_jobs = true;
+        let before = app.load_orders();
         ask_render_minimaps(&mut app, &mut d);
         assert!(app.minimap_job.is_some() && mounted(&app), "stepped, the folder mounted");
+        let mounted_order = app.load_orders();
         let ctx = egui::Context::default();
         frames(&mut app, &ctx, 100);
         assert!(app.minimap_job.is_none(), "the job ends");
         assert!(!mounted(&app), "the folder is let go of");
+        assert!(before < mounted_order, "mounting shifts the browser's layer indices");
+        assert!(mounted_order < app.load_orders(), "an export cannot reuse those indices");
         assert!(crate::exclusive(&mut app.game).is_some(), "nothing holds the game data");
         let said: Vec<_> = app.log.entries.iter().map(|(_, m)| m.clone()).collect();
         assert!(said.iter().any(|m| m.starts_with("Rendered 0 minimap pictures")), "{said:?}");
@@ -3277,6 +3275,7 @@ mod tests {
             frame(&mut app);
         }
         assert!(mounted(&app) && app.minimap_job.as_ref().is_some_and(|j| j.unmounting));
+        let mounted_order = app.load_orders();
         end_job(&mut app, &ctx, held);
         for _ in 0..5 {
             if app.minimap_job.is_none() {
@@ -3285,6 +3284,7 @@ mod tests {
             frame(&mut app);
         }
         assert!(!mounted(&app), "the folder is let go of once the job is done");
+        assert!(mounted_order < app.load_orders(), "invalidate exports after a delayed unmount");
         assert!(app.minimap_job.is_none());
     }
 
