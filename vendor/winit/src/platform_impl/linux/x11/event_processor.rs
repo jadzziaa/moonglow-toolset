@@ -467,6 +467,7 @@ impl EventProcessor {
                 self.dnd.reset();
             }
             self.dnd.windows = Some((source, window));
+            self.dnd.expect_message();
             let flags = xev.data.get_long(1);
             self.dnd.version = Some(flags >> 24);
             self.dnd.type_list = if flags & 1 == 0 {
@@ -485,6 +486,7 @@ impl EventProcessor {
             return;
         }
         if xev.message_type == atoms[XdndPosition] as c_ulong {
+            self.dnd.expect_message();
             if !self.dnd.type_list.as_ref().is_some_and(|types| types.contains(&atoms[TextUriList]))
             {
                 unsafe {
@@ -541,6 +543,8 @@ impl EventProcessor {
             self.dnd.dropped = true;
             if self.dnd.paths.is_some() || self.dnd.requested.is_none() {
                 self.finish_drop(callback);
+            } else {
+                self.dnd.expect_message();
             }
         } else if xev.message_type == atoms[XdndLeave] as c_ulong {
             self.dnd.reset();

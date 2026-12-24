@@ -30,6 +30,9 @@ file count differs or two drops reach one UI pass, report no position.
 * On X11 use the last `XdndPosition` for this source and target. Translate
   root coordinates to client pixels. Request the URI list once. If the
   button comes up first, finish the drop when the selection arrives.
+  A position can reach the X queue while the event loop waits on the
+  socket. Allow one more queue check 75 ms after a drag message. Earlier
+  window events still run immediately. Leaving or finishing clears the check.
   Two drags can have the same timestamp. Keep a separate reply property
   per outstanding [selection request](https://xorg.freedesktop.org/archive/current/doc/xorg-docs/icccm/icccm.html)
   until its reply arrives. Reuse these properties. If 32 requests still
@@ -48,6 +51,8 @@ a pair of files and two separate drops before the next UI update.
 
 In the vendored crate, `cargo test --lib` checks the batch state and
 matching replies for canceled drags with identical timestamps. On X11,
-also send two positions and a drop for
-a plain text drag. Check both rejected statuses and the rejected finish,
+stop periodic redraws and send the first position about 25 ms after
+`XdndEnter`. Wait for the selection request without sending more input.
+Also send two positions and a drop for a plain text drag.
+Check both rejected statuses and the rejected finish,
 then drop a file. A reply for a canceled drag must not change the new one.

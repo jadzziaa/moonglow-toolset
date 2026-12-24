@@ -463,9 +463,12 @@ impl<T: 'static> EventLoop<T> {
             min_timeout(control_flow_timeout, timeout)
         };
 
+        // Limit the socket wait only. If the drag has no more input, the
+        // normal pending check below can go back to sleep without a redraw.
+        let wait = min_timeout(timeout, self.event_processor.dnd.check_in(start));
         self.state.x11_readiness = Readiness::EMPTY;
         if let Err(error) =
-            self.event_loop.dispatch(timeout, &mut self.state).map_err(std::io::Error::from)
+            self.event_loop.dispatch(wait, &mut self.state).map_err(std::io::Error::from)
         {
             tracing::error!("Failed to poll for events: {error:?}");
             let exit_code = error.raw_os_error().unwrap_or(1);

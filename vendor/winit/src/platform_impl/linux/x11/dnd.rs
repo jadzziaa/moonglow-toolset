@@ -3,6 +3,7 @@ use std::os::raw::*;
 use std::path::{Path, PathBuf};
 use std::str::Utf8Error;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use percent_encoding::percent_decode;
 use x11rb::protocol::xproto::{self, ConnectionExt};
@@ -111,6 +112,7 @@ pub struct Dnd {
     pub version: Option<c_long>,
     pub type_list: Option<Vec<xproto::Atom>>,
     pub windows: Option<(xproto::Window, xproto::Window)>, // source, destination
+    recheck: Option<Instant>,
     // XdndDrop can precede the reply to our one selection request.
     pub requested: Option<xproto::Atom>,
     pub dropped: bool,
@@ -124,6 +126,7 @@ impl Dnd {
             version: None,
             type_list: None,
             windows: None,
+            recheck: None,
             requested: None,
             dropped: false,
             paths: None,
@@ -134,9 +137,21 @@ impl Dnd {
         self.version = None;
         self.type_list = None;
         self.windows = None;
+        self.recheck = None;
         self.requested = None;
         self.dropped = false;
         self.paths = None;
+    }
+
+    // The source can be waiting for our status while the next message is
+    // already in the shared X queue, with nothing left to wake the socket.
+    // Check the queue once more after this exchange, even in an idle window.
+    pub(super) fn expect_message(&mut self) {
+        self.recheck = Some(Instant::now() + Duration::from_millis(75));
+    }
+
+    pub(super) fn check_in(&self, now: Instant) -> Option<Duration> {
+        self.recheck?.checked_duration_since(now)
     }
 
     pub unsafe fn send_status(
