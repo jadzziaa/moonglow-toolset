@@ -30,6 +30,11 @@ file count differs or two drops reach one UI pass, report no position.
 * On X11 use the last `XdndPosition` for this source and target. Translate
   root coordinates to client pixels. Request the URI list once. If the
   button comes up first, finish the drop when the selection arrives.
+  Two drags can have the same timestamp. Keep a separate reply property
+  per outstanding [selection request](https://xorg.freedesktop.org/archive/current/doc/xorg-docs/icccm/icccm.html)
+  until its reply arrives. Reuse these properties. If 32 requests still
+  await replies in one window, refuse the next one. See the
+  [X11 drag protocol](https://www.freedesktop.org/specifications/xdnd/).
 * On Windows the OLE callbacks receive `POINTL` by value. Convert the
   screen point to client coordinates, including in `Drop`.
 * On macOS convert `draggingLocation` through the flipped content view
@@ -41,7 +46,8 @@ provide native file drag positions. Check a slow drag, a quick release
 before the selection reply, a canceled drag followed by a new one,
 a pair of files and two separate drops before the next UI update.
 
-In the vendored crate, `cargo test --lib file_releases_are_consumed_once`
-checks the batch state. On X11, also send two positions and a drop for
+In the vendored crate, `cargo test --lib` checks the batch state and
+matching replies for canceled drags with identical timestamps. On X11,
+also send two positions and a drop for
 a plain text drag. Check both rejected statuses and the rejected finish,
 then drop a file. A reply for a canceled drag must not change the new one.

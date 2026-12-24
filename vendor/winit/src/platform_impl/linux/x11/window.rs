@@ -40,6 +40,7 @@ use super::{
 pub struct SharedState {
     pub cursor_pos: Option<(f64, f64)>,
     pub(crate) file_drag: crate::window::FileDrag,
+    pub(super) file_requests: super::dnd::FileRequests,
     pub size: Option<(u32, u32)>,
     pub position: Option<(i32, i32)>,
     pub inner_position: Option<(i32, i32)>,
@@ -87,6 +88,7 @@ impl SharedState {
             is_decorated: window_attributes.decorations,
             cursor_pos: None,
             file_drag: Default::default(),
+            file_requests: Default::default(),
             size: None,
             position: None,
             inner_position: None,

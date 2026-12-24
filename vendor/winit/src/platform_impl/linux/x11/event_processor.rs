@@ -453,7 +453,19 @@ impl EventProcessor {
 
         let source = xev.data.get_long(0) as xproto::Window;
         if xev.message_type == atoms[XdndEnter] as c_ulong {
-            self.dnd.reset();
+            if self.dnd.dropped {
+                // A different drag took over before the previous source replied.
+                self.finish_drop(&mut callback);
+            } else {
+                if let Some((_, old)) = self.dnd.windows {
+                    self.with_window(old, |w| w.shared_state_lock().file_drag.hover = None);
+                    if self.dnd.paths.is_some() {
+                        let event = WindowEvent::HoveredFileCancelled;
+                        callback(&self.target, Event::WindowEvent { window_id: mkwid(old), event });
+                    }
+                }
+                self.dnd.reset();
+            }
             self.dnd.windows = Some((source, window));
             let flags = xev.data.get_long(1);
             self.dnd.version = Some(flags >> 24);
@@ -507,13 +519,22 @@ impl EventProcessor {
                     x11rb::CURRENT_TIME
                 };
                 wt.xconn.set_timestamp(time);
-                self.dnd.requested = Some(time);
-                unsafe { self.dnd.convert_selection(window, time) };
+                self.dnd.requested = self
+                    .with_window(window, |w| {
+                        self.dnd.convert_selection(
+                            window,
+                            time,
+                            &mut w.shared_state_lock().file_requests,
+                        )
+                    })
+                    .flatten();
             }
 
+            let status =
+                if self.dnd.requested.is_some() { DndState::Accepted } else { DndState::Rejected };
             unsafe {
                 self.dnd
-                    .send_status(window, source, DndState::Accepted)
+                    .send_status(window, source, status)
                     .expect("Failed to send `XdndStatus` message.");
             }
         } else if xev.message_type == atoms[XdndDrop] as c_ulong {
@@ -565,19 +586,34 @@ impl EventProcessor {
         wt.xconn.set_timestamp(time);
         if xev.selection != atoms[XdndSelection] as c_ulong
             || xev.target != atoms[TextUriList] as c_ulong
-            || self.dnd.windows.map(|(_, w)| w) != Some(window)
-            || self.dnd.requested != Some(time)
-            || self.dnd.paths.is_some()
         {
             return;
         }
-
-        let paths = (xev.property == atoms[XdndSelection] as c_ulong)
-            .then(|| unsafe { self.dnd.read_data(window) }.ok())
+        let property = xev.property as xproto::Atom;
+        let requested = self.dnd.requested.filter(|_| {
+            self.dnd.windows.map(|(_, w)| w) == Some(window) && self.dnd.paths.is_none()
+        });
+        let Some(current) = self
+            .with_window(window, |w| {
+                w.shared_state_lock().file_requests.received(property, time, requested)
+            })
             .flatten()
-            .and_then(|mut data| self.dnd.parse_data(&mut data).ok())
-            .unwrap_or_default();
-        self.dnd.paths = Some(paths);
+        else {
+            return;
+        };
+        let data =
+            if current && property != 0 { self.dnd.read_data(window, property) } else { None };
+        if property != 0 {
+            wt.xconn
+                .xcb_connection()
+                .delete_property(window, property)
+                .expect_then_ignore_error("Failed to delete the file drag property");
+        }
+        if !current {
+            return;
+        }
+        self.dnd.paths =
+            Some(data.and_then(|mut data| self.dnd.parse_data(&mut data).ok()).unwrap_or_default());
         if self.dnd.dropped {
             self.finish_drop(callback);
         } else if let Some(paths) = &self.dnd.paths {

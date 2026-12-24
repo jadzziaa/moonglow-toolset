@@ -38,6 +38,73 @@ impl From<io::Error> for DndDataParseError {
     }
 }
 
+// A canceled selection can arrive during another drag. Timestamps can be
+// identical (even CurrentTime), and the reply data lives on the window.
+// Do not reuse the property until its SelectionNotify arrives.
+#[derive(Debug, Default)]
+pub(super) struct FileRequests(Vec<(xproto::Atom, Option<xproto::Timestamp>)>);
+
+impl FileRequests {
+    fn reserve(&mut self, conn: &XConnection, time: xproto::Timestamp) -> Option<xproto::Atom> {
+        if let Some((property, stamp)) = self.0.iter_mut().find(|(_, t)| t.is_none()) {
+            *stamp = Some(time);
+            return Some(*property);
+        }
+
+        // Keep the usual property for the first request. Allocate another
+        // only on overlap. Bound server atoms even if sources never reply.
+        let property = match self.0.len() {
+            0 => conn.atoms()[XdndSelection],
+            n @ 1..=31 => {
+                conn.xcb_connection()
+                    .intern_atom(false, format!("_WINIT_XDND_{n}").as_bytes())
+                    .ok()?
+                    .reply()
+                    .ok()?
+                    .atom
+            }
+            _ => return None,
+        };
+        self.0.push((property, Some(time)));
+        Some(property)
+    }
+
+    // None means this event is unrelated. Only a known property can
+    // be read or deleted. An unsuccessful conversion has property None.
+    pub(super) fn received(
+        &mut self,
+        property: xproto::Atom,
+        time: xproto::Timestamp,
+        current: Option<xproto::Atom>,
+    ) -> Option<bool> {
+        if property == 0 && self.0.iter().filter(|(_, t)| *t == Some(time)).count() > 1 {
+            // Cannot tell which request failed. Do not reuse either slot
+            // until its reply arrives with an unambiguous property.
+            return Some(self.0.iter().any(|&(p, t)| Some(p) == current && t == Some(time)));
+        }
+        let (p, stamp) = self
+            .0
+            .iter_mut()
+            .find(|(p, t)| *t == Some(time) && (property == 0 || property == *p))?;
+        *stamp = None;
+        Some(Some(*p) == current)
+    }
+}
+
+#[test]
+fn only_the_current_file_list_matches_when_a_canceled_drag_has_the_same_time() {
+    let mut requests = FileRequests(vec![(5, Some(0)), (9, Some(0))]);
+    assert_eq!(requests.received(11, 0, Some(9)), None);
+    assert_eq!(requests.received(9, 80, Some(9)), None);
+    assert_eq!(requests.received(5, 0, Some(9)), Some(false));
+    assert_eq!(requests.received(9, 0, Some(9)), Some(true));
+    assert_eq!(requests.received(9, 0, Some(9)), None);
+    let mut ambiguous = FileRequests(vec![(5, Some(0)), (9, Some(0))]);
+    assert_eq!(ambiguous.received(0, 0, Some(9)), Some(true)); // no files
+    assert_eq!(ambiguous.received(5, 0, None), Some(false));
+    assert_eq!(ambiguous.received(9, 0, None), Some(false));
+}
+
 pub struct Dnd {
     xconn: Arc<XConnection>,
     // Populated by XdndEnter event handler
@@ -45,7 +112,7 @@ pub struct Dnd {
     pub type_list: Option<Vec<xproto::Atom>>,
     pub windows: Option<(xproto::Window, xproto::Window)>, // source, destination
     // XdndDrop can precede the reply to our one selection request.
-    pub requested: Option<xproto::Timestamp>,
+    pub requested: Option<xproto::Atom>,
     pub dropped: bool,
     pub paths: Option<Vec<PathBuf>>,
 }
@@ -133,26 +200,27 @@ impl Dnd {
         )
     }
 
-    pub unsafe fn convert_selection(&self, window: xproto::Window, time: xproto::Timestamp) {
-        let atoms = self.xconn.atoms();
-        self.xconn
-            .xcb_connection()
-            .convert_selection(
-                window,
-                atoms[XdndSelection],
-                atoms[TextUriList],
-                atoms[XdndSelection],
-                time,
-            )
-            .expect_then_ignore_error("Failed to send XdndSelection event")
-    }
-
-    pub unsafe fn read_data(
+    pub(super) fn convert_selection(
         &self,
         window: xproto::Window,
-    ) -> Result<Vec<c_uchar>, util::GetPropertyError> {
+        time: xproto::Timestamp,
+        requests: &mut FileRequests,
+    ) -> Option<xproto::Atom> {
         let atoms = self.xconn.atoms();
-        self.xconn.get_property(window, atoms[XdndSelection], atoms[TextUriList])
+        let property = requests.reserve(&self.xconn, time)?;
+        self.xconn
+            .xcb_connection()
+            .convert_selection(window, atoms[XdndSelection], atoms[TextUriList], property, time)
+            .expect_then_ignore_error("Failed to send XdndSelection event");
+        Some(property)
+    }
+
+    pub(super) fn read_data(
+        &self,
+        window: xproto::Window,
+        property: xproto::Atom,
+    ) -> Option<Vec<c_uchar>> {
+        self.xconn.get_property(window, property, self.xconn.atoms()[TextUriList]).ok()
     }
 
     pub fn parse_data(&self, data: &mut [c_uchar]) -> Result<Vec<PathBuf>, DndDataParseError> {
