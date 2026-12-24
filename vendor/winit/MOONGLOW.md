@@ -40,3 +40,8 @@ the [eframe patch](../eframe/MOONGLOW.md) until the upstream libraries
 provide native file drag positions. Check a slow drag, a quick release
 before the selection reply, a canceled drag followed by a new one,
 a pair of files and two separate drops before the next UI update.
+
+In the vendored crate, `cargo test --lib file_releases_are_consumed_once`
+checks the batch state. On X11, also send two positions and a drop for
+a plain text drag. Check both rejected statuses and the rejected finish,
+then drop a file. A reply for a canceled drag must not change the new one.

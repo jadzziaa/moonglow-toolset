@@ -68,6 +68,33 @@ impl FileDrag {
     }
 }
 
+#[cfg(all(test, any(x11_platform, windows_platform, macos_platform)))]
+#[test]
+fn file_releases_are_consumed_once_and_never_follow_the_next_hover() {
+    let mut drag = FileDrag::default();
+    let first = PhysicalPosition::new(50., 150.);
+    let next = PhysicalPosition::new(230., 60.);
+    drag.hover = Some(first);
+    drag.release(2);
+    drag.hover = Some(next);
+    assert_eq!(drag.position(0), Some(next));
+    assert_eq!(drag.position(2), Some(first));
+    assert_eq!(drag.position(2), None);
+
+    drag.release(1);
+    drag.hover = Some(first);
+    drag.release(1);
+    assert_eq!(drag.position(2), None);
+    assert_eq!(drag.position(0), None);
+
+    drag.hover = Some(next);
+    drag.release(2);
+    assert_eq!(drag.position(1), None);
+    drag.hover = Some(first);
+    drag.release(1);
+    assert_eq!(drag.position(1), Some(first));
+}
+
 impl fmt::Debug for Window {
     fn fmt(&self, fmtr: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmtr.pad("Window { .. }")

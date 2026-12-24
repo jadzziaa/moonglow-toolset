@@ -480,7 +480,7 @@ impl EventProcessor {
                         .send_status(window, source, DndState::Rejected)
                         .expect("Failed to send `XdndStatus` message.");
                 }
-                self.dnd.reset();
+                // Keep answering this source until it leaves or drops.
                 return;
             }
 
