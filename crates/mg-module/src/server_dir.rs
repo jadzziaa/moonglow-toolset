@@ -377,7 +377,7 @@ pub fn prepare(
             _ => None,
         })
     };
-    let own_tlk = tlk.as_deref().map(&project_tlk).transpose()?.flatten();
+    let own_tlk = tlk.as_deref().map(project_tlk).transpose()?.flatten();
     let own_fem_tlk = match tlk.as_deref().filter(|t| mg_resman::named_file(t, "tlk").is_some()) {
         Some(t) => project_tlk(&crate::talk::feminine(t))?,
         None => None,

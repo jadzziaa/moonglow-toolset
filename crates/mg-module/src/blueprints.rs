@@ -541,81 +541,6 @@ pub fn make_magical(game: &GameData, g: &mut Gff, magic: Magical) {
     g.root.set("Cost", Value::Dword(game.item_cost(&value)));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The name suggested for a blueprint in a category: the first whose
-    /// resref is free; where the name's resref doesn't follow its number
-    /// (a category named with an `&`: `blueprint001`, as
-    /// Aurora's), the first, at once (Northwind's report: with that resref
-    /// taken, the Placeable Wizard froze at Assign Palette Category).
-    #[test]
-    fn a_suggested_name_is_found_whatever_the_category() {
-        let naming = Naming::default();
-        let r = |s: &str| ResRef::from_str(s).unwrap();
-        assert_eq!(suggested_name("Chairs", &naming, |x| *x == r("chairs001")), "Chairs 002");
-        assert_eq!(suggested_name("Chairs", &naming, |_| false), "Chairs 001");
-        let blueprint001 = |x: &ResRef| *x == r("blueprint001");
-        assert_eq!(resref_named("Doors & Gates 007", &naming, |_| false), r("blueprint001"));
-        assert_eq!(suggested_name("Doors & Gates", &naming, blueprint001), "Doors & Gates 001");
-        // Every number's resref taken: the first still, at once.
-        assert_eq!(suggested_name("Chairs", &naming, |_| true), "Chairs 001");
-    }
-
-    fn r(s: &str) -> ResRef {
-        ResRef::from_str(s).unwrap()
-    }
-
-    #[test]
-    fn a_builder_s_code_begins_the_resref_a_name_gives() {
-        let ab = Naming::new("ab", crate::project_file::DEFAULT_PATTERN);
-        let free = |_: &ResRef| false;
-        assert_eq!(resref_named("Wizard Sword", &ab, free), r("ab_wizardsword"));
-        assert_eq!(resref_named("Area Transition 001", &ab, free), r("ab_areatransi001"));
-        assert_eq!(resref_named("ab_lamp", &ab, free), r("ab_lamp"), "never ab_ab_");
-        assert_eq!(resref_named("A & B", &ab, free), r("ab_blueprint001"));
-        let taken = |x: &ResRef| *x == r("ab_wizardsword");
-        assert_eq!(resref_named("Wizard Sword", &ab, taken), r("ab_wizardswor001"));
-        // Without a code, as Aurora.
-        assert_eq!(resref_named("Wizard Sword", &Naming::default(), free), r("wizardsword"));
-    }
-
-    #[test]
-    fn resrefs_and_tags_as_aurora_derives_them() {
-        let free = |_: &ResRef| false;
-        assert_eq!(resref("Civilization 001", free), r("civilization001"));
-        assert_eq!(resref("Area Transition 001", free), r("areatransitio001"));
-        assert_eq!(resref("Tileset Specific 001", free), r("tilesetspecif001"));
-        assert_eq!(resref("Wizard Sword", free), r("wizardsword"));
-        assert_eq!(resref("Containers & Switches 001", free), r("blueprint001"));
-        assert_eq!(resref("1. Average 001", free), r("blueprint001"));
-        // Taken: numbered.
-        let taken = |x: &ResRef| *x == r("wizardsword") || *x == r("blueprint001");
-        assert_eq!(resref("Wizard Sword", taken), r("wizardsword001"));
-        assert_eq!(resref("A & B", taken), r("blueprint002"));
-        assert_eq!(tag("Containers & Switches 001"), "ContainersSwitches001");
-        assert_eq!(tag("1. Average 001"), "1Average001");
-        assert_eq!(default_name("Civilization", 1), "Civilization 001");
-    }
-
-    #[test]
-    fn saturated_or_oversized_naming_never_panics_in_resref_named() {
-        let full = Naming::default();
-        assert_eq!(try_resref_named("Sword", &full, |_| true), None);
-        assert_eq!(resref_named("Sword", &full, |_| true), r("sword"));
-
-        let oversized = Naming::new(&"x".repeat(16), "{code}_{name}");
-        let taken = |res: &ResRef| res.as_str() == Some("xxxxxxxxxxxxxxxx");
-        assert_eq!(try_resref_named("Sword", &oversized, taken), None);
-        assert_eq!(resref_named("Sword", &oversized, taken), r("xxxxxxxxxxxxxxxx"));
-
-        let bad_chars = Naming::new("a\0b", "{code}_{name}");
-        assert_eq!(try_resref_named("Sword", &bad_chars, |_| false), None);
-        assert_eq!(resref_named("Sword", &bad_chars, |_| false), r("blueprint"));
-    }
-}
-
 /// What the Creature Wizard asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreatureSpec {
@@ -871,4 +796,79 @@ pub fn creature(
     c.set("ChallengeRating", Value::Float(game.challenge(&sheet).rating));
     g.root = c;
     g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The name suggested for a blueprint in a category: the first whose
+    /// resref is free; where the name's resref doesn't follow its number
+    /// (a category named with an `&`: `blueprint001`, as
+    /// Aurora's), the first, at once (Northwind's report: with that resref
+    /// taken, the Placeable Wizard froze at Assign Palette Category).
+    #[test]
+    fn a_suggested_name_is_found_whatever_the_category() {
+        let naming = Naming::default();
+        let r = |s: &str| ResRef::from_str(s).unwrap();
+        assert_eq!(suggested_name("Chairs", &naming, |x| *x == r("chairs001")), "Chairs 002");
+        assert_eq!(suggested_name("Chairs", &naming, |_| false), "Chairs 001");
+        let blueprint001 = |x: &ResRef| *x == r("blueprint001");
+        assert_eq!(resref_named("Doors & Gates 007", &naming, |_| false), r("blueprint001"));
+        assert_eq!(suggested_name("Doors & Gates", &naming, blueprint001), "Doors & Gates 001");
+        // Every number's resref taken: the first still, at once.
+        assert_eq!(suggested_name("Chairs", &naming, |_| true), "Chairs 001");
+    }
+
+    fn r(s: &str) -> ResRef {
+        ResRef::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn a_builder_s_code_begins_the_resref_a_name_gives() {
+        let ab = Naming::new("ab", crate::project_file::DEFAULT_PATTERN);
+        let free = |_: &ResRef| false;
+        assert_eq!(resref_named("Wizard Sword", &ab, free), r("ab_wizardsword"));
+        assert_eq!(resref_named("Area Transition 001", &ab, free), r("ab_areatransi001"));
+        assert_eq!(resref_named("ab_lamp", &ab, free), r("ab_lamp"), "never ab_ab_");
+        assert_eq!(resref_named("A & B", &ab, free), r("ab_blueprint001"));
+        let taken = |x: &ResRef| *x == r("ab_wizardsword");
+        assert_eq!(resref_named("Wizard Sword", &ab, taken), r("ab_wizardswor001"));
+        // Without a code, as Aurora.
+        assert_eq!(resref_named("Wizard Sword", &Naming::default(), free), r("wizardsword"));
+    }
+
+    #[test]
+    fn resrefs_and_tags_as_aurora_derives_them() {
+        let free = |_: &ResRef| false;
+        assert_eq!(resref("Civilization 001", free), r("civilization001"));
+        assert_eq!(resref("Area Transition 001", free), r("areatransitio001"));
+        assert_eq!(resref("Tileset Specific 001", free), r("tilesetspecif001"));
+        assert_eq!(resref("Wizard Sword", free), r("wizardsword"));
+        assert_eq!(resref("Containers & Switches 001", free), r("blueprint001"));
+        assert_eq!(resref("1. Average 001", free), r("blueprint001"));
+        // Taken: numbered.
+        let taken = |x: &ResRef| *x == r("wizardsword") || *x == r("blueprint001");
+        assert_eq!(resref("Wizard Sword", taken), r("wizardsword001"));
+        assert_eq!(resref("A & B", taken), r("blueprint002"));
+        assert_eq!(tag("Containers & Switches 001"), "ContainersSwitches001");
+        assert_eq!(tag("1. Average 001"), "1Average001");
+        assert_eq!(default_name("Civilization", 1), "Civilization 001");
+    }
+
+    #[test]
+    fn saturated_or_oversized_naming_never_panics_in_resref_named() {
+        let full = Naming::default();
+        assert_eq!(try_resref_named("Sword", &full, |_| true), None);
+        assert_eq!(resref_named("Sword", &full, |_| true), r("sword"));
+
+        let oversized = Naming::new(&"x".repeat(16), "{code}_{name}");
+        let taken = |res: &ResRef| res.as_str() == Some("xxxxxxxxxxxxxxxx");
+        assert_eq!(try_resref_named("Sword", &oversized, taken), None);
+        assert_eq!(resref_named("Sword", &oversized, taken), r("xxxxxxxxxxxxxxxx"));
+
+        let bad_chars = Naming::new("a\0b", "{code}_{name}");
+        assert_eq!(try_resref_named("Sword", &bad_chars, |_| false), None);
+        assert_eq!(resref_named("Sword", &bad_chars, |_| false), r("blueprint"));
+    }
 }

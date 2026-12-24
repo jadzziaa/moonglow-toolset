@@ -435,82 +435,6 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mg_module::project_file::StoreRules;
-    use mg_rules::GameData;
-
-    #[test]
-    fn custom_store_list_refreshes_on_module_edit_and_clears_removed_rule_tag() {
-        let mut rm = mg_resman::ResMan::new();
-        rm.add(
-            mg_resman::priority::KEY,
-            "game",
-            mg_resman::LayerClass::Key,
-            mg_resman::MemContainer::new(),
-        );
-        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
-        app.game = Some(std::sync::Arc::new(GameData::new(
-            rm,
-            mg_tlk::Tlk::new(mg_core::Language::ENGLISH),
-        )));
-        let mut module = mg_module::Module::new();
-        let store_a = ResKey::parse("sto_a", ResType::UTM).unwrap();
-        let store_b = ResKey::parse("sto_b", ResType::UTM).unwrap();
-        let gff_bytes = Gff::new(*b"UTM ").to_bytes().unwrap();
-        module.set(store_a, gff_bytes.clone());
-        module.project_file.store = Some(StoreRules::default());
-        app.ws = Some(mg_edit::Workspace::new(module));
-
-        let mut w = StoreWizard {
-            area: ResRef::from_str("area001").unwrap(),
-            list: "Creature List",
-            creature: 0,
-            page: Page::Store,
-            greeting: String::new(),
-            yes: String::new(),
-            no: String::new(),
-            appraise: true,
-            dialog: "dlg".into(),
-            script: "sc".into(),
-            store: Some(store_a.resref),
-            custom: true,
-            filter: String::new(),
-            hostile: false,
-            use_faction: true,
-            faction: 1,
-            listed: None,
-            scrolled: false,
-            rules: app.ws.as_ref().unwrap().module.project_file.store.clone(),
-            tag: Some("TAG_1".into()),
-        };
-
-        assert!(!refresh_state(&app, &mut w));
-        let first_list: Vec<ResRef> =
-            w.listed.as_ref().unwrap().1.iter().map(|(r, _)| *r).collect();
-        assert_eq!(first_list, [store_a.resref]);
-
-        app.ws
-            .as_mut()
-            .unwrap()
-            .apply(Command::new(
-                "add store",
-                vec![Edit::SetResource { key: store_b, data: Some(gff_bytes) }],
-            ))
-            .unwrap();
-        refresh_state(&app, &mut w);
-        let updated: Vec<ResRef> = w.listed.as_ref().unwrap().1.iter().map(|(r, _)| *r).collect();
-        assert_eq!(updated, [store_a.resref, store_b.resref]);
-
-        w.page = Page::Finish;
-        app.ws.as_mut().unwrap().module.project_file.store = None;
-        assert!(refresh_state(&app, &mut w));
-        assert!(w.rules.is_none());
-        assert_eq!(w.tag, None);
-    }
-}
-
 /// The tag the store will have: the blueprint's (as Aurora gives it),
 /// or, in a project with `[store]`, its pattern's (`tag`) or else the
 /// blueprint's with a number where another object has it: a store made
@@ -757,5 +681,81 @@ pub(crate) fn popup_window(app: &mut Moonglow, ctx: &egui::Context) {
     }
     if !close {
         app.popup_text = Some(p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mg_module::project_file::StoreRules;
+    use mg_rules::GameData;
+
+    #[test]
+    fn custom_store_list_refreshes_on_module_edit_and_clears_removed_rule_tag() {
+        let mut rm = mg_resman::ResMan::new();
+        rm.add(
+            mg_resman::priority::KEY,
+            "game",
+            mg_resman::LayerClass::Key,
+            mg_resman::MemContainer::new(),
+        );
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.game = Some(std::sync::Arc::new(GameData::new(
+            rm,
+            mg_tlk::Tlk::new(mg_core::Language::ENGLISH),
+        )));
+        let mut module = mg_module::Module::new();
+        let store_a = ResKey::parse("sto_a", ResType::UTM).unwrap();
+        let store_b = ResKey::parse("sto_b", ResType::UTM).unwrap();
+        let gff_bytes = Gff::new(*b"UTM ").to_bytes().unwrap();
+        module.set(store_a, gff_bytes.clone());
+        module.project_file.store = Some(StoreRules::default());
+        app.ws = Some(mg_edit::Workspace::new(module));
+
+        let mut w = StoreWizard {
+            area: ResRef::from_str("area001").unwrap(),
+            list: "Creature List",
+            creature: 0,
+            page: Page::Store,
+            greeting: String::new(),
+            yes: String::new(),
+            no: String::new(),
+            appraise: true,
+            dialog: "dlg".into(),
+            script: "sc".into(),
+            store: Some(store_a.resref),
+            custom: true,
+            filter: String::new(),
+            hostile: false,
+            use_faction: true,
+            faction: 1,
+            listed: None,
+            scrolled: false,
+            rules: app.ws.as_ref().unwrap().module.project_file.store.clone(),
+            tag: Some("TAG_1".into()),
+        };
+
+        assert!(!refresh_state(&app, &mut w));
+        let first_list: Vec<ResRef> =
+            w.listed.as_ref().unwrap().1.iter().map(|(r, _)| *r).collect();
+        assert_eq!(first_list, [store_a.resref]);
+
+        app.ws
+            .as_mut()
+            .unwrap()
+            .apply(Command::new(
+                "add store",
+                vec![Edit::SetResource { key: store_b, data: Some(gff_bytes) }],
+            ))
+            .unwrap();
+        refresh_state(&app, &mut w);
+        let updated: Vec<ResRef> = w.listed.as_ref().unwrap().1.iter().map(|(r, _)| *r).collect();
+        assert_eq!(updated, [store_a.resref, store_b.resref]);
+
+        w.page = Page::Finish;
+        app.ws.as_mut().unwrap().module.project_file.store = None;
+        assert!(refresh_state(&app, &mut w));
+        assert!(w.rules.is_none());
+        assert_eq!(w.tag, None);
     }
 }

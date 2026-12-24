@@ -796,6 +796,45 @@ fn world_aabb(min: Vec3, max: Vec3, to: Mat4) -> (Vec3, Vec3) {
     (wmin, wmax)
 }
 
+/// The walkmeshes of an area's placeables and doors (`.pwk`, `.dwk`), each
+/// read once per model and door state.
+#[derive(Debug, Default)]
+pub struct ObjectWalkmeshes {
+    cache: HashMap<(String, Option<DoorState>), Option<Arc<Walkmesh>>>,
+}
+
+impl ObjectWalkmeshes {
+    /// Every face of the placed placeables' and doors' walkmeshes, in the
+    /// area's space, with the object's index in `area.objects`. Doors use
+    /// their state's surfaces. Placed by the object's position and Bearing
+    /// alone ([`AreaObject::transform`](crate::AreaObject::transform)):
+    /// visual transforms don't move walkmeshes, in the engine no part of
+    /// one (scale, turn, tilt or offset; a static placeable's, a door's and
+    /// a script's alike), as creatures' paths showed it
+    /// (`walkmeshes_by_visual_transforms` in
+    /// `mg-corpus-tests/tests/engine_placeable_walkmesh.rs`).
+    pub fn faces(&mut self, game: &GameData, area: &AreaModel) -> Vec<([Vec3; 3], usize)> {
+        let mut out = Vec::new();
+        for (i, o) in area.objects.iter().enumerate() {
+            let door = match o.kind {
+                crate::ObjectKind::Door => Some(door_state(o.state)),
+                crate::ObjectKind::Placeable => None,
+                _ => continue,
+            };
+            let Some(model) = o.preview.as_ref().map(|p| p.base.model.clone()) else { continue };
+            let w = self
+                .cache
+                .entry((model.clone(), door))
+                .or_insert_with(|| Walkmesh::of_object(game, &model, door).map(Arc::new))
+                .clone();
+            let Some(w) = w else { continue };
+            let to = o.transform();
+            out.extend(w.faces.iter().map(|f| (f.corners.map(|c| to.transform_point3(c)), i)));
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1299,44 +1338,5 @@ mod tests {
                 (a, b) => panic!("ray {idx} mismatch: dda={a:?} vs brute={b:?} ({ray:?})"),
             }
         }
-    }
-}
-
-/// The walkmeshes of an area's placeables and doors (`.pwk`, `.dwk`), each
-/// read once per model and door state.
-#[derive(Debug, Default)]
-pub struct ObjectWalkmeshes {
-    cache: HashMap<(String, Option<DoorState>), Option<Arc<Walkmesh>>>,
-}
-
-impl ObjectWalkmeshes {
-    /// Every face of the placed placeables' and doors' walkmeshes, in the
-    /// area's space, with the object's index in `area.objects`. Doors use
-    /// their state's surfaces. Placed by the object's position and Bearing
-    /// alone ([`AreaObject::transform`](crate::AreaObject::transform)):
-    /// visual transforms don't move walkmeshes, in the engine no part of
-    /// one (scale, turn, tilt or offset; a static placeable's, a door's and
-    /// a script's alike), as creatures' paths showed it
-    /// (`walkmeshes_by_visual_transforms` in
-    /// `mg-corpus-tests/tests/engine_placeable_walkmesh.rs`).
-    pub fn faces(&mut self, game: &GameData, area: &AreaModel) -> Vec<([Vec3; 3], usize)> {
-        let mut out = Vec::new();
-        for (i, o) in area.objects.iter().enumerate() {
-            let door = match o.kind {
-                crate::ObjectKind::Door => Some(door_state(o.state)),
-                crate::ObjectKind::Placeable => None,
-                _ => continue,
-            };
-            let Some(model) = o.preview.as_ref().map(|p| p.base.model.clone()) else { continue };
-            let w = self
-                .cache
-                .entry((model.clone(), door))
-                .or_insert_with(|| Walkmesh::of_object(game, &model, door).map(Arc::new))
-                .clone();
-            let Some(w) = w else { continue };
-            let to = o.transform();
-            out.extend(w.faces.iter().map(|f| (f.corners.map(|c| to.transform_point3(c)), i)));
-        }
-        out
     }
 }

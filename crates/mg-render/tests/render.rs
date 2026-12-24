@@ -2703,7 +2703,10 @@ fn the_grid_fades_in_the_fog_down_to_its_least() {
             .filter_map(|dy| {
                 let y = u32::try_from(y + dy).ok().filter(|y| *y < h)?;
                 let (a, b) = (f32::from(with.pixel(x, y)[0]), f32::from(bare.pixel(x, y)[0]));
-                (b < 235.0).then(|| (a - b) / (255.0 - b))
+                if b >= 235.0 {
+                    return None;
+                }
+                Some((a - b) / (255.0 - b))
             })
             .fold(0.0f32, f32::max)
     };
