@@ -2862,9 +2862,6 @@ impl Moonglow {
         // or with a menu open, Undo stays the editor's the pointer left.)
         self.pointer_on_bars =
             ui.rect_contains_pointer(bars) || menu_was_open || egui::Popup::is_any_open(ui.ctx());
-        if !self.pointer_on_bars {
-            self.undo_before_bars = self.undo_under_pointer.clone();
-        }
         // A newer release, told under the Top Bar until dismissed.
         updates::notice_bar(self, ui);
         // A renderer that draws nothing (the startup check, the area
@@ -3040,6 +3037,11 @@ impl Moonglow {
                 self.escape_docked_seen.take().filter(|_| !self.escape_taken && still);
             if self.escape_docked_next.is_some() {
                 ui.ctx().request_repaint();
+            }
+            // A shortcut over an active hak label belongs to the hak.
+            // Only the editor body counts on the way to the Top Bar.
+            if !self.pointer_on_bars {
+                self.undo_before_bars = self.undo_under_pointer.clone();
             }
             self.doc_tab_parts(ui);
             self.window_bars(ui);

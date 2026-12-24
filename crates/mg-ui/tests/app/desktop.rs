@@ -426,6 +426,18 @@ fn a_detached_hak_hands_module_import_back_to_the_main_window() {
             assert!(!app.ws.as_ref().unwrap().module.is_dirty());
             main.step(&mut app, &ctx);
         }
+
+        // Opening this hak again belongs to its existing window.
+        let archive = dir.join("again.hak");
+        app.haks[0].hak.save(Some(&archive)).unwrap();
+        main.hidden = true;
+        main.focused = false;
+        child.borrow_mut().away = false;
+        child.borrow_mut().drop = Some((archive, None));
+        main.step(&mut app, &ctx);
+        assert_eq!(app.haks.len(), 1);
+        assert!(!main.queued.contains(&Cmd::Minimized(false)));
+        assert!(!main.queued.contains(&Cmd::Focus));
     })
     .join()
     .unwrap();

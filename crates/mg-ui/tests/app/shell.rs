@@ -464,21 +464,23 @@ fn undo_on_the_top_bar_is_the_active_editor_s() {
     work_at(&mut h, hak);
     assert_eq!((hak_items(&h), module_step(&h).as_deref()), (1, Some("A table")), "a press");
     undo_is_the_hak_s(&mut h, tree);
-    // (Pressed on its tab, the same.)
+    // Crossing the active label on the way to Undo is not a press.
     work_at(&mut h, tree);
-    undo_is_the_module_s(&mut h, tree, Some(1));
     let tab = tab_title(&h, &hak_tab(&h));
+    undo_is_the_module_s(&mut h, tab, Some(1));
     work_at(&mut h, tab);
     undo_is_the_hak_s(&mut h, tree);
     // Over the hak's editor, Ctrl+Z is the hak's; over the tree, the
     // module's (the pointer's own rule), and the Top Bar's then too.
-    h.hover_at(hak);
-    settle(&mut h);
-    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
-    settle(&mut h);
-    assert_eq!((hak_items(&h), module_step(&h).as_deref()), (0, Some("A table")));
-    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z);
-    settle(&mut h);
+    for at in [hak, tab] {
+        h.hover_at(at);
+        settle(&mut h);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        settle(&mut h);
+        assert_eq!((hak_items(&h), module_step(&h).as_deref()), (0, Some("A table")));
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z);
+        settle(&mut h);
+    }
     h.hover_at(tree);
     settle(&mut h);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);

@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use egui::Ui;
+use egui::{Ui, ViewportId};
 use mg_core::ResType;
 use mg_module::transfer::{ImportPlan, Incoming, import_incoming, plan_export, plan_import_of};
 use mg_resman::{ResKey, ResMan};
@@ -405,19 +405,24 @@ impl Moonglow {
     }
 
     /// Files and folders dropped onto the window (from the desktop's file
-    /// manager), as [`dropped_to`] says what becomes of them.
-    pub(crate) fn take_dropped(&mut self, paths: Vec<PathBuf>) {
+    /// manager). Return the window that receives them. A hak can
+    /// already be open in a separate desktop window.
+    pub(crate) fn take_dropped(&mut self, paths: Vec<PathBuf>) -> ViewportId {
         // (Not under a job: what it hands over goes to the module it began
         // on, as it was.)
         if let Some(job) = &self.job {
             let title = job.title.clone();
             self.log
                 .warn(format!("Nothing taken from {}: {title} is still running", named(&paths)));
-            return;
+            return ViewportId::ROOT;
         }
         match dropped_to(&paths, self.ws.is_some()) {
             Dropped::Module(p) => self.actions.push(Action::OpenModule(p)),
-            Dropped::Hak(p) => _ = crate::hak_view::open_at(self, &p),
+            Dropped::Hak(p) => {
+                return crate::hak_view::open_at(self, &p)
+                    .and_then(|id| self.desktop_of(&crate::Tab::Hak(id)))
+                    .unwrap_or(ViewportId::ROOT);
+            }
             Dropped::Archive(p) => self.import_archive(&p),
             Dropped::Files => self.import_files(paths),
             Dropped::NoModule => self.log.warn(format!(
@@ -426,6 +431,7 @@ impl Moonglow {
                 named(&paths)
             )),
         }
+        ViewportId::ROOT
     }
 
     /// The Import Resources window for what `incoming` brings (`stamp`: an

@@ -2441,9 +2441,7 @@ fn compile_models(app: &mut Moonglow, i: usize) {
 pub(crate) fn add(app: &mut Moonglow, i: usize, files: Vec<PathBuf>) {
     let replaced = app.haks[i].hak.replaced_by(&files);
     if replaced.is_empty() {
-        let added = app.haks[i].hak.add_files(&files);
-        app.haks[i].changed();
-        report(app, &added);
+        finish_add(app, i, &files);
     } else {
         app.haks[i].adding = Some(Adding { files, replaced });
     }
@@ -2491,8 +2489,18 @@ pub(crate) fn adding_window(app: &mut Moonglow, ctx: &egui::Context) {
         let skip: std::collections::HashSet<_> = adding.replaced.iter().map(|(p, _)| p).collect();
         adding.files.into_iter().filter(|f| !skip.contains(&f)).collect()
     };
-    let added = app.haks[i].hak.add_files(&files);
-    app.haks[i].changed();
+    finish_add(app, i, &files);
+}
+
+/// Record the editor that got the step after any replacement dialog
+/// has taken the click or key that dismissed it.
+fn finish_add(app: &mut Moonglow, i: usize, files: &[PathBuf]) {
+    let doc = &mut app.haks[i];
+    let added = doc.hak.add_files(files);
+    if added.added != 0 || added.replaced != 0 {
+        doc.changed();
+        app.undo_worked = Some(Tab::Hak(doc.id));
+    }
     report(app, &added);
 }
 

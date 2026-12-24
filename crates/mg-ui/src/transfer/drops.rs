@@ -105,7 +105,6 @@ fn accept(app: &mut Moonglow, destination: Destination, files: Vec<PathBuf>) {
     match destination {
         Destination::Hak(id) => {
             if let Some(i) = app.haks.iter().position(|h| h.id == id) {
-                app.undo_worked = Some(Tab::Hak(id));
                 hak_view::add(app, i, files);
             }
         }
@@ -262,9 +261,9 @@ pub(crate) fn ui(app: &mut Moonglow, ctx: &Context, blocked: bool) -> Option<Vie
         "Drop to choose a destination".into()
     } else {
         if dropping {
-            app.take_dropped(drag.paths);
-            ctx.request_repaint_of(ViewportId::ROOT);
-            return Some(ViewportId::ROOT);
+            let window = app.take_dropped(drag.paths);
+            ctx.request_repaint_of(window);
+            return Some(window);
         }
         drag.last = None;
         match &drag.usual {

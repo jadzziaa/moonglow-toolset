@@ -136,7 +136,15 @@ fn loose_files_use_add_files_with_or_without_a_module() {
 fn conflicts_and_refusals_stay_with_the_target() {
     let dir = mg_testkit::scratch_dir("ui-drop-hak-conflicts");
     let mut app = app_in(Mode::Tabs, vec![]);
+    app.settings.no_last_area = true;
     app.open_module(&sample_module(&dir));
+    app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
+        "A table",
+        vec![mg_edit::Edit::SetResource {
+            key: ResKey::from_filename("other.2da").unwrap(),
+            data: Some(b"2DA V2.0\n\n   A\n".to_vec()),
+        }],
+    )));
     let id = hv::open_at(&mut app, &archive(&dir, "castle.hak")).unwrap();
     let mut h = harness(app, 1300., 850.);
     settle(&mut h);
@@ -153,14 +161,26 @@ fn conflicts_and_refusals_stay_with_the_target() {
         assert_eq!(h.state().haks[0].hak.items().len(), 1, "second drop blocked");
         h.get_all_by_label(action).last().unwrap().click();
         settle(&mut h);
-        let hak = &mut h.state_mut().haks[0].hak;
+        let hak = &h.state().haks[0].hak;
         assert_eq!(
             hak.data(key).unwrap(),
             if action == "Replace 1" { b"changed".as_slice() } else { b"mipmap 1\n" }
         );
         if action != "Cancel" {
             assert_eq!(hak.items().len(), 2);
-            hak.undo();
+            // The completed batch owns Top Bar Undo even after the
+            // replacement dialog took the last click.
+            let label = h.state().tab_rect(&Tab::Hak(id)).unwrap().center();
+            h.hover_at(label);
+            settle(&mut h);
+            tool(&h, "Undo").click();
+            settle(&mut h);
+            assert_eq!(
+                h.state().ws.as_ref().unwrap().can_undo(),
+                Some("A table"),
+                "module after {action}"
+            );
+            assert_eq!(h.state().haks[0].hak.items().len(), 1, "hak after {action}");
             let summary = if action == "Skip Those" {
                 "Added 1 file"
             } else {
