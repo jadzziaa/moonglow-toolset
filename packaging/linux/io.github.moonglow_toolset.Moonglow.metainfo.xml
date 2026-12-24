@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.37.0" date="2026-12-24">
+      <description>
+        <p>In Resources, you can export several models, materials, or TXI
+        files with their dependencies. Check the files and their sources
+        before you choose a folder. The row menu also lets you convert all
+        compiled models in the batch to text.</p>
+        <p>When layers share a name, Save As… uses the copy you choose.
+        See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.36.0" date="2026-12-23">
       <description>
         <p>The 3D view skips light shadow maps that no pixel can use.
