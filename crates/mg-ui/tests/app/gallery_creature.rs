@@ -45,6 +45,7 @@ fn double_click_picture(h: &mut Harness<'_, Moonglow>, of: Kind, name: &str) {
         Kind::Placeable => "Placeables",
         Kind::Creature => "Creatures",
         Kind::Door => "Doors",
+        Kind::Waypoint => "Waypoints",
     };
     let cells = cells_of(h, grid);
     assert!(!cells.is_empty(), "{name} found");
@@ -184,6 +185,7 @@ fn clicked_through_with(
         Kind::Placeable => ("placeables", "StrRef", ResType::UTP),
         Kind::Creature => ("appearance", "STRING_REF", ResType::UTC),
         Kind::Door => ("genericdoors", "Name", ResType::UTD),
+        Kind::Waypoint => ("waypoint", "STRREF", ResType::UTW),
     };
     let mut h = window(&format!("through-{test}-{}", t.extension().unwrap_or("x")))?;
     set(&mut h);
@@ -208,10 +210,44 @@ fn clicked_through_with(
 /// whichever kind.
 #[test]
 fn a_double_click_s_blueprint_opens_of_every_kind() {
-    for (of, row) in [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Creature, GALLERY)] {
+    for (of, row) in
+        [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Waypoint, 1), (Kind::Creature, GALLERY)]
+    {
         let Some((_, key, _, opened)) = clicked_through("opens", of, row) else { return };
         assert_eq!(opened, [key], "{of:?}");
     }
+}
+
+/// A flag chosen in the gallery seeds the wizard. A later pick in the
+/// wizard wins, including when the flag list is short.
+#[test]
+fn the_waypoint_wizard_can_change_the_gallery_s_flag() {
+    let Some(mut h) = window("waypoint-flag") else { return };
+    let red = look_name(&h, "waypoint", "STRREF", 2);
+    let blue = look_name(&h, "waypoint", "STRREF", 1);
+    double_click_picture(&mut h, Kind::Waypoint, &red);
+    let w = h.state().blueprint_wizard.as_ref().unwrap();
+    assert_eq!(w.appearance, 2);
+    assert_eq!(w.name, red);
+    h.get_all_by_value(&red)
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
+        .unwrap()
+        .click();
+    settle(&mut h);
+    h.get_by(list_filter).click();
+    settle(&mut h);
+    h.get_by(list_filter).type_text("1");
+    settle(&mut h);
+    h.get_by_label(&blue).click();
+    settle(&mut h);
+    assert_eq!(h.state().blueprint_wizard.as_ref().unwrap().appearance, 1);
+    h.state_mut().blueprint_wizard.as_mut().unwrap().category = Some(1);
+    next(&mut h);
+    press_finish(&mut h);
+    let (key, result) = made(&mut h, ResType::UTW);
+    assert_eq!(result.get("Appearance"), Some(&mg_gff::Value::Byte(1)));
+    assert_eq!(result.string("Tag").unwrap(), mg_module::blueprints::tag(&red).as_bytes());
+    assert_eq!(opened(&h), [key]);
 }
 
 fn appearance(s: &mg_gff::Struct) -> Option<i64> {
@@ -470,7 +506,9 @@ fn a_wizard_opened_from_the_menu_has_its_random_name() {
 #[test]
 fn the_gallery_s_wizards_launch_with_the_setting_on_and_off() {
     for on in [false, true] {
-        for (of, row) in [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Creature, GALLERY)] {
+        for (of, row) in
+            [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Waypoint, 1), (Kind::Creature, GALLERY)]
+        {
             let set =
                 |h: &mut Harness<'_, Moonglow>| h.state_mut().settings.open_new_blueprints = on;
             let Some((_, key, _, opened)) =

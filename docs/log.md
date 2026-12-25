@@ -2,6 +2,9 @@
 
 ## 2026-12-25
 
+* Documented how to browse and filter [waypoint flags](manual/05-blueprints.md#the-appearance-gallery),
+  place a waypoint, change a selection, and open a flag model in
+  [Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer).
 * Updated the [Linux installation steps](manual/01-getting-started.md#linux),
   [AppImage updates](manual/02-main-window.md#installing-an-update),
   [CLI link](manual/11-command-line.md) and [updater design](update-install-proposal.md)

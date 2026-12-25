@@ -614,6 +614,17 @@ pub(crate) fn folder_plan(app: &mut Moonglow, source: &Source) -> Result<Plan, S
     if !source_readable(source) {
         return Err(format!("{source}: Moonglow Viewer can't open it"));
     }
+    // Viewer reads the flag model directly. It cannot open UTW files.
+    let flag;
+    let source = if matches!(source, Source::Appearance { restype: ResType::UTW, .. }) {
+        let model = crate::model_view::preview_of(app, source)?.base.model;
+        let key = ResKey::parse(&model, ResType::MDL)
+            .ok_or_else(|| format!("{model}: invalid flag model"))?;
+        flag = Source::Resource(key);
+        &flag
+    } else {
+        source
+    };
     let game = app.game.clone().ok_or("No game data.")?;
     // (A hak's being edited: from the hak as it is now, over the rest.)
     let hak = match source {
@@ -920,6 +931,26 @@ mod tests {
         let written = Gff::read(&plan.files[0].2).unwrap();
         assert_eq!(written.file_type, *b"UTC ");
         assert_eq!(written.root.string("Tag"), Some(&b"EDITED"[..]));
+    }
+
+    #[test]
+    fn a_waypoint_appearance_opens_its_flag_model_in_viewer() {
+        let mut rm = load_order();
+        let mut flags = MemContainer::new();
+        flags.insert(
+            key("waypoint.2da"),
+            &b"2DA V2.0\n\n LABEL RESREF STRREF\n0 Test mg_rock ****\n"[..],
+        );
+        rm.add(priority::HAK_USER, "flags", LayerClass::Erf, flags);
+        let tlk = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.game = Some(std::sync::Arc::new(mg_rules::GameData::new(rm, tlk)));
+        let flag = Source::Appearance { restype: ResType::UTW, row: 0 };
+        let plan = folder_plan(&mut app, &flag).unwrap();
+        assert_eq!(plan.names()[0], "mg_rock.mdl");
+        assert!(plan.names().contains(&"mg_stone.tga"));
+        let invalid = Source::Appearance { restype: ResType::UTW, row: 256 };
+        assert!(folder_plan(&mut app, &invalid).is_err());
     }
 
     /// An appearance row: a blueprint made for it names the row; a

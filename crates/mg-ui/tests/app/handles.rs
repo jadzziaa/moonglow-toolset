@@ -966,8 +966,11 @@ fn handles_answer_only_where_a_press_takes_them() {
         (
             "an appearance placed",
             |app, _| {
-                let taken =
-                    mg_ui::appearance_gallery::DraggedAppearance { row: 0, name: "a".into() };
+                let taken = mg_ui::appearance_gallery::DraggedAppearance {
+                    kind: mg_ui::appearance_gallery::Kind::Placeable,
+                    row: 0,
+                    name: "a".into(),
+                };
                 app.palette.placing_appearance = Some(taken);
             },
             |app, _| app.palette.placing_appearance = None,
