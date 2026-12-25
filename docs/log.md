@@ -1,5 +1,12 @@
 # Update log
 
+## 2026-12-25
+
+* Updated the [Linux installation steps](manual/01-getting-started.md#linux),
+  [AppImage updates](manual/02-main-window.md#installing-an-update),
+  [CLI link](manual/11-command-line.md) and [updater design](update-install-proposal.md)
+  for the stable path, launcher migration and rollback.
+
 ## 2026-12-24
 
 * Updated [the File menu](manual/02-main-window.md) and the

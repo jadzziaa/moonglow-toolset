@@ -310,7 +310,7 @@ mod tests {
         let dir = crate::tests::scratch("serve-whole");
         let image = dir.join("Moonglow.AppImage");
         std::fs::write(&image, b"old image").unwrap();
-        let kind = crate::Kind::AppImage { image: image.clone(), arch: "x86_64".into() };
+        let kind = crate::Kind::appimage(image.clone(), "x86_64");
         let staged = crate::stage::fetch(
             &client,
             &key.public(),

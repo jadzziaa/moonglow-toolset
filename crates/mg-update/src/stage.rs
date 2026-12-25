@@ -212,7 +212,7 @@ fn fetch_held(
     // Where the download is written: beside what it replaces, or in the
     // cache folder for what is run or unpacked from there.
     let part = match kind {
-        Kind::AppImage { .. } | Kind::WindowsZip { .. } => {
+        Kind::AppImage(_) | Kind::WindowsZip { .. } => {
             kind.folder().expect("a folder").join(format!("{PREFIX}{package}.part"))
         }
         _ => {
@@ -245,7 +245,8 @@ fn fetch_held(
         ));
     }
     let ready = match kind {
-        Kind::AppImage { image, .. } => {
+        Kind::AppImage(installed) => {
+            let image = &installed.path;
             let staged = image.with_file_name(format!("{PREFIX}{v}.AppImage"));
             executable_like(&part, image)?;
             rename(&part, &staged)?;
@@ -457,7 +458,7 @@ mod tests {
     fn image_kind(dir: &Path) -> (Kind, PathBuf) {
         let image = dir.join("Moonglow-3.2.0-x86_64.AppImage");
         std::fs::write(&image, b"the old AppImage").unwrap();
-        (Kind::AppImage { image: image.clone(), arch: "x86_64".into() }, image)
+        (Kind::appimage(image.clone(), "x86_64"), image)
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -502,11 +503,22 @@ mod tests {
             names(&dir),
             [".moonglow-update-3.3.0.AppImage", "Moonglow-3.2.0-x86_64.AppImage", "cache"]
         );
-        // Installed: renamed over the image, its path kept.
+        // The download has a version. On Linux the active image does not.
         let restart = crate::install::install(&staged, true, &cache).unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            let active = dir.join("Moonglow.AppImage");
+            assert_eq!(restart, crate::Restart::Exe(active.clone()));
+            assert_eq!(std::fs::read(&active).unwrap(), b"new");
+            assert_eq!(image.canonicalize().unwrap(), active.canonicalize().unwrap());
+            let prior = Version::current();
+            let backup = dir.join(format!("Moonglow-{prior}-x86_64.AppImage.rollback"));
+            assert_eq!(std::fs::read(backup).unwrap(), b"the old AppImage");
+            assert!(!file.exists());
+        }
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(restart, crate::Restart::Exe(image.clone()));
         assert_eq!(std::fs::read(&image).unwrap(), b"new");
-        assert_eq!(names(&dir), ["Moonglow-3.2.0-x86_64.AppImage", "cache"]);
     }
 
     #[test]

@@ -9,6 +9,8 @@
 //! `http`) and the tests make up or point at a server of their own on this
 //! computer (`serve`, the feature `serve`).
 
+#[cfg(target_os = "linux")]
+mod appimage;
 pub mod http;
 pub mod install;
 pub mod kind;

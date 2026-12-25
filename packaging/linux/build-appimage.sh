@@ -2,7 +2,7 @@
 # Builds Moonglow-<version>-<arch>.AppImage in target/dist/.
 #
 # A link to the image named mg runs the command-line tools instead of the
-# GUI: `ln -s Moonglow-<version>-<arch>.AppImage ~/.local/bin/mg`.
+# GUI. For example, use `ln -s ~/Applications/Moonglow.AppImage ~/.local/bin/mg`.
 #
 # Needs appimagetool (https://github.com/AppImage/appimagetool/releases):
 # on PATH, or named by $APPIMAGETOOL. Build on the oldest distribution the

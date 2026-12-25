@@ -639,7 +639,10 @@ fn startup_check(moonglow: &mut Moonglow, taken: &Taken) {
 /// was open, this run's `--user-dir` and `--no-plugins`, and the backend
 /// (as `WGPU_BACKEND` where that named this run's; else the settings
 /// saved say it).
-fn relaunch(again: &mg_ui::renderer_check::Relaunch, line: &CommandLine) {
+fn relaunch_command(
+    again: &mg_ui::renderer_check::Relaunch,
+    line: &CommandLine,
+) -> Option<std::process::Command> {
     use mg_update::Restart;
     let mut args: Vec<std::ffi::OsString> = Vec::new();
     if line.no_plugins {
@@ -654,7 +657,7 @@ fn relaunch(again: &mg_ui::renderer_check::Relaunch, line: &CommandLine) {
     }
     let mut command = match &again.start {
         // (The installer starts it when it is done.)
-        Some(Restart::ByInstaller) => return,
+        Some(Restart::ByInstaller) => return None,
         Some(Restart::Open(app)) => {
             let mut c = std::process::Command::new("open");
             c.arg("-n").arg(app);
@@ -669,10 +672,7 @@ fn relaunch(again: &mg_ui::renderer_check::Relaunch, line: &CommandLine) {
         // alone does not say.
         None => match mg_update::Facts::here().image() {
             Some(image) => std::process::Command::new(image),
-            None => {
-                let Ok(exe) = std::env::current_exe() else { return };
-                std::process::Command::new(exe)
-            }
+            None => std::process::Command::new(std::env::current_exe().ok()?),
         },
     };
     command.args(&args);
@@ -685,19 +685,21 @@ fn relaunch(again: &mg_ui::renderer_check::Relaunch, line: &CommandLine) {
         };
         command.env("WGPU_BACKEND", name);
     }
-    if let Err(e) = command.spawn() {
-        eprintln!("Moonglow could not start again: {e}");
-    }
+    Some(command)
 }
 
-/// The update ready as Moonglow closed, installed (its outcome kept for
-/// the next start's log); whether it was.
-fn install_at_close(staged: &mg_update::Staged, cache: &std::path::Path, restart: bool) -> bool {
+/// Install as Moonglow closes. Only a successful install changes the
+/// restart target. On failure, fall back to the program that was running.
+fn install_at_close(
+    staged: &mg_update::Staged,
+    cache: &std::path::Path,
+    restart: bool,
+) -> Option<mg_update::Restart> {
     let what = staged.kind.what();
     match mg_update::install::install(staged, restart, cache) {
         // (The AppImage replaced already: its run's log said so.)
-        Ok(_) if staged.installed() => true,
-        Ok(_) => {
+        Ok(again) if staged.installed() => Some(again),
+        Ok(again) => {
             let said = match staged.kind {
                 mg_update::Kind::WindowsInstaller { .. } => format!(
                     "Moonglow {}'s installer was started as Moonglow closed (its log: {}).",
@@ -707,13 +709,13 @@ fn install_at_close(staged: &mg_update::Staged, cache: &std::path::Path, restart
                 _ => format!("Moonglow {} was installed in place of {what}.", staged.version),
             };
             mg_update::install::write_report(cache, &said);
-            true
+            Some(again)
         }
         Err(why) => {
             let said = format!("Moonglow {} isn't installed: {why}.", staged.version);
             eprintln!("{said}");
             mg_update::install::write_report(cache, &said);
-            false
+            None
         }
     }
 }
@@ -896,6 +898,10 @@ fn main() -> eframe::Result<()> {
             // the key its checksums are signed with (`build.rs`).
             moonglow.updates.http = Some(std::sync::Arc::new(mg_update::http::Client::new()));
             moonglow.updates.kind = mg_update::Kind::detect(&mg_update::Facts::here());
+            #[cfg(target_os = "linux")]
+            if let Err(why) = moonglow.updates.kind.prepare_appimage() {
+                moonglow.log.warn(why);
+            }
             moonglow.updates.key = update_key();
             moonglow.updates.cache = mg_ui::recovery::cache_dir().map(|d| d.join("updates"));
             mg_ui::updates::startup(&mut moonglow);
@@ -942,15 +948,17 @@ fn main() -> eframe::Result<()> {
     // run reads what this one recorded.)
     let closing = again.lock().map(|mut a| std::mem::take(&mut *a)).unwrap_or_default();
     let mut relaunched = closing.relaunch;
-    if let Some((staged, cache)) = &closing.update
-        && !install_at_close(staged, cache, relaunched.is_some())
-        && let Some(r) = &mut relaunched
-    {
-        // (Not installed: this copy starts again, as it was.)
-        r.start = None;
+    if let Some((staged, cache)) = &closing.update {
+        let start = install_at_close(staged, cache, relaunched.is_some());
+        if let Some(r) = &mut relaunched {
+            r.start = start;
+        }
     }
-    if let Some(again) = relaunched {
-        relaunch(&again, &line_again);
+    if let Some(again) = relaunched
+        && let Some(mut command) = relaunch_command(&again, &line_again)
+        && let Err(e) = command.spawn()
+    {
+        eprintln!("Moonglow could not start again: {e}");
     }
     result
 }
@@ -1085,6 +1093,44 @@ mod tests {
         // (Another `--` option is passed over; the first module is opened.)
         assert_eq!(parse(&["--other", "a.mod", "b.mod"]).module, Some(PathBuf::from("a.mod")));
         assert_eq!(parse(&["--user-dir"]).user_dir, None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exit_update_reopens_the_current_module_from_the_installed_image() {
+        use mg_update::{Kind, Ready, Restart, Staged, Version};
+
+        let dir = mg_testkit::scratch_dir("appimage-relaunch").canonicalize().unwrap();
+        let old = dir.join("Moonglow-3.2.0-x86_64.AppImage");
+        let file = dir.join("download");
+        std::fs::write(&old, b"old").unwrap();
+        std::fs::write(&file, b"new").unwrap();
+        let hash = mg_update::verify::hash_file(&file).unwrap();
+        let staged = Staged {
+            version: Version::parse("99.0.0").unwrap(),
+            kind: Kind::appimage(old, "x86_64"),
+            ready: Ready::Image { file, hash },
+        };
+        let start = super::install_at_close(&staged, &dir.join("cache"), true);
+        let image = dir.join("Moonglow.AppImage");
+        assert_eq!(start, Some(Restart::Exe(image.clone())));
+        let line = super::CommandLine {
+            module: Some("at startup.mod".into()),
+            user_dir: Some(dir.join("test user")),
+            no_plugins: true,
+        };
+        let again = mg_ui::renderer_check::Relaunch {
+            module: Some(dir.join("still open.mod")),
+            backend: wgpu::Backend::Vulkan,
+            environment: false,
+            start,
+        };
+        let command = super::relaunch_command(&again, &line).unwrap();
+        assert_eq!(command.get_program(), image.as_os_str());
+        assert_eq!(
+            super::CommandLine::parse(command.get_args().map(ToOwned::to_owned)),
+            super::CommandLine { module: again.module, ..line }
+        );
     }
 
     #[test]

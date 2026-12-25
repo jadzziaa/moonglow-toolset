@@ -452,22 +452,22 @@ fn got(app: &mut Moonglow, outcome: Result<Staged, String>) {
 
 /// Install Now of an AppImage: the image replaced at once (the running
 /// copy goes on reading the file it opened).
-fn install_image_now(app: &mut Moonglow, staged: Staged) {
+fn install_image_now(app: &mut Moonglow, mut staged: Staged) {
     if !matches!(staged.ready, mg_update::Ready::Image { .. }) {
         return;
     }
     // (What is staged was downloaded into the cache folder: there is one.)
     let Some(cache) = app.updates.cache.clone() else { return };
-    let outcome = mg_update::install::install(&staged, false, &cache);
     let Some(g) = &mut app.updates.getting else { return };
-    match outcome {
-        Ok(_) => {
+    match staged.install_image(&cache) {
+        Ok(()) => {
             app.log.info(format!(
-                "Moonglow {} is installed in place of {}: it runs from the next start.",
+                "Moonglow {} is installed as {}. It runs the next time you start Moonglow.",
                 staged.version,
                 staged.kind.what()
             ));
-            g.state = GetState::Ready(Staged { ready: mg_update::Ready::Installed, ..staged });
+            app.updates.kind = staged.kind.clone();
+            g.state = GetState::Ready(staged);
         }
         Err(why) => {
             app.log.warn(format!("Moonglow {} isn't installed: {why}.", staged.version));

@@ -122,18 +122,34 @@ impl Facts {
     }
 }
 
+/// The image on disk. After Install Now its version can differ from the
+/// one still running. A version in the file name need not be either one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppImage {
+    pub(crate) path: PathBuf,
+    pub(crate) arch: String,
+    #[cfg(target_os = "linux")]
+    pub(crate) installed: crate::appimage::Installed,
+}
+
 /// How this copy was installed, and so how it is updated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
-    /// An AppImage: the image at `image` is replaced.
-    AppImage { image: PathBuf, arch: String },
+    AppImage(Box<AppImage>),
     /// Installed on Windows by the installer into `dir`: the new installer
     /// is run, for this user or (`all_users`, under Program Files) all.
-    WindowsInstaller { dir: PathBuf, all_users: bool },
+    WindowsInstaller {
+        dir: PathBuf,
+        all_users: bool,
+    },
     /// Windows' zip, unpacked into `dir`: its files are swapped.
-    WindowsZip { dir: PathBuf },
+    WindowsZip {
+        dir: PathBuf,
+    },
     /// The macOS app at `app` (`… .app`): swapped for the disk image's.
-    MacApp { app: PathBuf },
+    MacApp {
+        app: PathBuf,
+    },
     /// A package manager's: it updates Moonglow.
     Managed(Installer),
     /// Anything else (a build from source, a distribution's package):
@@ -142,6 +158,25 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// An AppImage identified by its runtime, following any launcher link.
+    pub fn appimage(path: PathBuf, arch: &str) -> Kind {
+        #[cfg(target_os = "linux")]
+        let path = path.canonicalize().unwrap_or(path);
+        Kind::AppImage(Box::new(AppImage {
+            #[cfg(target_os = "linux")]
+            installed: crate::appimage::Installed::at(&path, Version::current()),
+            path,
+            arch: arch.to_owned(),
+        }))
+    }
+
+    pub fn image(&self) -> Option<&Path> {
+        match self {
+            Kind::AppImage(image) => Some(&image.path),
+            _ => None,
+        }
+    }
+
     pub fn detect(facts: &Facts) -> Kind {
         if let Some(i) =
             Installer::detect(facts.flatpak_id.as_deref(), facts.flatpak_info, &facts.exe)
@@ -149,7 +184,7 @@ impl Kind {
             return Kind::Managed(i);
         }
         if let Some(image) = facts.image() {
-            return Kind::AppImage { image: image.to_path_buf(), arch: facts.arch.clone() };
+            return Kind::appimage(image.to_path_buf(), &facts.arch);
         }
         // (A Windows path read on any system, as the tests do.)
         let dir = if facts.os == "windows" {
@@ -197,7 +232,7 @@ impl Kind {
     pub fn package(&self, version: &Version) -> Option<String> {
         let v = version.file_part();
         match self {
-            Kind::AppImage { arch, .. } => Some(format!("Moonglow-{v}-{arch}.AppImage")),
+            Kind::AppImage(image) => Some(format!("Moonglow-{v}-{}.AppImage", image.arch)),
             Kind::WindowsInstaller { .. } => Some(format!("Moonglow-{v}-windows-x64-setup.exe")),
             Kind::WindowsZip { .. } => Some(format!("Moonglow-{v}-windows-x64.zip")),
             Kind::MacApp { .. } => Some(format!("Moonglow-{v}-macos.dmg")),
@@ -208,7 +243,7 @@ impl Kind {
     /// What is replaced, said in the window.
     pub fn what(&self) -> String {
         match self {
-            Kind::AppImage { image, .. } => format!("the AppImage {}", image.display()),
+            Kind::AppImage(image) => format!("the AppImage {}", image.path.display()),
             Kind::WindowsInstaller { dir, .. } => {
                 format!("the installed copy in {}", dir.display())
             }
@@ -222,7 +257,7 @@ impl Kind {
     /// The folder the update is written into, beside what it replaces.
     pub fn folder(&self) -> Option<&Path> {
         match self {
-            Kind::AppImage { image, .. } => image.parent(),
+            Kind::AppImage(image) => image.path.parent(),
             Kind::WindowsInstaller { dir, .. } | Kind::WindowsZip { dir } => Some(dir),
             Kind::MacApp { app } => app.parent(),
             Kind::Managed(_) | Kind::Other => None,
@@ -272,13 +307,7 @@ mod tests {
         f.appimage = Some("/home/me/.local/opt/Moonglow.AppImage".into());
         f.appdir = Some("/tmp/.mount_MoonglXYZ".into());
         let kind = Kind::detect(&f);
-        assert_eq!(
-            kind,
-            Kind::AppImage {
-                image: "/home/me/.local/opt/Moonglow.AppImage".into(),
-                arch: "x86_64".into()
-            }
-        );
+        assert_eq!(kind, Kind::appimage("/home/me/.local/opt/Moonglow.AppImage".into(), "x86_64"));
         assert_eq!(kind.package(&v).unwrap(), "Moonglow-3.3.0-x86_64.AppImage");
         assert_eq!(kind.package(&rc).unwrap(), "Moonglow-3.3.0-rc.1-x86_64.AppImage");
         assert_eq!(kind.folder(), Some(Path::new("/home/me/.local/opt")));

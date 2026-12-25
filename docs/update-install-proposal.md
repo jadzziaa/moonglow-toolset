@@ -3,8 +3,11 @@ type: Proposal
 title: 'Installing updates from the app: a design'
 description: Moonglow downloading the release for its own package and installing it (GitHub issue 28's large part, the owner's decisions of 2026-11-02) - the signed SHA256SUMS that every install is checked against and the key built into the app, which package each install takes and where it is downloaded to (beside the running file, then renamed), what a failed or interrupted download leaves, a folder that can't be written, Install Now and Later, the restart, the Flatpak and Scoop left to their tools, Options' two switches, and the check's own request unchanged.
 tags: [proposal, updates, packaging, security, minisign]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-02T10:38:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
 sources:
+  - id: stable-image
+    resource: crates/mg-update/src/appimage.rs, crates/mg-update/src/install.rs, crates/mg-ui/src/updates.rs, apps/moonglow/src/main.rs
+    title: Stable AppImage path and launcher migration
   - id: deferred
     resource: deferred.md
     title: 'The deferred list: "Installing updates from the app" (The install, starting and crashes), the large entry 7 after 3.0.0'
@@ -61,7 +64,7 @@ What installed this copy is read at start (`mg_update::Kind`):
 
 | This copy | Detected by | Takes | Installed by |
 | --- | --- | --- | --- |
-| AppImage | `$APPIMAGE` names the running image | `Moonglow-<v>-<arch>.AppImage` | the file at `$APPIMAGE` replaced |
+| AppImage | `$APPIMAGE` names the running image | `Moonglow-<v>-<arch>.AppImage` | `Moonglow.AppImage` or the custom name |
 | Windows, installed | `unins000.exe` beside `moonglow.exe` | `Moonglow-<v>-windows-x64-setup.exe` | the installer run, silently, into the same folder |
 | Windows, the zip | `moonglow.exe` with no uninstaller beside it | `Moonglow-<v>-windows-x64.zip` | its files swapped into the folder |
 | macOS app | the program inside `<name>.app/Contents/MacOS/` | `Moonglow-<v>-macos.dmg` | the app swapped for the image's |
@@ -77,12 +80,14 @@ Each download is written to a file whose name starts with
 package is used. When it has been checked, the file is renamed, so a
 half-written file never takes a package's name.
 
-- **AppImage:** beside the running image (`$APPIMAGE`'s folder), then
-  given the image's permissions and renamed over `$APPIMAGE`. A rename
-  in one folder is atomic. The running copy keeps reading the file it
-  opened, so Moonglow keeps running; the next start runs the new one.
-  The file keeps its name (`Moonglow-3.2.0-x86_64.AppImage` then holds
-  3.3.0), so links to it (`~/.local/bin/moonglow`, `mg`) still work.
+- **AppImage:** next to the current image. Earlier updates kept the
+  download name even after the version changed. On the first start
+  with such a name, or when an update replaces a versioned image,
+  Moonglow gives the installed file a stable name, `Moonglow.AppImage`.
+  It links the old name to this file and updates the matching links and
+  desktop entries. Both names reach the previous image until the final
+  atomic rename. The rollback name uses the installed version. A custom
+  installation keeps its name. See [the Linux installer](../crates/mg-update/src/appimage.rs).
 - **Windows installer:** in Moonglow's cache folder (`updates\`); the
   installer is run, not renamed.
 - **Windows zip:** beside the program, then unpacked into a folder
@@ -124,7 +129,7 @@ buttons.
 Install updates automatically (below) does Later without being asked.
 
 **Restarting** runs the installed program, not this run's copy of it. For
-an AppImage that is `$APPIMAGE`, since the running program is inside its
+an AppImage that is the installed image on disk, since the running program is inside its
 mount, which goes when it exits. On macOS it is `open -n` of the app, and
 for the zip the new `moonglow.exe`. The Windows installer starts Moonglow
 itself when it is done: its `[Run]` entry runs only when given
@@ -132,8 +137,8 @@ itself when it is done: its `[Run]` entry runs only when given
 
 **The steps at close**, in order:
 
-- **AppImage (Later):** the staged file's hash is checked again, then it
-  is renamed over `$APPIMAGE`.
+- **AppImage (Install on Exit):** Moonglow checks the staged file's hash
+  again, keeps a rollback copy and replaces the installed image.
 - **Windows installer:** the installer's hash is checked again, then
   `setup.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS
   /CURRENTUSER|/ALLUSERS /DIR="<folder>" /LOG="<cache>\updates\install.log"

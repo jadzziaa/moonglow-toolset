@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: How to use mg for files, game resources, modules, the server, locks, and editors.
 tags: [manual, command-line, mg]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
 sources:
   - { id: plugin-list, resource: apps/mg/src/plugins.rs }
   - { id: server, resource: "crates/mg-serve/src/lib.rs, crates/mg-serve/src/window.rs, apps/mg/src/serve.rs" }
@@ -21,7 +21,7 @@ game resources.
 
 | Package | Running `mg` |
 | --- | --- |
-| AppImage | Make a link named `mg` to the AppImage to start the command-line tool. For example, if you have one image, use `ln -s ~/Applications/Moonglow-*.AppImage ~/.local/bin/mg`. |
+| AppImage | Link `mg` to the same image as the GUI. For example, use `ln -s ~/Applications/Moonglow.AppImage ~/.local/bin/mg`. Check the installed version with `mg --version`. |
 | Flatpak | Run `flatpak run --command=mg io.github.moonglow_toolset.Moonglow …` |
 | Windows | Run `mg.exe` in the installation folder. For an installation for your user only, this folder is `%LOCALAPPDATA%\Programs\Moonglow Toolset`. |
 | macOS | Run `/Applications/Moonglow Toolset.app/Contents/MacOS/mg` |

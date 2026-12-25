@@ -424,13 +424,13 @@ fn app_updating(
     server: &mg_update::serve::Server,
     key: Option<mg_update::PublicKey>,
 ) -> (Moonglow, std::path::PathBuf) {
-    let image = dir.join("Moonglow-3.2.0-x86_64.AppImage");
+    let image = dir.join(format!("Moonglow-3.2.0-{}.AppImage", std::env::consts::ARCH));
     std::fs::write(&image, b"the AppImage running").unwrap();
     let mut app = app_with(Vec::new());
     app.updates.http = Some(std::sync::Arc::new(mg_update::http::Client::plain_http_for_tests()));
     app.updates.api = mg_update::Api::at(&server.base);
     app.updates.key = key;
-    app.updates.kind = Kind::AppImage { image: image.clone(), arch: std::env::consts::ARCH.into() };
+    app.updates.kind = Kind::appimage(image.clone(), std::env::consts::ARCH);
     app.updates.cache = Some(dir.join("cache"));
     (app, image)
 }
@@ -467,7 +467,10 @@ fn an_update_is_installed_from_the_notice_and_a_restart_asked() {
     assert_eq!(std::fs::read(&image).unwrap(), b"the AppImage running", "not yet");
     h.get_all_by_label("Install Now").last().unwrap().click();
     h.run_steps(2);
-    // Verified and replaced, in place: the image's path kept, nothing left.
+    // A restart and the next update must both target the installed file.
+    #[cfg(target_os = "linux")]
+    let image = dir.join("Moonglow.AppImage");
+    assert_eq!(h.state().updates.kind.image(), Some(image.as_path()));
     assert_eq!(std::fs::read(&image).unwrap(), b"Moonglow 99.0.0's AppImage");
     assert!(update_files(&dir).is_empty(), "{:?}", update_files(&dir));
     #[cfg(unix)]
@@ -659,7 +662,10 @@ fn later_installs_the_update_as_moonglow_closes() {
     h.run();
     assert!(h.state().relaunch.is_none());
     let staged = h.state_mut().updates.at_close().expect("to install as it closes");
-    mg_update::install::install(&staged, false, &dir.join("cache")).unwrap();
+    let next = mg_update::install::install(&staged, false, &dir.join("cache")).unwrap();
+    #[cfg(target_os = "linux")]
+    let image = dir.join("Moonglow.AppImage");
+    assert_eq!(next, mg_update::Restart::Exe(image.clone()));
     assert_eq!(std::fs::read(&image).unwrap(), b"Moonglow 99.0.0's AppImage");
     assert!(update_files(&dir).is_empty());
 
@@ -708,6 +714,15 @@ fn the_download_runs_on_its_own_thread() {
     h.run_steps(2);
     h.get_by_label("Moonglow 99.0.0 is installed: it runs from the next start.");
     assert_eq!(std::fs::read(&image).unwrap(), body);
+    click_in_sight(&mut h, "Later");
+    h.run_steps(2);
+    assert!(!h.state().updates.ask_restart && h.state().relaunch.is_none());
+    let staged = h.state_mut().updates.at_close().expect("installed while running");
+    assert!(staged.installed());
+    let again = mg_update::install::install(&staged, false, &dir.join("cache")).unwrap();
+    #[cfg(target_os = "linux")]
+    let image = dir.join("Moonglow.AppImage");
+    assert_eq!(again, mg_update::Restart::Exe(image));
 }
 
 /// A newer pre-release is offered only with Options › Updates › Include

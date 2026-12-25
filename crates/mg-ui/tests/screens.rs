@@ -5275,7 +5275,7 @@ fn update_install() {
         app.updates.http = Some(Arc::new(mg_update::http::Client::plain_http_for_tests()));
         app.updates.api = mg_update::Api::at(&server.base);
         app.updates.key = key;
-        app.updates.kind = mg_update::Kind::AppImage { image, arch: std::env::consts::ARCH.into() };
+        app.updates.kind = mg_update::Kind::appimage(image, std::env::consts::ARCH);
         app.updates.cache = Some(scratch.join("cache"));
         Harness::builder()
             .with_size(egui::vec2(1280.0, 800.0))
@@ -18415,7 +18415,7 @@ fn welcome_window(
     // scratch folder, a key, and a client that is never asked.)
     let scratch = mg_testkit::scratch_dir("screens-welcome-update");
     let image = scratch.join("Moonglow.AppImage");
-    app.updates.kind = mg_update::Kind::AppImage { image, arch: std::env::consts::ARCH.into() };
+    app.updates.kind = mg_update::Kind::appimage(image, std::env::consts::ARCH);
     app.updates.key = Some(mg_testkit::signing::TestKey::new().public());
     app.updates.http = Some(mg_update::http::from_fn(|_| Err("not asked".into())));
     app.updates.cache = Some(scratch.join("cache"));

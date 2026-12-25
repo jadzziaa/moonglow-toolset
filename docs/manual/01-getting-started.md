@@ -3,7 +3,7 @@ type: Manual Page
 title: Getting started
 description: Install Moonglow, find the game, and build your first playable module.
 tags: [manual, installing]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T05:28:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
 sources:
   - { id: packages, resource: packaging/README.md }
   - { id: folders, resource: crates/mg-resman/src/install.rs }
@@ -35,9 +35,11 @@ Choose one package for your system.
 
 ### Linux
 
-- **AppImage**. Run `chmod +x Moonglow-*.AppImage`. Then start the file.
-  To add it to your application menu, use a tool such as Gear Lever or
-  AppImageLauncher.
+- **AppImage**. Put the download in a folder you can write to. For a new
+  installation, name it `Moonglow.AppImage`. Run `chmod +x Moonglow.AppImage`
+  in that folder. Then start the file. To add it to your application menu,
+  use a tool such as Gear Lever or AppImageLauncher.
+  [Updates](02-main-window.md#installing-an-update) keep the same path.
 - **Flatpak**. Run `flatpak install Moonglow-*.flatpak`. The sandbox can
   read the usual Steam and NWN user folders. If you keep the game
   elsewhere, [give Flatpak access to that folder](13-troubleshooting.md).

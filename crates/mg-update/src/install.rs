@@ -20,6 +20,14 @@ pub const RUN_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 /// A step of an install.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
+    /// The AppImage's entire install. Changes to launchers must also be
+    /// recoverable if the program stops between two renames.
+    #[cfg(target_os = "linux")]
+    AppImage {
+        image: Box<crate::kind::AppImage>,
+        file: PathBuf,
+        hash: verify::Hash,
+    },
     /// A program run, waited for (with nothing on its input, for at most
     /// [`RUN_LIMIT`], and failing unless it succeeds), or started and
     /// left. The system's own tools are named by their full paths: a
@@ -57,6 +65,8 @@ pub enum Restart {
 
 fn step_error(step: &Step, e: impl std::fmt::Display) -> String {
     match step {
+        #[cfg(target_os = "linux")]
+        Step::AppImage { image, .. } => format!("can't update {}: {e}", image.path.display()),
         Step::Run { program, .. } => format!("{} failed: {e}", program.display()),
         Step::Rename { from, to } => {
             format!("can't move {} to {}: {e}", from.display(), to.display())
@@ -73,6 +83,10 @@ fn one(step: &Step) -> Result<(), String> {
 
 fn one_within(step: &Step, limit: std::time::Duration) -> Result<(), String> {
     match step {
+        #[cfg(target_os = "linux")]
+        Step::AppImage { image, file, hash } => {
+            image.install(file, hash).map_err(|e| step_error(step, e))
+        }
         Step::Run { program, args, wait } => {
             let mut command = std::process::Command::new(program);
             command.args(args);
@@ -187,13 +201,17 @@ fn files_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
 /// started again after.
 pub fn plan(staged: &Staged, restart: bool, cache: &Path) -> Result<(Vec<Step>, Restart), String> {
     Ok(match (&staged.kind, &staged.ready) {
-        (Kind::AppImage { image, .. }, Ready::Image { file, .. }) => (
-            vec![Step::Rename { from: file.clone(), to: image.clone() }],
-            Restart::Exe(image.clone()),
+        #[cfg(target_os = "linux")]
+        (Kind::AppImage(image), Ready::Image { file, hash }) => (
+            vec![Step::AppImage { image: image.clone(), file: file.clone(), hash: *hash }],
+            Restart::Exe(image.destination()),
         ),
-        (Kind::AppImage { image, .. }, Ready::Installed) => {
-            (Vec::new(), Restart::Exe(image.clone()))
-        }
+        #[cfg(not(target_os = "linux"))]
+        (Kind::AppImage(image), Ready::Image { file, .. }) => (
+            vec![Step::Rename { from: file.clone(), to: image.path.clone() }],
+            Restart::Exe(image.path.clone()),
+        ),
+        (Kind::AppImage(image), Ready::Installed) => (Vec::new(), Restart::Exe(image.path.clone())),
         (Kind::WindowsInstaller { dir, all_users }, Ready::Installer { file, .. }) => (
             vec![Step::Run {
                 program: file.clone(),
@@ -247,7 +265,12 @@ pub fn plan(staged: &Staged, restart: bool, cache: &Path) -> Result<(Vec<Step>, 
 /// they were made ready) and says how to start Moonglow again.
 pub fn install(staged: &Staged, restart: bool, cache: &Path) -> Result<Restart, String> {
     match &staged.ready {
-        Ready::Image { file, hash } | Ready::Installer { file, hash } => verify::still(file, hash)?,
+        // On Linux the image step checks the hash under the installation lock.
+        #[cfg(target_os = "linux")]
+        Ready::Image { .. } => {}
+        #[cfg(not(target_os = "linux"))]
+        Ready::Image { file, hash } => verify::still(file, hash)?,
+        Ready::Installer { file, hash } => verify::still(file, hash)?,
         Ready::Files { dir: tree, seal } | Ready::App { app: tree, seal } => {
             verify::still_tree(tree, seal)?
         }
@@ -256,6 +279,23 @@ pub fn install(staged: &Staged, restart: bool, cache: &Path) -> Result<Restart, 
     let (steps, again) = plan(staged, restart, cache)?;
     run(&steps)?;
     Ok(again)
+}
+
+impl Staged {
+    /// Install Now leaves this program running. Both the eventual restart
+    /// and a further update before then use the newly installed image.
+    pub fn install_image(&mut self, cache: &Path) -> Result<(), String> {
+        if !matches!((&self.kind, &self.ready), (Kind::AppImage(_), Ready::Image { .. })) {
+            return Err("no AppImage ready to install".into());
+        }
+        let Restart::Exe(path) = install(self, false, cache)? else { unreachable!() };
+        let Kind::AppImage(image) = &mut self.kind else { unreachable!() };
+        image.path = path;
+        #[cfg(target_os = "linux")]
+        image.installed.updated(&image.path, self.version.clone());
+        self.ready = Ready::Installed;
+        Ok(())
+    }
 }
 
 /// The outcome of an install as Moonglow closed, kept for the next start.
@@ -447,10 +487,7 @@ mod tests {
         std::fs::write(&file, b"new").unwrap();
         let hash = verify::hash_file(&file).unwrap();
         std::fs::write(&file, b"evil").unwrap();
-        let s = staged(
-            Kind::AppImage { image: image.clone(), arch: "x86_64".into() },
-            Ready::Image { file, hash },
-        );
+        let s = staged(Kind::appimage(image.clone(), "x86_64"), Ready::Image { file, hash });
         assert!(install(&s, true, &dir).unwrap_err().contains("changed after it was checked"));
         assert_eq!(std::fs::read(&image).unwrap(), b"old");
     }

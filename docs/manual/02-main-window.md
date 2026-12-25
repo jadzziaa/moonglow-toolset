@@ -3,10 +3,12 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: appimage
+    resource: crates/mg-update/src/appimage.rs, crates/mg-ui/src/updates.rs, apps/moonglow/src/main.rs
   - id: tab-menu
     resource: crates/mg-ui/src/tabs.rs
   - id: resource-selection
@@ -29,7 +31,7 @@ sources:
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-25T06:39:30Z }
 ---
 
 # The main window
@@ -2205,10 +2207,8 @@ the window and **Release Page** on the line instead of the install buttons.
 
 From the window or notice:
 
-- **Install Now** downloads, verifies, and installs your package. An AppImage
-  is replaced in place, keeping its name and
-  location, so links such as
-  `~/.local/bin/moonglow` or `mg` work. The Windows installer, Windows zip
+- **Install Now** downloads and verifies your package. Moonglow installs
+  an AppImage immediately. The Windows installer, Windows zip
   files, and macOS app install on close. The window asks **Restart Moonglow
   now?**. **Restart Now** asks about unsaved work (as Exit does), closes,
   installs, and restarts with the same module. **Later** waits for the next
@@ -2220,6 +2220,18 @@ From the window or notice:
   administrator). After **Restart Now**, it restarts Moonglow. Otherwise the new
   version runs next start. Zip files replace those in your unpacked folder and
   touch nothing else.
+
+**Linux AppImage.** Updates use `Moonglow.AppImage` in the same folder.
+Moonglow updates your desktop shortcut and the `moonglow` and `mg` links
+that point to the previous file. The old name still works. If you gave
+the file a custom name, updates keep it. If a different file already uses
+the new name, Moonglow leaves it alone and stops the update.
+
+An older updater could leave a previous version in the filename. Start
+Moonglow once to update those links. To check the version, use **Help ›
+About Moonglow Toolset** or `mg --version`. The window keeps its current
+version until you restart. A file with the previous version and the
+extension `.rollback` lets you restore the previous image.
 
 **Verification.** Each release has SHA-256 checksums in `SHA256SUMS`, signed
 with a [minisign](https://jedisct1.github.io/minisign/) key whose public half
