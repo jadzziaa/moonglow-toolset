@@ -8,10 +8,10 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+mod rollback;
 
 use crate::kind::AppImage;
-use crate::{Kind, Version, verify};
+use crate::{Kind, Version, stage::Locked, verify};
 
 const ACTIVE: &str = "Moonglow.AppImage";
 
@@ -23,27 +23,31 @@ struct Stamp {
     dev: u64,
     ino: u64,
     len: u64,
-    modified: std::time::SystemTime,
+    modified: (i64, i64),
     mode: u32,
 }
 
 impl Stamp {
     fn read(path: &Path) -> io::Result<Self> {
-        let m = path.symlink_metadata()?;
-        Ok(Self {
+        Ok(Self::of(&path.symlink_metadata()?))
+    }
+
+    fn of(m: &fs::Metadata) -> Self {
+        Self {
             dev: m.dev(),
             ino: m.ino(),
             len: m.len(),
-            modified: m.modified()?,
+            modified: (m.mtime(), m.mtime_nsec()),
             mode: m.mode(),
-        })
+        }
     }
 
     fn file(path: &Path) -> io::Result<Self> {
-        if !path.symlink_metadata()?.is_file() {
+        let m = path.symlink_metadata()?;
+        if !m.is_file() {
             return Err(io::Error::other(format!("{} is not a regular file", path.display())));
         }
-        Self::read(path)
+        Ok(Self::of(&m))
     }
 
     fn check(&self, path: &Path) -> io::Result<()> {
@@ -110,6 +114,13 @@ impl AppImage {
         let text =
             name.strip_prefix("Moonglow-")?.strip_suffix(&format!("-{}.AppImage", self.arch))?;
         let v = Version::parse(text)?;
+        // Local test builds append a Git commit to the release version.
+        if v.pre.as_deref().is_some_and(|p| {
+            let tail = p.rsplit('-').next().unwrap_or(p);
+            (7..=40).contains(&tail.len()) && tail.bytes().all(|b| b.is_ascii_hexdigit())
+        }) {
+            return None;
+        }
         (v.file_part() == text).then_some(v)
     }
 
@@ -125,6 +136,9 @@ impl AppImage {
     /// that migration on first start without waiting for another download.
     /// Leave a freshly downloaded version alone until the user updates it.
     fn adopt(&mut self) -> io::Result<()> {
+        if self.path.ends_with(ACTIVE) {
+            return self.resume();
+        }
         let Some(named) = self.named_version() else { return Ok(()) };
         let active = self.destination();
         if named >= self.installed.version && Stamp::file(&active).ok() != self.installed.stamp {
@@ -132,17 +146,20 @@ impl AppImage {
         }
         let folder = self.lock()?;
         let mut changes = Changes::default();
-        self.migrate(&active, &mut changes)?;
-        folder.sync_all()?;
+        if !self.migrate(&active, &mut changes)? {
+            return Ok(());
+        }
+        folder.0.sync_all()?;
         changes.finish();
         self.path = active;
         Ok(())
     }
 
-    fn lock(&self) -> io::Result<File> {
+    fn lock(&self) -> io::Result<Locked> {
         let folder =
             File::open(self.path.parent().ok_or_else(|| io::Error::other("no image folder"))?)?;
         folder.try_lock()?;
+        let folder = Locked(folder);
         let Some(stamp) = &self.installed.stamp else {
             return Err(io::Error::other("could not identify the running AppImage"));
         };
@@ -150,46 +167,91 @@ impl AppImage {
         Ok(folder)
     }
 
-    pub(crate) fn install(&self, file: &Path, hash: &verify::Hash) -> io::Result<()> {
+    pub(crate) fn install(&self, file: &Path, hash: &verify::Hash, cache: &Path) -> io::Result<()> {
         let folder = self.lock()?;
         let new = Stamp::file(file)?;
         verify::still(file, hash).map_err(io::Error::other)?;
         let active = self.destination();
         let mut changes = Changes::default();
-        let prior = &self.installed.version;
-        let backup = if active.ends_with(ACTIVE) {
-            active.with_file_name(format!("Moonglow-{prior}-{}.AppImage.rollback", self.arch))
+        let backup = rollback::Backup::make(self, &active, cache, &mut changes)?;
+        let active = if active != self.path && !self.migrate(&active, &mut changes)? {
+            &self.path
         } else {
-            active.with_added_extension(format!("{prior}.rollback"))
+            &active
         };
-        changes.link(&self.path, &backup)?;
-        if active != self.path {
-            self.migrate(&active, &mut changes)?;
-        }
         // Persist the way back before committing the new version.
-        folder.sync_all()?;
-        self.installed.stamp.as_ref().unwrap().check(&active)?;
+        folder.0.sync_all()?;
+        self.installed.stamp.as_ref().unwrap().check(active)?;
         new.check(file)?;
-        fs::rename(file, &active)?;
+        fs::rename(file, active)?;
         changes.finish();
-        let _ = folder.sync_all();
+        let _ = folder.0.sync_all();
+        let _ = backup.remember();
         Ok(())
     }
 
-    fn migrate(&self, active: &Path, changes: &mut Changes) -> io::Result<()> {
+    /// Filesystems without links can still take verified updates in place.
+    /// Never fall back on a conflicting destination or a launcher error.
+    fn migrate(&self, active: &Path, changes: &mut Changes) -> io::Result<bool> {
         let old = &self.path;
         let folder = old.parent().unwrap();
-        if active.is_symlink() && active.canonicalize()? == *old {
-            changes.replace(active, &Stamp::read(active)?, |tmp| fs::hard_link(old, tmp))?;
-        } else {
-            changes.link(old, active)?;
-        }
-        // Switch the legacy name before any launcher can reach the new
-        // name. A wrapper or a shortcut we can't edit follows it too.
         let directory = File::open(folder)?;
-        directory.sync_all()?;
-        changes.replace(old, self.installed.stamp.as_ref().unwrap(), |tmp| symlink(ACTIVE, tmp))?;
-        directory.sync_all()?;
+        let mut names = Changes::default();
+        let mut switch = || -> io::Result<()> {
+            if active.is_symlink() && active.canonicalize()? == *old {
+                names.replace(active, &Stamp::read(active)?, |tmp| fs::hard_link(old, tmp))?;
+            } else {
+                names.link(old, active)?;
+            }
+            // Make the new name durable before any launcher can reach it.
+            directory.sync_all()?;
+            names
+                .replace(old, self.installed.stamp.as_ref().unwrap(), |tmp| symlink(ACTIVE, tmp))?;
+            directory.sync_all()?;
+            Ok(())
+        };
+        match switch() {
+            Ok(()) => changes.paths.append(&mut names.paths),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        }
+        self.redirect(old, changes)?;
+        Ok(true)
+    }
+
+    /// A crash after replacing the versioned name can leave shortcuts
+    /// pointing through it. The saved original tells us which name to
+    /// finish before stage::clean removes the temporary files.
+    fn resume(&self) -> io::Result<()> {
+        let folder = self.path.parent().unwrap();
+        let Ok(entries) = fs::read_dir(folder) else { return Ok(()) };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(previous) = name.to_str().and_then(|n| n.strip_prefix(SAVED)) else {
+                continue;
+            };
+            let old = folder.join(previous);
+            if old.read_link().is_ok_and(|target| target == Path::new(ACTIVE))
+                && Stamp::file(&entry.path()).ok() == self.installed.stamp
+            {
+                let _lock = self.lock()?;
+                let mut changes = Changes::default();
+                self.redirect(&old, &mut changes)?;
+                changes.finish();
+            }
+        }
+        Ok(())
+    }
+
+    fn redirect(&self, old: &Path, changes: &mut Changes) -> io::Result<()> {
+        let folder = old.parent().unwrap();
         let launchers = self.installed.launchers.as_ref();
         let bin = launchers.map(|l| l.bin.as_path());
         for dir in [Some(folder), bin.filter(|p| *p != folder)].into_iter().flatten() {
@@ -200,7 +262,9 @@ impl AppImage {
                     && points_to(&dir.join(&target), old)
                 {
                     let dest = target.with_file_name(ACTIVE);
-                    changes.replace(&link, &stamp, |tmp| symlink(dest, tmp))?;
+                    changes.replace(&link, &stamp, |tmp| symlink(dest, tmp)).map_err(|e| {
+                        io::Error::new(e.kind(), format!("cannot update {}: {e}", link.display()))
+                    })?;
                 }
             }
         }
@@ -212,7 +276,9 @@ impl AppImage {
                 if path.extension().is_some_and(|ext| ext == "desktop")
                     && entry.file_type().is_ok_and(|t| t.is_file())
                 {
-                    desktop(&path, old, changes)?;
+                    desktop(&path, old, changes).map_err(|e| {
+                        io::Error::new(e.kind(), format!("cannot update {}: {e}", path.display()))
+                    })?;
                 }
             }
         }
@@ -295,20 +361,34 @@ struct Change {
     saved: Option<PathBuf>,
 }
 
-fn exchange(a: &Path, b: &Path) -> io::Result<()> {
-    Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+const SAVED: &str = ".moonglow-update-migrating-";
+
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    if let Ok(target) = from.read_link() {
+        return symlink(target, to);
+    }
+    let mut input = File::open(from)?;
+    let mut output = File::options().write(true).create_new(true).mode(0o600).open(to)?;
+    let result = io::copy(&mut input, &mut output)
+        .and_then(|_| output.set_permissions(input.metadata()?.permissions()))
+        .and_then(|()| output.sync_all());
+    if result.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    result
 }
 
 impl Changes {
+    fn created(&mut self, path: PathBuf) -> io::Result<()> {
+        self.paths.push(Change { written: Stamp::file(&path)?, path, saved: None });
+        Ok(())
+    }
+
     /// Claim a name without ever overwriting an existing file. Reusing a
     /// hard link left by an interrupted attempt is safe.
     fn link(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         match fs::hard_link(from, to) {
-            Ok(()) => self.paths.push(Change {
-                path: to.to_owned(),
-                written: Stamp::file(from)?,
-                saved: None,
-            }),
+            Ok(()) => self.created(to.to_owned())?,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 if Stamp::file(from)? != Stamp::file(to)? {
                     return Err(io::Error::other(format!("{} already exists", to.display())));
@@ -331,14 +411,33 @@ impl Changes {
             self.paths.len()
         ));
         write(&tmp)?;
+        let saved = if path.extension().is_some_and(|s| s == "AppImage") && !path.is_symlink() {
+            path.with_file_name(format!("{SAVED}{}", path.file_name().unwrap().to_string_lossy()))
+        } else {
+            tmp.with_added_extension("prior")
+        };
         let written = Stamp::read(&tmp)?;
-        if let Err(e) = stamp.check(path).and_then(|()| exchange(&tmp, path)) {
+        // Keep the original entry until the install commits. Ordinary
+        // rename also works where Linux's RENAME_EXCHANGE is unavailable.
+        let save = fs::hard_link(path, &saved).or_else(|e| {
+            if e.kind() == io::ErrorKind::AlreadyExists {
+                // A stop after saving the original but before the rename.
+                stamp.check(&saved)
+            } else {
+                copy_new(path, &saved)
+            }
+        });
+        if let Err(e) = save {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
-        let result = stamp.check(&tmp);
-        self.paths.push(Change { path: path.to_owned(), written, saved: Some(tmp) });
-        result
+        if let Err(e) = stamp.check(path).and_then(|()| fs::rename(&tmp, path)) {
+            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(&saved);
+            return Err(e);
+        }
+        self.paths.push(Change { path: path.to_owned(), written, saved: Some(saved) });
+        Ok(())
     }
 
     fn finish(mut self) {
@@ -359,10 +458,9 @@ impl Drop for Changes {
                 break;
             }
             if let Some(tmp) = &change.saved {
-                if exchange(tmp, &change.path).is_err() {
+                if fs::rename(tmp, &change.path).is_err() {
                     break;
                 }
-                let _ = fs::remove_file(tmp);
             } else {
                 let _ = fs::remove_file(&change.path);
             }

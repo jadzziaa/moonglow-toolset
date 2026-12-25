@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -31,7 +31,7 @@ sources:
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-25T06:39:30Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
 ---
 
 # The main window
@@ -2223,15 +2223,17 @@ From the window or notice:
 
 **Linux AppImage.** Updates use `Moonglow.AppImage` in the same folder.
 Moonglow updates your desktop shortcut and the `moonglow` and `mg` links
-that point to the previous file. The old name still works. If you gave
-the file a custom name, updates keep it. If a different file already uses
-the new name, Moonglow leaves it alone and stops the update.
+that point to the previous file. The old name still works. Updates keep
+a custom name. On drives without link support, updates keep the original
+name. If a different file already uses the new name, Moonglow leaves it
+alone and stops the update.
 
 An older updater could leave a previous version in the filename. Start
 Moonglow once to update those links. To check the version, use **Help ›
 About Moonglow Toolset** or `mg --version`. The window keeps its current
-version until you restart. A file with the previous version and the
-extension `.rollback` lets you restore the previous image.
+version until you restart. Moonglow keeps the previous version beside the
+AppImage with the extension `.rollback`. To restore it, close Moonglow.
+Make a copy of the rollback file and rename the copy over the active image.
 
 **Verification.** Each release has SHA-256 checksums in `SHA256SUMS`, signed
 with a [minisign](https://jedisct1.github.io/minisign/) key whose public half

@@ -232,7 +232,10 @@ impl Kind {
     pub fn package(&self, version: &Version) -> Option<String> {
         let v = version.file_part();
         match self {
-            Kind::AppImage(image) => Some(format!("Moonglow-{v}-{}.AppImage", image.arch)),
+            Kind::AppImage(image) => {
+                let arch = &image.arch;
+                Some(format!("Moonglow-{v}-{arch}.AppImage"))
+            }
             Kind::WindowsInstaller { .. } => Some(format!("Moonglow-{v}-windows-x64-setup.exe")),
             Kind::WindowsZip { .. } => Some(format!("Moonglow-{v}-windows-x64.zip")),
             Kind::MacApp { .. } => Some(format!("Moonglow-{v}-macos.dmg")),

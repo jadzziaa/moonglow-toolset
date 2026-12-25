@@ -27,6 +27,7 @@ pub enum Step {
         image: Box<crate::kind::AppImage>,
         file: PathBuf,
         hash: verify::Hash,
+        cache: PathBuf,
     },
     /// A program run, waited for (with nothing on its input, for at most
     /// [`RUN_LIMIT`], and failing unless it succeeds), or started and
@@ -84,8 +85,8 @@ fn one(step: &Step) -> Result<(), String> {
 fn one_within(step: &Step, limit: std::time::Duration) -> Result<(), String> {
     match step {
         #[cfg(target_os = "linux")]
-        Step::AppImage { image, file, hash } => {
-            image.install(file, hash).map_err(|e| step_error(step, e))
+        Step::AppImage { image, file, hash, cache } => {
+            image.install(file, hash, cache).map_err(|e| step_error(step, e))
         }
         Step::Run { program, args, wait } => {
             let mut command = std::process::Command::new(program);
@@ -203,7 +204,12 @@ pub fn plan(staged: &Staged, restart: bool, cache: &Path) -> Result<(Vec<Step>, 
     Ok(match (&staged.kind, &staged.ready) {
         #[cfg(target_os = "linux")]
         (Kind::AppImage(image), Ready::Image { file, hash }) => (
-            vec![Step::AppImage { image: image.clone(), file: file.clone(), hash: *hash }],
+            vec![Step::AppImage {
+                image: image.clone(),
+                file: file.clone(),
+                hash: *hash,
+                cache: cache.to_owned(),
+            }],
             Restart::Exe(image.destination()),
         ),
         #[cfg(not(target_os = "linux"))]
@@ -278,6 +284,14 @@ pub fn install(staged: &Staged, restart: bool, cache: &Path) -> Result<Restart, 
     }
     let (steps, again) = plan(staged, restart, cache)?;
     run(&steps)?;
+    // A volume without link support keeps its existing name. A successful
+    // migration leaves a link to the planned path.
+    #[cfg(target_os = "linux")]
+    if let (Kind::AppImage(image), Ready::Image { .. }) = (&staged.kind, &staged.ready)
+        && !image.path.is_symlink()
+    {
+        return Ok(Restart::Exe(image.path.clone()));
+    }
     Ok(again)
 }
 

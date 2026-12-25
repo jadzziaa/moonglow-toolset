@@ -20,6 +20,9 @@ pub const PREFIX: &str = ".moonglow-update-";
 /// writes and stages is another run's to leave alone ([`clean`]).
 pub const LOCK: &str = ".moonglow-update-lock";
 
+/// Per-installation records of the rollback copies we made.
+pub(crate) const ROLLBACKS: &str = "appimage-rollbacks";
+
 /// What a second run is told when it would download too.
 pub const BUSY: &str =
     "another Moonglow that is running has this update: it is installed as that one closes";
@@ -32,7 +35,7 @@ static HELD: std::sync::Mutex<Vec<(PathBuf, Locked)>> = std::sync::Mutex::new(Ve
 /// open file until it has started (fork, then exec), and the lock belongs
 /// to the open file, so it would stay held for that moment, and a download
 /// begun again then would be told [`BUSY`].
-struct Locked(File);
+pub(crate) struct Locked(pub(crate) File);
 
 impl Drop for Locked {
     fn drop(&mut self) {
@@ -398,7 +401,7 @@ pub fn clean(kind: &Kind, cache: &Path) {
     if let Ok(entries) = std::fs::read_dir(cache) {
         for e in entries.flatten() {
             let name = e.file_name();
-            if name != crate::install::REPORT && name != LOCK {
+            if name != crate::install::REPORT && name != LOCK && name != ROLLBACKS {
                 remove(&e.path());
             }
         }
@@ -473,7 +476,7 @@ mod tests {
 
     #[test]
     fn an_appimage_is_downloaded_beside_the_image_checked_and_staged() {
-        let dir = crate::tests::scratch("stage-appimage");
+        let dir = crate::tests::scratch("stage-appimage").canonicalize().unwrap();
         let cache = dir.join("cache");
         let (kind, image) = image_kind(&dir);
         let key = TestKey::new();
@@ -580,7 +583,7 @@ mod tests {
     #[test]
     fn a_folder_that_can_t_be_written_is_said_before_downloading() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = crate::tests::scratch("stage-read-only");
+        let dir = crate::tests::scratch("stage-read-only").canonicalize().unwrap();
         let (kind, _) = image_kind(&dir);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         // (As root, which the tests aren't run as, it is writable all the same.)

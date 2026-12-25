@@ -326,8 +326,13 @@ This is how Moonglow installs each kind. The steps are those of
   A standard versioned installation moves to `Moonglow.AppImage`. The
   previous name becomes a link for custom launchers. The updater also
   adjusts matching user desktop entries and `mg` and `moonglow` links.
-  A custom filename stays in use. The updater keeps the previous image as
+  A custom filename stays in use. On a filesystem without link support,
+  the updater copies the previous image and keeps the original path.
+  The updater keeps the previous image as
   `Moonglow-<version>-<arch>.AppImage.rollback` or `<custom-name>.<version>.rollback`.
+  A number before `.rollback` avoids a name conflict. After a successful
+  update, Moonglow removes the previous backup only if it still matches
+  the record in the update cache.
   To roll back, close Moonglow and copy that file to a spare name in the
   same folder. Rename the copy over the active image.
 - **Windows installer:** Moonglow downloads the installer to its cache

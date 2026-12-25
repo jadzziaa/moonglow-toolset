@@ -3,7 +3,7 @@ type: Proposal
 title: 'Installing updates from the app: a design'
 description: Moonglow downloading the release for its own package and installing it (GitHub issue 28's large part, the owner's decisions of 2026-11-02) - the signed SHA256SUMS that every install is checked against and the key built into the app, which package each install takes and where it is downloaded to (beside the running file, then renamed), what a failed or interrupted download leaves, a folder that can't be written, Install Now and Later, the restart, the Flatpak and Scoop left to their tools, Options' two switches, and the check's own request unchanged.
 tags: [proposal, updates, packaging, security, minisign]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:38:58Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
 sources:
   - id: stable-image
     resource: crates/mg-update/src/appimage.rs, crates/mg-update/src/install.rs, crates/mg-ui/src/updates.rs, apps/moonglow/src/main.rs
@@ -17,6 +17,8 @@ sources:
   - id: code
     resource: crates/mg-ui/src/updates.rs, apps/moonglow/src/update_check.rs, apps/moonglow/src/main.rs (relaunch), packaging/ (read 2026-11-02, at 3.2.0)
     title: The update check and the packages this is built on
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
 ---
 
 # Installing updates from the app: a design
@@ -87,7 +89,10 @@ half-written file never takes a package's name.
   It links the old name to this file and updates the matching links and
   desktop entries. Both names reach the previous image until the final
   atomic rename. The rollback name uses the installed version. A custom
-  installation keeps its name. See [the Linux installer](../crates/mg-update/src/appimage.rs).
+  installation keeps its name. A drive without links keeps its original
+  path. The updater keeps an identity record in its cache and removes only
+  its own unchanged backup after the next successful update. See
+  [the Linux installer](../crates/mg-update/src/appimage.rs).
 - **Windows installer:** in Moonglow's cache folder (`updates\`); the
   installer is run, not renamed.
 - **Windows zip:** beside the program, then unpacked into a folder

@@ -92,7 +92,19 @@ fn first_start_after_an_older_updater_and_an_interrupted_move() {
     image.installed.version = Version::parse("5.39.0").unwrap();
     // The stable name was claimed just before the process stopped.
     fs::hard_link(&old, &active).unwrap();
+    let saved = dir.join(format!("{SAVED}Moonglow-5.34.0-x86_64.AppImage"));
+    fs::hard_link(&old, &saved).unwrap();
     image.adopt().unwrap();
+    assert!(!saved.exists());
+    // A second interruption point, after the name switch and before
+    // the CLI link was changed. Starting via either name finishes it.
+    fs::remove_file(dir.join("mg")).unwrap();
+    symlink(&old, dir.join("mg")).unwrap();
+    fs::hard_link(&active, &saved).unwrap();
+    let Kind::AppImage(mut image) = installed(&dir, &old, "5.39.0") else { unreachable!() };
+    image.adopt().unwrap();
+    crate::stage::clean(&Kind::AppImage(image.clone()), &dir.join("cache"));
+    assert!(!saved.exists());
     image.adopt().unwrap();
     assert_eq!(image.path, active);
     assert_eq!(dir.join("mg").read_link().unwrap(), active);
@@ -129,6 +141,19 @@ fn a_conflict_or_a_failed_launcher_rewrite_keeps_the_installation() {
         assert_eq!(fs::read_to_string(link).unwrap(), "5.37.0");
     }
     fs::remove_file(busy).unwrap();
+    let entries = dir.join("XDG data/applications");
+    fs::create_dir_all(&entries).unwrap();
+    let desktop = entries.join("custom.desktop");
+    let line = format!("Exec=\"{}\" --user-dir test %f\n", old.display());
+    fs::write(&desktop, &line).unwrap();
+    let busy = entries.join(format!(".moonglow-{}-5.tmp", std::process::id()));
+    fs::write(&busy, "existing").unwrap();
+    assert!(staged.install_image(&dir).unwrap_err().contains("custom.desktop"));
+    assert_eq!(fs::read_to_string(&desktop).unwrap(), line);
+    assert_eq!(bin.join("mg").read_link().unwrap(), old);
+    assert_eq!(bin.join("moonglow").read_link().unwrap(), old);
+    assert_eq!(fs::read_to_string(&old).unwrap(), "5.37.0");
+    fs::remove_file(busy).unwrap();
     symlink(&old, &active).unwrap();
     staged.install_image(&dir).unwrap();
     assert!(!active.is_symlink());
@@ -147,4 +172,47 @@ fn a_custom_path_stays_and_a_stale_process_cannot_overwrite_it() {
     assert!(other.install_image(&dir).is_err());
     assert!(!dir.join(ACTIVE).exists());
     assert_eq!(fs::read_to_string(path).unwrap(), "5.39.0");
+}
+
+#[test]
+fn an_update_after_restoring_a_copy_keeps_one_backup_and_respects_other_files() {
+    let dir = scratch("appimage-copy-back").canonicalize().unwrap();
+    let path = dir.join(ACTIVE);
+    let cache = dir.join("cache");
+    let prior = dir.join("Moonglow-5.39.0-x86_64.AppImage.rollback");
+    fs::write(&path, "5.39.0").unwrap();
+    download(installed(&dir, &path, "5.39.0"), "5.40.0").install_image(&cache).unwrap();
+    assert_eq!(fs::read_to_string(&prior).unwrap(), "5.39.0");
+    fs::copy(&prior, &path).unwrap();
+    let mut retry = download(installed(&dir, &path, "5.39.0"), "5.40.0");
+    retry.install_image(&cache).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "5.40.0");
+    crate::stage::clean(&retry.kind, &cache);
+    let occupied = dir.join("Moonglow-5.40.0-x86_64.AppImage.rollback");
+    fs::write(&occupied, "unrelated").unwrap();
+    download(retry.kind, "5.41.0").install_image(&cache).unwrap();
+    assert_eq!(fs::read_to_string(&occupied).unwrap(), "unrelated");
+    let backups: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "rollback") && p != &occupied)
+        .collect();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+    assert_eq!(fs::read_to_string(&backups[0]).unwrap(), "5.40.0");
+    // A user edit ends our ownership of the previous backup.
+    fs::write(&backups[0], "my edits").unwrap();
+    download(installed(&dir, &path, "5.41.0"), "5.42.0").install_image(&cache).unwrap();
+    assert_eq!(fs::read_to_string(&backups[0]).unwrap(), "my edits");
+}
+
+#[test]
+fn a_test_build_is_not_a_release_with_an_old_name() {
+    let dir = scratch("appimage-test-build");
+    let path = dir.join("Moonglow-5.34.0-83918a435-x86_64.AppImage");
+    fs::write(&path, "test build").unwrap();
+    let Kind::AppImage(mut image) = installed(&dir, &path, "5.34.0") else { unreachable!() };
+    image.adopt().unwrap();
+    assert_eq!(image.path, path.canonicalize().unwrap());
+    assert!(!dir.join(ACTIVE).exists());
 }

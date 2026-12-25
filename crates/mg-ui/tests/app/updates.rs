@@ -469,7 +469,7 @@ fn an_update_is_installed_from_the_notice_and_a_restart_asked() {
     h.run_steps(2);
     // A restart and the next update must both target the installed file.
     #[cfg(target_os = "linux")]
-    let image = dir.join("Moonglow.AppImage");
+    let image = dir.canonicalize().unwrap().join("Moonglow.AppImage");
     assert_eq!(h.state().updates.kind.image(), Some(image.as_path()));
     assert_eq!(std::fs::read(&image).unwrap(), b"Moonglow 99.0.0's AppImage");
     assert!(update_files(&dir).is_empty(), "{:?}", update_files(&dir));
@@ -664,7 +664,7 @@ fn later_installs_the_update_as_moonglow_closes() {
     let staged = h.state_mut().updates.at_close().expect("to install as it closes");
     let next = mg_update::install::install(&staged, false, &dir.join("cache")).unwrap();
     #[cfg(target_os = "linux")]
-    let image = dir.join("Moonglow.AppImage");
+    let image = dir.canonicalize().unwrap().join("Moonglow.AppImage");
     assert_eq!(next, mg_update::Restart::Exe(image.clone()));
     assert_eq!(std::fs::read(&image).unwrap(), b"Moonglow 99.0.0's AppImage");
     assert!(update_files(&dir).is_empty());
@@ -721,7 +721,7 @@ fn the_download_runs_on_its_own_thread() {
     assert!(staged.installed());
     let again = mg_update::install::install(&staged, false, &dir.join("cache")).unwrap();
     #[cfg(target_os = "linux")]
-    let image = dir.join("Moonglow.AppImage");
+    let image = dir.canonicalize().unwrap().join("Moonglow.AppImage");
     assert_eq!(again, mg_update::Restart::Exe(image));
 }
 
