@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.39.0" date="2026-12-25">
+      <description>
+        <p>You can browse waypoint flags in the Appearance Gallery. Filter
+        the list in Properties or the Waypoint Wizard. Drag a flag into an
+        area or change the flags of several waypoints at once.</p>
+        <p>Linux AppImage updates now use a stable filename and keep a
+        rollback copy. See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.38.0" date="2026-12-24">
       <description>
         <p>You can drop resource files directly into a hak editor, even
