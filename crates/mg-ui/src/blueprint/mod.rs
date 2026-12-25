@@ -48,6 +48,7 @@ pub(crate) mod tint;
 mod trigger;
 mod visuals;
 mod waypoint;
+pub(crate) use waypoint::waypoint_appearance;
 
 /// Whether a blueprint type has its own editor.
 pub(crate) fn has_editor(t: ResType) -> bool {
@@ -1168,6 +1169,38 @@ fn borrowed_label(ui: &mut Ui, from: &str, why: &str, color: egui::Color32) {
     ui.add(egui::Label::new(text).selectable(false)).on_hover_text(why);
 }
 
+/// Mark missing models and keep the current row in the Properties and wizard lists.
+fn appearance_list(
+    app: &Moonglow,
+    ctx: &egui::Context,
+    shown_id: egui::Id,
+    kind: mg_rules::ObjectKind,
+    choices: &Arc<Vec<Choice>>,
+    current: i64,
+) -> Arc<Vec<Choice>> {
+    let Some(game) = app.game.as_deref() else { return choices.clone() };
+    let marked = kept_for(
+        ctx,
+        egui::Id::unique(("appearance-rows", kind)),
+        choices,
+        &app.load_order,
+        || game.appearance_choices(kind, choices),
+    );
+    let field = match kind {
+        mg_rules::ObjectKind::Creature => "Appearance_Type",
+        _ => "Appearance",
+    };
+    let object = |row: usize| {
+        let generic = kind == mg_rules::ObjectKind::Door && row == 0;
+        let mut object = Struct::new(0);
+        object.set(field, Value::Int(row as i32));
+        (!generic).then_some((kind, object))
+    };
+    let kept = [Some(current), None];
+    let ids = (egui::Id::unique(("appearance-rows-without", kind)), shown_id);
+    crate::appearance_gallery::shown_rows(app, ctx, ids, &marked, kept, object).0
+}
+
 impl Form<'_> {
     /// A table's rows as a dropdown's choices: each row's name (its StrRef
     /// column `name`), else its `label`. None without the game's data or
@@ -1195,28 +1228,9 @@ impl Form<'_> {
         kind: mg_rules::ObjectKind,
         choices: &std::sync::Arc<Vec<Choice>>,
     ) -> std::sync::Arc<Vec<Choice>> {
-        let Some(game) = self.app.game.as_deref() else { return choices.clone() };
-        let marked = kept_for(
-            ctx,
-            egui::Id::unique(("appearance-rows", kind)),
-            choices,
-            &self.app.load_order,
-            || game.appearance_choices(kind, choices),
-        );
-        let field = match kind {
-            mg_rules::ObjectKind::Creature => "Appearance_Type",
-            _ => "Appearance",
-        };
-        let object = |row: usize| {
-            let generic = kind == mg_rules::ObjectKind::Door && row == 0;
-            let mut object = Struct::new(0);
-            object.set(field, Value::Int(row as i32));
-            (!generic).then_some((kind, object))
-        };
-        let kept = [Some(self.int(field)), None];
-        let ids =
-            (egui::Id::unique(("appearance-rows-without", kind)), self.id("appearance-shown"));
-        crate::appearance_gallery::shown_rows(self.app, ctx, ids, &marked, kept, object).0
+        let field =
+            if kind == mg_rules::ObjectKind::Creature { "Appearance_Type" } else { "Appearance" };
+        appearance_list(self.app, ctx, self.id("appearance-shown"), kind, choices, self.int(field))
     }
 
     /// An item's Properties, from the inventory that holds it (item `index`

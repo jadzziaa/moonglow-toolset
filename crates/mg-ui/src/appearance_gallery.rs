@@ -1,12 +1,11 @@
 //! The Appearance Gallery: every appearance of a kind as a picture, in a
 //! grid, in a tab of its own: placeables (placeables.2da's models),
 //! creatures (appearance.2da: the creature given appearances as it is in
-//! each, its head, colors and what it wears, else a plain body) and doors
-//! (genericdoors.2da). Opened from Tools, the palette's All Appearances…,
-//! and Gallery… beside the appearance in a placeable's, creature's or
-//! door's Properties. A click gives the appearance to the object whose
-//! Properties opened it, else to the objects of that kind selected in the
-//! area.
+//! each, its head, colors and what it wears, else a plain body), doors
+//! (genericdoors.2da), and waypoints (waypoint.2da's flags). Opened from
+//! Tools, the palette's All Appearances…, and Gallery… in Properties.
+//! In Properties a picture gives its appearance to that object. Opened on
+//! its own the gallery can also place a new placeable or waypoint.
 //!
 //! As the AppearanceGallery board has it (M4's U26): the kit's header
 //! (the kind, Find, the pictures' size, the count), the hint strip, the
@@ -27,10 +26,10 @@ use crate::menu::{self, MenuGroup};
 use crate::model_view::Pictured;
 use crate::{Action, Moonglow};
 
-/// An appearance dragged from the gallery (dropped in an area view, a
-/// placeable with it is placed there): its placeables.2da row and name.
+/// A placeable or waypoint taken from the gallery to place in an area.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DraggedAppearance {
+    pub kind: Kind,
     pub row: usize,
     pub name: String,
 }
@@ -42,27 +41,23 @@ pub enum Kind {
     Placeable,
     Creature,
     Door,
+    Waypoint,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Kind; 3] = [Kind::Placeable, Kind::Creature, Kind::Door];
+    pub(crate) const ALL: [Kind; 4] = [Kind::Placeable, Kind::Creature, Kind::Door, Kind::Waypoint];
+
+    pub(crate) fn places(self) -> bool {
+        matches!(self, Kind::Placeable | Kind::Waypoint)
+    }
 
     pub(crate) fn name(self) -> &'static str {
-        match self {
-            Kind::Placeable => "Placeables",
-            Kind::Creature => "Creatures",
-            Kind::Door => "Doors",
-        }
+        self.object().label()
     }
 
     /// One, and several, of what it gives appearances to.
     fn noun(self, n: usize) -> String {
-        let one = match self {
-            Kind::Placeable => "placeable",
-            Kind::Creature => "creature",
-            Kind::Door => "door",
-        };
-        crate::text::count(n, one)
+        crate::text::count(n, self.object().name())
     }
 
     /// Its table, and the columns its rows are named by.
@@ -77,21 +72,43 @@ impl Kind {
             Kind::Door => {
                 ("genericdoors", ChoiceColumns { name: Some("Name"), label: Some("Label") })
             }
+            Kind::Waypoint => {
+                ("waypoint", ChoiceColumns { name: Some("STRREF"), label: Some("LABEL") })
+            }
         }
+    }
+
+    /// Only rows a blueprint can store. Waypoint appearances are bytes,
+    /// even if a custom table has more rows. Keep the original row numbers.
+    pub(crate) fn choices(
+        self,
+        ctx: &egui::Context,
+        game: &mg_rules::GameData,
+    ) -> Option<Arc<Vec<mg_rules::Choice>>> {
+        let (name, cols) = self.table();
+        let all = game.choice_list(name, cols).ok()?;
+        if self == Kind::Waypoint && all.last().is_some_and(|c| c.row > usize::from(u8::MAX)) {
+            let id = egui::Id::unique("waypoint-byte-rows");
+            return Some(crate::blueprint::kept_for(ctx, id, &all, &(), || {
+                Arc::new(all.iter().take_while(|c| u8::try_from(c.row).is_ok()).cloned().collect())
+            }));
+        }
+        Some(all)
     }
 
     /// The field an object keeps its appearance in.
     fn field(self) -> &'static str {
         match self {
-            Kind::Placeable => "Appearance",
+            Kind::Placeable | Kind::Waypoint => "Appearance",
             Kind::Creature => "Appearance_Type",
             Kind::Door => "GenericType_New",
         }
     }
 
     /// The fields set to give an object row `row`.
-    fn fields(self, row: i64) -> Vec<(&'static str, Value)> {
-        match self {
+    fn fields(self, row: i64) -> Option<Vec<(&'static str, Value)>> {
+        Some(match self {
+            Kind::Waypoint => vec![("Appearance", Value::Byte(u8::try_from(row).ok()?))],
             Kind::Placeable => vec![("Appearance", Value::Dword(row as u32))],
             Kind::Creature => vec![("Appearance_Type", Value::Word(row as u16))],
             // (A generic door: the tileset's own type 0, and the old byte.)
@@ -105,24 +122,24 @@ impl Kind {
                 }
                 fields
             }
-        }
+        })
     }
 
     /// Why row `row` has no model to draw, if it has none
     /// ([`mg_rules::appearance`], as the Properties and Verify say it).
     fn problem(self, game: &mg_rules::GameData, row: usize) -> Option<String> {
-        let (kind, object) = self.row_object(row);
+        let (kind, object) = self.row_object(row)?;
         game.appearance_problem(kind, &object).map(|p| p.to_string())
     }
 
     /// An object of row `row`: its kind and the fields that give it the
     /// row.
-    fn row_object(self, row: usize) -> (mg_area::ObjectKind, mg_gff::Struct) {
+    fn row_object(self, row: usize) -> Option<(mg_area::ObjectKind, mg_gff::Struct)> {
         let mut object = mg_gff::Struct::default();
-        for (label, value) in self.fields(row as i64) {
+        for (label, value) in self.fields(i64::try_from(row).ok()?)? {
             object.set(label, value);
         }
-        (self.object(), object)
+        Some((self.object(), object))
     }
 
     /// The wizard a double click starts with the appearance.
@@ -131,20 +148,17 @@ impl Kind {
             Kind::Placeable => "Placeable Wizard",
             Kind::Creature => "Creature Wizard",
             Kind::Door => "Door Wizard",
+            Kind::Waypoint => "Waypoint Wizard",
         }
     }
 
     /// The blueprint type an object of it is.
-    fn restype(self) -> ResType {
-        match self {
-            Kind::Placeable => ResType::UTP,
-            Kind::Creature => ResType::UTC,
-            Kind::Door => ResType::UTD,
-        }
+    pub(crate) fn restype(self) -> ResType {
+        self.object().restype()
     }
 
     /// The kind whose objects are blueprints of `restype`.
-    fn of_restype(restype: ResType) -> Option<Kind> {
+    pub(crate) fn of_restype(restype: ResType) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.restype() == restype)
     }
 
@@ -152,6 +166,7 @@ impl Kind {
     fn model_column(self) -> &'static str {
         match self {
             Kind::Creature => "RACE",
+            Kind::Waypoint => "RESREF",
             Kind::Placeable | Kind::Door => "ModelName",
         }
     }
@@ -161,11 +176,12 @@ impl Kind {
         crate::icons::object(self.object())
     }
 
-    fn object(self) -> mg_area::ObjectKind {
+    pub(crate) fn object(self) -> mg_area::ObjectKind {
         match self {
             Kind::Placeable => mg_area::ObjectKind::Placeable,
             Kind::Creature => mg_area::ObjectKind::Creature,
             Kind::Door => mg_area::ObjectKind::Door,
+            Kind::Waypoint => mg_area::ObjectKind::Waypoint,
         }
     }
 
@@ -179,8 +195,8 @@ impl Kind {
                 Some(id) => Pictured::Creature(id, row as u16),
                 None => Pictured::Look(mg_preview::CreatureLook::new(row as u16)),
             }),
-            Kind::Placeable | Kind::Door => {
-                let model = table.get(row, "ModelName")?.to_ascii_lowercase();
+            Kind::Placeable | Kind::Door | Kind::Waypoint => {
+                let model = table.get(row, self.model_column())?.to_ascii_lowercase();
                 let key = ResKey::parse(&model, ResType::MDL)?;
                 // (A placeable from its front, as its blueprint's.)
                 Some(match self {
@@ -253,10 +269,10 @@ pub(crate) enum Mode {
     Target,
     /// Objects of the kind selected in the area: a click gives them it.
     Selection,
-    /// Placeables, opened on their own, some selected: a click takes one
+    /// Placeables or waypoints, some selected: a click takes one
     /// to place, a right click gives the selected the appearance.
     PlaceGive,
-    /// Placeables, opened on their own, none selected: a click takes one
+    /// Placeables or waypoints, none selected: a click takes one
     /// to place.
     Place,
     /// Creatures or doors, none selected: a click does nothing but show
@@ -266,6 +282,11 @@ pub(crate) enum Mode {
 }
 
 impl Gallery {
+    /// All appearances of a palette's kind, without a Properties target.
+    pub(crate) fn new(kind: Kind) -> Gallery {
+        Gallery { kind, ..Default::default() }
+    }
+
     /// A gallery for one object, opening at its appearance.
     pub(crate) fn of(kind: Kind, key: ResKey, path: GffPath) -> Gallery {
         Gallery { kind, target: Some((key, path)), ..Default::default() }
@@ -329,16 +350,16 @@ impl Rows {
         kept: [Option<i64>; 2],
     ) -> Option<Rows> {
         let game = app.game.as_deref()?;
-        let (name, cols) = kind.table();
+        let name = kind.table().0;
         let table = game.table(name).ok()?;
         // (The table's rows as the game data keeps them, not a copy a frame;
         // creatures by name, sorted once: the table's order is no one's.)
-        let mut all = game.choice_list(name, cols).ok()?;
+        let mut all = kind.choices(ctx, game)?;
         if kind == Kind::Creature {
             all = crate::blueprint::by_name_kept(ctx, "gallery", &all);
         }
         let id = egui::Id::unique(("appearance-gallery-rows", kind));
-        let object = |row: usize| Some(kind.row_object(row));
+        let object = |row: usize| kind.row_object(row);
         let (all, hidden) =
             shown_rows(app, ctx, (id.with("without"), id.with("shown")), &all, kept, object);
         let found = crate::blueprint::found_kept(ctx, "gallery", &all, filter);
@@ -543,15 +564,19 @@ fn grid(
                                     pick.give = Some(c.row as i64);
                                     ui.close();
                                 }
-                                if crate::open_in_viewer::menu_row(ui, viewer_found, true) {
+                                if crate::open_in_viewer::menu_row_unless(
+                                    ui,
+                                    viewer_found,
+                                    problem.filter(|_| kind == Kind::Waypoint),
+                                ) {
                                     pick.in_viewer = Some(c.row as i64);
                                 }
                             });
                         });
                     }
-                    // Dragged into an area's view: a placeable of it there.
-                    if kind == Kind::Placeable && r.drag_started() {
+                    if kind.places() && r.drag_started() {
                         r.dnd_set_drag_payload(DraggedAppearance {
+                            kind,
                             row: c.row,
                             name: c.text.clone(),
                         });
@@ -649,7 +674,7 @@ fn selected(app: &mut Moonglow, ctx: &egui::Context, kind: Kind) -> Option<Chose
 }
 
 /// The header (the board's `.editor-header`): the kind (Placeables,
-/// Creatures, Doors), Find, and at its right the pictures' size and the
+/// Creatures, Doors, Waypoints), Find, and at its right the pictures' size and the
 /// count; what has no room goes into More.
 fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &str) {
     use mg_uikit::header::{EditorHeader, Item};
@@ -658,6 +683,7 @@ fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &st
         (Kind::Placeable, "Placeables", "Placeables: placeables.2da"),
         (Kind::Creature, "Creatures", "Creatures: appearance.2da"),
         (Kind::Door, "Doors", "Doors: genericdoors.2da"),
+        (Kind::Waypoint, "Waypoints", "Waypoints: waypoint.2da"),
     ];
     let kind = Cell::new(state.kind);
     let font = egui::TextStyle::Body.resolve(ui.style());
@@ -691,6 +717,17 @@ fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &st
         });
         kind.set(chosen);
     };
+    // Leave Find on the row alongside a shorter kind switch.
+    const COMPACT: f32 = 108.0;
+    let compact = |ui: &mut egui::Ui| {
+        let mut chosen = kind.get();
+        crate::widgets::dropdown("appearance-gallery-kind")
+            .name(KIND)
+            .selected_text(chosen.name())
+            .width(COMPACT)
+            .show(ui, &mut chosen, &Kind::ALL, |k| k.name());
+        kind.set(chosen);
+    };
     let filter = RefCell::new(std::mem::take(&mut state.filter));
     let down = Cell::new(false);
     let find = |ui: &mut egui::Ui| {
@@ -700,6 +737,7 @@ fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &st
                 .name("Find")
                 .hint("Find")
                 .width(FIND_WIDTH)
+                .clear_inside()
                 .find_over()
                 .down()
                 .show(ui)
@@ -740,7 +778,12 @@ fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &st
         hide.set(on);
     };
     EditorHeader::new(HEADER)
-        .left(Item::custom(KIND, switch_width, switch).more(switch_width, switch).primary())
+        .left(
+            Item::custom(KIND, switch_width, switch)
+                .compact(COMPACT, compact)
+                .more(COMPACT, compact)
+                .primary(),
+        )
         .left(Item::custom("Find", FIND_WIDTH, find).more(FIND_WIDTH, find).primary())
         .right(Item::custom(SIZE, SLIDER_WIDTH, slider).more(SLIDER_WIDTH, slider))
         .right(Item::separator())
@@ -872,15 +915,15 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if one.is_none() {
         state.target = None;
     }
-    // (Opened on its own, for placeables: a click takes one to place.)
-    let places = one.is_none() && kind == Kind::Placeable;
+    let places = one.is_none() && kind.places();
     let chosen = if one.is_none() { selected(app, &ctx, kind) } else { None };
     let (current, dressed) = match (&one, &chosen) {
         (Some((_, _, now, dressed)), _) => (*now, *dressed),
         (None, Some((_, _, now, dressed, _))) => (*now, *dressed),
         _ => (None, None),
     };
-    let taking = app.palette.placing_appearance.as_ref().map(|a| a.row as i64);
+    let taking =
+        app.palette.placing_appearance.as_ref().filter(|a| a.kind == kind).map(|a| a.row as i64);
     // (The kind, Find or Hide rows with no model changed in the header:
     // the rows as they are now, the current appearance kept.)
     let kept = [current, taking];
@@ -956,8 +999,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if let Some(row) = clicked.double {
         start_wizard(app, kind, row);
     }
-    // Opened on its own, a placeable's click takes it to place (again:
-    // put down).
+    // Opened on its own, take the object to place. Click again to put it down.
     if places && let Some(row) = clicked.click {
         let name = rows
             .as_ref()
@@ -965,7 +1007,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             .unwrap_or_else(|| row.to_string());
         app.palette.placing_appearance = match taking == Some(row) {
             true => None,
-            false => Some(DraggedAppearance { row: row as usize, name }),
+            false => Some(DraggedAppearance { kind, row: row as usize, name }),
         };
     }
     let pick = match places {
@@ -974,7 +1016,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     }
     .filter(|row| Some(*row) != current || !alike);
     let set = |key: ResKey, path: GffPath, row: i64| -> Vec<Edit> {
-        kind.fields(row)
+        let Some(fields) = kind.fields(row) else { return Vec::new() };
+        fields
             .into_iter()
             .map(|(label, value)| Edit::SetField {
                 key,
@@ -1000,11 +1043,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     app.placeable_gallery = Some(state);
 }
 
-/// A blueprint of appearance `row` of `kind`, made by its kind's wizard
-/// (the Placeable or Door Wizard, the Creature Wizard), named for it, its
-/// Properties opened after.
+/// Start the wizard for this appearance and open Properties when it finishes.
 fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
-    use mg_module::palette::BlueprintKind;
     let name = (app.game.as_deref())
         .and_then(|g| g.choices(kind.table().0, kind.table().1).ok())
         .and_then(|all| all.into_iter().find(|c| c.row as i64 == row).map(|c| c.text))
@@ -1023,8 +1063,8 @@ fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
         app.creature_wizard = Some(w);
         return;
     }
-    let of = if kind == Kind::Door { BlueprintKind::Door } else { BlueprintKind::Placeable };
-    let w = crate::blueprint_wizard::BlueprintWizard::new(of).given(kind.fields(row), &name);
+    let Some(fields) = kind.fields(row) else { return };
+    let w = crate::blueprint_wizard::BlueprintWizard::new(kind.object()).given(fields, &name);
     app.blueprint_wizard = Some(w);
 }
 
@@ -1048,20 +1088,12 @@ fn shown_row(app: &Moonglow, editor: Option<&crate::Tab>) -> Option<(Kind, usize
     Some((g.kind, row))
 }
 
-/// What the Preview shows of an appearance: an object of `restype` (a
-/// placeable's, creature's or door's blueprint type) given row `row`, as
-/// the gallery's picture has it (a creature a plain body).
+/// What the Preview shows for this row, with a plain body for a creature.
 pub(crate) fn object_of(restype: ResType, row: u32) -> Option<(ResType, mg_gff::Struct)> {
     let kind = Kind::of_restype(restype)?;
     let object = match kind {
         Kind::Creature => mg_preview::CreatureLook::new(u16::try_from(row).ok()?).to_utc(),
-        Kind::Placeable | Kind::Door => {
-            let mut object = mg_gff::Struct::default();
-            for (label, value) in kind.fields(i64::from(row)) {
-                object.set(label, value);
-            }
-            object
-        }
+        Kind::Placeable | Kind::Door | Kind::Waypoint => kind.row_object(row as usize)?.1,
     };
     Some((restype, object))
 }
@@ -1528,6 +1560,7 @@ fn facts_of(
             out.push(("Shadow size", cell("ShadowSize").unwrap_or_default(), false));
             out.push(("Static", yes(cell("Static")), false));
         }
+        Kind::Waypoint => {}
         Kind::Door => {
             out.push(("Sound", sound("SoundAppType").unwrap_or_default(), false));
             out.push(("Blocks sight", yes(cell("BlockSight")), false));
@@ -1538,10 +1571,10 @@ fn facts_of(
 
 /// What the Status Bar shows beside the gallery (the AppearanceGallery
 /// board's): what a click does as it is (Click Give the appearance with
-/// an object to give it to; Click Take to place for placeables opened on
+/// an object to give it to; Click Take to place for placeables and waypoints opened on
 /// their own, and Right Click Menu with some selected, whose Give to the
 /// Selection gives it; no
-/// Click where it does nothing), Drag Place in an area for placeables,
+/// Click where it does nothing), Drag Place in an area for placeables and waypoints,
 /// Double Click and the wizard it starts, the grid's arrows while it has
 /// the keys; none while a modal, a dialog, a menu or a popover is in
 /// front. Its count at the right, the header's words: "838 appearances",
@@ -1575,7 +1608,7 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context) -> crate::shell::Shown 
         }
         Mode::Look => {}
     }
-    if g.kind == Kind::Placeable {
+    if g.kind.places() {
         hints.push(Hint::keys(["Drag"], "Place in an area"));
     }
     hints.push(Hint::keys(["Double Click"], format!("{} with it", g.kind.wizard())));
@@ -1585,6 +1618,16 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context) -> crate::shell::Shown 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_waypoint_appearance_must_fit_in_a_byte() {
+        let (_, flag) = object_of(ResType::UTW, 255).unwrap();
+        assert_eq!(flag.get("Appearance"), Some(&Value::Byte(255)));
+        assert!(object_of(ResType::UTW, 256).is_none());
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        start_wizard(&mut app, Kind::Waypoint, 256);
+        assert!(app.blueprint_wizard.is_none());
+    }
 
     /// A row without a name (no game here, so none has one) gives the
     /// wizard its appearance and none: it seeds its own.

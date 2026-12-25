@@ -516,8 +516,11 @@ fn the_other_area_states_show_their_hints() {
     view(&mut h, area).redraw = None;
     select(&mut h, Vec::new());
     // Placing an appearance, a trigger, a door.
-    h.state_mut().palette.placing_appearance =
-        Some(mg_ui::appearance_gallery::DraggedAppearance { row: 0, name: "Dwarf".into() });
+    h.state_mut().palette.placing_appearance = Some(mg_ui::appearance_gallery::DraggedAppearance {
+        kind: mg_ui::appearance_gallery::Kind::Placeable,
+        row: 0,
+        name: "Dwarf".into(),
+    });
     says(&mut h, &["Placing Dwarf", "Click: Place", "Shift, Click: Place more"], &[]);
     h.state_mut().palette.placing_appearance = None;
     h.state_mut().palette.selected = Some(ResKey::parse("newgeneric", ResType::UTT).unwrap());

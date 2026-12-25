@@ -3,10 +3,12 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:39:49Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: appearance-gallery
+    resource: crates/mg-ui/src/appearance_gallery.rs
   - id: tab-menu
     resource: crates/mg-ui/src/tabs.rs
   - id: resource-selection
@@ -28,8 +30,6 @@ sources:
     resource: crates/mg-ui/src/tree.rs, tree_rows and well_handle
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
-verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-24T16:29:19Z }
 ---
 
 # The main window
@@ -1569,12 +1569,11 @@ pictures ([Blueprints](05-blueprints.md#palettes)). The tiles palette has the
 same switch for terrains and features
 ([Areas](04-areas.md#painting-terrain)).
 
-**Appearance Gallery** (**Tools › Appearance Gallery**, or **All Appearances…**
-under **More** in the placeables palette) shows every placeable, creature, and
-door appearance as a picture. It opens as a tab or window, as Open editors says
-([Tabs and windows](#tabs-and-windows)). Click an appearance to see it in the
-Preview and Appearance panels beside it
-([Blueprints](05-blueprints.md#palettes)).
+**Tools › Appearance Gallery** shows pictures of placeables, creatures, doors,
+and waypoint flags. In the Placeables or Waypoints palette, **More › All
+Appearances…** opens the gallery for that type. **Find** narrows the pictures
+by name. Use the arrow keys to see each model in **Preview** and its details
+in **Appearance**. See [The Appearance Gallery](05-blueprints.md#the-appearance-gallery).
 
 ## The resource browser
 
@@ -1868,7 +1867,8 @@ it, **Open in Moonglow Viewer** is on these right-click menus:
   ([Modules](03-modules.md#the-hak-editor)).
 - **Palette** and **module tree**: blueprints.
 - **Appearance Gallery**: appearances and textures in its Textures list
-  ([Blueprints](05-blueprints.md#the-appearance-gallery)).
+  ([Blueprints](05-blueprints.md#the-appearance-gallery)). For a waypoint,
+  Viewer opens the flag model.
 - A tile's textures list ([Areas](04-areas.md#a-tiles-textures)).
 - **Area view**, **module tree**, and **Outliner**: a single placed creature,
   item, placeable, or door, with its colors and parts
@@ -2108,7 +2108,7 @@ Raise, **Q** **E** Turn by a step. They change as you work:
 - **Welcome:** New module, Open module, and Quick Open.
 - **Appearance Gallery:** click, right click, drag, and double click on a
   picture as they apply now. A click gives the appearance to a selected object,
-  or else takes a placeable to place. A click that would do nothing has no
+  or takes a placeable or waypoint to place. A click that would do nothing has no
   hint. Arrow keys show while the pictures have them, with a count at the right.
 - **Script:** Find, Find next, Definition, References, Complete, Bookmark,
   Compile all, and Replace.

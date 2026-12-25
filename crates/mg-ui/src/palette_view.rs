@@ -274,9 +274,8 @@ pub struct PaletteView {
     /// A light is about to be placed: its placeables.2da row. A click in
     /// an area's view puts one there.
     pub placing_light: Option<usize>,
-    /// An appearance taken from the Appearance Gallery to place (a click
-    /// on a placeable's picture there): its ghost follows the pointer, and
-    /// a click in an area's view puts a placeable of it there.
+    /// A placeable or waypoint taken from the Appearance Gallery to place.
+    /// Its ghost follows the pointer until a click in the area places it.
     pub placing_appearance: Option<crate::appearance_gallery::DraggedAppearance>,
     /// The tileset brush chosen.
     pub tile_brush: Option<crate::terrain_mode::TileBrush>,
@@ -3007,19 +3006,21 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                     ui.close();
                 }
             }
-            // Every appearance there is, not only the blueprints'.
-            if view.kind == BlueprintKind::Placeable
+            // Every appearance available to place, including those with no blueprint.
+            if let Some(kind) = crate::appearance_gallery::Kind::of_restype(view.kind.restype())
+                && kind.places()
                 && ui
                     .button("All Appearances…")
-                    .on_hover_text("Choose an appearance for selected placeables by picture")
+                    .on_hover_text(format!("Choose a {} appearance by picture", view.kind.name()))
                     .clicked()
             {
-                app.actions.push(Action::PlaceableGallery);
+                app.placeable_gallery = Some(crate::appearance_gallery::Gallery::new(kind));
+                app.actions.push(Action::OpenTab(crate::Tab::PlaceableGallery));
                 ui.close();
             }
         })
         .response
-        .on_hover_text("The module's categories, Refresh Palette and every placeable appearance");
+        .on_hover_text("Manage palette categories, refresh the palette, or browse appearances");
         // (Kept only where the two stand on one row.)
         if (new.rect.center().y - more.rect.center().y).abs() < 1.0 {
             let width = more.rect.right() - new.rect.left();

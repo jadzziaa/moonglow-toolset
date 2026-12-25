@@ -2796,6 +2796,127 @@ fn the_palette_replaces_the_selected_object() {
     assert_eq!(tag(&mut h), own, "with its own tag and name");
 }
 
+fn ground_beside_gallery(h: &Harness<'_, Moonglow>, area: ResRef) -> egui::Pos2 {
+    let window = h
+        .state()
+        .dock
+        .iter_leaves()
+        .find(|(p, _)| !p.surface.is_main())
+        .map(|(_, leaf)| leaf.rect)
+        .unwrap();
+    // (In the area's pane, clear of its toolbar.)
+    let at_area = h.state().dock.find_tab(&Tab::Area(area)).unwrap();
+    let pane = h
+        .state()
+        .dock
+        .iter_leaves()
+        .find(|(p, _)| p.surface == at_area.surface && p.node == at_area.node)
+        .map(|(_, leaf)| leaf.viewport)
+        .unwrap();
+    let pane = egui::Rect::from_min_max(
+        pane.min + egui::vec2(10.0, 200.0),
+        pane.max - egui::vec2(10.0, 10.0),
+    );
+    let spots = (0..=20).flat_map(|x| (0..=20).map(move |y| (x as f32 * 2.0, y as f32 * 2.0)));
+    spots
+        .map(|(x, y)| screen(h, area, glam::Vec3::new(x, y, 0.0)))
+        .find(|p| !window.expand(8.0).contains(*p) && pane.contains(*p))
+        .expect("ground beside the gallery")
+}
+
+/// The Waypoints palette opens its own gallery. A click takes a flag to
+/// place and its menu gives it only to the waypoints in the selection.
+#[test]
+fn waypoint_gallery_places_drags_and_gives_flags() {
+    use mg_area::ObjectKind::Waypoint;
+    use mg_gff::Value;
+    use mg_ui::appearance_gallery::Kind;
+    let Some((mut h, area)) = area_harness("waypoint-gallery") else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    let list =
+        |h: &mut Harness<'_, Moonglow>| field(h, &git).list(Waypoint.list()).unwrap().to_vec();
+    let mut before = list(&mut h);
+    before[0].set("Appearance", Value::Byte(2));
+    before[1].set("Appearance", Value::Byte(1));
+    before[1].set("Tag", Value::String(b"WP_WATCH_01".to_vec()));
+    before[1].set("HasMapNote", Value::Byte(1));
+    before[1].set("MapNoteEnabled", Value::Byte(1));
+    before[1].set(
+        "MapNote",
+        Value::LocString(LocString::from_text(Language::ENGLISH, Gender::Male, "Gate")),
+    );
+    let set = mg_edit::Edit::SetField {
+        key: git,
+        path: mg_edit::GffPath::root(),
+        label: Waypoint.list().into(),
+        value: Some(Value::List(before.clone())),
+    };
+    let app = h.state_mut();
+    app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new("flags", vec![set])));
+    app.settings.window_sizes = vec![("placeable-gallery".into(), [360, 470])];
+    show_palette(app);
+    let game = app.game.as_deref().unwrap();
+    let flags = game.table("waypoint").unwrap();
+    let name = game
+        .string(mg_core::StrRef(flags.get_int(2, "STRREF").unwrap() as u32))
+        .unwrap()
+        .to_string();
+    settle(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(Waypoint, 0), (Waypoint, 1)];
+    palette_type(&mut h, "Waypoints");
+    settle(&mut h);
+    palette_more(&h).click();
+    settle(&mut h);
+    h.get_by_label("All Appearances…").click();
+    settle(&mut h);
+    assert_eq!(h.state().placeable_gallery.as_ref().unwrap().kind, Kind::Waypoint);
+    let tile = |n: &egui_kittest::Node<'_>| n.rect().height() > 60.0;
+    h.get_all_by_label(&name).find(tile).unwrap().click_secondary();
+    settle(&mut h);
+    h.get_by_label("Give to the Selection").click();
+    settle(&mut h);
+    let mut expected = before.clone();
+    expected[1].set("Appearance", Value::Byte(2));
+    assert_eq!(list(&mut h), expected);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(list(&mut h), before);
+    let from = h.get_all_by_label(&name).find(tile).unwrap().rect().center();
+    click_pos(&h, from);
+    settle(&mut h);
+    let taken = h.state().palette.placing_appearance.as_ref().unwrap();
+    assert_eq!((taken.kind, taken.row), (Kind::Waypoint, 2));
+    let to = ground_beside_gallery(&h, area);
+    h.hover_at(to);
+    settle(&mut h);
+    let ghost = h.state().area_views[&area].ghost_shown.as_ref().unwrap();
+    assert_eq!(ghost.kind, Waypoint);
+    assert_eq!(
+        ghost.preview.as_ref().unwrap().base.model,
+        flags.get(2, "RESREF").unwrap().to_lowercase()
+    );
+    press(&h, to, true, egui::Modifiers::SHIFT);
+    press(&h, to, false, egui::Modifiers::SHIFT);
+    settle(&mut h);
+    assert!(h.state().palette.placing_appearance.is_some());
+    assert_eq!(list(&mut h).len(), 3);
+    click_pos(&h, to);
+    settle(&mut h);
+    assert!(h.state().palette.placing_appearance.is_none());
+    assert_eq!(list(&mut h).len(), 4);
+    drag(&mut h, from, to);
+    settle(&mut h);
+    let placed = list(&mut h);
+    assert_eq!(placed.len(), 5);
+    for item in &placed[2..] {
+        assert_eq!(item.get("Appearance"), Some(&Value::Byte(2)));
+        assert_eq!(item.string("Tag").unwrap(), mg_module::blueprints::tag(&name).as_bytes());
+    }
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(list(&mut h), placed[..4]);
+}
+
 /// The Placeable Gallery (Tools, and the palette's All Appearances…) is
 /// open without a placeable's Properties: a click on a picture takes the
 /// appearance to place, as the palette's click does (the owner's ask), its
@@ -2866,31 +2987,7 @@ fn the_placeable_gallery_places_gives_and_makes_an_appearance() {
     assert!(h.state().palette.placing_appearance.is_some(), "taken to place");
     assert_eq!(count(&mut h), 1);
     let from = h.get_all_by_label("Flame").find(tile).unwrap().rect().center();
-    let window = h
-        .state()
-        .dock
-        .iter_leaves()
-        .find(|(p, _)| !p.surface.is_main())
-        .map(|(_, leaf)| leaf.rect)
-        .unwrap();
-    // (In the area's pane, clear of its toolbar.)
-    let at_area = h.state().dock.find_tab(&Tab::Area(area)).unwrap();
-    let pane = h
-        .state()
-        .dock
-        .iter_leaves()
-        .find(|(p, _)| p.surface == at_area.surface && p.node == at_area.node)
-        .map(|(_, leaf)| leaf.viewport)
-        .unwrap();
-    let pane = egui::Rect::from_min_max(
-        pane.min + egui::vec2(10.0, 200.0),
-        pane.max - egui::vec2(10.0, 10.0),
-    );
-    let spots = (0..=20).flat_map(|x| (0..=20).map(move |y| (x as f32 * 2.0, y as f32 * 2.0)));
-    let to = spots
-        .map(|(x, y)| screen(&h, area, glam::Vec3::new(x, y, 0.0)))
-        .find(|p| !window.expand(8.0).contains(*p) && pane.contains(*p))
-        .expect("ground beside the gallery");
+    let to = ground_beside_gallery(&h, area);
     h.hover_at(to);
     h.run_steps(3);
     let ghost = h.state().area_views[&area].ghost_shown.clone().expect("its ghost, at once");

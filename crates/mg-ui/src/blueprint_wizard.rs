@@ -187,7 +187,15 @@ impl BlueprintWizard {
     /// `name` where that isn't empty (the name typed: it doesn't follow
     /// the category), its Properties opened after.
     pub fn given(mut self, fields: Vec<(&'static str, mg_gff::Value)>, name: &str) -> Self {
-        self.given = fields;
+        // The Waypoint Wizard has its own appearance picker. Seed it
+        // without overriding a later choice when the wizard finishes.
+        if self.kind == BlueprintKind::Waypoint
+            && let [("Appearance", mg_gff::Value::Byte(row))] = fields.as_slice()
+        {
+            self.appearance = *row;
+        } else {
+            self.given = fields;
+        }
         if !name.trim().is_empty() {
             self.name = name.trim().to_string();
             self.named = true;
@@ -633,16 +641,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     ui.add(mg_uikit::text_field(&mut w.name));
                     ui.end_row();
                     crate::widgets::field_label(ui, "Appearance");
-                    let looks = crate::widgets::table_choices(
-                        app.game.as_deref(),
-                        "waypoint",
-                        Some("STRREF"),
-                        Some("LABEL"),
-                    );
                     let id = egui::Id::unique("wizard-waypoint-look");
                     let current = i64::from(w.appearance);
-                    if let Some(row) = crate::widgets::row_choice(id, &looks, current).show(ui) {
-                        w.appearance = row as u8;
+                    if let Some(row) = crate::blueprint::waypoint_appearance(app, ui, id, current, false) {
+                        w.appearance = row;
                     }
                     ui.end_row();
                 });

@@ -8148,6 +8148,74 @@ fn raw_fields_of_item_properties() {
     shoot(&mut h, &dir, "raw-fields-item-properties");
 }
 
+/// The flag picker, the gallery at two widths, and the Waypoint Wizard.
+#[test]
+#[ignore]
+fn waypoint_appearance_pictures() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let key = ResKey::parse("nw_waypoint001", ResType::UTW).unwrap();
+    let size = egui::vec2(1200.0, 760.0);
+    let mut h = pictured_blueprint(&root, &dir, ("nw_waypoint001", ResType::UTW), "Basic", size);
+    settle(&mut h);
+    let dock = &mut h.state_mut().dock;
+    if let Some(found) = dock.find_tab(&mg_ui::Tab::ModuleProperties) {
+        dock.remove_tab(found);
+    }
+    for (name, width) in [("normal", 620.0), ("narrow", 330.0)] {
+        place(&mut h, &mg_ui::Tab::Blueprint(key), (300.0, 100.0), (width, 500.0));
+        settle(&mut h);
+        shoot(&mut h, &dir, &format!("waypoint-{name}"));
+        h.get_by_label("Appearance").click();
+        settle(&mut h);
+        h.get_by_label("blue").hover();
+        settle(&mut h);
+        shoot(&mut h, &dir, &format!("waypoint-list-{name}"));
+        h.get_by_label("blue").click();
+        settle(&mut h);
+    }
+    h.get_by_label("Gallery…").click();
+    settle(&mut h);
+    for (name, width) in [("normal", 1420.0), ("narrow", 360.0)] {
+        h.set_size(egui::vec2((width + 100.0_f32).max(1200.0), 760.0));
+        place(&mut h, &mg_ui::Tab::PlaceableGallery, (50.0, 44.0), (width, 650.0));
+        settle(&mut h);
+        shoot(&mut h, &dir, &format!("waypoint-gallery-{name}"));
+    }
+    let find = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Find");
+    h.get_by(find).click();
+    settle(&mut h);
+    h.get_by(find).type_text("green");
+    settle(&mut h);
+    shoot(&mut h, &dir, "waypoint-gallery-find");
+    let at =
+        h.get_all_by_label("green").find(|n| n.rect().height() > 60.0).unwrap().rect().center();
+    h.hover_at(at);
+    settle(&mut h);
+    for pressed in [true, false, true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    settle(&mut h);
+    h.get_all_by_value("green")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
+        .unwrap()
+        .click();
+    settle(&mut h);
+    h.get_by(list_filter).click();
+    settle(&mut h);
+    h.get_by(list_filter).type_text("red");
+    settle(&mut h);
+    h.get_by_label("red").hover();
+    settle(&mut h);
+    shoot(&mut h, &dir, "waypoint-wizard");
+}
+
 #[test]
 #[ignore]
 fn waypoint_with_no_flag() {

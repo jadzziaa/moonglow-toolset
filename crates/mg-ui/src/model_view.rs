@@ -545,7 +545,7 @@ pub enum Source {
         key: ResKey,
     },
     /// An appearance of the Appearance Gallery (M4's U26): an object of
-    /// `restype` (a placeable's, creature's or door's blueprint type)
+    /// `restype` (a placeable, creature, door, or waypoint blueprint)
     /// given row `row` of its table, a creature a plain body
     /// (`appearance_gallery::object_of`), in the gallery's Preview alone.
     Appearance {
@@ -731,9 +731,8 @@ fn source_object(app: &Moonglow, source: &Source) -> Result<Option<(ResType, Str
             let object = path.get(&git.root).cloned().ok_or_else(|| format!("{source}: gone"))?;
             (restype, object)
         }
-        Source::Appearance { restype, row } => {
-            return Ok(crate::appearance_gallery::object_of(*restype, *row));
-        }
+        Source::Appearance { restype, row } => crate::appearance_gallery::object_of(*restype, *row)
+            .ok_or_else(|| format!("{source}: no such appearance"))?,
     }))
 }
 

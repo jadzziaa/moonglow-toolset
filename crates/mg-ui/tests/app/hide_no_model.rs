@@ -214,3 +214,74 @@ fn a_gallery_with_every_row_hidden_offers_to_show_them() {
     shown.sort();
     assert_eq!(shown, ["Empty", "Gone", "Mine"]);
 }
+
+/// A custom flag list with gaps and rows on both sides of the byte limit.
+/// Filtering never changes the stored row or hides a missing current flag.
+#[test]
+fn waypoint_choices_keep_the_current_flag_and_only_offer_byte_rows() {
+    use crate::appearance_tab::grid_of;
+    use mg_gff::Value;
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    let app = game_app(&root, None);
+    let table = app.game.as_ref().unwrap().table("waypoint").unwrap();
+    let model = table.get(1, "RESREF").unwrap();
+    let mut flags = format!(
+        "2DA V2.0\n\n LABEL RESREF STRREF\n0 **** **** ****\n1 MissingFlag mg_gone ****\n2 OtherMissing **** ****\n3 NorthFlag {model} ****\n"
+    );
+    for i in 4..255 {
+        flags.push_str(&format!("{i} **** **** ****\n"));
+    }
+    flags.push_str(&format!("255 LastFlag {model} ****\n256 HighFlag {model} ****\n"));
+    let dir = mg_testkit::scratch_dir("waypoint-byte-rows");
+    let user = user_folder(&dir, &["override"]);
+    std::fs::write(user.join("override/waypoint.2da"), flags).unwrap();
+    let (mut h, key) =
+        blueprint_harness_with("nw_waypoint001", "kept_flag", ResType::UTW, Some(user)).unwrap();
+    let edit = mg_edit::Edit::SetField {
+        key,
+        path: mg_edit::GffPath::root(),
+        label: "Appearance".into(),
+        value: Some(Value::Byte(1)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("flag", vec![edit])));
+    settle(&mut h);
+    open_list(&mut h, "MissingFlag");
+    let names = ["MissingFlag", "OtherMissing", "NorthFlag", "LastFlag", "HighFlag"];
+    assert_eq!(rows_starting(&h, &names), ["LastFlag", "MissingFlag  (no model)", "NorthFlag"]);
+    h.get_by(list_filter).click();
+    settle(&mut h);
+    h.get_by(list_filter).type_text("255");
+    settle(&mut h);
+    assert_eq!(rows_starting(&h, &names), ["LastFlag"]);
+    h.get_by_label("LastFlag").click();
+    settle(&mut h);
+    assert_eq!(field(&mut h, &key).get("Appearance"), Some(&Value::Byte(255)));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    let before = field(&mut h, &key);
+    assert_eq!(before.get("Appearance"), Some(&Value::Byte(1)));
+    gallery_in_tabs(&mut h, key);
+    assert_eq!(grid_of(&h, "Waypoints").1, 3);
+    h.get_by_label(HIDE).click();
+    settle(&mut h);
+    assert_eq!(grid_of(&h, "Waypoints").1, 4);
+    assert!(h.query_by_label("HighFlag").is_none());
+    h.get_by_label(HIDE).click();
+    settle(&mut h);
+    let find = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Find");
+    h.get_by(find).click();
+    settle(&mut h);
+    h.get_by(find).type_text("last");
+    settle(&mut h);
+    assert_eq!(grid_of(&h, "Waypoints").1, 1);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    let mut expected = before.clone();
+    expected.set("Appearance", Value::Byte(255));
+    assert_eq!(field(&mut h, &key), expected);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(field(&mut h, &key), before);
+}

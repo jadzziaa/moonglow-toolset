@@ -8217,10 +8217,8 @@ fn drop_blueprint(app: &mut Moonglow, view: &mut AreaView, response: &egui::Resp
     }
 }
 
-/// The placeable an appearance dragged from the Placeable Gallery makes,
-/// at `placement`: a plain, static one (as the Placeable Wizard makes it)
-/// named and tagged for the appearance; dynamic where the row is a
-/// flickering light Moonglow made (`mg_module::lights`).
+/// An instance made directly from a gallery row, with the same defaults
+/// as its wizard. Both the ghost and the object placed use it.
 fn appearance_item(
     app: &Moonglow,
     dragged: &crate::appearance_gallery::DraggedAppearance,
@@ -8228,23 +8226,31 @@ fn appearance_item(
 ) -> Option<mg_gff::Struct> {
     use mg_module::instances::{Placing, instance};
     let game = app.game.as_deref()?;
-    let mut blueprint = mg_module::blueprints::placeable(ResRef::EMPTY, &dragged.name, 0);
-    blueprint.root.set("Appearance", mg_gff::Value::Dword(dragged.row as u32));
-    let tag = mg_module::blueprints::tag(&dragged.name);
-    blueprint.root.set("Tag", mg_gff::Value::String(crate::text::encode(&tag)));
-    // (A flickering light Moonglow made is dynamic, as the game plays no
-    // static placeable's flicker.)
-    if let Ok(table) = game.table("placeables") {
-        mg_module::lights::dynamic_if_flickering(&mut blueprint.root, &table);
-    }
+    use crate::appearance_gallery::Kind;
+    use mg_module::blueprints;
+    let tag = blueprints::tag(&dragged.name);
+    let blueprint = match dragged.kind {
+        Kind::Waypoint => {
+            blueprints::waypoint(ResRef::EMPTY, &tag, u8::try_from(dragged.row).ok()?, 0)
+        }
+        Kind::Placeable => {
+            let mut blueprint = blueprints::placeable(ResRef::EMPTY, &dragged.name, 0);
+            blueprint.root.set("Appearance", mg_gff::Value::Dword(dragged.row as u32));
+            blueprint.root.set("Tag", mg_gff::Value::String(crate::text::encode(&tag)));
+            // A static placeable cannot play a light's flicker.
+            if let Ok(table) = game.table("placeables") {
+                mg_module::lights::dynamic_if_flickering(&mut blueprint.root, &table);
+            }
+            blueprint
+        }
+        Kind::Creature | Kind::Door => return None,
+    };
     let none = |_: ResRef| None;
     let placing = Placing { game, item: &none };
-    instance(&placing, ResType::UTP, &blueprint.root, placement, &[])
+    instance(&placing, dragged.kind.restype(), &blueprint.root, placement, &[])
 }
 
-/// An appearance dropped from the Placeable Gallery: a placeable with it,
-/// where it is dropped. It is no blueprint's: a plain, static placeable
-/// (as the Placeable Wizard makes one) named for the appearance.
+/// Place an appearance at the pointer, without creating a blueprint.
 fn drop_appearance(
     app: &mut Moonglow,
     view: &mut AreaView,
@@ -8254,13 +8260,14 @@ fn drop_appearance(
     use mg_module::instances::Placement;
     let pointer = response.ctx.input(|i| i.pointer.latest_pos());
     // (Where its ghost showed it: onto objects, stepped by Page Up and Down.)
-    let Some(at) = pointer.and_then(|pos| view.placed_at(pos, ObjectKind::Placeable)) else {
+    let kind = dragged.kind.object();
+    let Some(at) = pointer.and_then(|pos| view.placed_at(pos, kind)) else {
         return;
     };
     let placement = Placement { position: at.to_array(), rotation: view.ghost_turn };
     let Some(item) = appearance_item(app, dragged, placement) else { return };
     let what = format!("Place {}", dragged.name);
-    append_object(app, view, ObjectKind::Placeable, item, what, "gallery");
+    append_object(app, view, kind, item, what, "gallery");
 }
 
 /// Adds `item` at the end of the area's objects of `kind`, as one command
@@ -8566,8 +8573,7 @@ fn ghost(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) -> Option<mg_ar
         return None;
     }
     let dragged = egui::DragAndDrop::payload::<crate::palette_view::Dragged>(ui.ctx());
-    // An appearance dragged from the Placeable Gallery: the placeable it
-    // would place (kept under a name of its own, no blueprint's).
+    // An appearance dragged from the gallery, kept under its own key.
     type Appearance = crate::appearance_gallery::DraggedAppearance;
     // (Or taken by a click to place, the gallery's.)
     let appearance = egui::DragAndDrop::payload::<Appearance>(ui.ctx()).or_else(|| {
@@ -8576,7 +8582,7 @@ fn ghost(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) -> Option<mg_ar
     });
     let unnamed = appearance
         .as_ref()
-        .and_then(|a| ResKey::parse(&format!("plc_app_{}", a.row), ResType::UTP));
+        .and_then(|a| ResKey::parse(&format!("plc_app_{}", a.row), a.kind.restype()));
     // (With Paint on, the palette's choice is not placed by a click
     // ([`brush`]): the brush shows its own placeables, and nothing else.)
     let key = unnamed.or(dragged.map(|d| d.0)).or_else(|| brush(app));
@@ -10752,7 +10758,11 @@ pub(crate) fn add_light_row(
 ) {
     use mg_module::instances::Placement;
     let at = view.snapped(at) + Vec3::Z * LIGHT_HEIGHT;
-    let dragged = crate::appearance_gallery::DraggedAppearance { row, name: name.to_string() };
+    let dragged = crate::appearance_gallery::DraggedAppearance {
+        kind: crate::appearance_gallery::Kind::Placeable,
+        row,
+        name: name.to_string(),
+    };
     let placement = Placement { position: at.to_array(), rotation: 0.0 };
     let Some(mut item) = appearance_item(app, &dragged, placement) else { return };
     if flickers {

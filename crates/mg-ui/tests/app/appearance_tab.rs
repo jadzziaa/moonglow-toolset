@@ -97,7 +97,7 @@ fn the_appearance_gallery_comes_to_rest() {
     let Some((mut h, _)) = area_harness("u26-gallery-rests") else { return };
     h.set_size(egui::vec2(1600.0, 900.0));
     open_gallery(&mut h);
-    for k in [Kind::Placeable, Kind::Creature, Kind::Door] {
+    for k in [Kind::Placeable, Kind::Creature, Kind::Door, Kind::Waypoint] {
         kind(&mut h, k);
         assert_eq!(h.state().thumbnails.waiting(), 0, "{k:?}: the pictures in sight made");
     }
@@ -1693,4 +1693,52 @@ fn the_context_menu_s_key_opens_the_cursor_s_picture_s_menu() {
         assert!(h.query_all_by_label(last).next().is_none(), "closed");
         assert!(mg_uikit::gallery::grid_has_focus(&h.ctx), "the grid's keys again");
     }
+}
+
+/// Gallery… in an instance editor targets that waypoint alone. The compact
+/// kind switch stays beside Find when the gallery is too narrow for tabs.
+#[test]
+fn waypoint_instance_gallery_at_narrow_width() {
+    use mg_ui::appearance_gallery::Kind;
+    let Some((mut h, area)) = area_ui_harness("waypoint-instance-gallery") else { return };
+    let key = ResKey::new(area, ResType::GIT);
+    let path = mg_edit::GffPath::root().item("WaypointList", 1);
+    let tab = Tab::Instance { area, path: path.clone() };
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
+    settle(&mut h);
+    own_window(&mut h, &tab, egui::pos2(50.0, 60.0), egui::vec2(330.0, 590.0));
+    settle(&mut h);
+    let btn = h.get_by_label("Gallery…");
+    let at = h.state().dock.find_tab(&tab).unwrap();
+    let pane =
+        h.state().dock.iter_leaves().find(|(p, _)| p.surface == at.surface).unwrap().1.viewport;
+    assert!(pane.contains_rect(btn.rect()), "Gallery outside Properties");
+    btn.click();
+    settle(&mut h);
+    assert_eq!(h.state().placeable_gallery.as_ref().unwrap().target, Some((key, path)));
+    own_window(&mut h, &Tab::PlaceableGallery, egui::pos2(440.0, 55.0), egui::vec2(360.0, 590.0));
+    settle(&mut h);
+    let header = h.get_by_label(mg_ui::appearance_gallery::HEADER);
+    let kind = header.get_by_label("Kind");
+    assert_eq!(kind.accesskit_node().value().as_deref(), Some("Waypoints"));
+    assert!(kind.rect().right() <= header.get_by_label("Find").rect().left());
+    let before = field(&mut h, &key);
+    let mut expected = before.clone();
+    let second = &mut expected.list_mut("WaypointList").unwrap()[1];
+    let row = if second.integer("Appearance") == Some(1) { 2 } else { 1 };
+    second.set("Appearance", mg_gff::Value::Byte(row));
+    click_at(&mut h, "Waypoints", row.into(), false);
+    settle(&mut h);
+    assert_eq!(field(&mut h, &key), expected);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(field(&mut h, &key), before);
+    let header = h.get_by_label(mg_ui::appearance_gallery::HEADER);
+    header.get_by_label("Kind").click();
+    settle(&mut h);
+    h.get_by_label("Doors").click();
+    settle(&mut h);
+    let gallery = h.state().placeable_gallery.as_ref().unwrap();
+    assert_eq!(gallery.kind, Kind::Door);
+    assert_eq!(gallery.target, None);
 }
