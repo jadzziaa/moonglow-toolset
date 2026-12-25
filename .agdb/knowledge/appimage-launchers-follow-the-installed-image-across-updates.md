@@ -5,6 +5,8 @@ description: "How Linux updates handle legacy names, user launchers, an immediat
 tags: []
 status: stable
 generated: { by: agdb/0.3.0, at: 2026-12-25T07:20:04Z }
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-25T07:43:02Z }
 touches: [crates/mg-update/src/appimage.rs, crates/mg-update/src/appimage/rollback.rs, crates/mg-update/src/install.rs, crates/mg-ui/src/updates.rs, crates/mg-update/src/stage.rs]
 asks:
   - Why does the AppImage filename still show a previous release?
@@ -12,7 +14,7 @@ asks:
   - What should happen if a desktop shortcut cannot be replaced?
   - How can a restored copy be updated again?
   - Why does a portable AppImage keep its name?
-fingerprint: v3-dc10b95cfcc6efba.efdd497c31f95e38/16c150736130aa1d/0b39abac12f35e0f.8a723b04232a42ee/8c680ac143733342/2e2508f464acff4e.5871bcdb9675a4ef/d79879c798a3f2f9/0bf3d5e2667aedab.ea33c77d2912cb4c/a64a76942c64ef97/ec823c8896971c44.a8e46b5123e24a2f/0711eb84f11f7218/b7b90843a8d3b6ef
+fingerprint: v3-dc10b95cfcc6efba.efdd497c31f95e38/16c150736130aa1d/0b39abac12f35e0f.e2b1ed2edebaa393/2a44a318c4a09186/efeb93051a83c35d.5871bcdb9675a4ef/d79879c798a3f2f9/0bf3d5e2667aedab.ea33c77d2912cb4c/a64a76942c64ef97/ec823c8896971c44.a8e46b5123e24a2f/0711eb84f11f7218/b7b90843a8d3b6ef
 created: 2026-12-25
 author: august
 ---

@@ -335,7 +335,9 @@ This is how Moonglow installs each kind. The steps are those of
   `Moonglow-<version>-<arch>.AppImage.rollback` or `<custom-name>.<version>.rollback`.
   A number before `.rollback` avoids a name conflict. After a successful
   update, Moonglow removes the previous backup only if it still matches
-  the record in the update cache.
+  the record in the update cache. Clearing the cache or interrupting
+  the update can leave an extra backup. Moonglow keeps a copy if it
+  cannot confirm that it made it.
   To roll back, close Moonglow and copy that file to a spare name in the
   same folder. Rename the copy over the active image.
 - **Windows installer:** Moonglow downloads the installer to its cache

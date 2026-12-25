@@ -101,6 +101,15 @@ fn first_start_after_an_older_updater_and_an_interrupted_move() {
     fs::hard_link(&old, &active).unwrap();
     let saved = dir.join(format!("{SAVED}Moonglow-5.34.0-x86_64.AppImage"));
     fs::hard_link(&old, &saved).unwrap();
+    // Start from the old name but fail to change the CLI launcher. The
+    // stable name must still be able to finish the repair on the next start.
+    let busy = dir.join(format!(".moonglow-{}-1.tmp", std::process::id()));
+    fs::write(&busy, "reserved").unwrap();
+    assert!(image.adopt().is_err());
+    assert_eq!(fs::read_to_string(&busy).unwrap(), "reserved");
+    fs::remove_file(busy).unwrap();
+    assert!(saved.is_file() && !old.is_symlink());
+    assert_eq!(dir.join("mg").read_link().unwrap(), old);
     let Kind::AppImage(mut image) = installed(&dir, &active, "5.39.0") else { unreachable!() };
     image.adopt().unwrap();
     assert_eq!(old.read_link().unwrap(), Path::new(ACTIVE));
@@ -169,7 +178,7 @@ fn a_conflict_or_a_failed_launcher_rewrite_keeps_the_installation() {
     fs::remove_file(&active).unwrap();
 
     // Reserve the second link's scratch name, after the first was changed.
-    let busy = bin.join(format!(".moonglow-{}-3.tmp", std::process::id()));
+    let busy = bin.join(format!(".moonglow-{}-4.tmp", std::process::id()));
     fs::write(&busy, "leave this file").unwrap();
     assert!(staged.install_image(&dir).is_err());
     assert_eq!(fs::read_to_string(&busy).unwrap(), "leave this file");
@@ -185,7 +194,7 @@ fn a_conflict_or_a_failed_launcher_rewrite_keeps_the_installation() {
     let desktop = entries.join("custom.desktop");
     let line = format!("Exec=\"{}\" --user-dir test %f\n", old.display());
     fs::write(&desktop, &line).unwrap();
-    let busy = entries.join(format!(".moonglow-{}-4.tmp", std::process::id()));
+    let busy = entries.join(format!(".moonglow-{}-5.tmp", std::process::id()));
     fs::write(&busy, "existing").unwrap();
     assert!(staged.install_image(&dir).unwrap_err().contains("custom.desktop"));
     assert_eq!(fs::read_to_string(&desktop).unwrap(), line);

@@ -15,6 +15,17 @@ use crate::{Kind, Version, stage::Locked, verify};
 
 const ACTIVE: &str = "Moonglow.AppImage";
 
+/// Some shared filesystems can sync files but not directories. Only that
+/// missing capability is optional. A real write error stops the install.
+fn sync_directory(dir: &File) -> io::Result<()> {
+    match dir.sync_all() {
+        Err(e) if matches!(e.kind(), io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported) => {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
 /// A second copy can still be running from the previous image. Don't let it
 /// replace a file that has changed since it started. Adding a hard link
 /// changes ctime and the link count, but none of these fields.
@@ -126,7 +137,7 @@ impl Kind {
                 &xdg("XDG_CONFIG_HOME", ".config"),
             ));
         }
-        image.adopt().map_err(|e| format!("Cannot move {} to {ACTIVE}. {e}", image.path.display()))
+        image.adopt().map_err(|e| format!("Cannot update {}. {e}.", image.path.display()))
     }
 }
 
@@ -181,7 +192,7 @@ impl AppImage {
         if !self.migrate(&active, &mut changes)? {
             return Ok(());
         }
-        folder.0.sync_all()?;
+        sync_directory(&folder.0)?;
         changes.finish();
         self.path = active;
         Ok(())
@@ -217,7 +228,7 @@ impl AppImage {
         // Two downloads on a drive without links must keep separate copies.
         let backup = rollback::Backup::make(self, active, cache, &mut changes)?;
         // Persist the way back before committing the new version.
-        folder.0.sync_all()?;
+        sync_directory(&folder.0)?;
         self.installed.stamp.as_ref().unwrap().check(active)?;
         new.check(file)?;
         fs::rename(file, active)?;
@@ -239,22 +250,22 @@ impl AppImage {
             // Record which versioned name to finish before the new name
             // can be launched. replace() then keeps it until commit.
             intent.link(old, &saved_image(old))?;
-            directory.sync_all()?;
+            sync_directory(&directory)?;
             if active.is_symlink() && active.canonicalize().is_ok_and(|p| p == *old) {
                 names.replace(active, &Stamp::read(active)?, |tmp| fs::hard_link(old, tmp))?;
             } else {
                 names.link(old, active)?;
             }
             // Make the new name durable before any launcher can reach it.
-            directory.sync_all()?;
+            sync_directory(&directory)?;
             names
                 .replace(old, self.installed.stamp.as_ref().unwrap(), |tmp| symlink(ACTIVE, tmp))?;
-            directory.sync_all()?;
+            sync_directory(&directory)?;
             Ok(())
         };
         match switch() {
             Ok(()) => {
-                intent.finish();
+                changes.paths.append(&mut intent.paths);
                 changes.paths.append(&mut names.paths);
             }
             Err(e)
@@ -412,8 +423,44 @@ struct Changes {
 struct Change {
     path: PathBuf,
     written: Stamp,
-    // None for a new hard link. Otherwise the original entry is here.
-    saved: Option<PathBuf>,
+    saved: Option<Saved>,
+}
+
+struct Saved {
+    path: PathBuf,
+    stamp: Stamp,
+    // The marker can predate this attempt. Restore through a separate
+    // link so a failed attempt never consumes an earlier repair record.
+    via: Option<PathBuf>,
+}
+
+impl Saved {
+    fn keep(path: &Path, stamp: &Stamp, tmp: &Path) -> io::Result<Self> {
+        if path.extension().is_some_and(|s| s == "AppImage") && !path.is_symlink() {
+            let marker = saved_image(path);
+            stamp.check(&marker)?;
+            return Ok(Self { path: marker, stamp: stamp.clone(), via: Some(tmp.to_owned()) });
+        }
+        let saved = tmp.with_added_extension("prior");
+        fs::hard_link(path, &saved).or_else(|_| copy_new(path, &saved))?;
+        Ok(Self { stamp: Stamp::read(&saved)?, path: saved, via: None })
+    }
+
+    fn discard(self) {
+        if self.stamp.check(&self.path).is_ok() {
+            let _ = fs::remove_file(self.path);
+        }
+    }
+
+    fn restore(&self, dest: &Path) -> io::Result<()> {
+        self.stamp.check(&self.path)?;
+        if let Some(tmp) = &self.via {
+            fs::hard_link(&self.path, tmp)?;
+            fs::rename(tmp, dest)
+        } else {
+            fs::rename(&self.path, dest)
+        }
+    }
 }
 
 // Outside stage::PREFIX so startup cleanup leaves a failed repair for retry.
@@ -452,7 +499,7 @@ impl Changes {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 if Stamp::file(from)?.check(to).is_err() {
                     return Err(io::Error::other(format!(
-                        "{} already exists. Move this download to its own folder and start it there.",
+                        "{} already exists. Move this download to its own folder and start it there",
                         to.display()
                     )));
                 }
@@ -474,29 +521,15 @@ impl Changes {
             self.paths.len()
         ));
         write(&tmp)?;
-        let saved = if path.extension().is_some_and(|s| s == "AppImage") && !path.is_symlink() {
-            saved_image(path)
-        } else {
-            tmp.with_added_extension("prior")
-        };
         let written = Stamp::read(&tmp)?;
-        // Keep the original entry until the install commits. Ordinary
-        // rename also works where Linux's RENAME_EXCHANGE is unavailable.
-        let save = fs::hard_link(path, &saved).or_else(|e| {
-            if e.kind() == io::ErrorKind::AlreadyExists {
-                // A stop after saving the original but before the rename.
-                stamp.check(&saved)
-            } else {
-                copy_new(path, &saved)
-            }
-        });
-        if let Err(e) = save {
+        let saved = Saved::keep(path, stamp, &tmp).inspect_err(|_| {
             let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
+        })?;
         if let Err(e) = stamp.check(path).and_then(|()| fs::rename(&tmp, path)) {
             let _ = fs::remove_file(&tmp);
-            let _ = fs::remove_file(&saved);
+            if saved.via.is_none() {
+                saved.discard();
+            }
             return Err(e);
         }
         self.paths.push(Change { path: path.to_owned(), written, saved: Some(saved) });
@@ -505,8 +538,8 @@ impl Changes {
 
     fn finish(mut self) {
         for change in self.paths.drain(..) {
-            if let Some(tmp) = change.saved {
-                let _ = fs::remove_file(tmp);
+            if let Some(saved) = change.saved {
+                saved.discard();
             }
         }
     }
@@ -520,12 +553,12 @@ impl Drop for Changes {
             if change.written.check(&change.path).is_err() {
                 break;
             }
-            if let Some(tmp) = &change.saved {
-                if fs::rename(tmp, &change.path).is_err() {
-                    break;
-                }
-            } else {
-                let _ = fs::remove_file(&change.path);
+            let restored = match &change.saved {
+                Some(saved) => saved.restore(&change.path),
+                None => fs::remove_file(&change.path),
+            };
+            if restored.is_err() {
+                break;
             }
         }
     }
