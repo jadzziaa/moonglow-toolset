@@ -224,6 +224,13 @@ fn fetch_held(
             cache.join(format!("{package}.part"))
         }
     };
+    if let Some(image) = kind.image()
+        && (image == part || image.ends_with(format!("{PREFIX}{v}.AppImage")))
+    {
+        return Err(
+            "Rename this file to Moonglow.AppImage in its own folder before you update it".into()
+        );
+    }
     // (The folder is found unwritable before anything is downloaded; the
     // macOS app's too, where its copy goes.)
     if let Kind::MacApp { app } = kind {
@@ -410,11 +417,30 @@ pub fn clean(kind: &Kind, cache: &Path) {
         && let Ok(entries) = std::fs::read_dir(folder)
     {
         for e in entries.flatten() {
-            if e.file_name().to_string_lossy().starts_with(PREFIX) {
-                remove(&e.path());
+            let name = e.file_name();
+            let Some(suffix) = name.to_str().and_then(|n| n.strip_prefix(PREFIX)) else { continue };
+            // Custom images, portable profiles and rollback copies can
+            // share the prefix. Remove only files the updater stages.
+            if let Kind::AppImage(image) = kind
+                && (e.path() == image.path
+                    || !e.file_type().is_ok_and(|t| t.is_file())
+                    || !image_scratch(suffix, &image.arch))
+            {
+                continue;
             }
+            remove(&e.path());
         }
     }
+}
+
+fn image_scratch(name: &str, arch: &str) -> bool {
+    if let Some(pid) = name.strip_prefix("rollback-").and_then(|s| s.strip_suffix(".part")) {
+        return pid.parse::<u32>().is_ok();
+    }
+    let version = name.strip_suffix(".AppImage").or_else(|| {
+        name.strip_prefix("Moonglow-")?.strip_suffix(&format!("-{arch}.AppImage.part"))
+    });
+    version.is_some_and(|v| Version::parse(v).is_some_and(|n| n.file_part() == v))
 }
 
 fn remove(path: &Path) {
@@ -742,6 +768,19 @@ mod tests {
             [".hidden", "Moonglow-3.2.0-x86_64.AppImage", "Other.AppImage", "cache"]
         );
         assert_eq!(names(&cache), [crate::install::REPORT]);
+
+        // A custom filename can begin like a temporary update. Neither its
+        // portable profile nor its rollback is disposable staging data.
+        let path = dir.join(".moonglow-update-mine.AppImage");
+        let profile = path.with_added_extension("home");
+        let backup = path.with_added_extension("3.2.0.rollback");
+        std::fs::write(&path, "image").unwrap();
+        std::fs::create_dir(&profile).unwrap();
+        std::fs::write(&backup, "previous").unwrap();
+        clean(&Kind::appimage(path.clone(), "x86_64"), &cache);
+        assert!(path.is_file() && profile.is_dir() && backup.is_file());
+        clean(&kind, &cache);
+        assert!(path.is_file() && profile.is_dir() && backup.is_file());
     }
 
     /// A second Moonglow started while the first downloads or has an

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T07:19:28Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -31,7 +31,7 @@ sources:
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-25T06:54:24Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-25T07:19:28Z }
 ---
 
 # The main window
@@ -2222,11 +2222,14 @@ From the window or notice:
   touch nothing else.
 
 **Linux AppImage.** Updates use `Moonglow.AppImage` in the same folder.
-Moonglow updates your desktop shortcut and the `moonglow` and `mg` links
-that point to the previous file. The old name still works. Updates keep
-a custom name. On drives without link support, updates keep the original
-name. If a different file already uses the new name, Moonglow leaves it
-alone and stops the update.
+Moonglow updates the `moonglow` and `mg` links and desktop shortcuts
+that point to the previous file. The old name still works as a link.
+If another installation uses the new name, the update stops. Put the
+download in its own folder and start it there.
+
+Custom names stay in use. A portable AppImage keeps its name so it can
+still find its `.home` or `.config` folder. On drives without link support,
+updates keep the original name.
 
 An older updater could leave a previous version in the filename. Start
 Moonglow once to update those links. To check the version, use **Help ›

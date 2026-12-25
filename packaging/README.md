@@ -326,8 +326,11 @@ This is how Moonglow installs each kind. The steps are those of
   A standard versioned installation moves to `Moonglow.AppImage`. The
   previous name becomes a link for custom launchers. The updater also
   adjusts matching user desktop entries and `mg` and `moonglow` links.
-  A custom filename stays in use. On a filesystem without link support,
-  the updater copies the previous image and keeps the original path.
+  Custom filenames stay in use. The AppImage runtime uses the resolved
+  name to find portable `.home` and `.config` folders. If either the old
+  or the new name has one of these folders, the updater keeps the old
+  path. On a filesystem without links it also keeps the original path
+  and saves a complete copy before it gives the backup its final name.
   The updater keeps the previous image as
   `Moonglow-<version>-<arch>.AppImage.rollback` or `<custom-name>.<version>.rollback`.
   A number before `.rollback` avoids a name conflict. After a successful

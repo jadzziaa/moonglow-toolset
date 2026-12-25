@@ -1,6 +1,6 @@
 //! A versioned download, a stable installed name. While we change launchers,
-//! both names open the *same* old file. Only after that do we exchange the
-//! verified download with the active image. Thus even a stop between two
+//! both names open the *same* old file. Only then do we rename the verified
+//! download over the active image. Thus even a stop between two
 //! changes leaves usable launchers. A normal error undoes the changes.
 
 use std::fs::{self, File};
@@ -68,15 +68,32 @@ pub(crate) struct Installed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Launchers {
     bin: PathBuf,
-    entries: [PathBuf; 2],
+    entries: Vec<PathBuf>,
 }
 
 impl Launchers {
-    fn new(home: &Path, data: &Path) -> Self {
-        Self {
-            bin: home.join(".local/bin"),
-            entries: [data.join("applications"), home.join("Desktop")],
+    fn new(home: &Path, data: &Path, config: &Path) -> Self {
+        let mut entries = vec![data.join("applications")];
+        // xdg-user-dirs uses a quoted absolute path or "$HOME/...".
+        // The home folder itself means the desktop has been disabled.
+        let desktop = fs::read_to_string(config.join("user-dirs.dirs"))
+            .ok()
+            .and_then(|text| {
+                text.lines().find_map(|line| {
+                    let value =
+                        line.trim().strip_prefix("XDG_DESKTOP_DIR=\"")?.strip_suffix('"')?;
+                    if let Some(rest) = value.strip_prefix("$HOME/") {
+                        Some(home.join(rest))
+                    } else {
+                        Path::new(value).is_absolute().then(|| PathBuf::from(value))
+                    }
+                })
+            })
+            .unwrap_or_else(|| home.join("Desktop"));
+        if desktop != home && desktop != entries[0] {
+            entries.push(desktop);
         }
+        Self { bin: home.join(".local/bin"), entries }
     }
 }
 
@@ -97,11 +114,17 @@ impl Kind {
     pub fn prepare_appimage(&mut self) -> Result<(), String> {
         let Kind::AppImage(image) = self else { return Ok(()) };
         if let Some(home) = std::env::home_dir().filter(|p| p.is_absolute()) {
-            let data = std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(".local/share"));
-            image.installed.launchers = Some(Launchers::new(&home, &data));
+            let xdg = |var: &str, default: &str| {
+                std::env::var_os(var)
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .unwrap_or_else(|| home.join(default))
+            };
+            image.installed.launchers = Some(Launchers::new(
+                &home,
+                &xdg("XDG_DATA_HOME", ".local/share"),
+                &xdg("XDG_CONFIG_HOME", ".config"),
+            ));
         }
         image.adopt().map_err(|e| format!("Cannot move {} to {ACTIVE}. {e}", image.path.display()))
     }
@@ -109,8 +132,8 @@ impl Kind {
 
 impl AppImage {
     /// Match only the exact spelling the release builder uses.
-    fn named_version(&self) -> Option<Version> {
-        let name = self.path.file_name()?.to_str()?;
+    fn named_version(&self, path: &Path) -> Option<Version> {
+        let name = path.file_name()?.to_str()?;
         let text =
             name.strip_prefix("Moonglow-")?.strip_suffix(&format!("-{}.AppImage", self.arch))?;
         let v = Version::parse(text)?;
@@ -121,11 +144,20 @@ impl AppImage {
         }) {
             return None;
         }
+        // Portable AppImages derive HOME and XDG_CONFIG_HOME from the
+        // resolved filename. Never leave a profile or adopt a different one.
+        for image in [path, &path.with_file_name(ACTIVE)] {
+            for suffix in ["home", "config"] {
+                if image.with_added_extension(suffix).try_exists().unwrap_or(true) {
+                    return None;
+                }
+            }
+        }
         (v.file_part() == text).then_some(v)
     }
 
     pub(crate) fn destination(&self) -> PathBuf {
-        if self.named_version().is_some() {
+        if self.named_version(&self.path).is_some() {
             self.path.with_file_name(ACTIVE)
         } else {
             self.path.clone()
@@ -137,10 +169,10 @@ impl AppImage {
     /// Leave a freshly downloaded version alone until the user updates it.
     fn adopt(&mut self) -> io::Result<()> {
         if self.path.ends_with(ACTIVE) {
-            return self.resume();
+            return self.resume(None);
         }
-        let Some(named) = self.named_version() else { return Ok(()) };
-        let active = self.destination();
+        let Some(named) = self.named_version(&self.path) else { return Ok(()) };
+        let active = self.path.with_file_name(ACTIVE);
         if named >= self.installed.version && Stamp::file(&active).ok() != self.installed.stamp {
             return Ok(());
         }
@@ -171,14 +203,19 @@ impl AppImage {
         let folder = self.lock()?;
         let new = Stamp::file(file)?;
         verify::still(file, hash).map_err(io::Error::other)?;
+        if self.path.ends_with(ACTIVE) {
+            self.resume(Some(&folder))?;
+        }
         let active = self.destination();
         let mut changes = Changes::default();
-        let backup = rollback::Backup::make(self, &active, cache, &mut changes)?;
         let active = if active != self.path && !self.migrate(&active, &mut changes)? {
             &self.path
         } else {
             &active
         };
+        // The actual path also identifies this installation for rollback.
+        // Two downloads on a drive without links must keep separate copies.
+        let backup = rollback::Backup::make(self, active, cache, &mut changes)?;
         // Persist the way back before committing the new version.
         folder.0.sync_all()?;
         self.installed.stamp.as_ref().unwrap().check(active)?;
@@ -196,9 +233,14 @@ impl AppImage {
         let old = &self.path;
         let folder = old.parent().unwrap();
         let directory = File::open(folder)?;
+        let mut intent = Changes::default();
         let mut names = Changes::default();
         let mut switch = || -> io::Result<()> {
-            if active.is_symlink() && active.canonicalize()? == *old {
+            // Record which versioned name to finish before the new name
+            // can be launched. replace() then keeps it until commit.
+            intent.link(old, &saved_image(old))?;
+            directory.sync_all()?;
+            if active.is_symlink() && active.canonicalize().is_ok_and(|p| p == *old) {
                 names.replace(active, &Stamp::read(active)?, |tmp| fs::hard_link(old, tmp))?;
             } else {
                 names.link(old, active)?;
@@ -211,7 +253,10 @@ impl AppImage {
             Ok(())
         };
         match switch() {
-            Ok(()) => changes.paths.append(&mut names.paths),
+            Ok(()) => {
+                intent.finish();
+                changes.paths.append(&mut names.paths);
+            }
             Err(e)
                 if matches!(
                     e.kind(),
@@ -226,10 +271,11 @@ impl AppImage {
         Ok(true)
     }
 
-    /// A crash after replacing the versioned name can leave shortcuts
-    /// pointing through it. The saved original tells us which name to
-    /// finish before stage::clean removes the temporary files.
-    fn resume(&self) -> io::Result<()> {
+    /// A stop during the move can leave two hard links to the old image
+    /// or a symlink and unfinished launcher updates. Only a matching saved
+    /// original authorizes a repair. Keep it if a launcher cannot be changed.
+    fn resume(&self, held: Option<&Locked>) -> io::Result<()> {
+        let Some(stamp) = &self.installed.stamp else { return Ok(()) };
         let folder = self.path.parent().unwrap();
         let Ok(entries) = fs::read_dir(folder) else { return Ok(()) };
         for entry in entries.flatten() {
@@ -238,13 +284,22 @@ impl AppImage {
                 continue;
             };
             let old = folder.join(previous);
-            if old.read_link().is_ok_and(|target| target == Path::new(ACTIVE))
-                && Stamp::file(&entry.path()).ok() == self.installed.stamp
-            {
-                let _lock = self.lock()?;
-                let mut changes = Changes::default();
-                self.redirect(&old, &mut changes)?;
-                changes.finish();
+            if self.named_version(&old).is_none() || stamp.check(&entry.path()).is_err() {
+                continue;
+            }
+            let _lock = if held.is_none() { Some(self.lock()?) } else { None };
+            let linked = old.read_link().is_ok_and(|target| target == Path::new(ACTIVE));
+            if !linked && stamp.check(&old).is_err() {
+                continue;
+            }
+            let mut changes = Changes::default();
+            self.redirect(&old, &mut changes)?;
+            if !linked {
+                changes.replace(&old, stamp, |tmp| symlink(ACTIVE, tmp))?;
+            }
+            changes.finish();
+            if linked && stamp.check(&entry.path()).is_ok() {
+                let _ = fs::remove_file(entry.path());
             }
         }
         Ok(())
@@ -361,7 +416,12 @@ struct Change {
     saved: Option<PathBuf>,
 }
 
-const SAVED: &str = ".moonglow-update-migrating-";
+// Outside stage::PREFIX so startup cleanup leaves a failed repair for retry.
+const SAVED: &str = ".moonglow-migrating-";
+
+fn saved_image(path: &Path) -> PathBuf {
+    path.with_file_name(format!("{SAVED}{}", path.file_name().unwrap().to_string_lossy()))
+}
 
 fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
     if let Ok(target) = from.read_link() {
@@ -390,8 +450,11 @@ impl Changes {
         match fs::hard_link(from, to) {
             Ok(()) => self.created(to.to_owned())?,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if Stamp::file(from)? != Stamp::file(to)? {
-                    return Err(io::Error::other(format!("{} already exists", to.display())));
+                if Stamp::file(from)?.check(to).is_err() {
+                    return Err(io::Error::other(format!(
+                        "{} already exists. Move this download to its own folder and start it there.",
+                        to.display()
+                    )));
                 }
             }
             Err(e) => return Err(e),
@@ -412,7 +475,7 @@ impl Changes {
         ));
         write(&tmp)?;
         let saved = if path.extension().is_some_and(|s| s == "AppImage") && !path.is_symlink() {
-            path.with_file_name(format!("{SAVED}{}", path.file_name().unwrap().to_string_lossy()))
+            saved_image(path)
         } else {
             tmp.with_added_extension("prior")
         };

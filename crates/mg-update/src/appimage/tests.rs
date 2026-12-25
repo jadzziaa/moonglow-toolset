@@ -6,7 +6,8 @@ fn installed(dir: &Path, path: &Path, version: &str) -> Kind {
     let mut kind = Kind::appimage(path.to_owned(), "x86_64");
     let Kind::AppImage(image) = &mut kind else { unreachable!() };
     image.installed.version = Version::parse(version).unwrap();
-    image.installed.launchers = Some(Launchers::new(dir, &dir.join("XDG data")));
+    image.installed.launchers =
+        Some(Launchers::new(dir, &dir.join("XDG data"), &dir.join(".config")));
     kind
 }
 
@@ -23,9 +24,12 @@ fn a_stale_name_two_updates_and_only_this_images_launchers() {
     let folder = dir.join("My Applications");
     let bin = dir.join(".local/bin");
     let apps = dir.join("XDG data/applications");
-    for p in [&folder, &bin, &apps] {
+    let desktop = dir.join("Mon bureau");
+    for p in [&folder, &bin, &apps, &desktop, &dir.join(".config")] {
         fs::create_dir_all(p).unwrap();
     }
+    fs::write(dir.join(".config/user-dirs.dirs"), "XDG_DESKTOP_DIR=\"$HOME/Mon bureau\"\n")
+        .unwrap();
     let old = folder.join("Moonglow-5.34.0-x86_64.AppImage");
     let active = folder.join(ACTIVE);
     let other = dir.join(old.file_name().unwrap());
@@ -46,6 +50,8 @@ fn a_stale_name_two_updates_and_only_this_images_launchers() {
         )
     };
     fs::write(&entry, contents(&old)).unwrap();
+    let shortcut = desktop.join("Moonglow.desktop");
+    fs::copy(&entry, &shortcut).unwrap();
     fs::set_permissions(&entry, fs::Permissions::from_mode(0o751)).unwrap();
 
     let mut first = download(installed(&dir, &old, "5.37.0"), "5.38.0");
@@ -57,6 +63,7 @@ fn a_stale_name_two_updates_and_only_this_images_launchers() {
         "5.37.0"
     );
     assert_eq!(fs::read_to_string(&entry).unwrap(), contents(&active));
+    assert_eq!(fs::read_to_string(&shortcut).unwrap(), contents(&active));
     assert_eq!(entry.metadata().unwrap().mode() & 0o777, 0o751);
     assert_eq!(
         bin.join("mg").read_link().unwrap(),
@@ -94,7 +101,9 @@ fn first_start_after_an_older_updater_and_an_interrupted_move() {
     fs::hard_link(&old, &active).unwrap();
     let saved = dir.join(format!("{SAVED}Moonglow-5.34.0-x86_64.AppImage"));
     fs::hard_link(&old, &saved).unwrap();
+    let Kind::AppImage(mut image) = installed(&dir, &active, "5.39.0") else { unreachable!() };
     image.adopt().unwrap();
+    assert_eq!(old.read_link().unwrap(), Path::new(ACTIVE));
     assert!(!saved.exists());
     // A second interruption point, after the name switch and before
     // the CLI link was changed. Starting via either name finishes it.
@@ -102,6 +111,13 @@ fn first_start_after_an_older_updater_and_an_interrupted_move() {
     symlink(&old, dir.join("mg")).unwrap();
     fs::hard_link(&active, &saved).unwrap();
     let Kind::AppImage(mut image) = installed(&dir, &old, "5.39.0") else { unreachable!() };
+    // An error in a launcher must not discard the outstanding repair.
+    let busy = dir.join(format!(".moonglow-{}-0.tmp", std::process::id()));
+    fs::write(&busy, "reserved").unwrap();
+    assert!(image.adopt().is_err());
+    crate::stage::clean(&Kind::AppImage(image.clone()), &dir.join("cache"));
+    assert!(saved.exists());
+    fs::remove_file(busy).unwrap();
     image.adopt().unwrap();
     crate::stage::clean(&Kind::AppImage(image.clone()), &dir.join("cache"));
     assert!(!saved.exists());
@@ -110,6 +126,29 @@ fn first_start_after_an_older_updater_and_an_interrupted_move() {
     assert_eq!(dir.join("mg").read_link().unwrap(), active);
     assert_eq!(old.read_link().unwrap(), Path::new(ACTIVE));
     assert_eq!(fs::read_to_string(active).unwrap(), "5.39.0");
+}
+
+#[test]
+fn portable_images_keep_the_profile_across_startup_and_updates() {
+    let dir = scratch("appimage-portable").canonicalize().unwrap();
+    let old = dir.join("Moonglow-5.34.0-x86_64.AppImage");
+    let active = dir.join(ACTIVE);
+    for (path, suffix) in [(&old, "home"), (&old, "config"), (&active, "home")] {
+        fs::write(&old, "5.37.0").unwrap();
+        let profile = path.with_added_extension(suffix);
+        fs::create_dir(&profile).unwrap();
+        fs::write(profile.join("settings"), "my settings").unwrap();
+        let Kind::AppImage(mut image) = installed(&dir, &old, "5.37.0") else { unreachable!() };
+        image.adopt().unwrap();
+        assert_eq!(image.path, old);
+        let mut update = download(Kind::AppImage(image), "5.38.0");
+        update.install_image(&dir.join("cache")).unwrap();
+        assert_eq!(install::install(&update, true, &dir).unwrap(), Restart::Exe(old.clone()));
+        assert_eq!(fs::read_to_string(&old).unwrap(), "5.38.0");
+        assert!(!active.exists());
+        assert_eq!(fs::read_to_string(profile.join("settings")).unwrap(), "my settings");
+        fs::remove_dir_all(profile).unwrap();
+    }
 }
 
 #[test]
@@ -125,12 +164,12 @@ fn a_conflict_or_a_failed_launcher_rewrite_keeps_the_installation() {
     let mut staged = download(installed(&dir, &old, "5.37.0"), "5.38.0");
 
     fs::write(&active, "other").unwrap();
-    assert!(staged.install_image(&dir).is_err());
+    assert!(staged.install_image(&dir).unwrap_err().contains("own folder"));
     assert_eq!(fs::read_to_string(&active).unwrap(), "other");
     fs::remove_file(&active).unwrap();
 
     // Reserve the second link's scratch name, after the first was changed.
-    let busy = bin.join(format!(".moonglow-{}-4.tmp", std::process::id()));
+    let busy = bin.join(format!(".moonglow-{}-3.tmp", std::process::id()));
     fs::write(&busy, "leave this file").unwrap();
     assert!(staged.install_image(&dir).is_err());
     assert_eq!(fs::read_to_string(&busy).unwrap(), "leave this file");
@@ -146,7 +185,7 @@ fn a_conflict_or_a_failed_launcher_rewrite_keeps_the_installation() {
     let desktop = entries.join("custom.desktop");
     let line = format!("Exec=\"{}\" --user-dir test %f\n", old.display());
     fs::write(&desktop, &line).unwrap();
-    let busy = entries.join(format!(".moonglow-{}-5.tmp", std::process::id()));
+    let busy = entries.join(format!(".moonglow-{}-4.tmp", std::process::id()));
     fs::write(&busy, "existing").unwrap();
     assert!(staged.install_image(&dir).unwrap_err().contains("custom.desktop"));
     assert_eq!(fs::read_to_string(&desktop).unwrap(), line);
