@@ -446,10 +446,13 @@ enum Branch {
 }
 
 /// Compare parent names up to the roots, which may name different models.
-/// Skip a group only when the clip omits it, never to cross to another
-/// branch that has its own keys.
-fn branch(model: &Model, i: usize, a: &Animation, track: &AnimNode) -> Option<Branch> {
-    let (mut p, mut q) = (model.nodes[i].parent, track.parent);
+fn parent_path(
+    model: &Model,
+    mut p: Option<usize>,
+    a: &Animation,
+    mut q: Option<usize>,
+    may_skip: impl Fn(&mg_mdl::Node) -> bool,
+) -> Option<Branch> {
     let mut fit = Branch::Full;
     for _ in 0..model.nodes.len() {
         let Some(ancestor) = q.and_then(|j| a.nodes.get(j)) else { return Some(Branch::Partial) };
@@ -463,16 +466,28 @@ fn branch(model: &Model, i: usize, a: &Animation, track: &AnimNode) -> Option<Br
         if !root && parent.name.eq_ignore_ascii_case(&ancestor.name) {
             let Some(next) = ancestor.parent else { return Some(fit) };
             q = Some(next);
-        } else if a.nodes.iter().any(|n| {
-            n.parent.is_some() && n.part == parent.part && n.name.eq_ignore_ascii_case(&parent.name)
-        }) {
-            return None;
-        } else {
+        } else if may_skip(parent) {
             fit = Branch::Partial;
+        } else {
+            return None;
         }
         p = parent.parent;
     }
     None
+}
+
+/// Only skip a group when the clip leaves it out. The compiler can reuse
+/// the part of a like-named group on another branch, so check its path too.
+fn branch(model: &Model, i: usize, a: &Animation, track: &AnimNode) -> Option<Branch> {
+    parent_path(model, model.nodes[i].parent, a, track.parent, |parent| {
+        !a.nodes.iter().any(|n| {
+            n.parent.is_some()
+                && n.name.eq_ignore_ascii_case(&parent.name)
+                // An emitter can itself share the missing group's name.
+                && (n.part == parent.part || !n.name.eq_ignore_ascii_case(&track.name))
+                && parent_path(model, parent.parent, a, n.parent, |_| false) == Some(Branch::Full)
+        })
+    })
 }
 
 /// Resolve one emitter within one clip, before combining layers.
@@ -1675,6 +1690,17 @@ mod tests {
         a.nodes.insert(5, spray(4, 3, 40.0, 0.125));
         a.nodes.push(spray(6, 3, 30.0, 0.25));
         assert_eq!(sprays(&m, &a), [(3, 0.25), (2, 0.5), (4, 0.125)]);
+
+        // The clip keeps both mounts but reuses the first one's number.
+        // Only the direct emitter on the left has a track on that side.
+        a.nodes.pop();
+        for (i, n) in m.nodes.iter_mut().enumerate() {
+            n.part = Some(i as i32);
+        }
+        for (n, part) in a.nodes.iter_mut().zip([0, 4, 5, 6, 1, 3, 5]) {
+            n.part = Some(part);
+        }
+        assert_eq!(sprays(&m, &a), [(1, 1.0), (2, 0.5), (4, 0.125)]);
     }
 
     /// A waterfall of Medieval Rural: a heavy fountain turned to point
