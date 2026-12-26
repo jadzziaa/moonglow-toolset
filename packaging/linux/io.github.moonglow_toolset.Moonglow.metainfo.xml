@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.40.0" date="2026-12-26">
+      <description>
+        <p>Moonglow now distinguishes particle emitters with the same name
+        on different branches of a model. Each emitter follows its own
+        animation in model previews and the area view.</p>
+        <p>On a tile with two chimneys, the smoke from each chimney
+        can change independently.</p>
+      </description>
+    </release>
     <release version="5.39.0" date="2026-12-25">
       <description>
         <p>You can browse waypoint flags in the Appearance Gallery. Filter
