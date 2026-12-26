@@ -178,9 +178,9 @@ fn game() -> GameData {
         effect_model("tst_debris", &[]).replace(
             "endmodelgeom",
             "node emitter dust\n  parent tst_debris\n  update Fountain\n  render Normal\n  \
-             birthrate 10\n  lifeExp 4\nendnode\n\
+             birthrate 3.5\n  lifeExp 4\n  xsize 10\nendnode\n\
              node emitter stones\n  parent tst_debris\n  update Fountain\n  render Normal\n  \
-             chunkName tst_box\n  birthrate 10\n  lifeExp 4\n  velocity 1\n  xsize 30\nendnode\nendmodelgeom",
+             chunkName tst_box\n  birthrate 4\n  lifeExp 4\n  velocity 1\n  xsize 30\nendnode\nendmodelgeom",
         ),
     );
     add(
@@ -663,23 +663,32 @@ fn restarting_a_placed_emitter_keeps_chunks_of_the_same_model() {
     let mut sims = HashMap::new();
     let mut control = HashMap::new();
     let keys = [ObjectKey(1), ObjectKey(1), ObjectKey(99)];
-    for start in [true, false, true, false] {
-        let (_, normal) = scene.particles_live(&area, &v, &live, &mut control, 0.1, Mat4::IDENTITY);
+    // Dust and stones use the same random stream. The restart shifts
+    // the first dust birth past the next stone's, and mustn't move it.
+    for i in 0..16 {
+        let start = i % 4 == 0;
+        let dt = if start { 0.25 } else { 0.125 };
+        let (_, normal) = scene.particles_live(&area, &v, &live, &mut control, dt, Mat4::IDENTITY);
         let (dust, chunks) = if start {
-            scene.particles_live_restarting(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY, &keys)
+            scene.particles_live_restarting(&area, &v, &live, &mut sims, dt, Mat4::IDENTITY, &keys)
         } else {
-            scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY)
+            scene.particles_live(&area, &v, &live, &mut sims, dt, Mat4::IDENTITY)
         };
-        assert!(normal.len() >= 40, "chunks warm up as usual");
-        assert!(chunks.iter().map(|c| c.transform).eq(normal.iter().map(|c| c.transform)));
-        assert_eq!(dust.is_empty(), start);
+        assert!(normal.len() >= 16, "chunks warm up as usual");
+        assert!(
+            chunks.iter().map(|c| c.transform).eq(normal.iter().map(|c| c.transform)),
+            "draw {i}"
+        );
+        assert_eq!(dust.is_empty(), i % 4 < 3);
+        assert_eq!(sims.len(), 1);
+        assert_eq!(sims.values().next().unwrap().count(), chunks.len() + dust.len());
     }
     let mut hidden = v.clone();
     hidden.show[ObjectKind::Placeable.index()] = false;
     scene.particles_live_restarting(&area, &hidden, &live, &mut sims, 0.1, Mat4::IDENTITY, &keys);
     assert!(sims.is_empty());
     let (dust, _) = scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY);
-    assert!(dust[0].vertices.len() >= 40 * 6, "no restart queued while hidden");
+    assert!(dust[0].vertices.len() >= 14 * 6, "no restart queued while hidden");
 }
 
 /// A kept effect removed: a model without a `cessation` goes at once,

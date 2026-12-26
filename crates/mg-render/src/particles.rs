@@ -363,11 +363,22 @@ impl Rng {
 /// times `bounce_co` too), measured in the client.
 const BOUNCE_KEEP: f32 = 0.8;
 
+/// A mixed model draws random numbers for sprites and chunks in emitter
+/// order. After the first sprite restart, keep the original sprite emitters
+/// advancing on the chunks' stream, and give the visible sprites their own.
+/// Even a fractional birth can change which numbers the next chunk draws.
+#[derive(Debug, Clone)]
+struct RestartedSprites {
+    original: Vec<(usize, EmitterSim)>,
+    rng: Rng,
+}
+
 /// The particles of one model instance.
 #[derive(Debug, Clone)]
 pub struct Particles {
     emitters: Vec<EmitterSim>,
     rng: Rng,
+    restarted: Option<Box<RestartedSprites>>,
     last_loop_step: Option<u64>,
     /// The height `bounce` particles bounce at (world space): the ground
     /// under the object; 0 unless set.
@@ -662,7 +673,14 @@ impl Particles {
             })
             .collect();
         group_emitters(model, &mut emitters);
-        Particles { emitters, rng, last_loop_step: None, ground: 0.0, stopped: false }
+        Particles {
+            emitters,
+            rng,
+            restarted: None,
+            last_loop_step: None,
+            ground: 0.0,
+            stopped: false,
+        }
     }
 
     /// Makes no more particles from now on: those there live out their
@@ -671,6 +689,7 @@ impl Particles {
     /// finish after its model is gone.
     pub fn stop(&mut self) {
         self.stopped = true;
+        self.restarted = None;
         for e in &mut self.emitters {
             e.particles.retain(|q| q.life >= 0.0);
             e.bolt.clear();
@@ -686,11 +705,24 @@ impl Particles {
     /// alone. Trails and detonations resume from the position and animation
     /// time just sampled.
     pub fn clear_non_chunk_particles(&mut self) {
-        for e in &mut self.emitters {
-            if e.chunk.is_none() {
-                e.particles.clear();
-                e.owed = 0.0;
+        // Lightning draws a bolt even if the model names a chunk.
+        let sprite = |e: &EmitterSim| e.chunk.is_none() || e.update == Update::Lightning;
+        if !self.stopped && self.restarted.is_none() && self.emitters.iter().any(|e| !sprite(e)) {
+            let original: Vec<_> = self
+                .emitters
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| sprite(e))
+                .map(|(i, e)| (i, e.clone()))
+                .collect();
+            if !original.is_empty() {
+                self.restarted =
+                    Some(Box::new(RestartedSprites { original, rng: self.rng.clone() }));
             }
+        }
+        for e in self.emitters.iter_mut().filter(|e| sprite(e)) {
+            e.particles.clear();
+            e.owed = 0.0;
             e.bolt.clear();
             e.bolt_age = 0.0;
         }
@@ -816,9 +848,9 @@ impl Particles {
         let dt = dt.clamp(0.0, 0.25);
         let t = frame.time;
         let (ground, stopped) = (self.ground, self.stopped);
-        for (i, e) in self.emitters.iter_mut().enumerate() {
+        let advance = |i: usize, e: &mut EmitterSim, rng: &mut Rng| {
             let node = &model.nodes[e.node];
-            let NodeKind::Emitter(em) = &node.kind else { continue };
+            let NodeKind::Emitter(em) = &node.kind else { return };
             let at = frame.at(model, i, e);
             let (rest, update) = (e.rest, e.update);
             let p = |which: P, default: f32| -> f32 {
@@ -889,7 +921,7 @@ impl Particles {
             if update == Update::Lightning {
                 if stopped {
                     e.bolt.clear();
-                    continue;
+                    return;
                 }
                 e.bolt_age += dt;
                 let delay = p(P::LightningDelay, 0.0).max(0.0);
@@ -898,7 +930,6 @@ impl Particles {
                     && (e.bolt.is_empty() || e.bolt_age >= delay)
                 {
                     e.bolt_age = 0.0;
-                    let rng = &mut self.rng;
                     let radius =
                         if beam.is_some() { 0.0 } else { p(P::LightningRadius, 0.0).max(0.0) };
                     let end = target
@@ -941,7 +972,7 @@ impl Particles {
                     e.bolt[last] = end;
                 }
                 e.last_time = Some(t);
-                continue;
+                return;
             }
 
             // Aim at the beam target or the model's reference child.
@@ -1033,7 +1064,6 @@ impl Particles {
             let (xs, ys) = (p(P::XSize, 0.0) / 100.0, p(P::YSize, 0.0) / 100.0);
             let spread = p(P::Spread, 0.0);
             let (v0, rv) = (p(P::Velocity, 0.0), p(P::RandVel, 0.0));
-            let rng = &mut self.rng;
             for _ in 0..count.min(MAX_PARTICLES.saturating_sub(e.particles.len())) {
                 let local = Vec3::new(rng.range(-0.5, 0.5) * xs, rng.range(-0.5, 0.5) * ys, 0.0);
                 // A direction within the cone around +Z.
@@ -1058,6 +1088,21 @@ impl Particles {
                     life: if update == Update::Single && em.looping { -1.0 } else { life },
                     frame0,
                 });
+            }
+        };
+        if let Some(sprites) = &mut self.restarted {
+            let mut original = sprites.original.iter_mut().peekable();
+            for (i, e) in self.emitters.iter_mut().enumerate() {
+                if let Some((_, old)) = original.next_if(|(index, _)| *index == i) {
+                    advance(i, old, &mut self.rng);
+                    advance(i, e, &mut sprites.rng);
+                } else {
+                    advance(i, e, &mut self.rng);
+                }
+            }
+        } else {
+            for (i, e) in self.emitters.iter_mut().enumerate() {
+                advance(i, e, &mut self.rng);
             }
         }
     }
