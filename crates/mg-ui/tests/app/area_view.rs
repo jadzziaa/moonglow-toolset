@@ -1838,6 +1838,22 @@ fn walkmesh_overlay_and_area_statistics() {
     }
 }
 
+/// Keep the rules beside the harness's area.mod. A periodic project
+/// reload clears in-memory rules when there is no file beside an archive.
+/// Remove the file to return to the builder's setting.
+fn project_tags(h: &mut Harness<'_, Moonglow>, rules: &str) {
+    let module = &mut h.state_mut().ws.as_mut().unwrap().module;
+    let location = module.location.as_ref().unwrap();
+    let place = mg_module::project_file::ProjectFile::place_to_write(location).unwrap();
+    if rules.is_empty() {
+        std::fs::remove_file(place.team()).unwrap();
+    } else {
+        std::fs::write(place.team(), format!("[tags]\n{rules}\n")).unwrap();
+    }
+    assert!(module.reread_project_file());
+    assert!(module.project_file.warnings.is_empty(), "{:?}", module.project_file.warnings);
+}
+
 /// What a paste warns of by default (`paste_warning = "custom"`): a tag a
 /// builder set (a door renamed), not a blueprint's own (a barrel as
 /// placed from the palette), and never a static placeable's; with
@@ -1911,8 +1927,7 @@ fn a_paste_warns_of_builders_tags_not_scenery() {
     let clash = paste(&mut h, door, Vec3::new(20.0, 30.0, 0.0)).expect("a renamed door");
     assert_eq!(clash.clashes[0].sentence(), "KREZK_RENTAL_DOOR is now on two objects");
     // "any": the barrel's too; the static rock's never.
-    h.state_mut().ws.as_mut().unwrap().module.project_file.tags.paste_warning =
-        Some(mg_module::project_file::PasteWarning::Any);
+    project_tags(&mut h, "paste_warning = \"any\"");
     let clash = paste(&mut h, barrel, Vec3::new(24.0, 30.0, 0.0)).expect("any tag");
     assert!(clash.clashes[0].sentence().ends_with("is now on three objects"), "{clash:?}");
     assert!(paste(&mut h, rock, Vec3::new(28.0, 30.0, 0.0)).is_none(), "a static placeable");
@@ -2033,8 +2048,7 @@ fn a_paste_weighs_every_kind_alike_and_the_option_silences_it() {
     assert_eq!(paste(&mut h, waypoint, Vec3::new(22.0, 30.0, 0.0)), None, "not again");
     // The project's moonglow.toml asking for it wins over the option, and
     // the window offers no Don't warn again then.
-    h.state_mut().ws.as_mut().unwrap().module.project_file.tags.paste_warning =
-        Some(mg_module::project_file::PasteWarning::Custom);
+    project_tags(&mut h, "paste_warning = \"custom\"");
     let store = (ObjectKind::Store, 1);
     let clash = paste(&mut h, store, Vec3::new(30.0, 30.0, 0.0)).expect("the project's rule");
     assert!(!clash.from_option);
@@ -2103,11 +2117,7 @@ fn a_paste_that_doubles_a_tag_offers_retag() {
     h.run_steps(2);
     assert_eq!(&tags(&mut h)[1..], ["TDOD_START_KREZK", "TDOD_START_KREZK"], "one undo");
     // The project's rules: warn of the unique ones only, and none here.
-    {
-        let rules = &mut h.state_mut().ws.as_mut().unwrap().module.project_file.tags;
-        rules.paste_warning = Some(mg_module::project_file::PasteWarning::Unique);
-        rules.unique = mg_module::project_file::Patterns::new(&["TDOD_START_*"]).unwrap();
-    }
+    project_tags(&mut h, "paste_warning = \"unique\"\nunique = [\"TDOD_START_*\"]");
     h.state_mut().tag_clash = None;
     paste(&mut h, Vec3::new(25.0, 35.0, 0.0));
     let clash = h.state().tag_clash.clone().expect("a unique tag");
@@ -2116,8 +2126,7 @@ fn a_paste_that_doubles_a_tag_offers_retag() {
         "TDOD_START_KREZK is now on three objects (the project wants TDOD_START_* unique)"
     );
     h.state_mut().tag_clash = None;
-    h.state_mut().ws.as_mut().unwrap().module.project_file.tags.paste_warning =
-        Some(mg_module::project_file::PasteWarning::Off);
+    project_tags(&mut h, "paste_warning = \"off\"\nunique = [\"TDOD_START_*\"]");
     paste(&mut h, Vec3::new(25.0, 25.0, 0.0));
     assert!(h.state().tag_clash.is_none(), "the project wants no warning");
     assert_eq!(tags(&mut h).len(), 5);
@@ -2181,12 +2190,11 @@ fn tags_typed_placed_or_named_by_create_set_are_weighed_as_a_paste_s() {
     };
     assert_eq!(place(&mut h, Vec3::new(10.0, 30.0, 0.0)), None);
     assert_eq!(place(&mut h, Vec3::new(14.0, 30.0, 0.0)), None, "the blueprint's tag");
-    h.state_mut().ws.as_mut().unwrap().module.project_file.tags.paste_warning =
-        Some(mg_module::project_file::PasteWarning::Any);
+    project_tags(&mut h, "paste_warning = \"any\"");
     let clash = place(&mut h, Vec3::new(18.0, 30.0, 0.0)).expect("any tag twice");
     assert!(clash.clashes[0].sentence().ends_with("is now on three objects"), "{clash:?}");
     assert!(clash.what.starts_with("“Place"), "{}", clash.what);
-    h.state_mut().ws.as_mut().unwrap().module.project_file.tags.paste_warning = None;
+    project_tags(&mut h, "");
     // Create Set names its waypoints apart from the other waypoints: a
     // barrel tagged Patrol_01 is another object with the first's tag.
     assert_eq!(set_tag(&mut h, "Placeable List", 0, "Patrol_01"), None);
