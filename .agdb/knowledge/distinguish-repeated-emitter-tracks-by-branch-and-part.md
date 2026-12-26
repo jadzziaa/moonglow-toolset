@@ -4,18 +4,21 @@ title: Distinguish repeated emitter tracks by branch and part
 description: Particle simulation and drawing must sample the same emitter even when a clip repeats both a name and a part number.
 tags: []
 status: stable
-generated: { by: agdb/0.3.0, at: 2026-12-26T07:13:55Z }
-touches: ["crates/mg-render/src/particles.rs:anim_node", "crates/mg-render/src/particles.rs:Branch", "crates/mg-mdl/src/binary_write.rs:anim_node"]
+generated: { by: agdb/0.3.0, at: 2026-12-26T07:33:16Z }
+touches: ["crates/mg-render/src/particles.rs:anim_node", "crates/mg-render/src/particles.rs:Branch", "crates/mg-render/src/particles.rs:Particles::step_layers", "crates/mg-area/src/scene.rs:AreaScene::particles_with", "crates/mg-mdl/src/binary_write.rs:anim_node"]
 asks:
   - Why does a second emitter keep spawning particles when its birthrate is zero?
   - Can I bind particle animations by part number alone?
   - How do I match duplicate emitter names in partial or reordered clips?
-fingerprint: v3-0b936484349c0286.777848fe7dcdccb4.d45431e217b43f20.a86409f6e146595c
+  - Why do both emitters change when a tile animation keys only one?
+fingerprint: v3-3dcaedc1b0e24e9a.f065eb38dbb18ff8.777848fe7dcdccb4.dabf263fdd6fa944.5ae7c20a87c6e02b.e541bf144095c432
 created: 2026-12-26
 author: August
 ---
-An emitter name can repeat on different branches with different birthrate, alpha or spin keys. Taking the first track by name gives both emitters the same keys. Part numbers alone also fail. When writing a compiled animation, the model writer looks up a node by name and can give both tracks the first part.
+Two emitters can have the same name and different birthrate, alpha or spin keys. Taking the first track by name gives both emitters the same keys. A compiler that looks up parts by name can also give both tracks the first part number.
 
-For a unique emitter keep case-insensitive name matching even if a partial clip has different numbers. For duplicates, compare enough ancestor names to identify the branch. A missing track on an identifiable branch leaves the emitter at rest. Use part numbers to separate siblings when possible. If the names, branches and parts cannot distinguish the tracks, keep the first match.
+Keep case-insensitive name matching for a unique emitter even if a partial clip has different numbers. For repeats, look for the ancestors that identify the emitter. A supermodel can name its root differently. Use part numbers for siblings and clips that leave out the distinguishing groups. A track for a different branch or a different known part alone leaves this emitter at rest. If the tracks share the same branch and part or lack numbers, keep the first indistinguishable match.
 
-The particle simulation, billboards, lightning and chunks all use the same lookup. The global pose binding has different rules for supermodels and worn models. The repeated_emitters tests check both how many particles are born and the alpha drawn.
+Resolve each tile layer before combining it with others. A filtered list of tracks loses the tree its parent indices refer to. The same emitter keyed on two layers can also look like two siblings with a repeated part. Borrow the last layer that keys each emitter, using the longest clip for the clock.
+
+Simulation, billboards, lightning and chunks all sample the same binding. The global pose has separate rules for supermodels and worn models. The repeated_emitters tests check births and alpha, and the two chimneys in kept_emitters_follow_the_tiles check day and night together.

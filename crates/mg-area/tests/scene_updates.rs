@@ -84,12 +84,28 @@ positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\ndoneanim tiledefault tst_a
     let animated = square("tst_anim", 10.0).replace("donemodel", &format!("{anim}donemodel"));
     let fading =
         square("tst_fade", 10.0).replace("  bitmap white\n", "  bitmap white\n  tilefade 1\n");
-    // A tile that smokes: an emitter of its own.
-    let emitter = "node emitter smoke\n  parent tst_smoke\n  xsize 30\n  ysize 30\n  \
-velocity 0.5\n  lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
-render Normal\n  blend Normal\nendnode\n";
-    let smoking =
-        square("tst_smoke", 10.0).replace("endmodelgeom", &format!("{emitter}endmodelgeom"));
+    // Both chimneys have an emitter called smoke. Day changes only the right one.
+    let chimney = |side: &str, keys: &str| {
+        format!(
+            "node dummy {side}\nparent tst_smoke\nendnode\n\
+                 node emitter smoke\nparent {side}\n{keys}\nendnode\n"
+        )
+    };
+    let smoke = "xsize 30\nysize 30\nvelocity 0.5\nlifeExp 4\nsizeStart 1\nsizeEnd 1\n\
+                 birthrate 20\nupdate Fountain\nrender Normal\nblend Normal";
+    let both = chimney("left", smoke) + &chimney("right", smoke);
+    let clip = |name: &str, tracks: String| {
+        format!(
+            "newanim {name} tst_smoke\nlength 1\nanimroot tst_smoke\n\
+                 node dummy tst_smoke\nparent NULL\nendnode\n{tracks}doneanim {name} tst_smoke\n"
+        )
+    };
+    let keyed = |side, alpha| chimney(side, &format!("alphaStart {alpha}\nalphaEnd {alpha}"));
+    let base = clip("tiledefault", keyed("right", 0.5) + &keyed("left", 0.25));
+    let day = clip("day", keyed("right", 0.75));
+    let smoking = square("tst_smoke", 10.0)
+        .replace("endmodelgeom", &format!("{both}endmodelgeom"))
+        .replace("donemodel", &format!("{base}{day}donemodel"));
     // A tile with a source light's node (`sl1`), and the flame that burns
     // there: `fx_flame01`, whose animation `2` (a source light's value)
     // moves its node as the clock goes.
@@ -711,16 +727,19 @@ fn kept_emitters_follow_the_tiles_as_particles_found_afresh() {
             loaded.update_tiles(&gpu, &game, area, &[]);
             let then = loaded.particles(area, v, &mut fresh_sims, 0.1, camera);
             assert!(loaded.counts().scan_nodes > 0, "{what}: found afresh");
-            assert!(!now.is_empty(), "{what}: the tile smokes");
+            let alpha = now.iter().take(2).map(|b| b.vertices[0].color[3]).collect::<Vec<_>>();
+            assert_eq!(alpha, [0.25, if v.night { 0.5 } else { 0.75 }], "{what}: chimney keys");
             assert_eq!(batches(&now), batches(&then), "{what}: not as found afresh");
         }
         scans
     };
+    v.night = false;
     let scans = frames(&mut loaded, &area, &mut v, "at first");
     assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found once: {scans:?}");
     // A second smoking tile: found again, once.
     area.tiles[6].model = Some("tst_smoke".into());
     loaded.update_tiles(&gpu, &game, &area, &[6]);
+    v.night = true;
     let scans = frames(&mut loaded, &area, &mut v, "a tile set to smoke");
     assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found again: {scans:?}");
     // A tile turned (the area alone edited): found again.
