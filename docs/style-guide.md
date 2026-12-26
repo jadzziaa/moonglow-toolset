@@ -4,7 +4,7 @@ title: Interface text style guide
 description: How Moonglow's interface text is written - which text takes title case and which sentence case, how tooltips are kept short, and the spelling - for every change that adds or changes a label, a heading, a tooltip or a message.
 tags: [style, interface, text, guide]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-26T22:20:35Z }
 sources:
   - id: owner
     resource: conversation with the owner, 2026-11-08
@@ -18,6 +18,10 @@ sources:
   - id: context-menus
     resource: docs/context-menus-proposal.md (2026-12-08, the rulings CM-1 to CM-9 open)
     title: 'Context menus: one model (the groups, their order, and the rules for rows)'
+  - id: area-menu
+    resource: crates/mg-ui/src/tree.rs, TreeMenus::resource
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-26T22:24:28Z }
 ---
 
 # Interface text style guide
@@ -133,11 +137,12 @@ the group of each row and draws no separator between groups.
 | Delete | What takes the thing away |
 | Properties | **Variables…** and **Properties**, the last rows, as in Aurora |
 
-- **One command, one label.** The shared labels are in mg-ui's
-  `menu::labels`: **Edit** opens a thing in its editor and **View**
-  opens it read-only, **Edit Copy…** makes a copy and opens it,
-  **Delete** takes a thing out of the module, and **Remove** takes it
-  out of a list that does not own it.
+- **One command, one label.** Use the shared labels in `mg-ui`'s
+  `menu::labels`. **Edit** opens an editor. **View** opens a read-only
+  resource or, on an area in the module tree, the 3D view.
+  **Properties** opens the area's settings. **Edit Copy…** makes a copy
+  and opens it. **Delete** takes a resource out of the module.
+  **Remove** takes it out of a list that does not own it.
 - **A row that cannot apply is left out.** A row that applies and
   cannot run now stays, grayed, with a tooltip that says why
   (**Nothing copied to paste**).

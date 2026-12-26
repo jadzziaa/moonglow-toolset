@@ -399,7 +399,7 @@ fn the_tree_follows_an_area_tab_into_the_well() {
     assert_eq!(h.state().tree_area, Some(third));
 }
 
-/// A row in the well has its menu (Edit, Properties), the well
+/// A row in the well has its menu (View, Properties), the well
 /// scrolled down to it; and the rows at the well's top and foot, partly
 /// out of its sight, have theirs from the part in sight. Nothing in the
 /// well is dragged (an area's row and a placed object's are clicked, not
@@ -427,14 +427,13 @@ fn a_row_in_the_well_has_its_menu_and_a_blueprint_row_drags() {
         h.event(egui::Event::PointerButton { pos: at, button, pressed: true, modifiers: none });
         h.event(egui::Event::PointerButton { pos: at, button, pressed: false, modifiers: none });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        // (An area's own row beside its Edit: the menu bar has an Edit.)
-        let edit = |h: &Harness<'_, Moonglow>| h.query_by_label("Edit Areas Together…").is_some();
-        while !edit(h) && std::time::Instant::now() < deadline {
+        // Use a row unique to the area menu. The menu bar also has View.
+        let area_menu =
+            |h: &Harness<'_, Moonglow>| h.query_by_label("Edit Areas Together…").is_some();
+        while !area_menu(h) && std::time::Instant::now() < deadline {
             h.run_steps(1);
         }
-        // (An area's menu: Edit and Edit Areas Together…, and its
-        // Properties last.)
-        let open = edit(h) && h.query_all_by_label("Properties").count() >= 1;
+        let open = area_menu(h) && h.query_all_by_label("Properties").next().is_some();
         h.key_press(egui::Key::Escape);
         settle(h);
         open

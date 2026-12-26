@@ -1,5 +1,11 @@
 # Update log
 
+## 2026-12-26
+
+* Updated [the module tree](manual/02-main-window.md#the-module-tree) and the
+  [menu labels](style-guide.md#context-menus). On an area, **View** opens the
+  3D view and **Properties** opens the area settings.
+
 ## 2026-12-25
 
 * Documented how to browse and filter [waypoint flags](manual/05-blueprints.md#the-appearance-gallery),

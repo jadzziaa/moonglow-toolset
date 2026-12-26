@@ -7074,7 +7074,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     right_click(&mut h, row.expect("the area's row").center());
     let items = menu_items(&h, "Properties");
     assert_eq!(items.last().map(String::as_str), Some("Properties"), "{items:?}");
-    assert_eq!(items.first().map(String::as_str), Some("Edit"), "the area's menu: {items:?}");
+    assert_eq!(items.first().map(String::as_str), Some("View"), "the area's menu: {items:?}");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     // A tile, in tile mode.
@@ -7207,7 +7207,7 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         top,
         [
-            "Edit",
+            "View",
             "Edit Areas Together…",
             "Find References",
             "Fields",

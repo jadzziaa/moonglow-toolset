@@ -2878,7 +2878,8 @@ impl TreeMenus<'_> {
             }
             match group {
                 MenuGroup::Open => {
-                    if ui.button(labels::EDIT).clicked() {
+                    let label = if area { labels::VIEW } else { labels::EDIT };
+                    if ui.button(label).clicked() {
                         if area {
                             actions.push(Action::OpenTab(Tab::Area(key.resref)));
                         } else {

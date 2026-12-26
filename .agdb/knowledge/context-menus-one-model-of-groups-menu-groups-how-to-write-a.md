@@ -1,17 +1,19 @@
 ---
 type: Decision
 title: "Context menus: one model of groups (menu_groups), how to write a menu and how tests find its rows"
-description: "How every right-click menu is built since 2026-12-08: mg_uikit::menu_groups with eleven groups in one order, mg-ui's menu module (labels, rulings, keyed, row_if), the separator rule, and what tests must know about keyed rows and the menu bar's Edit."
+description: "How mg_uikit::menu_groups orders context menus, why the module tree uses View for an area, and how tests find rows that share names with the menu bar."
 tags: []
 status: stable
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-19T09:39:36Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-26T22:23:22Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-26T22:24:30Z }
 touches: [crates/mg-uikit/src/menu.rs, crates/mg-ui/src/menu.rs, crates/mg-ui/src/area_view.rs, crates/mg-ui/src/tree.rs, crates/mg-ui/src/palette_view.rs, crates/mg-ui/src/tabs.rs, crates/mg-ui/src/row_copy.rs]
 asks:
   - "How do I add a row to a right-click menu, and where does it go in the menu's order?"
   - Why does my test not find the Delete or Focus Selection row of a context menu any more?
   - "Who draws the separators of a context menu, and when does one appear between two groups?"
   - "Where are the owner's context menu rulings (CM-1 to CM-9) switched, and what does each switch change?"
-fingerprint: v3-c2a44def73f12795.4e56ec3addfb5701/08faab6cf7a6df47/3f20b22af81b95c2.91d8fb5cd3932b64/e00b72067a45f121/2232091cd04eb7cc.efb766a874a565dc/5bb308d6b1ed24f5/783c8801211b8fad.a96622344ec5a025/88cd7668b2ad0b47/9952b9d3ce3da3b9.4ad25fff89cea09e/3cb890fa142e3da1/4c363aa71c444479.1b30e26c742871ed/e6fab5e61484f5cd/5b49f28e3714e661.98c4a67d73cd9376/6e7e53f18651b60c/1de9d4ed4ec5ac88
+fingerprint: v3-c2a44def73f12795.ca4853deadaddf0b/8501d126a858dc78/d7e67dedd51da958.330ca7f121d35fb1/ab3188ee9d6c520f/3c14f57b22cb52d5.efb766a874a565dc/02a012ade3c268e8/2a7ddedb34a5d468.a96622344ec5a025/cde1b74a789a25fc/6e33e68c0eae727e.53fb86ab39c8bed1/8e6ec73529068dc7/8b041d9b42bba9c2.790b4a8ea03da4d9/4a1844307612dc19/f9e883ffaafe7310.98c4a67d73cd9376/6e7e53f18651b60c/1de9d4ed4ec5ac88
 created: 2026-12-08
 author: augustaugur
 ---
@@ -26,7 +28,8 @@ author: augustaugur
 
 ## Watch out
 - A keyed row's accessible name is "Label Keys": "Delete Delete", "Focus Selection F", "Cut Ctrl+X". A test that asserts a row is ABSENT by its plain label passes without checking anything; match the keyed name.
-- The module tree's and the palette's first row is now "Edit", the menu bar's name too: a test that looks for "Edit" in a popup must wait on a row only the popup has (`module_panel.rs` waits on "Edit Areas Together…").
+- On an area in the module tree, `View` opens the 3D view or brings its tab forward. If the area is already in front, the view stays as it is. The owner chose `View` for this row on December 26. `Properties` opens the area's settings. The label does not change edit permissions.
+- The menu bar also has `View` and `Edit`. In a test, wait for a row unique to the popup, such as `Edit Areas Together…`, and use `popup_item` for the command.
 - In a small window a submenu can cover the row that opened it, and `common::open_submenu` (hover, then click) can click the submenu's row: see the note on submenu clicks.
 - Open in Moonglow Viewer stays grayed (not left out) where the Viewer cannot open the file: its tooltip says why, and absent it would look as if no Viewer were installed.
 - The submenus and how a test opens one (`common::open_submenu`, the "Name ⏵" label) are in the note "Right-click menus grouped in submenus". Its lists of what is kept at the top and what was left as it was are older than this model: the order of rows is now the groups'.

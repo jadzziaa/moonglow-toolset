@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T07:42:38Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-26T22:20:35Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -30,10 +30,12 @@ sources:
     resource: crates/mg-ui/src/area_view.rs, animates_now, and crates/mg-ui/src/model_view.rs
   - id: areas-divider
     resource: crates/mg-ui/src/tree.rs, tree_rows and well_handle
+  - id: area-menu
+    resource: crates/mg-ui/src/tree.rs, TreeMenus::resource
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-25T07:42:38Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-26T22:24:28Z }
 ---
 
 # The main window
@@ -853,10 +855,13 @@ Keyboard, under Module Tree and Palettes). Collapse All also closes opened
 areas and their kinds. Expand All leaves them closed, since an area can hold
 hundreds of objects.
 
-**Area menu:** **Edit** and **Edit Areas Together…** first, **Fields** (raw
-`.are` and `.git` fields), **Placeables** (Make Placeables Static and Dynamic),
-and **Properties** (Area Properties) last, as in Aurora. Script, area,
-conversation, and blueprint menus have **Find References** and **Rename…**
+**Area menu.** **View** opens the area in 3D or brings its tab to the front.
+**Properties** opens [Area Properties](04-areas.md#area-properties).
+**Edit Areas Together…** lets you change several areas at once.
+**Fields** shows the raw `.are` and `.git` fields.
+**Placeables** lets you make placeables static or dynamic.
+
+Script, area, conversation, and blueprint menus have **Find References** and **Rename…**
 ([Modules](03-modules.md)). Every resource menu has **Edit Copy…**, **Export**,
 and **Delete…**. Export has:
 

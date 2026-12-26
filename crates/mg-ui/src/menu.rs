@@ -72,8 +72,7 @@ pub(crate) mod labels {
     /// CM-2. Opens a thing that can be changed, in its editor: what a
     /// double-click does (Aurora's word).
     pub(crate) const EDIT: &str = "Edit";
-    /// CM-2. Opens a thing that can only be looked at (the game's, a
-    /// hak's, a read-only area's).
+    /// Opens the area view from the module tree or a read-only resource.
     pub(crate) const VIEW: &str = "View";
     pub(crate) const PREVIEW: &str = "Preview";
     pub(crate) const GO_TO: &str = "Go To";
