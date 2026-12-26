@@ -784,11 +784,11 @@ impl Lighting {
     }
 }
 
-/// The fields of a placed object that change nothing of what it looks
-/// like (what the game draws it with): where it stands and how it turns,
-/// its tag, the area editor's lock and an outline's own color (drawn over
-/// the scene, not in it). [`AreaModel::touched_objects`]
-/// tells edits of these alone.
+/// Fields that can change without rebuilding a placed object's preview.
+#[cfg_attr(
+    feature = "edit",
+    doc = "[`AreaModel::touched_objects`] flags edits to these fields alone."
+)]
 pub const PLACED_ONLY: &[&str] = &[
     "XPosition",
     "YPosition",

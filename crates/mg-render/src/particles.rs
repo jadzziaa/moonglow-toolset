@@ -348,6 +348,14 @@ fn bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, u: f32) -> Vec3 {
 struct Rng(u64);
 
 impl Rng {
+    fn seeded(seed: u64) -> Self {
+        // SplitMix64 separates nearby seeds. Zero would leave the generator stuck.
+        let mut z = seed.wrapping_add(SEED);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Self((z ^ (z >> 31)) | 1)
+    }
+
     fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -628,12 +636,7 @@ impl Particles {
     /// row was a copy of the others, moved over. The same seed gives the
     /// same particles each time.
     pub fn new_seeded(model: &Model, seed: u64) -> Particles {
-        // (SplitMix64 of the seed: seeds one apart share no bits. Never
-        // zero, where the generator would stay.)
-        let mut z = seed.wrapping_add(SEED);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        Particles::with_rng(model, Rng((z ^ (z >> 31)) | 1))
+        Particles::with_rng(model, Rng::seeded(seed))
     }
 
     fn with_rng(model: &Model, rng: Rng) -> Particles {
@@ -716,8 +719,9 @@ impl Particles {
                 .map(|(i, e)| (i, e.clone()))
                 .collect();
             if !original.is_empty() {
+                // Cloning the stream would send dust along the stones' paths.
                 self.restarted =
-                    Some(Box::new(RestartedSprites { original, rng: self.rng.clone() }));
+                    Some(Box::new(RestartedSprites { original, rng: Rng::seeded(self.rng.0) }));
             }
         }
         for e in self.emitters.iter_mut().filter(|e| sprite(e)) {
@@ -2520,6 +2524,19 @@ mod tests {
         for (i, p) in firsts.iter().enumerate() {
             assert!(firsts[..i].iter().all(|q| !q.abs_diff_eq(*p, 1e-4)), "seed {i}");
         }
+
+        // Restarting dust must not make it follow the stone born beside it.
+        let mut mixed = m;
+        mixed.nodes.push(mixed.nodes[1].clone());
+        mixed.nodes[0].children.push(2);
+        let NodeKind::Emitter(stone) = &mut mixed.nodes[1].kind else { unreachable!() };
+        stone.chunk = Some("stone".into());
+        let pose = crate::rest_pose(&mixed);
+        let mut p = Particles::new(&mixed);
+        p.update(&mixed, None, 0.0, 0.1, &pose, Mat4::IDENTITY);
+        p.clear_non_chunk_particles();
+        p.update(&mixed, None, 0.0, 0.1, &pose, Mat4::IDENTITY);
+        assert_ne!(p.emitters[0].particles[1].pos, p.emitters[1].particles[0].pos);
     }
 
     /// An emitter scaled where it stands (a tail at its appearance's

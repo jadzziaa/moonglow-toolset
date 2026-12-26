@@ -629,6 +629,19 @@ fn detonations_follow_the_direction_of_each_loop() {
     assert_eq!(frame(&mut live, 0.0), [1, 1], "the same sample");
     live.restart(b);
     assert_eq!(frame(&mut live, 0.0625), [1, 2], "only the restarted actor fires");
+
+    // Clearing the particles just before a key keeps the last sample on
+    // both clocks. The next step crosses it in each direction.
+    live.play(a, Play { start: 0.5, speed: -1.0, ..Play::new("pulse", Mode::Loop) });
+    live.play(b, Play::new("pulse", Mode::Loop));
+    let (dt, camera) = (0.125, Mat4::IDENTITY);
+    scene.step(&area, &mut live, dt);
+    let (empty, _) =
+        scene.particles_live_restarting(&area, &v, &live, &mut sims, dt, camera, &[a, b]);
+    assert!(empty.is_empty());
+    scene.step(&area, &mut live, dt);
+    let (bursts, _) = scene.particles_live(&area, &v, &live, &mut sims, dt, camera);
+    assert_eq!(bursts.len(), 2);
 }
 
 /// A keyed object's particles are its own: they stay with it as an object

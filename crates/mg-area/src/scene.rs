@@ -728,9 +728,9 @@ pub struct SceneCounts {
     /// Both are zero since tile layers started borrowing tracks.
     pub keys_cloned: usize,
     pub key_bytes: usize,
-    /// The particles alive in the simulations moved on, and the quads
-    /// written for them.
+    /// Live particles, excluding copies kept for chunk motion after a restart.
     pub particles: usize,
+    /// Quads written for the particles.
     pub quads: usize,
 }
 
@@ -1777,8 +1777,9 @@ impl AreaScene {
     /// with no visible particles on this draw, even for a positive `dt`.
     /// Keep `sims` and omit the keys on the next draw to grow from here
     /// without the usual 20-second warmup. Keys not simulated this draw
-    /// have no effect. Chunk models, attached effects and animations keep
-    /// playing as usual.
+    /// have no effect. The current pose and animation time are still
+    /// sampled, so a trail starts here and a burst on this draw is skipped.
+    /// Chunk models, attached effects and animations keep playing as usual.
     #[allow(clippy::too_many_arguments)]
     pub fn particles_live_restarting(
         &self,

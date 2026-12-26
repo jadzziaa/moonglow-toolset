@@ -5,13 +5,15 @@ description: Particle simulation and drawing must sample the same emitter even w
 tags: []
 status: stable
 generated: { by: agdb/0.3.0, at: 2026-12-26T08:00:49Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-26T18:20:52Z }
 touches: ["crates/mg-render/src/particles.rs:anim_node", "crates/mg-render/src/particles.rs:parent_path", "crates/mg-render/src/particles.rs:branch", "crates/mg-render/src/particles.rs:group_emitters", "crates/mg-render/src/particles.rs:Particles::step_layers", "crates/mg-area/src/scene.rs:AreaScene::particles_with", "crates/mg-mdl/src/binary_write.rs:anim_node"]
 asks:
   - Why does a second emitter keep spawning particles when its birthrate is zero?
   - Can I bind particle animations by part number alone?
   - How do I match duplicate emitter names in partial or reordered clips?
   - Why do both emitters change when a tile animation keys only one?
-fingerprint: v3-bc4149ba2cac41a6.f065eb38dbb18ff8.777848fe7dcdccb4.5ae7c20a87c6e02b.b3fa5c5cb5b46a59.0fd4daf8efa87dad.581d6ce0b6ff9375.864dc941e82f2c5b
+fingerprint: v3-bc4149ba2cac41a6.efe64604963fb47a.777848fe7dcdccb4.5ae7c20a87c6e02b.b3fa5c5cb5b46a59.0fd4daf8efa87dad.581d6ce0b6ff9375.864dc941e82f2c5b
 created: 2026-12-26
 author: August
 ---
