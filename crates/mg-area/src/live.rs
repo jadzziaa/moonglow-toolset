@@ -69,11 +69,11 @@ pub enum Notice {
     /// (`event 0.5 hit`): each time it does, a loop's at each round. Of
     /// the idle, its `animation` is the idle's name.
     Event { object: ObjectKey, animation: String, name: String },
-    /// A visual effect is gone: an instant one has played out (its
-    /// models' impacts and the while they stand after them), or a removed
-    /// one ([`Live::remove_effect`]) its `cessation`, a projectile reached
-    /// its destination or a beam lost an endpoint during a step. `object`
-    /// is `None` for locations, beams and projectiles. Heard once.
+    /// A visual effect ended. Heard once, even if particles remain.
+    /// An instant effect played out, a projectile arrived, a beam lost
+    /// an endpoint or the caller ended the effect with [`Live::remove_effect`]
+    /// or [`Live::finish_effect`]. `object` is `None` for locations, beams
+    /// and projectiles.
     EffectEnded { object: Option<ObjectKey>, effect: EffectKey },
 }
 
@@ -108,20 +108,16 @@ pub struct Live {
     pub(crate) objects: BTreeMap<ObjectKey, Entry>,
     /// By the object they are on (`None`: at a location) and their key.
     pub(crate) effects: BTreeMap<(Option<ObjectKey>, EffectKey), Effect>,
-    /// Effects' models gone after their `cessation` whose particles live
-    /// out: no effect's any more.
+    /// Particles living out their lives after their models are gone.
     pub(crate) leftovers: Vec<Leftover>,
     /// Distinguishes successive uses of the same key in a particle cache.
     serial: u64,
 }
 
-/// An effect's model gone after its `cessation` whose particles live out
-/// where it last stood, under a key of their own
-/// ([`crate::scene::SimKey`]): the effect, ended, no longer owns them. (In
-/// the client the elemental shield's particles were seen up to 2 s after
-/// it was removed, its cessation a second long; a model removed with
-/// none, or a fired one that has stood its time, takes its particles
-/// with it: `client_render`'s `reading_fired_effect_lifetimes`.)
+/// The last pose of a gone model. Its particles live out their lives
+/// there under a separate [`crate::scene::SimKey`]. In the client the
+/// elemental shield's particles lasted up to 2 s after removal, including
+/// a 1 s cessation (`client_render`'s `reading_fired_effect_lifetimes`).
 #[derive(Debug)]
 pub(crate) struct Leftover {
     pub(crate) serial: u64,
@@ -168,9 +164,9 @@ pub enum EffectDuration {
     /// `DURATION_TYPE_INSTANT`: fired, its models gone by themselves once
     /// played and stood their while ([`Notice::EffectEnded`]).
     Instant,
-    /// `DURATION_TYPE_TEMPORARY` or `PERMANENT`: a row of a lasting kind
-    /// kept until [`Live::remove_effect`] (a temporary one's time is the
-    /// caller's to keep), an `F` or `P` row fired all the same.
+    /// `DURATION_TYPE_TEMPORARY` or `PERMANENT`. A lasting row plays until
+    /// [`Live::remove_effect`] or [`Live::finish_effect`]. The caller tracks
+    /// the time for a temporary effect. An `F` or `P` row still fires once.
     Lasting,
 }
 
@@ -314,8 +310,30 @@ impl Live {
     /// living out by themselves ([`Live::leftovers`]); the others at once,
     /// their particles with them. [`Notice::EffectEnded`] tells when the
     /// last model is gone (at the next step, where none has one).
+    /// To skip `cessation`, use [`Self::finish_effect`].
     pub fn remove_effect(&mut self, object: ObjectKey, effect: EffectKey) {
         self.remove((Some(object), effect));
+    }
+
+    /// Stops one object's effect without playing `cessation`. Its models
+    /// and lights disappear immediately. Keep passing the same simulations
+    /// to [`crate::AreaScene::particles_live`] so existing particles can
+    /// expire at the last pose ([`mg_render::particles::Particles::stop`]).
+    ///
+    /// Returns false if the effect is absent or already being removed.
+    /// Otherwise the row stays in [`Self::effects`] until the next step,
+    /// which reports [`Notice::EffectEnded`] once unless the effect was
+    /// replaced or forgotten first.
+    pub fn finish_effect(&mut self, object: ObjectKey, effect: EffectKey) -> bool {
+        let Some(e) = self.effects.get_mut(&(Some(object), effect)).filter(|e| !e.removed) else {
+            return false;
+        };
+        e.removed = true;
+        e.lamps.clear();
+        for (n, mut m) in e.models.drain(..).enumerate() {
+            m.leave_particles(&mut self.leftovers, e.serial, (Some(object), effect, n));
+        }
+        true
     }
 
     /// Removes effect `effect` at a location, as [`Live::remove_effect`]

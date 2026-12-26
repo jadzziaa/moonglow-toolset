@@ -656,6 +656,52 @@ fn a_removed_effect_s_particles_go_with_it_or_live_out_its_cessation() {
     assert_eq!(live.leftovers(), 0, "let go");
 }
 
+#[test]
+fn finishing_one_attachment_skips_cessation_and_leaves_its_particles_to_expire() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1), creature(8.0, 0.0, None, 2)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let (a, b) = (ObjectKey(1), ObjectKey(2));
+    for object in [a, b] {
+        live.add(object);
+        scene.apply_effect(&gpu, &game, &area, &mut live, object, FX, 10, KEPT).unwrap();
+    }
+    let mut sims = HashMap::new();
+    let v = view(&area);
+    let draw = |live: &Live, sims: &mut HashMap<_, _>| {
+        scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+    };
+    for _ in 0..10 {
+        scene.step(&area, &mut live, 0.1);
+        draw(&live, &mut sims);
+    }
+    assert_eq!(sims.len(), 2);
+    assert!(live.finish_effect(a, FX));
+    assert!(!live.finish_effect(a, FX));
+    assert_eq!(effects(&scene.scene_live(&area, &v, &live)).len(), 1);
+    draw(&live, &mut sims);
+    assert!(sims.values().any(|s| s.stopped() && s.live()));
+    assert_eq!(
+        scene.step(&area, &mut live, 0.1),
+        [Notice::EffectEnded { object: Some(a), effect: FX }]
+    );
+    assert_eq!(live.effect_models(Some(a), FX), 0);
+    assert_eq!(live.effect_models(Some(b), FX), 1);
+    for _ in 0..45 {
+        assert!(scene.step(&area, &mut live, 0.1).is_empty());
+        draw(&live, &mut sims);
+    }
+    assert_eq!(live.leftovers(), 0);
+    assert_eq!(sims.len(), 1);
+    assert!(sims.values().all(|s| s.live() && !s.stopped()));
+    live.remove_effect(b, FX);
+    assert!(!live.finish_effect(b, FX), "removal already started");
+    assert!(scene.step(&area, &mut live, 0.1).is_empty());
+    assert_eq!(live.effect_player(Some(b), FX, 0).unwrap().now().unwrap().0, "cessation");
+}
+
 /// A lighting effect lights its object while it lasts: at a creature's
 /// `headconjure` (here its origin) and offset as a held light is, at a
 /// placeable's origin; and an effect's model casts the sun's shadows
@@ -681,6 +727,8 @@ fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
     live.remove_effect(ObjectKey(1), FX);
     scene.step(&area, &mut live, 0.1);
     assert_eq!(lights(&scene, &live), none + 1, "removed, its light goes");
+    assert!(live.finish_effect(ObjectKey(2), FX));
+    assert_eq!(lights(&scene, &live), none, "the light goes before the next step");
     // Shadows: as what moves casts them.
     scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0, KEPT).unwrap();
     scene.step(&area, &mut live, 0.1);

@@ -112,8 +112,9 @@ impl AreaScene {
     /// and is gone once its models have stood their while after it (3 s),
     /// a model with no `impact` standing still 4 s, its `duration` not
     /// played, as the client's do ([`Notice::EffectEnded`]); any other
-    /// lasts until [`Live::remove_effect`]. Gives the models the row names
-    /// that could not be loaded (the effect is applied with the others).
+    /// lasts until [`Live::remove_effect`] or [`Live::finish_effect`].
+    /// Returns the names of models that could not be loaded. The effect
+    /// uses the others.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_effect(
         &mut self,
@@ -290,23 +291,6 @@ impl AreaScene {
             l.age += dt;
             !l.done.load(Ordering::Relaxed) && l.age <= LEFTOVER_LONGEST
         });
-        // (A model gone, its particles left to live out where it stood.)
-        let mut leave = |serial, from, m: &mut EffectModel| {
-            let Some(d) = m.drawn.take() else { return };
-            if !m.composed.emits() {
-                return;
-            }
-            leftovers.push(Leftover {
-                serial,
-                from,
-                composed: m.composed.clone(),
-                world: d.world,
-                animation: d.animation,
-                time: d.time,
-                age: 0.0,
-                done: AtomicBool::new(false),
-            });
-        };
         effects.retain(|&(object, key), e| {
             // Time before launch belongs to neither the flight nor its
             // animation and emitters. A pending beam also starts fresh.
@@ -343,7 +327,7 @@ impl AreaScene {
                     // (Its cessation played: gone, its particles left to
                     // live out.)
                     m.gone = true;
-                    leave(e.serial, (object, key, n), m);
+                    m.leave_particles(leftovers, e.serial, (object, key, n));
                     continue;
                 }
                 let stands = if m.player.held() { FIRED_HOLD } else { m.still };
@@ -558,6 +542,30 @@ fn started(
 }
 
 impl EffectModel {
+    /// Let this model's particles finish at its last pose. The serial
+    /// keeps them separate from a new effect that reuses the same key.
+    pub(crate) fn leave_particles(
+        &mut self,
+        leftovers: &mut Vec<Leftover>,
+        serial: u64,
+        from: (Option<ObjectKey>, EffectKey, usize),
+    ) {
+        let Some(d) = self.drawn.take() else { return };
+        if !self.composed.emits() {
+            return;
+        }
+        leftovers.push(Leftover {
+            serial,
+            from,
+            composed: self.composed.clone(),
+            world: d.world,
+            animation: d.animation,
+            time: d.time,
+            age: 0.0,
+            done: AtomicBool::new(false),
+        });
+    }
+
     fn new(
         composed: Arc<Composed>,
         node: Option<usize>,
