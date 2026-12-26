@@ -46,6 +46,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.41.0" date="2026-12-26">
+      <description>
+        <p>Moonglow can now stop a visual effect on one object without
+        playing its final animation. The same effect can continue on other
+        objects.</p>
+      </description>
+    </release>
     <release version="5.40.0" date="2026-12-26">
       <description>
         <p>Moonglow now distinguishes particle emitters with the same name
