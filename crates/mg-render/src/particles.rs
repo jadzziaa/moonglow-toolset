@@ -63,6 +63,8 @@
 //! (`affectedByWind`), `splat`, `deadspace`, `inheritvel` and
 //! `inherit_part` are not simulated.
 
+use std::sync::Arc;
+
 use glam::{Mat4, Quat, Vec2, Vec3};
 use mg_mdl::{AnimNode, Animation, Model, NodeKind};
 
@@ -295,7 +297,8 @@ struct Particle {
 #[derive(Debug, Clone)]
 struct EmitterSim {
     node: usize,
-    branch: Branch,
+    /// Model nodes sharing this name, including this emitter and any dummies.
+    peers: Option<Arc<[usize]>>,
     /// The reference child that point-to-point and lightning emitters aim at.
     target: Option<usize>,
     /// What the emitter's words say, read once.
@@ -402,106 +405,119 @@ fn crossed(last: f32, now: f32, key: f32, travel: Option<f32>, length: f32) -> b
     if last <= now { last < key && key <= now } else { key > last || key <= now }
 }
 
-/// Only the ancestors needed to distinguish like-named emitters. An animation
-/// can omit the rest of the model. Siblings may still need a part number.
-#[derive(Debug, Clone, Copy, Default)]
-struct Branch {
-    depth: usize,
-    siblings: bool,
-    /// A peer hangs from the root where this branch still has a named parent.
-    shorter_peer: bool,
-}
-
-impl Branch {
-    fn distinguish(model: &Model, emitters: &mut [EmitterSim]) {
-        let parents = |p: Option<usize>| {
-            std::iter::successors(p, |&i| model.nodes.get(i)?.parent)
-                .take(model.nodes.len())
-                .map_while(|i| model.nodes.get(i))
-        };
-        for i in 1..emitters.len() {
-            let (earlier, rest) = emitters.split_at_mut(i);
-            let e = &mut rest[0];
-            let n = &model.nodes[e.node];
-            for peer in earlier {
-                let other = &model.nodes[peer.node];
-                if !n.name.eq_ignore_ascii_case(&other.name) {
-                    continue;
-                }
-                let mut pairs = parents(n.parent).zip(parents(other.parent)).enumerate();
-                if n.parent != other.parent
-                    && let Some((d, (a, b))) = pairs.find(|(_, (a, b))| {
-                        a.parent.is_none() != b.parent.is_none()
-                            || !a.name.eq_ignore_ascii_case(&b.name)
-                    })
-                {
-                    e.branch.depth = e.branch.depth.max(d + 1);
-                    peer.branch.depth = peer.branch.depth.max(d + 1);
-                    e.branch.shorter_peer |= b.parent.is_none();
-                    peer.branch.shorter_peer |= a.parent.is_none();
-                } else {
-                    e.branch.siblings = true;
-                    peer.branch.siblings = true;
-                }
+/// Only repeated names need a branch lookup. Group their indices once,
+/// preserving the model order used by the simulation's random stream.
+fn group_emitters(model: &Model, emitters: &mut [EmitterSim]) {
+    let Some(first) = emitters.first() else { return };
+    if emitters.len() == 1
+        && !model.nodes.iter().enumerate().any(|(i, n)| {
+            i != first.node && n.name.eq_ignore_ascii_case(&model.nodes[first.node].name)
+        })
+    {
+        return;
+    }
+    let mut names = std::collections::HashMap::<_, Vec<usize>>::new();
+    for e in emitters.iter() {
+        names.entry(model.nodes[e.node].name.to_ascii_lowercase()).or_default();
+    }
+    let mut name = String::new();
+    for (i, n) in model.nodes.iter().enumerate() {
+        name.clear();
+        name.push_str(&n.name);
+        name.make_ascii_lowercase();
+        if let Some(group) = names.get_mut(&name) {
+            group.push(i);
+        }
+    }
+    for group in names.into_values().filter(|g| g.len() > 1) {
+        let peers: Arc<[usize]> = group.into();
+        for &i in &*peers {
+            if let Ok(j) = emitters.binary_search_by_key(&i, |e| e.node) {
+                emitters[j].peers = Some(peers.clone());
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Branch {
+    Partial,
+    Full,
+}
+
+/// Compare parent names up to the roots, which may name different models.
+/// Skip a group only when the clip omits it, never to cross to another
+/// branch that has its own keys.
+fn branch(model: &Model, i: usize, a: &Animation, track: &AnimNode) -> Option<Branch> {
+    let (mut p, mut q) = (model.nodes[i].parent, track.parent);
+    let mut fit = Branch::Full;
+    for _ in 0..model.nodes.len() {
+        let Some(ancestor) = q.and_then(|j| a.nodes.get(j)) else { return Some(Branch::Partial) };
+        let parent = model.nodes.get(p?)?;
+        // A clip may start at a named group instead of the model root.
+        let root = ancestor.parent.is_none()
+            && !model.node(&ancestor.name).is_some_and(|j| model.nodes[j].parent.is_some());
+        if parent.parent.is_none() {
+            return root.then_some(fit);
+        }
+        if !root && parent.name.eq_ignore_ascii_case(&ancestor.name) {
+            let Some(next) = ancestor.parent else { return Some(fit) };
+            q = Some(next);
+        } else if a.nodes.iter().any(|n| {
+            n.parent.is_some() && n.part == parent.part && n.name.eq_ignore_ascii_case(&parent.name)
+        }) {
+            return None;
+        } else {
+            fit = Branch::Partial;
+        }
+        p = parent.parent;
+    }
+    None
 }
 
 /// Resolve one emitter within one clip, before combining layers.
 fn anim_node<'a>(model: &Model, e: &EmitterSim, a: &'a Animation) -> Option<&'a AnimNode> {
     let node = &model.nodes[e.node];
     let mut named = a.nodes.iter().filter(|x| x.name.eq_ignore_ascii_case(&node.name));
-    if e.branch.depth == 0 && !e.branch.siblings {
-        return named.next();
+    let Some(peers) = &e.peers else { return named.next() };
+    // Try an exact match before considering other candidates. This also
+    // avoids searching the other branches on ordinarily numbered models.
+    let number = node.part.filter(|&p| p >= 0);
+    if number.is_some()
+        && let Some(t) = named
+            .clone()
+            .find(|t| t.part == number && branch(model, e.node, a, t) == Some(Branch::Full))
+    {
+        return Some(t);
     }
     let mut numbered = None;
-    let mut first: Option<&AnimNode> = None;
-    let mut shared = false;
-    'track: for track in named {
-        let same_part = node.part.is_some_and(|p| p >= 0) && node.part == track.part;
-        let (mut p, mut q) = (node.parent, track.parent);
-        for d in 1..=e.branch.depth {
-            let Some(parent) = p.and_then(|i| model.nodes.get(i)) else { break };
-            let Some(ancestor) = q.and_then(|i| a.nodes.get(i)) else { break };
-            // A partial clip can skip groups. Its root can be named after
-            // a supermodel. It can also be another emitter's actual parent.
-            if ancestor.parent.is_none() {
-                if e.branch.shorter_peer && !same_part {
-                    continue 'track;
-                }
-                break;
-            }
-            if parent.parent.is_none() {
-                continue 'track;
-            }
-            p = parent.parent;
-            if !parent.name.eq_ignore_ascii_case(&ancestor.name) {
-                if d == e.branch.depth {
-                    continue 'track;
-                }
-                continue;
-            }
-            // Compilers can give every track the first emitter's part.
-            // Prefer an identifiable branch, even late in the clip.
-            if d == e.branch.depth && !e.branch.siblings {
-                return Some(track);
-            }
-            q = ancestor.parent;
+    let mut partial = None;
+    for t in named.clone() {
+        let Some(fit) = branch(model, e.node, a, t) else { continue };
+        // A compiler can give several tracks the first node's part. Only
+        // trust a number when it identifies a compatible branch uniquely.
+        let part = t.part.filter(|&p| p >= 0);
+        if part.is_some()
+            && part != number
+            && peers
+                .iter()
+                .any(|&i| model.nodes[i].part == part && branch(model, i, a, t).is_some())
+            && named.clone().filter(|other| other.part == part).nth(1).is_none()
+        {
+            continue;
         }
-        if same_part {
-            numbered.get_or_insert(track);
+        if fit == Branch::Full {
+            return Some(t);
         }
-        // With no usable part or the same part repeated on this branch,
-        // keep the first by name. A different part alone belongs to a peer.
-        if let Some(old) = first {
-            shared |= old.part == track.part;
-        } else {
-            first = Some(track);
-            shared = node.part.is_none_or(|p| p < 0) || track.part.is_none_or(|p| p < 0);
+        if number.is_some() && number == part {
+            numbered.get_or_insert(t);
+        } else if partial.is_none()
+            && !peers.iter().any(|&i| branch(model, i, a, t) == Some(Branch::Full))
+        {
+            partial = Some(t);
         }
     }
-    numbered.or(first.filter(|_| shared))
+    numbered.or(partial)
 }
 
 /// A layer stack uses its longest clip's clock and borrows the winning
@@ -608,7 +624,7 @@ impl Particles {
             .filter_map(|(node, n)| Some((node, n, emitter(n)?)))
             .map(|(node, n, em)| EmitterSim {
                 node,
-                branch: Branch::default(),
+                peers: None,
                 target: n
                     .children
                     .iter()
@@ -630,7 +646,7 @@ impl Particles {
                 bolt_age: 0.0,
             })
             .collect();
-        Branch::distinguish(model, &mut emitters);
+        group_emitters(model, &mut emitters);
         Particles { emitters, rng, last_loop_step: None, ground: 0.0, stopped: false }
     }
 
@@ -1578,6 +1594,9 @@ mod tests {
             [(3, 0.25), (2, 0.5)],
             "the two models name their roots differently"
         );
+        a.nodes[1].part = Some(3);
+        assert_eq!(sprays(&m, &a), [(3, 0.25), (2, 0.5)], "the root track reuses the mounted part");
+        a.nodes[1].part = Some(1);
         a.nodes.remove(2);
         a.nodes[2].parent = Some(0);
         a.nodes.swap(1, 2);
@@ -1641,6 +1660,21 @@ mod tests {
         assert_eq!(sprays(&m, &a), [(3, 0.25), (2, 0.5)], "text model");
         a.nodes.pop();
         assert_eq!(sprays(&m, &a), [(1, 1.0), (2, 0.5)], "only the right track");
+        let mut right = Animation { nodes: a.nodes[1..4].to_vec(), ..Default::default() };
+        for n in &mut right.nodes {
+            n.parent = n.parent.and_then(|i| i.checked_sub(1));
+        }
+        assert_eq!(sprays(&m, &right), [(1, 1.0), (2, 0.5)], "clip rooted at Right");
+
+        // A third emitter hangs directly under Left. Its track precedes
+        // the one under Left's mount.
+        fire.parent = Some(1);
+        let index = m.nodes.len();
+        m.nodes[1].children.push(index);
+        m.nodes.push(fire);
+        a.nodes.insert(5, spray(4, 3, 40.0, 0.125));
+        a.nodes.push(spray(6, 3, 30.0, 0.25));
+        assert_eq!(sprays(&m, &a), [(3, 0.25), (2, 0.5), (4, 0.125)]);
     }
 
     /// A waterfall of Medieval Rural: a heavy fountain turned to point
