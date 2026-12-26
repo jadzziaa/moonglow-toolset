@@ -683,7 +683,7 @@ fn restarting_a_placed_emitter_keeps_chunks_of_the_same_model() {
         assert_eq!(sims.len(), 1);
         assert_eq!(sims.values().next().unwrap().count(), chunks.len() + dust.len());
     }
-    let mut hidden = v.clone();
+    let mut hidden = v;
     hidden.show[ObjectKind::Placeable.index()] = false;
     scene.particles_live_restarting(&area, &hidden, &live, &mut sims, 0.1, Mat4::IDENTITY, &keys);
     assert!(sims.is_empty());
