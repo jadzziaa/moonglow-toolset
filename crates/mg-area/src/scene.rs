@@ -502,21 +502,18 @@ impl<T> Looks<T> {
     }
 }
 
+fn emitted_chunks(model: &Model) -> impl Iterator<Item = &str> {
+    model.nodes.iter().filter_map(|n| match &n.kind {
+        mg_mdl::NodeKind::Emitter(e) => e.chunk.as_deref(),
+        _ => None,
+    })
+}
+
 /// The chunk models (`chunkname`) the emitters of `of` name, lower case.
 fn chunk_names<'a>(
     of: impl Iterator<Item = &'a Arc<GpuModel>>,
 ) -> std::collections::HashSet<String> {
-    let mut names = std::collections::HashSet::new();
-    for gm in of {
-        for n in &gm.model.nodes {
-            if let mg_mdl::NodeKind::Emitter(e) = &n.kind
-                && let Some(c) = &e.chunk
-            {
-                names.insert(c.to_ascii_lowercase());
-            }
-        }
-    }
-    names
+    of.flat_map(|gm| emitted_chunks(&gm.model)).map(str::to_ascii_lowercase).collect()
 }
 
 /// The models an area names that could not be loaded, each once, in
@@ -1773,7 +1770,27 @@ impl AreaScene {
         dt: f32,
         camera: Mat4,
     ) -> (Vec<mg_render::particles::ParticleBatch>, Vec<Instance>) {
-        self.particles_with(area, view, Some(live), sims, dt, camera)
+        self.particles_live_restarting(area, view, live, sims, dt, camera, &[])
+    }
+
+    /// Like [`Self::particles_live`], starting the placed objects in `restart`
+    /// with no visible particles on this draw, even for a positive `dt`.
+    /// Keep `sims` and omit the keys on the next draw to grow from here
+    /// without the usual 20-second warmup. Keys not simulated this draw
+    /// have no effect. Chunk models, attached effects and animations keep
+    /// playing as usual.
+    #[allow(clippy::too_many_arguments)]
+    pub fn particles_live_restarting(
+        &self,
+        area: &AreaModel,
+        view: &View,
+        live: &Live,
+        sims: &mut HashMap<SimKey, mg_render::particles::Particles>,
+        dt: f32,
+        camera: Mat4,
+        restart: &[ObjectKey],
+    ) -> (Vec<mg_render::particles::ParticleBatch>, Vec<Instance>) {
+        self.particles_with(area, view, Some(live), sims, dt, camera, restart)
     }
 
     /// [`AreaScene::particles`], and the models their chunk emitters
@@ -1787,9 +1804,10 @@ impl AreaScene {
         dt: f32,
         camera: Mat4,
     ) -> (Vec<mg_render::particles::ParticleBatch>, Vec<Instance>) {
-        self.particles_with(area, view, None, sims, dt, camera)
+        self.particles_with(area, view, None, sims, dt, camera, &[])
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn particles_with(
         &self,
         area: &AreaModel,
@@ -1798,6 +1816,7 @@ impl AreaScene {
         sims: &mut HashMap<SimKey, mg_render::particles::Particles>,
         dt: f32,
         camera: Mat4,
+        restart: &[ObjectKey],
     ) -> (Vec<mg_render::particles::ParticleBatch>, Vec<Instance>) {
         let mut out = Vec::new();
         let mut chunks = Vec::new();
@@ -1842,6 +1861,7 @@ impl AreaScene {
             let name = o.preview.as_ref().map_or("an object", |p| p.base.model.as_str());
             let transform = o.model_transform();
             let place = object_place(o);
+            let restarting = o.key.is_some_and(|k| restart.contains(&k));
             let now = live_now(o, shown, live);
             let player = o.key.and_then(|k| live?.player(k));
             let (animation, time) = match &now {
@@ -1874,15 +1894,21 @@ impl AreaScene {
                         mg_render::particles::Particles::new_seeded(model, seed)
                     });
                     sim.ground = o.position.z;
-                    // Only the visible update consumes a loop's first step.
-                    for step in warmup(new) {
+                    // On a restart only a model throwing chunks needs the
+                    // warmup. The update after it consumes a loop's first step.
+                    let warm = new && (!restarting || emitted_chunks(model).next().is_some());
+                    for step in warmup(warm) {
                         sim.update(model, playing, t, step, pose, at);
                     }
                     match player.and_then(|p| p.loop_step()).filter(|_| e.held_at.is_none()) {
                         Some(s) => sim.update_looping(model, playing, t, dt, pose, at, s),
                         None => sim.update(model, playing, t, dt, pose, at),
                     }
-                    batches.extend(sim.batches(model, playing, t, pose, at, camera));
+                    if restarting {
+                        sim.clear_non_chunk_particles();
+                    } else {
+                        batches.extend(sim.batches(model, playing, t, pose, at, camera));
+                    }
                     thrown.extend(
                         sim.chunks(model, playing, t, pose, at).into_iter().filter_map(chunk),
                     );

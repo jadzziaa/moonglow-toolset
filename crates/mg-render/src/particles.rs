@@ -682,6 +682,20 @@ impl Particles {
         self.stopped
     }
 
+    /// Clears particles and lightning after an update, leaving thrown models
+    /// alone. Trails and detonations resume from the position and animation
+    /// time just sampled.
+    pub fn clear_non_chunk_particles(&mut self) {
+        for e in &mut self.emitters {
+            if e.chunk.is_none() {
+                e.particles.clear();
+                e.owed = 0.0;
+            }
+            e.bolt.clear();
+            e.bolt_age = 0.0;
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.emitters.is_empty()
     }
@@ -2188,6 +2202,10 @@ mod tests {
         // Soft by its size, as the client's bolts are
         // (`reading_soft_particles_of_lightning_and_linked`: 20 at 0.5).
         assert!((b[0].softness - 10.0 / 0.2).abs() < 1e-3, "{}", b[0].softness);
+        p.clear_non_chunk_particles();
+        assert!(!p.live());
+        p.update(&m, None, 0.0, 0.1, &pose, Mat4::IDENTITY);
+        assert!(p.live(), "clearing a bolt lets it strike again");
     }
 
     #[test]
@@ -2557,6 +2575,11 @@ mod tests {
         }
         let n = p.emitters[0].particles.len();
         assert!((9..=10).contains(&n), "{n} particles over 2 m");
+        p.clear_non_chunk_particles();
+        assert!(!p.live());
+        let at = Mat4::from_translation(Vec3::new(3.0, 0.0, 0.0));
+        p.update(&m, None, 0.0, 0.1, &pose, at);
+        assert_eq!(p.count(), 5, "the metre since the restart");
     }
 
     /// A chunk is born facing as its emitter does and turns about the

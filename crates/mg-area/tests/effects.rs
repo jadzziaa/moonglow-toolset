@@ -173,6 +173,17 @@ fn game() -> GameData {
         ),
     );
     add(
+        "tst_debris",
+        ResType::MDL,
+        effect_model("tst_debris", &[]).replace(
+            "endmodelgeom",
+            "node emitter dust\n  parent tst_debris\n  update Fountain\n  render Normal\n  \
+             birthrate 10\n  lifeExp 4\nendnode\n\
+             node emitter stones\n  parent tst_debris\n  update Fountain\n  render Normal\n  \
+             chunkName tst_box\n  birthrate 10\n  lifeExp 4\n  velocity 1\n  xsize 30\nendnode\nendmodelgeom",
+        ),
+    );
+    add(
         "tst_vcess",
         ResType::MDL,
         effect_model(
@@ -593,6 +604,82 @@ fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
     assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
     assert_eq!(counts.last(), Some(&0), "its particles gone with it");
     assert!(sims.is_empty() && live.leftovers() == 0);
+}
+
+#[test]
+fn a_placed_emitter_starts_empty_for_one_draw_without_restarting_its_effect() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let burst = |x, key| Object {
+        key,
+        look: Look::Model(Preview::model("tst_vburst")),
+        ..creature(x, 0., None, 0)
+    };
+    let a = ObjectKey(1);
+    let area =
+        area(&game, vec![burst(2., Some(a)), burst(7., Some(ObjectKey(2))), burst(12., None)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let v = view(&area);
+    let mut live = Live::default();
+    live.add(a);
+    scene.apply_effect(&gpu, &game, &area, &mut live, a, FX, 10, KEPT).unwrap();
+    scene.apply_effect_at(&gpu, &game, &mut live, FX, 1, Mat4::IDENTITY).unwrap();
+    let mut sims = HashMap::new();
+    let mut control = HashMap::new();
+    // 2.5 births a step. A restart clears the fractional particle too.
+    let dt = 0.125;
+    for (i, want) in [0, 2, 5, 0, 2, 0, 2].into_iter().enumerate() {
+        if i == 5 {
+            assert!(live.finish_effect(a, FX));
+        }
+        scene.step(&area, &mut live, dt);
+        let normal = scene.particles_live(&area, &v, &live, &mut control, dt, Mat4::IDENTITY).0;
+        let (drawn, _) = if want == 0 {
+            scene.particles_live_restarting(&area, &v, &live, &mut sims, dt, Mat4::IDENTITY, &[a])
+        } else {
+            scene.particles_live(&area, &v, &live, &mut sims, dt, Mat4::IDENTITY)
+        };
+        // Nearest first, then the other keyed object, the unkeyed one and the effects.
+        assert_eq!(sims.len(), 5);
+        assert!(normal[0].vertices.len() >= 80 * 6);
+        assert_eq!(normal.len(), 5);
+        assert_eq!(drawn.len(), normal.len() - usize::from(want == 0), "draw {i}");
+        assert_eq!(drawn[usize::from(want > 0)..], normal[1..], "peers and effect on draw {i}");
+        if want > 0 {
+            assert_eq!(drawn[0].vertices.len(), want * 6);
+        }
+    }
+}
+
+#[test]
+fn restarting_a_placed_emitter_keeps_chunks_of_the_same_model() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let debris = Object { look: Look::Model(Preview::model("tst_debris")), ..placeable(3., 1) };
+    let area = area(&game, vec![debris]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let v = view(&area);
+    let live = Live::default();
+    let mut sims = HashMap::new();
+    let mut control = HashMap::new();
+    let keys = [ObjectKey(1), ObjectKey(1), ObjectKey(99)];
+    for start in [true, false, true, false] {
+        let (_, normal) = scene.particles_live(&area, &v, &live, &mut control, 0.1, Mat4::IDENTITY);
+        let (dust, chunks) = if start {
+            scene.particles_live_restarting(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY, &keys)
+        } else {
+            scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY)
+        };
+        assert!(normal.len() >= 40, "chunks warm up as usual");
+        assert!(chunks.iter().map(|c| c.transform).eq(normal.iter().map(|c| c.transform)));
+        assert_eq!(dust.is_empty(), start);
+    }
+    let mut hidden = v.clone();
+    hidden.show[ObjectKind::Placeable.index()] = false;
+    scene.particles_live_restarting(&area, &hidden, &live, &mut sims, 0.1, Mat4::IDENTITY, &keys);
+    assert!(sims.is_empty());
+    let (dust, _) = scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY);
+    assert!(dust[0].vertices.len() >= 40 * 6, "no restart queued while hidden");
 }
 
 /// A kept effect removed: a model without a `cessation` goes at once,
