@@ -5,13 +5,15 @@ description: "How a placed object can build up mist from an empty frame while it
 tags: []
 status: stable
 generated: { by: agdb/0.3.0, at: 2026-12-26T18:20:52Z }
+verified:
+  - { by: agdb/0.3.0, at: 2026-12-26T18:47:23Z }
 touches: ["crates/mg-area/src/scene.rs:AreaScene::particles_live_restarting", "crates/mg-render/src/particles.rs:Particles::clear_non_chunk_particles", "crates/mg-render/src/particles.rs:Particles::advance", "crates/mg-area/tests/effects.rs:restarting_a_placed_emitter_keeps_chunks_of_the_same_model"]
 asks:
   - Why does mist come back fully formed after I clear the particle simulations?
   - How do I restart the emitters on one placed object without restarting its animation or effects?
   - Why does clearing dust change where the next chunk lands?
   - How can I keep a trail from jumping after a restart?
-fingerprint: v3-35b1d99db187362a.7fa288355ac0a799.17824ec00d049c5c.6904c1769e0b6df7.2b96ba4590c00784
+fingerprint: v3-35b1d99db187362a.7fa288355ac0a799.d8bfaed3144d8641.6904c1769e0b6df7.2b96ba4590c00784
 created: 2026-12-26
 author: august
 ---

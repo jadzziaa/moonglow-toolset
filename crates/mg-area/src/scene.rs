@@ -730,7 +730,8 @@ pub struct SceneCounts {
     pub key_bytes: usize,
     /// Live particles, excluding copies kept for chunk motion after a restart.
     pub particles: usize,
-    /// Quads written for the particles.
+    /// Historical work estimate in groups of four vertices per batch.
+    /// Each drawn particle quad uses six vertices.
     pub quads: usize,
 }
 
