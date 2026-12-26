@@ -511,6 +511,9 @@ fn view_picture(h: &mut Harness<'_, Moonglow>, area: ResRef) -> image::RgbaImage
 /// the window's thread (`mg_render::guard`).
 #[test]
 fn an_area_read_apart_looks_as_one_read_in_the_frame() {
+    // Concurrent windows on the same software Vulkan device can lose
+    // parts of a tile. Keep both pictures and the forced failure alone.
+    mg_testkit::gpu::alone();
     for shaders in [false, true] {
         with_game_shaders(shaders, an_area_read_apart_looks_as_one_read_in_the_frame_in);
     }
@@ -539,8 +542,6 @@ fn an_area_read_apart_looks_as_one_read_in_the_frame_in() {
             mg_render::guard::fail_on(None);
         }
     }
-    // (No other test renders while a model fails on purpose.)
-    mg_testkit::gpu::alone();
     let _reset = Reset;
     mg_render::guard::fail_on(Some(&tile));
     open_apart(&mut h, area);
@@ -605,13 +606,18 @@ fn a_texture_larger_than_the_gpu_holds_is_drawn_smaller() {
 /// once read it looks as before, its camera where it was.
 #[test]
 fn reload_resources_reads_an_area_again_on_a_thread() {
+    // As in an_area_read_apart_looks_as_one_read_in_the_frame.
+    mg_testkit::gpu::alone();
     let dir = mg_testkit::scratch_dir("ui-reload-apart");
     let user = user_folder(&dir, &["override"]);
-    let Some((app, rs, area)) =
+    let Some((mut app, rs, area)) =
         area_app("reload-apart", "ttr01", None, 4, Some(user.clone()), &|_, _, _| {})
     else {
         return;
     };
+    // Only the explicit reload below. Handling the same change again
+    // can release the texture reader and reset the count we check.
+    app.settings.no_auto_reload = true;
     let mut h = area_gpu_harness(app, rs, 1100.0, 800.0);
     h.run_steps(6);
     let here = view_picture(&mut h, area);
