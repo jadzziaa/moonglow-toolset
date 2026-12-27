@@ -1135,6 +1135,13 @@ struct Noted {
 }
 
 impl Watching {
+    /// The depth binding depends on the sample count. Drop the sampler
+    /// and its in-flight look together, keeping the watch's history.
+    pub(crate) fn samples_changed(&mut self) {
+        self.sampler = None;
+        self.pending = None;
+    }
+
     /// After a picture is drawn (`frame`, by `camera`, into `targets`, at
     /// `now`): a look at it, if one is due. The tiles expected are the
     /// frame's drawn whole (not a brush's see-through preview), and those

@@ -2698,18 +2698,22 @@ impl Moonglow {
             }
         }
         // (Options › Area › Anti-aliasing changed: the renderer made anew
-        // for the count, the views' targets and the pictures made again.)
+        // for the count, the views' targets and the pictures made again.
+        // While a command holds the areas, keep the renderer that matches
+        // their retained targets until those can be released too.)
         if let Some(vp) = self.viewport.as_ref() {
             let samples = options::samples_drawn(self.settings.anti_aliasing, vp.sample_counts());
-            if vp.samples() != samples {
+            if vp.samples() != samples && !self.areas_held {
                 self.thumbnails.forget(self.viewport.as_ref());
                 self.thumbnails.targets = None;
                 self.let_go_of_view_targets();
                 if let Some(vp) = self.viewport.as_mut() {
                     vp.set_samples(samples);
                 }
+                // Even an inactive view that already released its targets
+                // can still have a sampler for their depth texture.
                 for view in self.area_views.values_mut() {
-                    view.redraw_picture();
+                    view.watching.samples_changed();
                 }
                 for view in self.model_views.values_mut() {
                     view.redraw_picture();
