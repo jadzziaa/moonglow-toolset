@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.42.0" date="2026-12-27">
+      <description>
+        <p>In the module tree, the area menu now says View instead of
+        Edit. View opens the area in 3D or selects its tab. Properties
+        opens the area settings.</p>
+        <p>Moonglow fixes a GPU error that could occur when you changed
+        anti-aliasing with an area open. See the release notes for
+        behavior changes.</p>
+      </description>
+    </release>
     <release version="5.41.0" date="2026-12-26">
       <description>
         <p>Moonglow can now stop a visual effect on one object without
