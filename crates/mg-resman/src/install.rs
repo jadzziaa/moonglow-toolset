@@ -1315,6 +1315,33 @@ mod install_tests {
         std::fs::remove_file(user.join("nwn.ini")).unwrap();
         assert_eq!(install.user_hak_dir(), Some(user.join("hak")));
         assert_eq!(install.find_hak("cep2_top"), None);
+
+        // A builder can link the hak folder itself, independently of nwn.ini.
+        #[cfg(any(unix, windows))]
+        {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink("../Diamond/hak", user.join("hak")).unwrap();
+            #[cfg(windows)]
+            {
+                // Exercise a junction even on runners allowed to create symbolic links.
+                let made = std::process::Command::new("cmd.exe")
+                    .current_dir(&dir)
+                    .args(["/d", "/c", "mklink", "/J", r"user\hak", r"Diamond\hak"])
+                    .output()
+                    .unwrap();
+                assert!(made.status.success(), "{made:?}");
+            }
+            let linked = |gi: &GameInstall| {
+                assert_eq!(gi.hak_names(), ["cep2_top"]);
+                let mut stack = ResMan::new();
+                assert!(stack.add_haks(gi, &["cep2_top"]).unwrap().is_empty());
+                assert_eq!(&*stack.get(&key("mg_cep")).unwrap(), b"cep");
+            };
+            linked(&install);
+            std::fs::write(user.join("nwn.ini"), "[Alias]\nHAK=elsewhere\n").unwrap();
+            assert_eq!(install.find_hak("cep2_top"), None);
+            linked(&GameInstall { aliases: false, ..install });
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
