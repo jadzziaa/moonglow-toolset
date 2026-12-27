@@ -433,7 +433,13 @@ fn completion_order_does_not_determine_material_precedence() {
     provider(&mut app, "test.second", CHOICE);
     provider(&mut app, "test.first", CHOICE);
     let sources = [actor(0)];
-    frame(&mut app, &egui::Context::default(), &sources);
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx, &sources);
+    // Starting the worker can use the first frame's budget. Give the second
+    // job another pass without collecting the worker's replies.
+    let mut previews = std::mem::take(&mut app.previews);
+    previews.dispatch(&mut app, &ctx);
+    app.previews = previews;
     // Deliver both current tickets in reverse order. The real completions
     // can no longer change either result.
     for (name, value) in [("test.second", 20), ("test.first", 10)] {
