@@ -36,7 +36,7 @@ fn a_closed_area_lets_go_of_its_targets_and_scene() {
 #[test]
 fn an_area_behind_another_tab_lets_go_of_its_targets_only() {
     let Some((mut h, area)) = area_harness("hidden-area-memory") else { return };
-    settle(&mut h);
+    watch_ready_frame(&mut h, area);
     let pictures = h.state().area_views[&area].pictures;
     // (The journal in front of it, in its pane.)
     let app = h.state_mut();
@@ -48,11 +48,16 @@ fn an_area_behind_another_tab_lets_go_of_its_targets_only() {
     let v = &h.state().area_views[&area];
     assert!(!v.holds_targets(), "its targets let go of");
     assert!(v.holds_scene(), "its scene kept");
+    // The inactive view still has its watch, even without targets.
+    h.state_mut().settings.anti_aliasing = Some(1);
+    h.step();
     let at = h.state().dock.find_tab(&Tab::Area(area)).unwrap();
     h.state_mut().dock.set_active_tab(at).expect("its tab");
     h.run_steps(3);
     let v = &h.state().area_views[&area];
     assert!(v.holds_targets() && v.pictures > pictures, "drawn again at once");
+    assert_eq!(v.picture_samples(), Some(1));
+    watch_ready_frame(&mut h, area);
 }
 
 /// How soon the window asks to be drawn again after its last frame.
@@ -253,23 +258,47 @@ fn anti_aliasing_draws_the_area_with_the_samples_chosen() {
     }
 }
 
+/// Make a depth read due, then wait for a ready picture sampled after
+/// the change. An earlier read can still be on its way back from the GPU.
+fn watch_ready_frame(h: &mut Harness<'_, Moonglow>, area: ResRef) {
+    settle(h);
+    let since = h.ctx.input(|i| i.time);
+    advance_clock(h, mg_render::watch::EVERY + 0.1);
+    let started = std::time::Instant::now();
+    loop {
+        let watch = &h.state().area_views[&area].watching;
+        if let Some((o, _)) = watch.seen
+            && o.at > since
+            && o.ready
+        {
+            assert!(o.drawn > 0 && watch.colored > 0, "{o:?}, colored {}", watch.colored);
+            return;
+        }
+        assert!(started.elapsed().as_secs() < 30, "no fresh look: {:?}", watch.seen);
+        h.step();
+    }
+}
+
 fn anti_aliasing_draws_the_area_with_the_samples_chosen_in() {
     let Some((mut h, area)) = area_harness("anti-aliasing") else { return };
     game_shaders_ready(&mut h);
-    settle(&mut h);
+    watch_ready_frame(&mut h, area);
     let offered = h.state().viewport.as_ref().unwrap().renderer.sample_count();
     let samples = |h: &Harness<'_, Moonglow>| {
         let renderer = h.state().viewport.as_ref().unwrap().renderer.sample_count();
         (renderer, h.state().area_views[&area].picture_samples())
     };
     assert_eq!(samples(&h), (offered, Some(offered)), "four unless chosen, as the GPU takes them");
-    let dir = mg_testkit::scratch_dir("anti-aliasing");
+    let dir = mg_testkit::scratch_dir(if chosen_game_shaders() {
+        "anti-aliasing-game"
+    } else {
+        "anti-aliasing"
+    });
     let four = h.render().unwrap();
     four.save(dir.join("four.png")).unwrap();
     let pictures = h.state().area_views[&area].pictures;
     h.state_mut().settings.anti_aliasing = Some(1);
-    settle(&mut h);
-    h.run_steps(3);
+    watch_ready_frame(&mut h, area);
     assert_eq!(samples(&h), (1, Some(1)));
     assert!(h.state().area_views[&area].pictures > pictures, "drawn again");
     let one = h.render().unwrap();
@@ -283,17 +312,15 @@ fn anti_aliasing_draws_the_area_with_the_samples_chosen_in() {
     // format features, takes 1 and 4, so both draw 4×. The app's device
     // asks for them: `frame_perf` draws 8× on this machine.)
     let counts = h.state().viewport.as_ref().unwrap().sample_counts().to_vec();
-    for chosen in [8u8, 16] {
+    for chosen in [4u8, 8, 16] {
         let drawn = counts.iter().copied().filter(|&n| n <= u32::from(chosen)).max().unwrap();
         h.state_mut().settings.anti_aliasing = Some(chosen);
-        settle(&mut h);
-        h.run_steps(3);
+        watch_ready_frame(&mut h, area);
         assert_eq!(samples(&h), (drawn, Some(drawn)), "{chosen}× of {counts:?}");
         h.render().unwrap().save(dir.join(format!("chosen_{chosen}.png"))).unwrap();
     }
     h.state_mut().settings.anti_aliasing = None;
-    settle(&mut h);
-    h.run_steps(3);
+    watch_ready_frame(&mut h, area);
     assert_eq!(samples(&h), (offered, Some(offered)), "as it was");
 }
 
