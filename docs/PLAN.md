@@ -3,8 +3,10 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:00:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:30:37Z }
 sources:
+  - { id: search, resource: crates/mg-search/src/lib.rs }
+  - { id: nui-canvas, resource: crates/mg-nui-preview/src/lib.rs }
   - { id: ci, resource: .github/workflows/ci.yml }
   - { id: dependency-cache, resource: .github/workflows/cache.yml }
   - { id: ci-report, resource: tools/ci/report.py }
@@ -173,9 +175,14 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-area` | areas as the area editor shows them: tiles with their lights and animation loops, placed objects with their previews and outlines, sun, moon and fog, read from an area's files or built from values (`values`); the renderer's scene of an area, its objects added, moved and taken out and its tiles set anew (a server's `SetTile`: `AreaModel::set_tiles`, `AreaScene::update_tiles`, `Ground::update_tiles`) without building it again; picking, arranging and the walkmesh; the editing half (undoable edits, painting, reshaping, Change Tileset: mg-edit and mg-module) is the default feature `edit`, which a game client (Moonglow Client) leaves off |
 | `mg-update` | the app updating itself: the releases GitHub lists, the package each install takes, its checks against the release's `SHA256SUMS` signed with minisign, the download beside what it replaces, and the install's steps; the requests themselves (ureq) are the feature `http`, the GUI's alone ([the design](update-install-proposal.md)) |
 | `mg-uikit` | the suite's look, on egui alone so that Moonglow Viewer takes it too: the color tokens of the dark and light themes, metrics, the theme applied to egui's style, fonts, the drawn icon set and the generic form helpers ([the UI redesign](ui-redesign-proposal.md)) |
+| `mg-search` | resource indexes, Quick Open ranking and incremental name filters [^search] |
+| `mg-nui-preview` | NUI canvas, interaction, layout and offscreen rendering [^nui-canvas] |
 | `mg-ui` | egui widgets and editors |
-| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
+| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-nui-preview, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
 | `apps/moonglow` | the GUI application |
+
+[^search]: [Resource search](../crates/mg-search/src/lib.rs).
+[^nui-canvas]: [NUI canvas](../crates/mg-nui-preview/src/lib.rs).
 
 Test support: `mg-testkit` (corpus locator, oracle tools, engine runner),
 `mg-testkit-gpu` (the GPU hold, `gpu::hold`, on mg-lock alone, whose
@@ -515,6 +522,13 @@ the documentation tests. All test steps, including the Windows search for
 executables that need DXC, inherit `CARGO_PROFILE_TEST_DEBUG=0`. Each Test job
 uploads its Cargo timing report. [Local checks](../CLAUDE.md#commands) keep
 the normal development profile.[^ci]
+
+The CLI and the NUI Creator use one canvas. A default build of `mg` can
+draw a window without compiling the editor. A build without default
+features leaves out the preview and GPU stack. Clippy checks these
+dependency graphs separately because a workspace build unifies features.
+The [editor source checks](../crates/mg-ui/tests/one_gate.rs) cover the
+editor, canvas, search and UI kit together.
 
 Only a successful push run of CI for the same commit in this repository can
 supply an earlier result. A pull request checks its merge commit. Full CI

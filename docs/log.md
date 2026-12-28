@@ -1,6 +1,7 @@
 # Update log
 
 ## 2026-12-28
+* Moved [Quick Open search and the NUI canvas](PLAN.md#4-architecture) into separate crates. Updated the [NUI Creator](manual/18-nui-creator.md) sources, [text layout findings](findings.md) and [CLI build decision](deferred.md).
 * Documented [CI measurements](PLAN.md#ci-measurements), the separate develop dependency cache and focused checks.
 * **Update**: [GPU slots](locks.md#gpu-slots) count holders across test binaries. Each render can use a different amount of GPU time and memory.
 

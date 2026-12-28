@@ -466,7 +466,7 @@ fn matches_with_scores(part: &Part, within: Option<&[u32]>, q: &Query) -> MatchS
 }
 
 /// The best `most` of `found` (indices into `part`, all of which match),
-/// in order: [`Rank`]'s. Only those taken are sorted.
+/// sorted by match quality. Only the top results are sorted.
 pub fn rank(part: &Part, found: &[u32], q: &Query, most: usize) -> Vec<u32> {
     rank_with_scores(part, found, q, most, None)
 }

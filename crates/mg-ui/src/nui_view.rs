@@ -29,6 +29,12 @@ use mg_resman::ResKey;
 use mg_uikit::Controls as _;
 use serde_json::{Value, json};
 
+use mg_nui_preview::canvas;
+pub(crate) use mg_nui_preview::skin;
+use mg_nui_preview::{
+    Canvas, NOT_A_WINDOW, STATES, Walks, array_position, assign_ids, resolved, trusted,
+};
+
 mod bindings;
 pub(crate) mod checks;
 pub(crate) mod design;
@@ -36,14 +42,10 @@ mod draw;
 mod events;
 mod fields;
 mod form;
-pub(crate) mod headless;
 mod images;
-mod interaction;
 mod layouts;
 pub(crate) mod panels;
-mod preview;
 mod shortcuts;
-pub(crate) mod skin;
 pub(crate) mod source;
 mod structure;
 mod workflow;
@@ -64,9 +66,7 @@ type SourceGalley =
 /// What a NUI Creator tab keeps between frames.
 #[derive(Default)]
 pub(crate) struct State {
-    /// The control selected, as a JSON pointer into the window (or into the
-    /// variant edited in its place); empty for none, `/root` for the root.
-    selected: String,
+    canvas: Canvas,
     /// A control a link asked to select (a problem's, a bind's use), on the
     /// Design page: selected as the next frame starts, so that a field
     /// being typed in when the link was clicked (in the same frame as it
@@ -74,71 +74,19 @@ pub(crate) struct State {
     select_next: Option<String>,
     /// What is typed in the palette's Find field.
     search: String,
-    /// The canvas's zoom (0: Fit).
-    zoom: f32,
-    /// The GUI scale the canvas shows the window at, as the client's UI
-    /// Scale option (0: not set yet, taken as 1).
-    preview_scale: f32,
-    /// The state the canvas shows the selected control in: 0 follows the
-    /// pointer, then normal, hover, pressed and disabled.
-    preview_state: usize,
-    /// The states controls are drawn in off the screen (`mg nui render
-    /// --state`), counted as `preview_state` is, by ID (`None`: all but
-    /// those given by ID).
-    still_states: std::collections::BTreeMap<Option<String>, usize>,
-    /// The states of controls of a list's rows off the screen, one row's
-    /// (`--state STATE:ID@ROW`), by ID and row: over `still_states`.
-    still_row_states: std::collections::BTreeMap<(String, usize), usize>,
-    /// Resources: under the canvas's toolbar, where each picture and font
-    /// came from and what was not found.
-    preview_info: bool,
-    /// The canvas shows the window alone, without the editor's guides.
-    preview_clean: bool,
-    /// Interact: the canvas's controls take values, in `runtime`.
-    preview_interactive: bool,
-    /// Where the canvas drew the window last frame.
-    preview_rect: Option<egui::Rect>,
-    /// The preview session while Interact is on: the values its controls
-    /// were given, none of them the module's.
-    runtime: Option<interaction::Session>,
-    /// A control or the window being sized on the canvas, until release.
-    resize: Option<interaction::Resize>,
     /// The rows of Layers that are folded, by path.
     collapsed: std::collections::BTreeSet<String>,
     /// The selection Layers last showed: a new one unfolds the rows over it.
     tree_selection: String,
-    /// How far each list, group and text block of the canvas is scrolled,
-    /// by path.
-    list_scroll: std::collections::BTreeMap<String, f32>,
-    group_scroll_x: std::collections::BTreeMap<String, f32>,
-    group_scroll_y: std::collections::BTreeMap<String, f32>,
-    text_scroll_x: std::collections::BTreeMap<String, f32>,
-    text_scroll_y: std::collections::BTreeMap<String, f32>,
-    /// The controls selected together, by path; `selected` is among them.
-    selected_many: std::collections::BTreeSet<String>,
-    /// A draw layer chosen in Layers: its control's path and its index.
-    draw_item: Option<(String, usize)>,
-    /// A draw layer being moved or sized on the canvas, until release.
-    draw_drag: Option<draw::CanvasDrag>,
     /// What is typed in Layers' Find field.
     layer_search: String,
-    /// A control dropped on another this frame: moved once the tree is drawn.
-    move_pending: Option<(structure::Drag, String, structure::Position)>,
     /// A palette entry dropped on a control this frame: added once the tree
     /// is drawn.
     insert_pending: Option<(&'static str, String, structure::Position)>,
-    /// The swap layout variant edited in the window's place, if one is.
-    edit_view: Option<String>,
     /// The group (a swap layout's ID) a new variant is made for.
     layout_target: String,
-    /// A swap layout just added, by its path, until its ID is noted in the
-    /// settings.
-    new_swap_slot: Option<String>,
     /// The IDs of the window's groups, as last parsed.
     layout_groups: std::collections::BTreeSet<String>,
-    /// The window itself as last parsed: what Layers shows while a variant
-    /// is edited in its place.
-    main_doc: Option<Value>,
     /// The window and its settings as last parsed, and what they were parsed from.
     source: Option<Source>,
     /// Event script… or Edit code was pressed: the script to write and open
@@ -148,11 +96,6 @@ pub(crate) struct State {
     binding_property: String,
     /// What is typed in a picture chooser's Find field.
     asset_search: String,
-    /// The canvas shows the window on a screen of `screen_size`.
-    screen_preview: bool,
-    screen_size: egui::Vec2,
-    /// The window being moved on that screen, until release.
-    window_move: Option<interaction::WindowMove>,
     /// The errors there were last frame, to open the Checks panel when
     /// more come (M4's U19: only a failure opens the Bottom Dock).
     issues_seen: usize,
@@ -227,35 +170,11 @@ pub(crate) struct State {
     layer_rows: Option<panels::LayerRows>,
     /// How many copies of the window [`check`] made to edit ([`Work`]).
     copies: usize,
-    /// The window's generation: one more for each frame in which it may
-    /// have changed before the canvas drew it. What is worked out of the
-    /// window is kept under it from one frame to the next (the canvas's
-    /// layout, `measured`; the names of its pictures and strings, `walked`;
-    /// Interact's check that its session is of this window), so that a
-    /// frame that changes nothing walks no more than is in sight. (Drawn
-    /// from one count for every designer, [`GENERATIONS`]: what is kept
-    /// where all designers draw, as a chart's series in egui's memory, is
-    /// never taken for another window's of the same number.)
-    window_gen: u64,
     /// Which window [`end`] last found the window unchanged in, on a frame
     /// with no input that could change it: the copy edited and the variant
     /// in its place. A frame begun without it, or with another, is a new
     /// generation ([`settle`]).
     settled: Option<(usize, Option<String>)>,
-    /// The pass [`settle`] last found the window unchanged in: only then is
-    /// what was kept under its generation taken ([`trusted`]).
-    proven_in: Option<u64>,
-    measured: Option<((u64, u32, u32), preview::Measured)>,
-    /// The variant edited, shown inside its window as last put together
-    /// (`layouts::Context`), kept under the window's generation and lent
-    /// to the canvas.
-    context: Option<layouts::Context>,
-    /// How many times the canvas put the variant's window together, and
-    /// walked a long chart's series (the tests').
-    walks: Walks,
-    /// How many passes drew with the layout kept from the one before (the
-    /// tests').
-    carried: usize,
     /// The pictures and strings the window names, and the generation and
     /// Interact session (where its window is what is drawn) they are of.
     walked: Option<Walked>,
@@ -268,7 +187,7 @@ pub(crate) struct State {
 
 /// The control chosen in a designer (`Moonglow::nui_chosen`).
 pub(crate) fn chosen(state: &State) -> String {
-    state.selected.clone()
+    state.canvas.selected.clone()
 }
 
 /// The control at `path` selected in a designer as a link selects one, as
@@ -279,12 +198,12 @@ pub(crate) fn choose(state: &mut State, path: &str) {
 
 /// Whether a designer's canvas is in Interact (`Moonglow::nui_interacts`).
 pub(crate) fn interacts(state: &State) -> bool {
-    state.preview_interactive
+    state.canvas.preview_interactive
 }
 
 /// The controls chosen together in a designer (`Moonglow::nui_chosen_many`).
 pub(crate) fn chosen_many(state: &State) -> Vec<String> {
-    state.selected_many.iter().cloned().collect()
+    state.canvas.selected_many.iter().cloned().collect()
 }
 
 /// Bind `name` chosen in a designer's Bindings table (`Moonglow::nui_choose_bind`).
@@ -304,7 +223,7 @@ pub(crate) fn binds_walks(state: &State) -> usize {
 /// A designer's window's generation, and how many passes of its canvas
 /// drew with the layout kept from the pass before (`Moonglow::nui_kept`).
 pub(crate) fn kept(state: &State) -> (u64, usize) {
-    (state.window_gen, state.carried)
+    (state.canvas.window_gen, state.canvas.carried)
 }
 
 /// How many copies of its window a designer made (`Moonglow::nui_copies`).
@@ -410,47 +329,6 @@ struct Source {
     of: [Held; 2],
     window: Result<Value, String>,
     settings: Result<Settings, String>,
-}
-
-impl State {
-    /// Interact turned on or off (the header's toggle, the canvas's row's
-    /// before M4's U18): a new simulation, from the start.
-    fn interact(&mut self, on: bool) {
-        if on != self.preview_interactive {
-            self.preview_interactive = on;
-            self.runtime = None;
-            self.resize = None;
-            self.forget_scrolls();
-        }
-    }
-
-    /// Reset (the header's): the simulation's controls back to their
-    /// initial values, in Interact.
-    fn reset(&mut self) {
-        if self.preview_interactive {
-            self.runtime = None;
-            self.forget_scrolls();
-        }
-    }
-
-    fn guides(&self) -> bool {
-        !self.preview_clean
-    }
-
-    /// Every list, group and text block of the canvas back at its start
-    /// (a new simulation, Interact turned on or off, Reset). The five
-    /// were cleared by hand in three places.
-    fn forget_scrolls(&mut self) {
-        for kept in [
-            &mut self.list_scroll,
-            &mut self.group_scroll_x,
-            &mut self.group_scroll_y,
-            &mut self.text_scroll_x,
-            &mut self.text_scroll_y,
-        ] {
-            kept.clear();
-        }
-    }
 }
 
 /// The window that asks for a new NUI window's name (Tools › New NUI
@@ -922,19 +800,19 @@ struct Chosen {
 impl Chosen {
     fn of(state: &State) -> Chosen {
         Chosen {
-            selected: state.selected.clone(),
-            selected_many: state.selected_many.clone(),
-            edit_view: state.edit_view.clone(),
-            draw_item: state.draw_item.clone(),
+            selected: state.canvas.selected.clone(),
+            selected_many: state.canvas.selected_many.clone(),
+            edit_view: state.canvas.edit_view.clone(),
+            draw_item: state.canvas.draw_item.clone(),
             layout_target: state.layout_target.clone(),
         }
     }
 
     fn put(self, state: &mut State) {
-        state.selected = self.selected;
-        state.selected_many = self.selected_many;
-        state.edit_view = self.edit_view;
-        state.draw_item = self.draw_item;
+        state.canvas.selected = self.selected;
+        state.canvas.selected_many = self.selected_many;
+        state.canvas.edit_view = self.edit_view;
+        state.canvas.draw_item = self.draw_item;
         state.layout_target = self.layout_target;
     }
 }
@@ -967,26 +845,16 @@ impl Walked {
 /// generation ([`State::window_gen`]).
 fn unsettle(state: &mut State) {
     state.settled = None;
-    state.window_gen = GENERATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    state.canvas.window_gen = GENERATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The next generation of any designer's window ([`State::window_gen`]).
 static GENERATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// What the canvas worked out anew rather than took as kept (the tests').
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Walks {
-    /// The variant edited, put together in its window.
-    pub contexts: usize,
-    /// A long chart's series walked (a line's fingerprint, columns' least
-    /// and most).
-    pub series: usize,
-}
-
 /// How many times a designer's canvas worked out its variant's window and
 /// its long charts' series (`Moonglow::nui_walks`).
 pub(crate) fn walks(state: &State) -> Walks {
-    state.walks
+    state.canvas.walks
 }
 
 /// Whether something of the window holds what a frame could change: a
@@ -1022,20 +890,13 @@ fn quiet_frame(ctx: &egui::Context) -> bool {
 /// held, no popup, nothing dragged). Otherwise a new generation. Once a
 /// frame, before the canvas.
 fn settle(ctx: &egui::Context, state: &mut State) {
-    let proven = state.settled.take() == Some((state.copies, state.edit_view.clone()));
+    let proven = state.settled.take() == Some((state.copies, state.canvas.edit_view.clone()));
     let quiet = quiet_frame(ctx) && ctx.data(|d| d.get_temp::<bool>(mutated_id()).is_none());
-    state.proven_in = (proven && quiet).then(|| ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT));
+    state.canvas.proven_in =
+        (proven && quiet).then(|| ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT));
     if !(proven && quiet) {
         unsettle(state);
     }
-}
-
-/// The window's generation, where [`settle`] found it unchanged in this
-/// pass: what was kept under it may be taken (a canvas drawn without it,
-/// as tests draw one, keeps nothing from frame to frame).
-fn trusted(ctx: &egui::Context, state: &State) -> Option<u64> {
-    (state.proven_in == Some(ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT)))
-        .then_some(state.window_gen)
 }
 
 fn mutated_id() -> egui::Id {
@@ -1081,7 +942,7 @@ fn begin(
     state.ended = false;
     fields::begin(ctx, key);
     if let Some(path) = state.select_next.take() {
-        state.selected = path;
+        state.canvas.selected = path;
         state.page = Page::Design;
         if let Some(work) = &mut state.work {
             work.verified_clean = false;
@@ -1093,7 +954,7 @@ fn begin(
     // while they draw, `main_root`), and put back as the frame ends.
     // (Taken out of the settings, not copied: its place there holds null
     // until the frame ends.)
-    let view = state.edit_view.clone();
+    let view = state.canvas.edit_view.clone();
     if let Some((name, variant)) =
         view.and_then(|n| Some((n.clone(), work.settings.variants.get_mut(&n)?)))
     {
@@ -1104,17 +965,17 @@ fn begin(
     // A selection whose control is gone (Undo took it back, the source was
     // edited) is no selection.
     let v = &work.window;
-    if v.pointer(&state.selected).is_none() {
-        state.selected.clear();
+    if v.pointer(&state.canvas.selected).is_none() {
+        state.canvas.selected.clear();
     }
-    state.selected_many.retain(|path| v.pointer(path).is_some());
-    if !state.selected_many.contains(&state.selected) {
-        state.selected_many.clear();
+    state.canvas.selected_many.retain(|path| v.pointer(path).is_some());
+    if !state.canvas.selected_many.contains(&state.canvas.selected) {
+        state.canvas.selected_many.clear();
     }
-    if let Some((path, layer)) = &state.draw_item
+    if let Some((path, layer)) = &state.canvas.draw_item
         && v.pointer(&format!("{path}/draw_list/{layer}")).is_none()
     {
-        state.draw_item = None;
+        state.canvas.draw_item = None;
     }
     Ok(checked)
 }
@@ -1142,12 +1003,10 @@ fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, 
         let had_pending = picked.chosen.is_some()
             || picked.act.is_some()
             || picked.insert.is_some()
-            || state.move_pending.is_some()
+            || state.canvas.move_pending.is_some()
             || state.insert_pending.is_some()
-            || state.new_swap_slot.is_some()
-            || state.resize.is_some()
-            || state.draw_drag.is_some()
-            || state.window_move.is_some()
+            || state.canvas.new_swap_slot.is_some()
+            || state.canvas.gesture_in_progress()
             || !state.reverted.is_empty()
             || state.source_draft.as_ref().is_some_and(|d| d.typed)
             || raw.is_some()
@@ -1164,7 +1023,7 @@ fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, 
         if let Some(ty) = picked.insert {
             match ty {
                 "swap" => layouts::insert_slot(&mut work.window, &mut work.settings, state),
-                ty => design::insert(&mut work.window, &mut state.selected, ty),
+                ty => design::insert(&mut work.window, &mut state.canvas.selected, ty),
             }
             ctx.request_repaint();
         }
@@ -1184,7 +1043,7 @@ fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, 
             let can_skip_diff =
                 work.verified_clean && !had_pending && !has_unset && quiet_frame(ctx);
             if can_skip_diff {
-                state.settled = Some((state.copies, state.edit_view.clone()));
+                state.settled = Some((state.copies, state.canvas.edit_view.clone()));
             }
             if has_unset {
                 let mut now = Vec::new();
@@ -1207,9 +1066,7 @@ fn end(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, state: &mut State, 
                     && !settings_changed
                     && state.reverted.is_empty()
                     && !has_active_ui
-                    && state.resize.is_none()
-                    && state.draw_drag.is_none()
-                    && state.window_move.is_none();
+                    && !state.canvas.gesture_in_progress();
             }
         }
         state.work = Some(work);
@@ -1475,10 +1332,6 @@ fn check_utf8(of: &[Held; 2]) -> Result<(), Nothing> {
     Ok(())
 }
 
-/// What a JUI that reads as JSON but is no object says: in the editor, and
-/// by `mg nui layout` and `render` ([`headless`]).
-const NOT_A_WINDOW: &str = "A window is a JSON object ({ … }): this text is not one";
-
 /// The window and its settings parsed, and the checks run on them: each
 /// again only when the module holds other bytes than last frame, kept in
 /// `state` between ([`State::source`], [`State::checks`]); the designer's
@@ -1502,7 +1355,7 @@ fn check(module: &mg_module::Module, key: ResKey, state: &mut State) -> Result<C
                 false => Err(NOT_A_WINDOW.to_string()),
             });
         if let Ok(doc) = &window {
-            state.main_doc = Some(doc.clone());
+            state.canvas.main_doc = Some(doc.clone());
             state.layout_groups = mg_nui::group_ids(doc);
         }
         let settings = match &of[1] {
@@ -1580,14 +1433,14 @@ pub(crate) fn shown(
         && !mg_uikit::popover::Popover::any_open(ctx)
         && ctx.memory(|m| m.focused().is_none());
     if canvas && quiet && state.page == Page::Design && state.work.is_some() {
-        if state.preview_interactive {
+        if state.canvas.preview_interactive {
             hints.push(Hint::keys(["Click"], "Try a control"));
         } else {
             hints.push(Hint::keys(["Click"], "Select"));
             hints.push(Hint::keys(["Drag"], "Resize by handle"));
             hints.push(Hint::keys(["Esc"], "Cancel resize"));
-            let keys = state.view_mode != ViewMode::Preview && !state.selected.is_empty();
-            if keys && state.selected != "/root" {
+            let keys = state.view_mode != ViewMode::Preview && !state.canvas.selected.is_empty();
+            if keys && state.canvas.selected != "/root" {
                 hints.extend(k.hint(Cmd::NuiDuplicate, "Duplicate"));
                 hints.extend(k.hint(Cmd::NuiMoveUp, "Move up"));
                 hints.extend(k.hint(Cmd::NuiDelete, "Delete"));
@@ -1704,18 +1557,18 @@ fn header(
         0 => "Build & Compile: check the opener include and compile the event script".to_string(),
         n => format!("Fix the {} shown in Checks first", count(n, "error")),
     };
-    let mut interact = state.preview_interactive;
+    let mut interact = state.canvas.preview_interactive;
     // The View popover: how the canvas shows the window, each as its old
     // control did (the canvas's row, the Design page's layout dropdown).
     let mut mode = state.view_mode;
-    let mut scale = state.preview_scale;
-    let mut shown_state = state.preview_state;
-    let zoom_c = Cell::new(state.zoom);
-    let mut resources = state.preview_info;
-    let mut clean = state.preview_clean;
-    let mut on_screen = state.screen_preview;
-    let mut screen = state.screen_size;
-    let interacting = state.preview_interactive;
+    let mut scale = state.canvas.preview_scale;
+    let mut shown_state = state.canvas.preview_state;
+    let zoom_c = Cell::new(state.canvas.zoom);
+    let mut resources = state.canvas.preview_info;
+    let mut clean = state.canvas.preview_clean;
+    let mut on_screen = state.canvas.screen_preview;
+    let mut screen = state.canvas.screen_size;
+    let interacting = state.canvas.preview_interactive;
     let (mode_c, scale_c, state_c, screen_c) =
         (Cell::new(mode), Cell::new(scale), Cell::new(shown_state), Cell::new(screen));
     let view = Popover::new(VIEW)
@@ -1821,23 +1674,23 @@ fn header(
         (mode_c.get(), scale_c.get(), state_c.get(), screen_c.get());
     // (Interact turned on or off, Reset: a new simulation, from the start,
     // as the canvas's row's did.)
-    state.interact(interact);
+    state.canvas.interact(interact);
     if out.clicked(RESET) {
-        state.reset();
+        state.canvas.reset();
     }
     state.view_mode = mode;
-    state.zoom = zoom_c.get();
-    state.preview_scale = scale;
-    state.preview_state = shown_state;
-    state.preview_info = resources;
-    state.preview_clean = clean;
+    state.canvas.zoom = zoom_c.get();
+    state.canvas.preview_scale = scale;
+    state.canvas.preview_state = shown_state;
+    state.canvas.preview_info = resources;
+    state.canvas.preview_clean = clean;
     // (A screen size chosen puts the window on it, as the Screen menu's
     // sizes did.)
-    if screen != state.screen_size {
+    if screen != state.canvas.screen_size {
         on_screen = true;
     }
-    state.screen_preview = on_screen;
-    state.screen_size = screen;
+    state.canvas.screen_preview = on_screen;
+    state.canvas.screen_size = screen;
     HeaderAsked {
         page: page.get().filter(|p| Some(*p) != shown),
         build: out.clicked(BUILD),
@@ -1847,9 +1700,6 @@ fn header(
         pressed: out.end,
     }
 }
-
-/// The states the canvas shows the chosen control in.
-const STATES: [&str; 5] = ["Follow pointer", "Normal", "Hover", "Pressed", "Disabled"];
 
 /// A row of the View popover: its label and a combo box of `choices`, the
 /// one in `value` shown by `words`; off where not `enabled` (State, while
@@ -2112,16 +1962,12 @@ fn design_view(
 ) {
     let Some(ws) = app.ws.as_ref() else { return };
     settle(ui.ctx(), state);
-    let generation = trusted(ui.ctx(), state);
-    let interacting = state.preview_interactive
-        && state.runtime.as_mut().is_some_and(|r| r.matches(generation, v, s));
-    let (asset_doc, asset_settings, session) = match &state.runtime {
-        Some(r) if interacting => (&r.doc, &r.settings, Some(r.revision)),
-        _ => (&*v, &*s, None),
-    };
+    let generation = trusted(ui.ctx(), &state.canvas);
+    let window_gen = state.canvas.window_gen;
+    let (asset_doc, asset_settings, session) = state.canvas.asset_source(generation, v, s);
     // The pictures and strings it names, walked for again only where the
     // window (or Interact's) may have changed.
-    let at = (state.window_gen, session);
+    let at = (window_gen, session);
     let kept = state.walked.take().filter(|w| generation.is_some() && w.at == at);
     if let Some(w) = &kept {
         debug_assert!(*w == Walked::of(at, asset_doc, asset_settings), "a window changed");
@@ -2149,10 +1995,10 @@ fn design_view(
             &shown,
             settings,
         );
-        preview::canvas(ui, &mut shown, settings, state, &mut app.nui_assets);
+        canvas(ui, &mut shown, settings, &mut state.canvas, &mut app.nui_assets);
         return;
     }
-    preview::canvas(ui, v, s, state, &mut app.nui_assets);
+    canvas(ui, v, s, &mut state.canvas, &mut app.nui_assets);
     if state.view_mode == ViewMode::Preview {
         return;
     }
@@ -2252,16 +2098,6 @@ fn written(
     edits
 }
 
-fn array_position(path: &str) -> Option<(String, usize, bool)> {
-    let cell = path.ends_with("/0") && path.rsplit('/').nth(2) == Some("row_template");
-    let path = if cell { path.strip_suffix("/0")? } else { path };
-    let (parent, index) = path.rsplit_once('/')?;
-    if !parent.ends_with("/children") && !parent.ends_with("/row_template") {
-        return None;
-    }
-    Some((parent.into(), index.parse().ok()?, cell))
-}
-
 /// What the source group shows (its switch, M4's U19): the window's text
 /// as the module holds it (JUI Source), or its settings' (Binding JSON).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -2315,7 +2151,9 @@ fn typed_source(state: &mut State, v: &Value) -> Option<(Value, Option<Settings>
         TypedSource::Window(window) => Some((window.clone(), None)),
         TypedSource::Settings(settings) => {
             let mut shown = v.clone();
-            if let Some(variant) = state.edit_view.as_ref().and_then(|n| settings.variants.get(n)) {
+            if let Some(variant) =
+                state.canvas.edit_view.as_ref().and_then(|n| settings.variants.get(n))
+            {
                 shown["root"] = variant.clone();
             }
             Some((shown, Some((**settings).clone())))
@@ -2386,59 +2224,6 @@ fn repair(ui: &mut Ui, state: &mut State) {
 /// What a page says when the window's JSON doesn't read.
 const REPAIR: &str = "The window's JSON doesn't read: JUI Source and Binding JSON show it as it \
                       is, to be put right.";
-
-/// IDs for a copy going into `document`: one it already has is kept unless
-/// the document uses it (a paste into another window keeps its handlers' names).
-fn assign_ids(node: &mut Value, document: &Value) {
-    fn ids(v: &Value, set: &mut std::collections::BTreeSet<String>) {
-        match v {
-            Value::Object(o) => {
-                if let Some(id) = o.get("id").and_then(Value::as_str) {
-                    set.insert(id.into());
-                }
-                for v in o.values() {
-                    ids(v, set);
-                }
-            }
-            Value::Array(a) => {
-                for v in a {
-                    ids(v, set);
-                }
-            }
-            _ => {}
-        }
-    }
-    fn assign(v: &mut Value, set: &mut std::collections::BTreeSet<String>) {
-        match v {
-            Value::Object(o) => {
-                let own = o.get("id").and_then(Value::as_str).filter(|id| !set.contains(*id));
-                if let Some(id) = own {
-                    set.insert(id.to_owned());
-                } else if let Some(ty) = o.get("type").and_then(Value::as_str) {
-                    let mut i = 1;
-                    while set.contains(&format!("{ty}_{i}")) {
-                        i += 1;
-                    }
-                    let id = format!("{ty}_{i}");
-                    set.insert(id.clone());
-                    o.insert("id".into(), id.into());
-                }
-                for v in o.values_mut() {
-                    assign(v, set);
-                }
-            }
-            Value::Array(a) => {
-                for v in a {
-                    assign(v, set);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut used = std::collections::BTreeSet::new();
-    ids(document, &mut used);
-    assign(node, &mut used);
-}
 
 /// The properties of the control selected (or of the window): the Title
 /// bar check box, the sections (each a bold heading that folds on a click)
@@ -3354,9 +3139,6 @@ fn scalar_field(ui: &mut Ui, v: &mut Value) -> Option<egui::Response> {
     None
 }
 
-fn resolved<'a>(v: &'a Value, s: &'a Settings) -> &'a Value {
-    v.get("bind").and_then(Value::as_str).and_then(|b| s.bindings.get(b)).map_or(v, |b| &b.value)
-}
 #[cfg(test)]
 mod tests {
     use super::*;

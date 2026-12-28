@@ -14,6 +14,8 @@ would catch the regression. Examples from the workspace root follow.
 ```sh
 cargo check -p mg-preview
 cargo test -p mg-preview --lib
+cargo test -p mg-search --lib tests::tiers_go_exact_prefix_word_start_substring -- --exact
+cargo test -p mg-nui-preview --lib
 cargo test -p mg-ui --test app quick_open::a_resource_is_opened_by_its_name -- --exact
 cargo test -p mg --no-default-features --test cli
 ```
@@ -36,7 +38,7 @@ cargo clippy -p mg-preview -p mg -p mg-ui --all-targets -- -D warnings
 **For integration**, run the whole suite below with the default features
 and profiles, `cargo test --workspace --doc`, and `cargo fmt --all --check`.
 `bash tools/ci/clippy.sh` runs all the Clippy checks below plus the separate
-no-default-feature checks for the CLI, preview and standalone area scene.
+no-default-feature checks for the CLI, preview and standalone area scene. It also checks that the CLI builds without the editor.
 Use the full corpus before a release. In CI start investigating the first
 failure while the remaining platforms run. Check all results, including the
 Windows renderer and DXC checks, before tagging. See
@@ -112,7 +114,9 @@ and the sandboxed Luau runtime; the API is documented in
 holds those and the examples in `docs/plugins/` to the code), `mg-render` (wgpu renderer), `mg-preview`
 (blueprint previews: what a creature, item, placeable or door looks like),
 `mg-serve` (runs the game's headless server on a module: `mg serve`,
-`mg test`, the engine tests), `mg-ui` (egui app; UI tests with
+`mg test`, the engine tests), `mg-search` (Quick Open resource ranking and name filters), `mg-nui-preview`
+(the canvas shared by the NUI Creator, `mg nui layout` and `mg nui render`),
+`mg-ui` (egui app; UI tests with
 `egui_kittest` in `crates/mg-ui/tests`; to look at a window's layout,
 render it with `tests/screens.rs`: `cargo test -p mg-ui --test screens --
 --ignored` writes PNGs to `target/test-output/screens/`), `mg-testkit` (corpus locator, oracle

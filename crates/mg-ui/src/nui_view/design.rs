@@ -4,121 +4,9 @@
 //! new control goes ([`insert`], [`insert_at`]), a drop on a Layers row
 //! ([`palette_target`]) and the controls' names ([`node_name`]).
 use super::*;
-
-#[derive(Clone)]
-pub(super) struct Insert(pub(super) &'static str);
-
-#[derive(Clone, Copy)]
-pub(super) struct ComponentSpec {
-    pub ty: &'static str,
-    pub title: &'static str,
-    pub sentence: &'static str,
-    pub search: &'static str,
-    pub summary: &'static str,
-}
-
-type ComponentGroup = (&'static str, &'static [ComponentSpec]);
-
-const fn spec(
-    ty: &'static str,
-    title: &'static str,
-    sentence: &'static str,
-    search: &'static str,
-    summary: &'static str,
-) -> ComponentSpec {
-    ComponentSpec { ty, title, sentence, search, summary }
-}
-
-pub(super) const COMPONENTS: &[ComponentGroup] = &[
-    (
-        "Layout",
-        &[
-            spec("col", "Column", "Column", "col column", "Stack vertically"),
-            spec("row", "Row", "Row", "row row", "Arrange side by side"),
-            spec("group", "Group", "Group", "group group", "A bordered container"),
-            spec(
-                "swap",
-                "Swap Layout",
-                "Swap layout",
-                "swap swap layout",
-                "A Group slot with alternate layouts",
-            ),
-            spec("spacer", "Spacer", "Spacer", "spacer spacer", "Leave space between controls"),
-        ],
-    ),
-    (
-        "Text & Actions",
-        &[
-            spec("label", "Label", "Label", "label label", "A short line of text"),
-            spec("text", "Text Block", "Text block", "text text block", "Longer, scrollable text"),
-            spec("button", "Button", "Button", "button button", "A clickable action"),
-            spec(
-                "button_select",
-                "Toggle Button",
-                "Toggle button",
-                "button_select toggle button",
-                "A selectable action",
-            ),
-        ],
-    ),
-    (
-        "Inputs",
-        &[
-            spec("textedit", "Text Input", "Text input", "textedit text input", "Let players type"),
-            spec("check", "Checkbox", "Checkbox", "check checkbox", "An on/off option"),
-            spec("combo", "Dropdown", "Dropdown", "combo dropdown", "Choose from a list"),
-            spec(
-                "slider",
-                "Integer Slider",
-                "Integer slider",
-                "slider integer slider",
-                "Choose a whole number",
-            ),
-            spec(
-                "sliderf",
-                "Decimal Slider",
-                "Decimal slider",
-                "sliderf decimal slider",
-                "Choose a decimal value",
-            ),
-            spec(
-                "color_picker",
-                "Color Picker",
-                "Color picker",
-                "color_picker color picker",
-                "Choose a color",
-            ),
-        ],
-    ),
-    (
-        "Display & Navigation",
-        &[
-            spec("image", "Image", "Image", "image image", "Display a game resource"),
-            spec(
-                "button_image",
-                "Image Button",
-                "Image button",
-                "button_image image button",
-                "An action with an image",
-            ),
-            spec(
-                "progress",
-                "Progress Bar",
-                "Progress bar",
-                "progress progress bar",
-                "Show progress",
-            ),
-            spec("list", "List", "List", "list list", "Repeat a row template"),
-            spec("options", "Options", "Options", "options options", "A set of choices"),
-            spec("tabbar", "Tabs", "Tabs", "tabbar tabs", "Switch between choices"),
-            spec("chart", "Chart", "Chart", "chart chart", "Plot a data series"),
-        ],
-    ),
-];
-
-fn title(ty: &str) -> &str {
-    COMPONENTS.iter().flat_map(|(_, items)| *items).find(|c| c.ty == ty).map_or(ty, |c| c.sentence)
-}
+pub(super) use mg_nui_preview::design::{
+    COMPONENTS, Insert, fit_into, insert, insertion_parent, node_name,
+};
 
 /// Where a document binds a property to `name`: the bound properties' paths.
 /// Where each bind is used in `v`: by bind, the paths of the properties
@@ -163,58 +51,6 @@ fn binds_uses(
     }
 }
 
-pub(super) fn node_name(node: &Value) -> String {
-    let kind = title(node["type"].as_str().unwrap_or("Window"));
-    let text = node["label"].as_str().or_else(|| node["value"].as_str()).filter(|s| !s.is_empty());
-    match text {
-        Some(t) => format!("{kind} · {}", t.chars().take(28).collect::<String>()),
-        None => kind.into(),
-    }
-}
-
-/// Clicking a palette item adds to the selected container, or to its nearest
-/// container ancestor. Selection follows the new node (including list cells).
-pub(super) fn insert(v: &mut Value, selected: &mut String, ty: &str) {
-    let ty = if ty == "swap" { "group" } else { ty };
-    let Some(parent_path) = insertion_parent(v, selected) else { return };
-    let mut node = mg_nui::template(ty);
-    assign_ids(&mut node, v);
-    let Some(parent) = v.pointer_mut(&parent_path) else { return };
-    fit_into(parent, &mut node);
-    if parent["type"] == "list" {
-        if let Some(cells) = parent["row_template"].as_array_mut() {
-            *selected = format!("{parent_path}/row_template/{}/0", cells.len());
-            cells.push(json!([node, 150.0, true]));
-        }
-    } else if let Some(children) = parent["children"].as_array_mut() {
-        *selected = format!("{parent_path}/children/{}", children.len());
-        children.push(node);
-    }
-}
-
-/// Shrink a control put in a row of a fixed height (or a column of a fixed
-/// width) to what fits there with its margins: the client refuses the whole
-/// window if it doesn't (mg_nui::validate). Too little room: no fixed size.
-pub(super) fn fit_into(parent: &Value, node: &mut Value) {
-    let key = match parent["type"].as_str() {
-        Some("row") => "height",
-        Some("col") => "width",
-        _ => return,
-    };
-    let (Some(room), Some(size)) = (parent[key].as_f64(), node[key].as_f64()) else { return };
-    let margin = node["margin"].as_f64().unwrap_or(2.0);
-    if size + 2.0 * margin > room
-        && let Some(object) = node.as_object_mut()
-    {
-        let fits = room - 2.0 * margin;
-        if fits >= 8.0 {
-            object.insert(key.into(), json!(fits));
-        } else {
-            object.remove(key);
-        }
-    }
-}
-
 /// Insert a new palette element without ever replacing a Group's single child.
 pub(super) fn insert_at(
     doc: &mut Value,
@@ -236,23 +72,6 @@ pub(super) fn insert_at(
     Some(format!("{dest}/{index}{}", if cell { "/0" } else { "" }))
 }
 
-pub(super) fn insertion_parent(v: &Value, selected: &str) -> Option<String> {
-    let mut path = if selected.is_empty() { "/root" } else { selected }.to_owned();
-    loop {
-        let node = v.pointer(&path)?;
-        if (matches!(node["type"].as_str(), Some("col" | "row")) && node["children"].is_array())
-            || (node["type"] == "list" && node["row_template"].is_array())
-        {
-            return Some(path);
-        }
-        if node["type"] == "group" && node["children"][0]["children"].is_array() {
-            return Some(format!("{path}/children/0"));
-        }
-        let (parent, _, _) = array_position(&path)?;
-        path = parent.rsplit_once('/')?.0.to_owned();
-    }
-}
-
 pub(super) fn palette_target(
     ui: &mut Ui,
     response: &egui::Response,
@@ -260,7 +79,7 @@ pub(super) fn palette_target(
     root: &Value,
     state: &mut State,
 ) {
-    if state.resize.is_some() {
+    if state.canvas.resizing() {
         return;
     }
     if let Some(payload) = response.dnd_hover_payload::<Insert>() {
@@ -332,45 +151,45 @@ pub(super) fn inspector(
     assets: &mut skin::Assets,
     key: ResKey,
 ) {
-    let Some(node) = v.pointer(&state.selected) else {
+    let Some(node) = v.pointer(&state.canvas.selected) else {
         ui.weak("Choose a control on the canvas or in the Outliner.");
         return;
     };
     // (Its bind chips' clicks are this designer's: `form::chip_asked`.)
     ui.ctx().data_mut(|d| d.insert_temp(form::chip_owner(), key));
-    let whose = (key, &state.edit_view, &state.selected, state.typing);
+    let whose = (key, &state.canvas.edit_view, &state.canvas.selected, state.typing);
     fields::of(ui.ctx(), Some(egui::Id::unique(whose)));
     let swap = layouts::is_swap(s, node);
     // What the selection is first: a swap layout's variants, any control's
     // own properties; then how it changes (binds, events, drawing).
     if swap {
-        ui.add_enabled_ui(state.resize.is_none(), |ui| layouts::inspector(ui, v, s, state));
+        ui.add_enabled_ui(!state.canvas.resizing(), |ui| layouts::inspector(ui, v, s, state));
     }
     // (Its binding first, the board's Property Binding over Content.)
-    ui.add_enabled_ui(state.resize.is_none(), |ui| bindings::inspector(ui, v, s, state));
-    if let Some(node) = v.pointer_mut(&state.selected) {
-        ui.add_enabled_ui(state.resize.is_none(), |ui| properties(ui, node, s));
+    ui.add_enabled_ui(!state.canvas.resizing(), |ui| bindings::inspector(ui, v, s, state));
+    if let Some(node) = v.pointer_mut(&state.canvas.selected) {
+        ui.add_enabled_ui(!state.canvas.resizing(), |ui| properties(ui, node, s));
     }
-    fields::list(ui, v, &state.selected, s);
-    if !state.selected.is_empty()
-        && let Some(node) = v.pointer_mut(&state.selected)
+    fields::list(ui, v, &state.canvas.selected, s);
+    if !state.canvas.selected.is_empty()
+        && let Some(node) = v.pointer_mut(&state.canvas.selected)
     {
         workflow::images(ui, node, s, state, assets);
         fields::chart(ui, node, s);
     }
-    ui.add_enabled_ui(state.resize.is_none(), |ui| events::inspector(ui, v, s, state));
-    if !state.selected.is_empty()
-        && let Some(node) = v.pointer_mut(&state.selected)
+    ui.add_enabled_ui(!state.canvas.resizing(), |ui| events::inspector(ui, v, s, state));
+    if !state.canvas.selected.is_empty()
+        && let Some(node) = v.pointer_mut(&state.canvas.selected)
     {
         // (The layer chosen in Layers goes where Up, Down and Remove
         // Drawing put it.)
-        draw::draw_owner(ui.ctx(), key, &state.selected);
+        draw::draw_owner(ui.ctx(), key, &state.canvas.selected);
         if let Some(moved) = draw::editor(ui, node, s, assets) {
-            moved.follow(&mut state.draw_item, &state.selected);
+            moved.follow(&mut state.canvas.draw_item, &state.canvas.selected);
         }
     }
     if !swap {
-        ui.add_enabled_ui(state.resize.is_none(), |ui| layouts::inspector(ui, v, s, state));
+        ui.add_enabled_ui(!state.canvas.resizing(), |ui| layouts::inspector(ui, v, s, state));
     }
     // (The pages' fields after it are no control's.)
     fields::of(ui.ctx(), None);
@@ -697,7 +516,7 @@ pub(super) fn bindings_table(
         ui.painter().vline(line, rect.y_range(), (1.0, t.line));
     }
     let property_bind: Option<String> = v
-        .pointer(&state.selected)
+        .pointer(&state.canvas.selected)
         .and_then(|n| n[&state.binding_property]["bind"].as_str())
         .map(str::to_owned);
     let mut toggled = None;
@@ -966,7 +785,11 @@ mod tests {
         Fixture {
             doc,
             settings: Settings::default(),
-            state: State { selected: "/root/children/0/children/0".into(), ..Default::default() },
+            state: {
+                let mut state = State::default();
+                state.canvas.selected = "/root/children/0/children/0".into();
+                state
+            },
             assets: skin::Assets::default(),
             widths: None,
         }
@@ -992,7 +815,7 @@ mod tests {
                 );
             });
         egui::CentralPanel::default().show(ui, |ui| {
-            preview::canvas(ui, &mut f.doc, &f.settings, &mut f.state, &mut f.assets);
+            canvas(ui, &mut f.doc, &f.settings, &mut f.state.canvas, &mut f.assets);
         });
     }
 
@@ -1000,7 +823,7 @@ mod tests {
     /// between the canvas and the window's edge. Content wider than the panel
     /// makes the panel grow, under the canvas.
     fn assert_inspector_fits(h: &Harness<'_, Fixture>) {
-        let canvas = h.state().state.preview_rect.unwrap();
+        let canvas = h.state().state.canvas.preview_rect.unwrap();
         let edge = h.ctx.content_rect().right();
         let mut seen = 0;
         for label in [
@@ -1051,10 +874,10 @@ mod tests {
     fn a_long_bound_text_and_deep_layers_fit_narrow_panels() {
         let mut f = fixture();
         let mut node = json!({"type":"label","value":{"bind":"caption"},"height":30.0});
-        f.state.selected = "/root".into();
+        f.state.canvas.selected = "/root".into();
         for _ in 0..12 {
             node = json!({"type":"col","children":[node]});
-            f.state.selected.push_str("/children/0");
+            f.state.canvas.selected.push_str("/children/0");
         }
         f.doc["root"] = node;
         f.settings.bindings.insert(
@@ -1202,7 +1025,7 @@ mod tests {
         f.settings
             .bindings
             .insert("names".into(), Binding { value: json!(rows), ..Default::default() });
-        f.state.selected = "/root/row_template/0/0".into();
+        f.state.canvas.selected = "/root/row_template/0/0".into();
         f.state.binding_property = "value".into();
         let before = f.settings.bindings["names"].value.clone();
         let mut h = Harness::builder()
@@ -1224,7 +1047,7 @@ mod tests {
         assert!((forms..forms * fields::MOST_ITEMS).contains(&items), "{items} items in sight");
         let said = h.query_all_by_label("And 4800 more items: edit them in Binding JSON.");
         assert_eq!(said.count(), forms);
-        h.state_mut().state.selected = "/root".into();
+        h.state_mut().state.canvas.selected = "/root".into();
         h.run();
         // (The first frame has no sizes yet: it lays out every row once.)
         h.run_steps(2);

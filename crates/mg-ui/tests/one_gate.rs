@@ -42,7 +42,7 @@ fn without_tests(text: &str) -> &str {
 fn crate_sources() -> Vec<(String, String)> {
     let mut files = Vec::new();
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    for name in ["mg-ui", "mg-search", "mg-uikit"] {
+    for name in ["mg-ui", "mg-search", "mg-nui-preview", "mg-uikit"] {
         sources(&crates.join(name).join("src"), &mut files);
     }
     files

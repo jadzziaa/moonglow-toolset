@@ -2698,6 +2698,7 @@ dependencies = [
  "mg-mdl",
  "mg-module",
  "mg-nui",
+ "mg-nui-preview",
  "mg-nwsync",
  "mg-plugin",
  "mg-preview",
@@ -2710,7 +2711,6 @@ dependencies = [
  "mg-set",
  "mg-testkit",
  "mg-tlk",
- "mg-ui",
  "rustix 1.1.5",
  "serde_json",
  "toml",
@@ -2937,6 +2937,32 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "mg-nui-preview"
+version = "0.0.0"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "egui_kittest",
+ "image",
+ "mg-core",
+ "mg-image",
+ "mg-module",
+ "mg-nui",
+ "mg-render",
+ "mg-resman",
+ "mg-rules",
+ "mg-search",
+ "mg-tlk",
+ "mg-uikit",
+ "png",
+ "serde",
+ "serde_json",
+ "skrifa",
+ "toml",
+ "wgpu",
 ]
 
 [[package]]
@@ -3190,6 +3216,7 @@ dependencies = [
  "mg-mdl",
  "mg-module",
  "mg-nui",
+ "mg-nui-preview",
  "mg-nwsync",
  "mg-plugin",
  "mg-preview",
@@ -3207,13 +3234,11 @@ dependencies = [
  "mg-tlk",
  "mg-uikit",
  "mg-update",
- "png",
  "ron",
  "rustix 1.1.5",
  "serde",
  "serde_json",
  "siphasher",
- "skrifa",
  "toml",
  "wgpu",
  "zip",

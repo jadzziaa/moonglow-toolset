@@ -3,31 +3,9 @@
 //! [`finish`]), deleting the selection ([`delete_selected`]) and wrapping a
 //! control in a row, column or group ([`wrap`]).
 use super::*;
-
-#[derive(Clone)]
-pub(super) struct Drag {
-    pub path: String,
-    pub node: Value,
-}
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Position {
-    Before,
-    Inside,
-    After,
-}
-
-pub(super) fn select(state: &mut State, path: &str, additive: bool) {
-    if !additive {
-        state.selected_many.clear();
-    }
-    if additive && state.selected_many.contains(path) {
-        state.selected_many.remove(path);
-        state.selected = state.selected_many.last().cloned().unwrap_or_else(|| path.into());
-    } else {
-        state.selected_many.insert(path.into());
-        state.selected = path.into();
-    }
-}
+pub(super) use mg_nui_preview::structure::{
+    Drag, Position, drag_target, drop_position, paint_drop, select,
+};
 
 fn after_remove(path: &str, parent: &str, index: usize) -> String {
     let Some(rest) = path.strip_prefix(&format!("{parent}/")) else { return path.into() };
@@ -97,70 +75,31 @@ pub(super) fn destination(
     })
 }
 
-pub(super) fn drag_target(
-    ui: &mut Ui,
-    response: &egui::Response,
-    path: &str,
-    state: &mut State,
-    inside_only: bool,
-) {
-    if let Some(payload) = response.dnd_hover_payload::<Drag>() {
-        let mode = drop_position(ui, response, inside_only);
-        if payload.path != path && !path.starts_with(&format!("{}/", payload.path)) {
-            paint_drop(ui, response, mode);
-            if response.dnd_release_payload::<Drag>().is_some() {
-                state.move_pending = Some(((*payload).clone(), path.into(), mode));
-            }
-        }
-    }
-}
-
-pub(super) fn drop_position(ui: &Ui, response: &egui::Response, inside_only: bool) -> Position {
-    let pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or(response.rect.center());
-    if inside_only {
-        Position::Inside
-    } else if pos.y < response.rect.top() + response.rect.height() / 3.0 {
-        Position::Before
-    } else if pos.y > response.rect.bottom() - response.rect.height() / 3.0 {
-        Position::After
-    } else {
-        Position::Inside
-    }
-}
-
-pub(super) fn paint_drop(ui: &Ui, response: &egui::Response, mode: Position) {
-    let stroke = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
-    if mode == Position::Inside {
-        ui.painter().rect_stroke(response.rect, 0, stroke, egui::StrokeKind::Inside);
-    } else {
-        let y = if mode == Position::Before { response.rect.top() } else { response.rect.bottom() };
-        ui.painter().hline(response.rect.x_range(), y, stroke);
-    }
-}
-
 pub(super) fn finish(doc: &mut Value, state: &mut State) {
     if let Some((ty, target, pos)) = state.insert_pending.take()
         && let Some(path) = design::insert_at(doc, &target, pos, ty)
     {
-        select(state, &path, false);
+        select(&mut state.canvas, &path, false);
         if ty == "swap" {
-            state.new_swap_slot = Some(path);
+            state.canvas.new_swap_slot = Some(path);
         }
     }
-    if let Some((drag, target, pos)) = state.move_pending.take()
+    if let Some((drag, target, pos)) = state.canvas.move_pending.take()
         && doc.pointer(&drag.path) == Some(&drag.node)
         && let Some(path) = relocate(doc, &drag.path, &target, pos)
     {
-        select(state, &path, false);
+        select(&mut state.canvas, &path, false);
     }
 }
 
 pub(super) fn delete_selected(doc: &mut Value, state: &mut State) {
     let mut paths: Vec<_> = state
+        .canvas
         .selected_many
         .iter()
         .filter(|p| {
             !state
+                .canvas
                 .selected_many
                 .iter()
                 .any(|parent| *p != parent && p.starts_with(&format!("{parent}/")))
@@ -168,7 +107,7 @@ pub(super) fn delete_selected(doc: &mut Value, state: &mut State) {
         .cloned()
         .collect();
     if paths.is_empty() {
-        paths.push(state.selected.clone());
+        paths.push(state.canvas.selected.clone());
     }
     paths.sort_by(|a, b| {
         let key = |s: &str| {
@@ -187,13 +126,13 @@ pub(super) fn delete_selected(doc: &mut Value, state: &mut State) {
             if let Some(node) = doc.pointer_mut(&path) {
                 *node = mg_nui::template("col");
             }
-            state.selected = path;
+            state.canvas.selected = path;
         } else if shortcuts::can_edit(doc, &path, Op::Delete) {
             rearrange(doc, &mut path, Op::Delete);
-            state.selected = path;
+            state.canvas.selected = path;
         }
     }
-    state.selected_many.clear();
+    state.canvas.selected_many.clear();
 }
 
 pub(super) fn wrap(doc: &mut Value, selected: &str, ty: &str) {
@@ -243,7 +182,7 @@ mod tests {
         let mut settings = Settings::default();
         layouts::finish_insert(&doc, &mut settings, &mut state);
         assert_eq!(doc["root"]["children"][1]["children"].as_array().unwrap().len(), 1);
-        assert!(layouts::is_swap(&settings, doc.pointer(&state.selected).unwrap()));
+        assert!(layouts::is_swap(&settings, doc.pointer(&state.canvas.selected).unwrap()));
         assert!(settings.handlers.is_empty());
     }
 
@@ -300,7 +239,7 @@ mod tests {
         assert_eq!(d.pointer(&moved).unwrap()["height"], 26.0);
         assert!(errors(&d).is_empty(), "{:?}", errors(&d));
         // Resizing by a handle stops at the room the row leaves.
-        let mut resize = interaction::Resize {
+        let mut resize = mg_nui_preview::Resize {
             path: moved.clone(),
             source: d.clone(),
             origin: egui::pos2(0.0, 0.0),
@@ -334,7 +273,7 @@ mod tests {
         let contents = "/root/children/0/children/0";
         assert!(super::super::shortcuts::can_edit(&d, contents, Op::Delete));
         assert!(!super::super::shortcuts::can_edit(&d, contents, Op::Duplicate), "no second child");
-        select(&mut state, contents, false);
+        select(&mut state.canvas, contents, false);
         delete_selected(&mut d, &mut state);
         assert_eq!(d.pointer(contents), Some(&mg_nui::template("col")));
         assert!(
@@ -353,7 +292,7 @@ mod tests {
         d["root"]["children"] = Value::Array((0..12).map(column).collect());
         let mut state = State::default();
         for path in ["/root/children/2", "/root/children/10", "/root/children/2/children/0"] {
-            select(&mut state, path, true);
+            select(&mut state.canvas, path, true);
         }
         delete_selected(&mut d, &mut state);
         let ids = mg_nui::element_ids(&d);

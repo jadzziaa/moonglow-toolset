@@ -33,6 +33,7 @@ mg-mdl = { path = "crates/mg-mdl" }
 mg-nwsync = { path = "crates/mg-nwsync" }
 mg-module = { path = "crates/mg-module" }
 mg-nui = { path = "crates/mg-nui" }
+mg-nui-preview = { path = "crates/mg-nui-preview" }
 mg-plugin = { path = "crates/mg-plugin" }
 # (Without the renderer by default, so that `mg` can leave it out: mg-area and
 # mg-ui ask for it.)

@@ -4,7 +4,7 @@ use super::*;
 /// A control (or draw layer) whose properties are read: its node, the binds
 /// and the list row it is drawn for.
 #[derive(Clone, Copy)]
-pub(in crate::nui_view) struct Props<'a> {
+pub(crate) struct Props<'a> {
     pub node: &'a Value,
     pub s: &'a Settings,
     pub row: Option<usize>,
@@ -24,7 +24,7 @@ pub(super) fn image_rect(rect: Rect, size: Vec2, mode: i64, align: Align2, scale
     align.align_size_within_rect(size, rect)
 }
 
-pub(in crate::nui_view) fn draw_image(
+pub(crate) fn draw_image(
     p: &Painter,
     assets: &skin::Assets,
     name: &str,

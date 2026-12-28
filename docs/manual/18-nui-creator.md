@@ -3,14 +3,17 @@ type: Manual Page
 title: NUI Creator
 description: Design, script, and build NWN Enhanced Edition UI windows (JUI) in the NUI Creator, and what the game does with them.
 tags: [manual, nui, scripts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:30:37Z }
 sources:
   - id: mg-nui
     resource: crates/mg-nui
     title: The JUI document, its checks and the generated scripts
   - id: nui-view
     resource: crates/mg-ui/src/nui_view.rs
-    title: The NUI Creator's editor and preview (with crates/mg-ui/src/nui_view/)
+    title: The NUI Creator editor
+  - id: canvas
+    resource: crates/mg-nui-preview/src/lib.rs
+    title: Shared editor and command-line preview
   - id: client
     resource: The game client (NWN:EE 8193.37), windows built here and looked at there
     title: Checks in the game

@@ -199,7 +199,7 @@ fn native_chart_empty_message_and_constant_series() {
 struct Case {
     doc: Value,
     settings: Settings,
-    state: State,
+    state: Canvas,
     assets: skin::Assets,
 }
 
@@ -215,7 +215,7 @@ fn harness(children: Value, height: f32, settings: Settings) -> Harness<'static,
             Case {
                 doc,
                 settings,
-                state: State { zoom: 1.0, ..Default::default() },
+                state: Canvas { zoom: 1.0, ..Default::default() },
                 assets: skin::Assets::default(),
             },
         )

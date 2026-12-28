@@ -78,7 +78,7 @@ pub mod open_tabs;
 pub mod pipelines_kept;
 /// NUI windows drawn off the screen: `mg nui render` and `mg nui layout`.
 pub mod nui_render {
-    pub use crate::nui_view::headless::{
+    pub use mg_nui_preview::{
         Area, Element, Error, Layout, Look, Options, Picture, Window, layout, render,
     };
 }

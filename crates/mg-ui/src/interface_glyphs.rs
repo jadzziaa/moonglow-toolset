@@ -92,14 +92,14 @@ const KEPT: &[(&str, char, usize, Font, &str)] = &[
         "a texture's size (\"64×128\"), data",
     ),
     (
-        "crates/mg-ui/src/nui_view/headless.rs",
+        "crates/mg-nui-preview/src/headless.rs",
         '×',
         1,
         Proportional,
         "a picture's size in an error message",
     ),
     (
-        "crates/mg-ui/src/nui_view/preview/stage.rs",
+        "crates/mg-nui-preview/src/preview/stage.rs",
         '×',
         1,
         Proportional,

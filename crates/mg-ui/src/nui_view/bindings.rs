@@ -74,7 +74,7 @@ fn compatible(doc: &Value, path: &str, key: &str, settings: &Settings, candidate
 }
 
 pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, settings: &mut Settings, state: &mut State) {
-    let path = state.selected.clone();
+    let path = state.canvas.selected.clone();
     let Some(node) = doc.pointer(&path) else { return };
     let ty = node["type"].as_str().unwrap_or("window").to_owned();
     let Some(object) = node.as_object() else { return };

@@ -11,8 +11,18 @@ cargo clippy -p mg -p mg-preview --no-default-features --all-targets -- -D warni
 # Check the game's scene separately. A build with mg would unify features
 # and turn the editor back on.
 cargo clippy -p mg-area --no-default-features --all-targets -- -D warnings
-tree=$(cargo tree -p mg-area --no-default-features -e normal --prefix none)
-if grep -E '^mg-(edit|module|script) ' <<<"$tree"; then
-    echo 'The standalone scene pulled in the editor.' >&2
-    exit 1
-fi
+
+# Cargo unifies features within a workspace build. Check each standalone
+# dependency graph independently, with color disabled for the name match.
+reject_dependencies() {
+    local pattern=$1 tree
+    shift
+    tree=$(cargo tree --color never --locked -e normal --prefix none "$@")
+    if grep -E "^($pattern) " <<<"$tree"; then
+        echo "Unexpected dependencies for $*" >&2
+        exit 1
+    fi
+}
+reject_dependencies 'mg-(edit|module|script)' -p mg-area --no-default-features
+reject_dependencies 'mg-ui|eframe|egui_dock' -p mg
+reject_dependencies 'mg-nui-preview|mg-render|wgpu|egui' -p mg --no-default-features

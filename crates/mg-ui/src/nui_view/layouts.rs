@@ -1,8 +1,10 @@
 //! Swap layouts and their variants: making a group a swap layout, making
 //! and choosing variants ([`bar`], [`inspector`]), editing one in the
-//! window's place ([`edit`], [`context_document`]), and which group each
+//! window's place ([`edit`], [`mg_nui_preview::layouts::context_document`]), and which group each
 //! variant was made for ([`target_for`]).
 use super::*;
+use mg_nui_preview::layouts::group_path;
+pub(super) use mg_nui_preview::layouts::target_for;
 
 #[derive(Clone)]
 struct Draft {
@@ -21,58 +23,14 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 pub(super) fn edit(state: &mut State, view: Option<String>) {
-    state.edit_view = view;
+    state.canvas.edit_variant(view);
     state.page = Page::Design;
-    state.selected = "/root".into();
-    state.selected_many.clear();
-    state.runtime = None;
-    state.preview_interactive = false;
 }
 
 // Editor metadata associates a newly authored variant with its intended host.
 // It does not create a runtime action; the user must save an explicit event.
 fn remember_target(s: &mut Settings, view: &str, group: &str) {
     s.variant_targets.insert(view.into(), group.into());
-}
-
-pub(super) fn target_for(s: &Settings, view: &str) -> Option<String> {
-    let targets: std::collections::BTreeSet<_> = s
-        .handlers
-        .iter()
-        .filter_map(|r| {
-            if let mg_nui::Action::Variant { group, variant: name } = &r.action
-                && name == view
-            {
-                Some(group.clone())
-            } else {
-                None
-            }
-        })
-        .collect();
-    if targets.len() == 1 {
-        return targets.into_iter().next();
-    }
-    s.variant_targets.get(view).cloned()
-}
-
-fn group_mut<'a>(v: &'a mut Value, id: &str) -> Option<&'a mut Value> {
-    if v["type"] == "group" && v["id"] == id {
-        return Some(v);
-    }
-    match v {
-        Value::Object(o) => o.values_mut().find_map(|v| group_mut(v, id)),
-        Value::Array(a) => a.iter_mut().find_map(|v| group_mut(v, id)),
-        _ => None,
-    }
-}
-
-pub(super) fn context_document(
-    doc: &Value,
-    s: &Settings,
-    view: &str,
-    target: &str,
-) -> Option<Value> {
-    context_document_inner(doc, s, None, view, target, &mut std::collections::BTreeSet::new())
 }
 
 pub(super) fn variants(s: &Settings, group: &str) -> Vec<String> {
@@ -91,184 +49,19 @@ pub(super) fn is_swap(s: &Settings, node: &Value) -> bool {
 }
 
 pub(super) fn insert_slot(doc: &mut Value, s: &mut Settings, state: &mut State) {
-    design::insert(doc, &mut state.selected, "group");
-    state.new_swap_slot = Some(state.selected.clone());
+    design::insert(doc, &mut state.canvas.selected, "group");
+    state.canvas.new_swap_slot = Some(state.canvas.selected.clone());
     finish_insert(doc, s, state);
 }
 
 pub(super) fn finish_insert(doc: &Value, s: &mut Settings, state: &mut State) {
-    if let Some(path) = state.new_swap_slot.take()
+    if let Some(path) = state.canvas.new_swap_slot.take()
         && let Some(node) = doc.pointer(&path)
         && node["type"] == "group"
         && let Some(id) = node["id"].as_str()
     {
         s.swap_hosts.push(id.into());
     }
-}
-
-/// The canvas is a projection only: variant edits still address /root in the
-/// separate authoring document. Surrounding controls are never written back.
-pub(super) fn canvas_context(doc: &Value, s: &Settings, state: &State) -> Option<(Value, String)> {
-    let view = state.edit_view.as_deref()?;
-    let main = state.main_doc.as_ref()?;
-    let target = target_for(s, view)?;
-    // (The variant as it is edited, in place of the settings' own: given
-    // beside them, where the settings were copied whole each frame to
-    // hold it.)
-    let edited = Some((view, &doc["root"]));
-    let mut visited = std::collections::BTreeSet::new();
-    let shown = context_document_inner(main, s, edited, view, &target, &mut visited)?;
-    let prefix = if target == "_window_" {
-        "/root".into()
-    } else {
-        format!("{}/children/0", group_path(&shown, &target, "")?)
-    };
-    Some((shown, prefix))
-}
-
-/// The variant edited, shown inside its window ([`canvas_context`]): the
-/// window put together and where the variant is in it, with what it was
-/// put together of.
-pub(in crate::nui_view) struct Context {
-    /// The window's generation and Interact's session's stamp where its
-    /// window is what is shown ([`State::window_gen`],
-    /// `interaction::Session::revision`), and the variant's name; `None`
-    /// where it is not to be kept.
-    at: Option<(u64, Option<u64>, String)>,
-    pub(super) doc: Value,
-    pub(super) prefix: String,
-}
-
-/// [`canvas_context`] of `doc` (the window, or what is shown in its place)
-/// and `s`, taken as it was last put together where the window is known not
-/// to have changed since (`trusted`: the generation proven in this pass,
-/// `at` being of it): a variant of 304 controls was put together anew each
-/// frame (277 µs, the review of November 2026's N13). `at` is `None` where
-/// what is shown is not the window's own (a gesture under way); the
-/// document is then not to be kept ([`Context::keep`]).
-pub(in crate::nui_view) fn kept_context(
-    doc: &Value,
-    s: &Settings,
-    state: &mut State,
-    at: Option<(u64, Option<u64>)>,
-    trusted: bool,
-) -> Option<Context> {
-    let kept = state.context.take();
-    let view = state.edit_view.as_deref()?;
-    let of = at.map(|(generation, session)| (generation, session, view.to_owned()));
-    if let Some(of) = of.as_ref().filter(|_| trusted)
-        && let Some(kept) = kept.filter(|k| k.at.as_ref() == Some(of))
-    {
-        debug_assert!(
-            canvas_context(doc, s, state).is_some_and(|(d, p)| d == kept.doc && p == kept.prefix),
-            "a variant's window changed while kept"
-        );
-        return Some(kept);
-    }
-    state.walks.contexts += 1;
-    let (doc, prefix) = canvas_context(doc, s, state)?;
-    Some(Context { at: of, doc, prefix })
-}
-
-impl Context {
-    /// Whether it may be taken in a later frame: put together of the
-    /// window's own (not a gesture's copy).
-    pub(in crate::nui_view) fn keep(&self) -> bool {
-        self.at.is_some()
-    }
-}
-
-/// The JSON pointer of the group with ID `id` in `node` (itself at
-/// `path`), the first in the order of its keys. (Put together on the way
-/// back from the group, not as a path for every value passed on the way
-/// to it.)
-fn group_path(node: &Value, id: &str, path: &str) -> Option<String> {
-    /// Whether the group is in `node`: `steps` then has the pointer's
-    /// steps from the group up.
-    fn find(node: &Value, id: &str, steps: &mut Vec<String>) -> bool {
-        if node["type"] == "group" && node["id"] == id {
-            return true;
-        }
-        match node {
-            Value::Object(o) => o.iter().any(|(k, v)| {
-                let found = find(v, id, steps);
-                if found {
-                    steps.push(format!("/{}", k.replace('~', "~0").replace('/', "~1")));
-                }
-                found
-            }),
-            Value::Array(a) => a.iter().enumerate().any(|(i, v)| {
-                let found = find(v, id, steps);
-                if found {
-                    steps.push(format!("/{i}"));
-                }
-                found
-            }),
-            _ => false,
-        }
-    }
-    let mut steps = Vec::new();
-    find(node, id, &mut steps)
-        .then(|| std::iter::once(path.to_owned()).chain(steps.into_iter().rev()).collect())
-}
-
-pub(super) fn canvas_path<'a>(
-    path: &'a str,
-    prefix: Option<&str>,
-) -> Option<std::borrow::Cow<'a, str>> {
-    match prefix {
-        None => Some(path.into()),
-        Some(prefix) if path == prefix => Some("/root".into()),
-        Some(prefix) => {
-            path.strip_prefix(&format!("{prefix}/")).map(|tail| format!("/root/{tail}").into())
-        }
-    }
-}
-
-/// [`context_document`], with variant `edited.0` as `edited.1` has it in
-/// place of the settings' own (the one being edited on the canvas).
-fn context_document_inner(
-    doc: &Value,
-    s: &Settings,
-    edited: Option<(&str, &Value)>,
-    view: &str,
-    target: &str,
-    visited: &mut std::collections::BTreeSet<String>,
-) -> Option<Value> {
-    // (A window that is no object has no root to show a variant in:
-    // `result["root"]` below would panic on a list or a number.)
-    if !doc.is_object() || !visited.insert(view.into()) {
-        return None;
-    }
-    let as_edited = |name: &str| edited.filter(|(n, _)| *n == name).map(|(_, layout)| layout);
-    let layout = as_edited(view).or_else(|| s.variants.get(view))?;
-    let mut result = doc.clone();
-    if target == "_window_" {
-        result["root"] = layout.clone();
-    } else {
-        // A target may itself exist only in another alternate layout.
-        if group_mut(&mut result["root"], target).is_none() {
-            // (The edited variant too, where the settings don't have it
-            // yet: in the order of their names, as the settings keep them.)
-            let named: std::collections::BTreeSet<&str> = (s.variants.keys().map(String::as_str))
-                .chain(edited.map(|(name, _)| name))
-                .collect();
-            result = named
-                .into_iter()
-                .filter(|n| *n != view)
-                .filter(|n| {
-                    let layout = as_edited(n).or_else(|| s.variants.get(*n));
-                    layout.is_some_and(|v| mg_nui::group_ids(v).contains(target))
-                })
-                .find_map(|parent| {
-                    let parent_target = target_for(s, parent)?;
-                    let mut visited = visited.clone();
-                    context_document_inner(doc, s, edited, parent, &parent_target, &mut visited)
-                })?;
-        }
-        group_mut(&mut result["root"], target)?["children"] = json!([layout]);
-    }
-    Some(result)
 }
 
 fn make_group(doc: &mut Value, s: &mut Settings, path: &str) -> Option<String> {
@@ -377,9 +170,10 @@ fn create(ui: &mut Ui, s: &mut Settings, copy: Option<&Value>) -> Option<String>
 }
 
 fn select_host(state: &mut State, s: &Settings, target: &str) -> bool {
-    if let Some(path) = state.main_doc.as_ref().and_then(|main| group_path(main, target, "")) {
+    if let Some(path) = state.canvas.main_doc.as_ref().and_then(|main| group_path(main, target, ""))
+    {
         edit(state, None);
-        state.selected = path;
+        state.canvas.selected = path;
         return true;
     }
     if let Some((name, path)) = s
@@ -389,17 +183,17 @@ fn select_host(state: &mut State, s: &Settings, target: &str) -> bool {
     {
         state.layout_target = target_for(s, &name).unwrap_or_default();
         edit(state, Some(name));
-        state.selected = path;
+        state.canvas.selected = path;
         return true;
     }
     false
 }
 
 pub(super) fn bar(ui: &mut Ui, s: &Settings, state: &mut State) {
-    if state.edit_view.as_ref().is_some_and(|name| !s.variants.contains_key(name)) {
+    if state.canvas.edit_view.as_ref().is_some_and(|name| !s.variants.contains_key(name)) {
         edit(state, None);
     }
-    if let Some(name) = state.edit_view.clone() {
+    if let Some(name) = state.canvas.edit_view.clone() {
         let target = target_for(s, &name).unwrap_or_default();
         state.layout_target.clone_from(&target);
         ui.horizontal_wrapped(|ui| {
@@ -422,9 +216,9 @@ pub(super) fn bar(ui: &mut Ui, s: &Settings, state: &mut State) {
 }
 
 pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &mut State) {
-    let path = state.selected.clone();
+    let path = state.canvas.selected.clone();
     if path == "/root"
-        && let Some(name) = state.edit_view.clone()
+        && let Some(name) = state.canvas.edit_view.clone()
     {
         widgets::table_heading(ui, format!("Editing variant: {name}"));
         if let Some(target) = target_for(s, &name) {
@@ -461,7 +255,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &
                     ui.label(format!("Target: {group}"));
                 }
                 if ui.button("Edit Initial Contents").clicked() {
-                    state.selected = format!("{path}/children/0");
+                    state.canvas.selected = format!("{path}/children/0");
                 }
                 for name in variants(s, &group) {
                     if ui.button(format!("Edit Variant · {name}")).clicked() {
@@ -498,113 +292,7 @@ pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &
 mod tests {
     use super::*;
     use egui_kittest::{Harness, kittest::Queryable};
-
-    /// A group's pointer is what a path made for every value on the way
-    /// gave: the first group of the ID in key order, its keys escaped.
-    #[test]
-    fn a_group_s_pointer_is_made_on_the_way_back() {
-        fn slow(node: &Value, id: &str, path: &str) -> Option<String> {
-            if node["type"] == "group" && node["id"] == id {
-                return Some(path.into());
-            }
-            match node {
-                Value::Object(o) => o.iter().find_map(|(k, v)| {
-                    slow(v, id, &format!("{path}/{}", k.replace('~', "~0").replace('/', "~1")))
-                }),
-                Value::Array(a) => {
-                    a.iter().enumerate().find_map(|(i, v)| slow(v, id, &format!("{path}/{i}")))
-                }
-                _ => None,
-            }
-        }
-        let group =
-            |id: &str, inside: Value| json!({"type": "group", "id": id, "children": [inside]});
-        let doc = json!({"root": {"type": "col", "children": [
-            {"type": "label"},
-            {"type": "row", "a/b": [group("slash", json!({"type": "col"}))],
-                "c~d": {"x": group("tilde", json!(1))},
-                "children": [group("outer", group("inner", json!({"type": "col"}))),
-                    group("inner", json!(null))]}]}});
-        for id in ["slash", "tilde", "outer", "inner", "none", ""] {
-            for prefix in ["", "/root"] {
-                let found = group_path(&doc, id, prefix);
-                assert_eq!(found, slow(&doc, id, prefix), "{id:?} from {prefix:?}");
-                if let Some(path) = found.filter(|_| prefix.is_empty()) {
-                    assert_eq!(doc.pointer(&path).unwrap()["id"], id, "{path}");
-                }
-            }
-        }
-        assert_eq!(group_path(&doc, "none", ""), None);
-        assert_eq!(group_path(&group("top", json!(1)), "top", "/root").as_deref(), Some("/root"));
-    }
-
-    /// The window with a variant as it is being edited is the window with
-    /// the settings holding that variant: given beside the settings, where
-    /// they were copied whole to hold it.
-    #[test]
-    fn a_variant_being_edited_is_shown_as_if_the_settings_held_it() {
-        let group =
-            |id: &str, inside: Value| json!({"type": "group", "id": id, "children": [inside]});
-        let col =
-            |text: &str| json!({"type": "col", "children": [{"type": "label", "value": text}]});
-        let mut doc = mg_nui::window();
-        doc["root"] = json!({"type": "col", "children": [group("pages", col("first"))]});
-        let mut s = Settings::default();
-        // "details" is shown in "pages"; "deep" in a group only "details" has.
-        s.variants.insert(
-            "details".into(),
-            json!({"type": "col", "children": [
-            group("nested", col("in details"))]}),
-        );
-        s.variants.insert("deep".into(), col("deep, saved"));
-        s.variant_targets.insert("details".into(), "pages".into());
-        s.variant_targets.insert("deep".into(), "nested".into());
-        let edits = [
-            ("details", json!({"type": "row", "children": [group("nested", col("edited"))]})),
-            ("deep", col("deep, edited")),
-            // (Not in the settings yet.)
-            ("new", col("new")),
-        ];
-        for (view, root) in &edits {
-            let mut held = s.clone();
-            held.variants.insert((*view).into(), root.clone());
-            if *view == "new" {
-                held.variant_targets.insert("new".into(), "pages".into());
-            }
-            let targets = &held;
-            for shown in ["details", "deep", "new"] {
-                let Some(target) = target_for(targets, shown) else { continue };
-                let mut visited = Default::default();
-                let beside = context_document_inner(
-                    &doc,
-                    targets,
-                    Some((view, root)),
-                    shown,
-                    &target,
-                    &mut visited,
-                );
-                let whole = context_document(&doc, &held, shown, &target);
-                assert_eq!(beside, whole, "{shown} while {view} is edited");
-                assert!(whole.is_some() || shown == "new", "{shown} while {view} is edited");
-            }
-        }
-        // And with the settings not holding the edited variant at all.
-        let (view, root) = &edits[0];
-        let mut without = s.clone();
-        without.variants.remove("details");
-        let mut visited = Default::default();
-        let shown = context_document_inner(
-            &doc,
-            &without,
-            Some((view, root)),
-            "deep",
-            "nested",
-            &mut visited,
-        )
-        .expect("the group is the edited variant's");
-        assert_eq!(shown["root"]["children"][0]["children"][0]["type"], "row");
-    }
-
+    use mg_nui_preview::layouts::context_document;
     fn harness(settings: Settings) -> Harness<'static, Moonglow> {
         let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
         app.ws = Some(mg_edit::Workspace::new(mg_module::Module::new()));
@@ -718,18 +406,16 @@ mod tests {
             {"type":"group","id":"inner","children":[{"type":"col","children":[]}]}]}),
         );
         remember_target(&mut s, "outer", "content");
-        let mut state = State {
-            main_doc: Some(json!({"root":{"type":"group","id":"content"}})),
-            ..Default::default()
-        };
+        let mut state = State::default();
+        state.canvas.main_doc = Some(json!({"root":{"type":"group","id":"content"}}));
         let original = s.clone();
         assert!(select_host(&mut state, &s, "inner"));
-        assert_eq!(state.edit_view.as_deref(), Some("outer"));
-        assert_eq!(state.selected, "/root/children/0");
+        assert_eq!(state.canvas.edit_view.as_deref(), Some("outer"));
+        assert_eq!(state.canvas.selected, "/root/children/0");
         assert_eq!(s, original);
         assert!(select_host(&mut state, &s, "content"));
-        assert!(state.edit_view.is_none());
-        assert_eq!(state.selected, "/root");
+        assert!(state.canvas.edit_view.is_none());
+        assert_eq!(state.canvas.selected, "/root");
         assert!(!select_host(&mut state, &s, "missing"));
     }
 
@@ -845,21 +531,6 @@ mod tests {
         h.run();
         h.get_by_label("Canvas Label · Initial");
         assert_eq!(read(&h), original);
-    }
-
-    #[test]
-    fn context_path_mapping_does_not_admit_siblings_or_prefix_collisions() {
-        let prefix = "/root/children/1/children/0";
-        assert_eq!(canvas_path(prefix, Some(prefix)).as_deref(), Some("/root"));
-        assert_eq!(
-            canvas_path(&format!("{prefix}/children/2"), Some(prefix)).as_deref(),
-            Some("/root/children/2")
-        );
-        for outside in
-            ["/root", "/root/children/1", "/root/children/1/children/01", "/root/children/2"]
-        {
-            assert!(canvas_path(outside, Some(prefix)).is_none());
-        }
     }
 
     #[test]

@@ -15,10 +15,19 @@ use serde_json::Value;
 use super::Settings;
 
 #[derive(Clone)]
-pub(super) struct Picture {
+pub struct Picture {
     pub texture: egui::TextureHandle,
     pub size: egui::Vec2,
     stamp: u64,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Picture")
+            .field("texture", &self.texture.id())
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone)]
@@ -255,7 +264,7 @@ impl Kept {
 }
 
 #[derive(Default)]
-pub(crate) struct Assets {
+pub struct Assets {
     dirty: bool,
     /// The module's revision when it was last looked at: an edit that leaves
     /// its skin, pictures and fonts alone reloads nothing.
@@ -270,7 +279,7 @@ pub(crate) struct Assets {
     layers: Option<u64>,
     game_pictures: BTreeSet<String>,
     module_pictures: BTreeSet<String>,
-    pub(super) catalog: Vec<String>,
+    pub catalog: Vec<String>,
     /// How many times `catalog` was made, and the names of it last found
     /// for a filter ([`Assets::found`]): the listing it was found in, the
     /// filter, how many were asked for, the names.
@@ -286,7 +295,7 @@ pub(crate) struct Assets {
     requested: BTreeSet<String>,
     /// How many times the skin was read, and how many pictures were (for
     /// tests: what a change of the names costs).
-    pub(super) reads: (usize, usize),
+    pub reads: (usize, usize),
     style: toml::Table,
     /// `style` by dotted path ("button.normal"), as the preview asks for it
     /// with every control it paints.
@@ -310,11 +319,11 @@ pub(crate) struct Assets {
     fixed_origins: BTreeMap<String, String>,
     /// Where the skin, the fonts and the pictures of the window last
     /// prepared for came from, and what was not found of them.
-    pub(super) origins: BTreeMap<String, String>,
+    pub origins: BTreeMap<String, String>,
     /// Lowercase stem (`name` before last `.`) -> first-seen origin for O(1) lookup.
-    pub(super) origin_stems: std::collections::HashMap<String, String>,
-    pub(super) issues: Vec<String>,
-    pub(super) loaded: bool,
+    pub origin_stems: std::collections::HashMap<String, String>,
+    pub issues: Vec<String>,
+    pub loaded: bool,
     /// Where the canvas put the window and each control, while a caller
     /// asks for it (`mg nui layout` and `render`: [`super::headless`]);
     /// `None`, and nothing gathered, in the editor.
@@ -407,6 +416,15 @@ fn own_fields(node: &Value) -> Value {
                 .collect(),
         ),
         other => other.clone(),
+    }
+}
+
+impl std::fmt::Debug for Assets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Assets")
+            .field("loaded", &self.loaded)
+            .field("reads", &self.reads)
+            .finish_non_exhaustive()
     }
 }
 
@@ -673,12 +691,12 @@ fn other(bytes: &[u8], format: image::ImageFormat) -> Result<egui::ColorImage, S
 
 /// The pictures layout `v` shows (not its variants'), added to `out`:
 /// `mg_nui::image_names_in`, the one walk for them.
-pub(super) fn names(v: &Value, s: &Settings, out: &mut BTreeSet<String>) {
+pub fn names(v: &Value, s: &Settings, out: &mut BTreeSet<String>) {
     mg_nui::image_names_in(v, s, out);
 }
 
 /// The talk table rows layout `doc` and its settings' binds name.
-pub(super) fn strrefs(doc: &Value, s: &Settings) -> BTreeSet<i64> {
+pub fn strrefs(doc: &Value, s: &Settings) -> BTreeSet<i64> {
     fn collect(v: &Value, refs: &mut BTreeSet<i64>) {
         match v {
             Value::Object(o) => {
@@ -739,12 +757,8 @@ impl Assets {
         self.prepare_strings_of(game, &strrefs(doc, s));
     }
 
-    /// The talk table rows `refs` resolved ([`Self::prepare_strings`]).
-    pub(super) fn prepare_strings_of(
-        &mut self,
-        game: Option<&mg_rules::GameData>,
-        refs: &BTreeSet<i64>,
-    ) {
+    /// Resolve the talk table rows in `refs`.
+    pub fn prepare_strings_of(&mut self, game: Option<&mg_rules::GameData>, refs: &BTreeSet<i64>) {
         if refs.is_empty() && self.strings.is_empty() {
             return;
         }
@@ -766,13 +780,13 @@ impl Assets {
         self.strings.get(&id).cloned().unwrap_or_else(|| format!("[Missing StrRef {id}]"))
     }
 
-    pub(super) fn request_images(&mut self, ctx: &egui::Context, names: BTreeSet<String>) {
+    pub fn request_images(&mut self, ctx: &egui::Context, names: BTreeSet<String>) {
         if self.requested != names {
             self.requested = names;
             ctx.request_repaint();
         }
     }
-    pub(crate) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.dirty = true;
     }
 
@@ -788,7 +802,7 @@ impl Assets {
     /// of what the whole load was kept for: two windows in turn then read
     /// the skin, every picture and every font again twice a frame, and asked
     /// for the next frame, without end.)
-    pub(super) fn prepare(
+    pub fn prepare(
         &mut self,
         ctx: &egui::Context,
         rm: Option<&ResMan>,
@@ -804,7 +818,7 @@ impl Assets {
 
     /// [`Self::prepare`] with the names of the pictures the layout shows
     /// walked for already.
-    pub(super) fn prepare_names(
+    pub fn prepare_names(
         &mut self,
         ctx: &egui::Context,
         rm: Option<&ResMan>,
@@ -905,7 +919,7 @@ impl Assets {
     /// for when the filter or the catalog changes, not each frame (a
     /// module with a persistent world's haks lists on the order of
     /// 100,000 pictures, and a name typed in full matches a few).
-    pub(super) fn found(&mut self, filter: &str, most: usize) -> &[String] {
+    pub fn found(&mut self, filter: &str, most: usize) -> &[String] {
         let fresh = (self.found.as_ref())
             .is_some_and(|(at, f, n, _)| (*at, f.as_str(), *n) == (self.listings, filter, most));
         if !fresh {
@@ -1097,7 +1111,7 @@ impl Assets {
     pub(super) fn color(&self, path: &str, default: Color32) -> Color32 {
         self.leaves.get(path).and_then(|v| v.color).unwrap_or(default)
     }
-    pub(super) fn picture(&self, name: &str) -> Option<&Picture> {
+    pub fn picture(&self, name: &str) -> Option<&Picture> {
         // Pictures are kept by lowercase name, which most names already are.
         let kept = if name.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
             self.pictures.get(name)
@@ -1333,7 +1347,7 @@ mod tests {
 
     #[test]
     fn strref_preview_resolves_module_tlk_and_indexed_binds_without_mutating_source() {
-        use crate::nui_view::preview::localized_string;
+        use crate::preview::localized_string;
         use mg_core::{Language, StrRef};
         use mg_nui::Binding;
         use mg_tlk::{Tlk, TlkEntry};
@@ -1472,8 +1486,8 @@ mod tests {
     /// a 17-point glyph of it would be 34,816 pixels high.)
     #[test]
     fn a_sliver_font_with_glyphs_is_drawn_in_the_fallback() {
-        let boxes = include_bytes!("../../tests/fixtures/fonts/boxes.ttf");
-        let sliver = include_bytes!("../../tests/fixtures/fonts/sliver.ttf");
+        let boxes = include_bytes!("../tests/fixtures/fonts/boxes.ttf");
+        let sliver = include_bytes!("../tests/fixtures/fonts/sliver.ttf");
         assert_eq!(pixel_height_to_em(sliver), Some(2048.0));
         assert!(EM_RATIOS.contains(&pixel_height_to_em(boxes).unwrap()));
         let ctx = egui::Context::default();
@@ -1603,7 +1617,7 @@ mod tests {
                 "rect":{"x":10.0,"y":10.0,"w":140.0,"h":70.0},
                 "color":{"r":220,"g":180,"b":80,"a":alpha}}]});
             let mut output = ctx.run_ui(Default::default(), |ui| {
-                crate::nui_view::draw::paint(
+                crate::draw::paint(
                     &ui.ctx().layer_painter(egui::LayerId::background()),
                     &host,
                     Rect::from_min_size(pos2(20.0, 20.0), vec2(200.0, 110.0)),
@@ -1652,12 +1666,12 @@ mod tests {
         for (ty, width) in [("button_image", 150.0), ("image", 32.0)] {
             let mut output = ctx.run_ui(Default::default(), |ui| {
                 let painter = ui.ctx().layer_painter(egui::LayerId::background());
-                assert!(crate::nui_view::preview::draw_image(
+                assert!(crate::preview::draw_image(
                     &painter,
                     &assets,
                     "test_image",
                     target,
-                    crate::nui_view::preview::Props { node: &json!({"type":ty}), s: &s, row: None },
+                    crate::preview::Props { node: &json!({"type":ty}), s: &s, row: None },
                     1.0,
                     Color32::WHITE,
                 ));
@@ -1693,12 +1707,12 @@ mod tests {
         // half of that texture is sampled. A crop is a UV region, not a new image.
         for (ty, width) in [("image", 32.0), ("button_image", 150.0)] {
             let mut output = ctx.run_ui(Default::default(), |ui| {
-                assert!(crate::nui_view::preview::draw_image(
+                assert!(crate::preview::draw_image(
                     &ui.ctx().layer_painter(egui::LayerId::background()),
                     &assets,
                     "test_image",
                     Rect::from_min_size(pos2(20.0, 20.0), vec2(150.0, 64.0)),
-                    crate::nui_view::preview::Props {
+                    crate::preview::Props {
                         node: &json!({"type":ty,"image_region":{"x":0.0,"y":1.0,"w":1.0,"h":1.0}}),
                         s: &s,
                         row: None,

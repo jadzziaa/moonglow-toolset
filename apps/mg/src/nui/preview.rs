@@ -1,5 +1,5 @@
 //! `mg nui render` and `mg nui layout`: the NUI Creator's preview, which
-//! is the GUI's (mg-ui, drawn with wgpu); the feature `nui-preview`.
+//! shares the editor canvas (mg-nui-preview, drawn with wgpu); the feature `nui-preview`.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +65,7 @@ pub(crate) struct Drawn {
     /// disabled:cancel --state pressed:read@2. A control its binds disable
     /// stays disabled.
     #[arg(long = "state", value_name = "STATE[:ID[@ROW]]", value_parser = parse_state)]
-    states: Vec<(StateOf, mg_ui::nui_render::Look)>,
+    states: Vec<(StateOf, mg_nui_preview::Look)>,
     /// Binds' values from a JSON file, in place of their first ones: an
     /// object of bind names and values as NuiSetBind sets them (a string,
     /// number, boolean, an array for a list's rows, {"r","g","b","a"} for
@@ -83,7 +83,7 @@ pub(crate) struct Drawn {
 impl Drawn {
     /// As the preview takes them: the binds' file read, a state given
     /// twice for one control refused.
-    pub(super) fn options(&self) -> Result<mg_ui::nui_render::Options> {
+    pub(super) fn options(&self) -> Result<mg_nui_preview::Options> {
         let mut states = std::collections::BTreeMap::new();
         let mut row_states = std::collections::BTreeMap::new();
         for (to, look) in &self.states {
@@ -123,7 +123,7 @@ impl Drawn {
                 map.into_iter().collect()
             }
         };
-        Ok(mg_ui::nui_render::Options {
+        Ok(mg_nui_preview::Options {
             scale: self.scale,
             size: self.size,
             states,
@@ -139,7 +139,7 @@ impl Drawn {
 type StateOf = Option<(String, Option<usize>)>;
 
 /// A state given as STATE, STATE:ID or STATE:ID@ROW.
-fn parse_state(text: &str) -> std::result::Result<(StateOf, mg_ui::nui_render::Look), String> {
+fn parse_state(text: &str) -> std::result::Result<(StateOf, mg_nui_preview::Look), String> {
     let (look, id) = match text.split_once(':') {
         Some((look, "")) => {
             return Err(format!("{text:?}: give the control's ID after {look}:"));
@@ -223,8 +223,8 @@ impl Shown {
         Ok(Shown { module, name, resman, game })
     }
 
-    fn window(&self) -> mg_ui::nui_render::Window<'_> {
-        mg_ui::nui_render::Window {
+    fn window(&self) -> mg_nui_preview::Window<'_> {
+        mg_nui_preview::Window {
             module: &self.module,
             resman: self.resman.as_ref().or(self.game.as_ref().map(|g| &g.resman)),
             game: self.game.as_ref(),
@@ -273,7 +273,7 @@ pub(super) fn render(
     name: Option<&str>,
     png: Option<&Path>,
     backend: Option<RenderBackend>,
-    options: &mg_ui::nui_render::Options,
+    options: &mg_nui_preview::Options,
 ) -> Result<Output> {
     let mut out = Output::default();
     let shown = Shown::open(cli, module, name, &mut out)?;
@@ -283,7 +283,7 @@ pub(super) fn render(
             anyhow!("no GPU adapter to draw with (a Vulkan, Metal, DirectX 12 or OpenGL driver)")
         })?,
     };
-    let picture = mg_ui::nui_render::render(&gpu, &shown.window(), options)
+    let picture = mg_nui_preview::render(&gpu, &shown.window(), options)
         .with_context(|| window_text(module, &shown.name))?;
     let file = png.map_or_else(|| PathBuf::from(format!("{}.png", shown.name)), Path::to_path_buf);
     crate::write_bytes_whole(&file, &picture.png())?;
@@ -317,17 +317,17 @@ pub(super) fn layout(
     cli: &Cli,
     module: &Path,
     name: Option<&str>,
-    options: &mg_ui::nui_render::Options,
+    options: &mg_nui_preview::Options,
 ) -> Result<Output> {
     let mut out = Output::default();
     let shown = Shown::open(cli, module, name, &mut out)?;
-    let layout = mg_ui::nui_render::layout(&shown.window(), options)
+    let layout = mg_nui_preview::layout(&shown.window(), options)
         .with_context(|| window_text(module, &shown.name))?;
     layout_output(module, &layout, out)
 }
 
 /// `mg nui layout`'s answer: the layout as JSON, or a line a control.
-fn layout_output(module: &Path, l: &mg_ui::nui_render::Layout, mut out: Output) -> Result<Output> {
+fn layout_output(module: &Path, l: &mg_nui_preview::Layout, mut out: Output) -> Result<Output> {
     let mut json = serde_json::to_value(l)?;
     json["module"] = path_text(module).into();
     out.json = json;

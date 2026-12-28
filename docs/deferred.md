@@ -3,10 +3,10 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-21T11:41:51Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:30:37Z }
 sources:
   - { id: preview-values, resource: crates/mg-ui/src/preview_values/mod.rs }
-  - { id: request-76, resource: "https://github.com/jadzziaa/moonglow-toolset/issues/76" }
+  - { id: request-76, resource: https://github.com/jadzziaa/moonglow-toolset/issues/76 }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -2672,24 +2672,12 @@ is not taken for a new gap.
   "W2 MASCULINE", with `w2f.tlk` beside it saying "W2 FEMININE",
   2026-10-30), as Moonglow does: the feminine table is the game's for a
   woman's character. (Settled in Aurora.)
-- **`mg` builds the GPU stack by default** for `mg nui render` (drawn
-  with wgpu) and `mg nui layout` (a frame of the NUI Creator's canvas,
-  egui, no GPU), both of mg-ui: 229 crates, 2 min 42 s cold (`cargo
-  build --release -p mg`, 4 jobs), 37.8 MB. Without the feature
-  `nui-preview` (`--no-default-features`) `mg` is 140 crates, 87 s and
-  22.7 MB, and has neither command (clap says "unrecognized
-  subcommand"). The packages keep the default, so only builds of `mg`
-  from source would gain from the canvas in a crate of its own, with
-  egui and no wgpu, which was looked into on 2026-10-29 (the deferred
-  sprint's package m11) and is several days: the crate would take
-  `nui_view/preview/` (the canvas, about 3,400 lines), `skin.rs`
-  (1,400), the painting half of `draw.rs`, `layouts.rs`'s variant in its
-  window and `interaction.rs`'s session, and the 25 or so fields of
-  `nui_view::State` the canvas reads; and what the canvas reaches into
-  the editor for would become hooks (`design::node_name` and `Insert`,
-  `structure::select`, `drag_target` and `Drag`, `widgets::field_label`,
-  `widgets::dropdown` and `fields::hinted`). Kept as it is while no one
-  builds `mg` alone. (Settled by the owner, 2026-10-30.)
+- **The CLI and the NUI Creator share a canvas.** The October 30 decision
+  kept `mg nui render` and `mg nui layout` in the default build. On
+  December 28 the canvas moved to `mg-nui-preview`. Both commands use it
+  without compiling the editor. Layout needs no GPU at run time. Rendering
+  uses wgpu. Builders who need neither command can still use
+  `cargo build -p mg --no-default-features`. See [the dependency checks](PLAN.md#ci-measurements).
 - **`mg merge-gff`: an object both moved and retagged on one side** is
   taken as removed and another added (a conflict where the other side
   changed it): matched by its blueprint alone, an object one side
@@ -2779,7 +2767,7 @@ is not taken for a new gap.
   knows the engine, after 1.19.1) (Settled by the owner, 2026-10-30.)
 - **Where the NUI preview is known to differ from the game** (stated in
   [the manual](manual/18-nui-creator.md);
-  `crates/mg-ui/src/nui_view/preview.rs`; `mg nui render` and `layout`
+  `crates/mg-nui-preview/src/preview.rs`; `mg nui render` and `layout`
   show the canvas): an encouraged control shows its hover look and does
   not pulse (the pulse's period not measured): a still preview shows
   the pulse's peak; and `mg nui layout`'s `overlaps` come of the
