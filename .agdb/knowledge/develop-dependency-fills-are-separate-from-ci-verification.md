@@ -7,12 +7,13 @@ status: stable
 generated: { by: agdb/0.3.0, at: 2026-12-28T11:00:01Z }
 verified:
   - { by: agdb/0.3.0, at: 2026-12-28T11:16:13Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-28T12:24:55Z }
 touches: [.github/workflows/cache.yml, .github/workflows/ci.yml, tools/ci/report.py, tools/ci/clippy.sh]
 asks:
   - Why did a successful develop promotion save no caches?
   - Why did a partial restore compile every package again?
   - "How do I compare cache transfers, runner time and time to first failure?"
-fingerprint: v3-3ccb3ef2f78a4ca5.216ab43fc98ea474.e4660c9951dc53d3.0f3f03d103c4f72b.981aa969dd2b5b13/491169785ebfde56/09bfacb0b86d4a85
+fingerprint: v3-3ccb3ef2f78a4ca5.216ab43fc98ea474.e4660c9951dc53d3.0945dad1e9007dcf.981aa969dd2b5b13/778eff4da967a3b9/a0df92fda3ed21e3
 created: 2026-12-28
 author: august
 ---

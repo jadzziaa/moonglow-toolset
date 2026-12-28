@@ -24,6 +24,12 @@ The last command is for CLI work outside NUI preview. It leaves out the
 render and layout cases. Run `cargo test -p mg --test cli` with normal
 features for preview work and before submitting a CLI change.
 
+Run CLI tests with different feature sets one at a time in a checkout.
+They share the `target/debug/mg` executable. A build without default features
+can replace it while another test needs `nui render` or `nui layout`.
+For concurrent runs, set a separate `CARGO_TARGET_DIR` as well as
+`MOONGLOW_TEST_OUTPUT` for each build.
+
 For a focused editor test, you can turn off optimization and debug info
 for `mg-ui` alone. This can shorten a rebuild but slow down a full UI run.
 Leave the default test stack in place.
