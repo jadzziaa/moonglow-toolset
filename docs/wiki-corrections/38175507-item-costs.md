@@ -1,55 +1,87 @@
 ---
 type: Wiki Edit
-title: "itemprops.2da (Item Costs): the charge table, the two dearest spells, charges, totals and creation"
+title: itemprops.2da (Item Costs) — charges, spell order, totals and creation
 description: Ready-to-paste edit for the Item Costs section of the nwn.wiki itemprops/itempropdef/iprp_costtable/iprp_paramtable page, matching how the engine prices items.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-30T04:20:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:53:39Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da
 sources:
   - id: proposal
     resource: ../wiki-proposal.md
   - id: findings
     resource: ../findings.md
+  - id: engine
+    resource: crates/mg-corpus-tests/tests/engine_item_cost.rs
+    title: Private NWN:EE server comparisons of item prices
   - id: page
     resource: https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da
-    title: "nwn.wiki: itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da, version 25"
+    title: 'nwn.wiki: itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da, version 25'
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-28T06:53:39Z }
 ---
 
-# itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da
+# itemprops.2da (Item Costs) — charges, spell order, totals and creation
 
-https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da, edit written against version 25. Unchanged on nwn.wiki as of the mirror's sync of 2026-10-26.
+This draft covers the Item Costs section of [itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), version 25 in the December 18, 2026 mirror.[^page]
 
 ## Edit summary
 
-Item Costs: iprp_chargecost.2da; which charge rows scale; the engine's two-highest pass; truncation, AddCost and stacks; items are priced anew when created.
+Correct the charge table and the Acid Fog example. Explain how empty items, spell order, truncation, additional cost and stack size affect the price the game calculates on creation.
 
 ## Change 1
-- **Find:** "Get the Cost field value in iprp_charges.2da relatd to the item property cost table value"
-- **Replace with:** "Get the Cost field value in iprp_chargecost.2da related to the item property cost table value"
+
+Replace the step that names `iprp_charges.2da`.
+
+> Look up the Cost field in iprp_chargecost.2da at the property's CostValue row (for example, 3 charges per use has a multiplier of 0.65).
 
 ## Change 2
-- **Find:** "If the charges are per-use (1 - 5 charges per use) then multiply the charges left based on a default of 50."
-- **Replace with:** "If the charges are per-use (iprp_chargecost.2da rows 2 - 6, 5 down to 1 charges per use) and the item has charges left, then multiply the charges left based on a default of 50. Single Use, 0 Charges/Use and the uses-per-day rows are never scaled."
+
+Replace the game calculation from “Multiply both together” through the step that halves the spell cost. Keep the separate note about the toolset.
+
+> Multiply the spell cost by the charge multiplier. Use single-precision floating point throughout.
+>
+> - For iprp_chargecost.2da rows 2–6 (5 down to 1 charge per use), multiply the result by the remaining charges and then divide by 50. With zero charges, the spell contributes zero.
+> - Single Use (row 1), 0 Charges/Use (row 7), uses per day (rows 8–12) and Unlimited Use (row 13) keep their value at any charge count.
+> - For Acid Fog at 3 charges per use with 20 charges left, the game computes 49,500 × 0.65 × 20 ÷ 50. Single precision gives about 12,869.999. On a small miscellaneous item with no other costs, the final price truncates to 12,869 gp.
+>
+> Add half of each spell's cost to the active cost. Keep the fractions for the next step.
 
 ## Change 3
-**Add after** "With the above calculation the two highest are also added on again, the most expensive having half added on, and the second most at a quarter.", as a new sub-point:
 
-> Note the engine finds the two highest in one pass in property order, and the pass has a bug: a cost above the current highest becomes the highest without the old highest becoming the second; otherwise a cost above the current second becomes the second. So the second's extra quarter only counts if it comes after the most expensive spell. Sixteen base game items are priced lower than a true top two would give (x0_it_mneck002 is 6526, not 7538). The example below, with three equal spells, comes out the same either way.
+Replace the paragraph beginning “With the above calculation the two highest” and its two sub-points.
+
+> Start two values, first and second, at zero. Read the Cast Spell properties in order. If the spell's cost exceeds first, replace first and leave second alone. Otherwise, if the cost exceeds second, replace second. After the last spell, add half of first and a quarter of second to the active cost.
+>
+> - On a small miscellaneous item with 50 charges, both spells at 1 charge per use, Aid followed by Acid Fog gives 51,750 gp. Reversing them gives 52,875 gp because Aid then fills second. An earlier second can also survive a new high. With Animate Dead (iprp_spells row 2), Aid and Acid Fog in that order, Aid stays second and the total is 58,500 gp.
+> - Three equal Acid Fog spells in the example above fill both slots. The active cost is about 28,957.5, with one full contribution, one at three quarters and one at half.
 
 ## Change 4
-- **Find:** "For each of these values the float values are converted back to a uint32_t or a positive-only integer."
-- **Replace with:** "All of this is done in single-precision floats. The positive price is truncated in two parts, trunc(Base Cost + Active Cost) + trunc(Positive Multiplier ^ 2 * 1000), and the negative price is trunc(Negative Multiplier ^ 2 * 1000)."
+
+Replace the sentence beginning “For each of these values” and its example.
+
+> Truncate the positive price in two parts and the negative price separately. Use trunc(Base Cost + Active Cost) + trunc(Positive Passive Multiplier² × 1,000) for the positive price and trunc(Negative Passive Multiplier² × 1,000) for the negative price. For example, with a base cost of 10, the three Acid Fog spells give 28,967 before the passive contribution.
 
 ## Change 5
-- **Find:** "Then add on the Additional Cost set on the items GFF (a UNIT32 field it can only be positive)"
-- **Replace with:** "Then truncate, add on the Additional Cost set on the items GFF (a UNIT32 field it can only be positive) once per item, and multiply by the stack size: (trunc((Positive - Negative) * ItemMultiplier) + AdditionalCost) * StackSize. Scripts (GetGoldPieceValue) get 0 for plot items, creature items and gold, and otherwise at least 1."
+
+Replace the step beginning “Then add on the Additional Cost”.
+
+> Truncate after applying ItemMultiplier, add the unsigned AddCost from the item's GFF, then multiply by the stack size. The total is (trunc(max(Positive − Negative, 0) × ItemMultiplier) + AddCost) × StackSize. For identified items, GetGoldPieceValue returns zero for plot items, creature weapons and hides, and gold itself. Otherwise it returns at least 1 gp.
 
 ## Change 6
-**Add before** "The item was identified" (the list after "The game doesn't recalculate it dynamically...unless..."), as a new list item:
 
-> The item is created: GetGoldPieceValue straight after CreateObject returns the calculated value, not the Cost stored in the blueprint (which is out of date in about 9% of the base game's blueprints)
+Add a list item before “The item was identified”.
+
+> The game creates the item. GetGoldPieceValue immediately after CreateObject already reflects the calculated price for an identified item, even if the blueprint's stored Cost is out of date.
 
 ## How it was checked
 
-`engine_item_cost.rs` `item_costs_match_the_engine` in Moonglow Toolset's `crates/mg-corpus-tests/tests/`: every base game item (2,763) created with CreateObject in the game's own server (`nwserver`, started privately), its GetGoldPieceValue equal to the formula's, plus made-up wands for the charge rows. Negative costs and no charges left are covered only by unit tests (no base item has them); placed items and store stock were not probed. The tests read the tester's own game install.
+`item_costs_match_the_engine` in Moonglow Toolset runs a private Linux NWN:EE server (89.8193.37, data r1284). It reads `GetGoldPieceValue` immediately after `CreateObject` and again after clearing and restoring identification.[^engine]
+
+The 156 Aid blueprints combine base items 0, 24 and 46, rows 1–13 and 0, 1, 10 or 50 charges. Each has `Identified` 1, `StackSize` 1, `AddCost` 0 and a deliberately stale `Cost` of 1,234. The blueprint sets `Charges` before creation. On base item 24, row 4 gave 1, 58, 585 and 2,925 gp. Row 7 gave 13,500 gp throughout. Five more items check single precision and spell order.
+
+The full run also matched all 2,763 stock items after re-identification. On creation it matched all 1,272 stock items that started identified. Changing to descending spell order would raise 16 stock prices, including `x0_it_mneck002` from 6,526 to 7,538 gp. Negative property costs have unit tests only. The creation checks cover `CreateObject` and leave placed items and store stock untested. See [Findings](../findings.md#items-and-costs).[^findings]
+
+[^page]: [Item Costs, version 25](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), checked against the December 18 mirror.
+[^engine]: [Server probe and comparison](../../crates/mg-corpus-tests/tests/engine_item_cost.rs), run on December 28, 2026.
+[^findings]: [Items and costs](../findings.md#items-and-costs) includes the full formula and engine results.
