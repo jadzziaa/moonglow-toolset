@@ -2928,10 +2928,10 @@ pub fn fog(l: &Lighting, night: bool) -> Fog {
 /// from the player (its fog uniforms read back in `client_render.rs`'s
 /// `fog_uniforms_match_the_client` and `night_fog::fog_start_follows_the_camera`):
 /// always on, by day and at night, ending at `FogClipDist` and starting
-/// `FogAmount` metres nearer than 30 m less the camera's distance short
-/// of 20 m (so a camera zoomed in to 5.5 m with an amount of 12 has it
-/// start 3.5 m off, and past 30 it starts behind the camera), at most
-/// 1 m before its end; its colour as stored (gamma space).
+/// The fog starts at the camera distance plus 10 m minus `FogAmount`,
+/// capped at one meter before its end. With an amount of 12, the start
+/// moves from 18 m to 3.5 m as the camera moves from 20 m to 5.5 m.
+/// A negative start is behind the camera. The color is in gamma space.
 ///
 /// `camera` is the distance as the client keeps it: a script's
 /// `SetCameraFacing` distance (what the readings were taken against), not
@@ -3357,7 +3357,9 @@ mod tests {
             (12, 22.0, 8.0, 6.0, 22.0),
             (12, 22.0, 12.0, 10.0, 22.0),
             (12, 22.0, 20.0, 18.0, 22.0),
+            (12, 45.0, 5.5, 3.5, 45.0),
             (12, 45.0, 8.0, 6.0, 45.0),
+            (12, 45.0, 20.0, 18.0, 45.0),
             // Past the clip, at most a metre before it.
             (12, 22.0, 25.0, 21.0, 22.0),
             (0, 45.0, 5.5, 15.5, 45.0),
@@ -3395,6 +3397,8 @@ mod tests {
                 let what = format!("amount {amount}, clip {clip}, camera {camera}");
                 assert!((f.start - start).abs() < 0.01 && f.end == end, "{what}: {f:?}");
                 assert_eq!(f.color, Vec3::new(0x20 as f32, 0x30 as f32, 0x40 as f32) / 255.0);
+                let sky = Lighting { sky_box: 1, ..l };
+                assert_eq!(fog_from(&sky, night, camera), f, "{what} with a skybox");
             }
         }
         // `fog` is the fog for the camera as a player enters.

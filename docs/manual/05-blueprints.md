@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-25T06:39:49Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -23,6 +23,8 @@ sources:
   - { id: shader-values, resource: crates/mg-render/src/game.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
   - { id: inventory, resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list" }
+  - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
+  - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
 ---
 
 # Blueprints
@@ -1579,7 +1581,9 @@ Aurora does on OK), with Aurora's calculation for the rating:
   d12.
 - The speed is the creature's **Movement rate** (Statistics page), or the
   appearance's speed if it is **Default**.
-- The value of each item that the creature wears is added.
+- Equipment counts toward the rating. For **Cast Spell**, the rating
+  uses the full value even if the item has run out of charges. The
+  item's **Total cost** uses the charges left.
 
 When Aurora's Creature Properties opens, it gives a creature at least one base
 hit point for each level (a level 30 wizard with 20 gets 30), and the rating
@@ -1884,9 +1888,16 @@ An item's editor has these pages:
     property's choices. **Enter** or a double-click adds the selected choice.
 - Variables, Visuals, Description, and Comments.
 
-Moonglow calculates the cost again with every change, as the game does. A stack
-can be larger than the base item's limit (Aurora stops at the limit, and the
-game keeps the stack whole). Charges go up to 250, the most the game reads.
+Moonglow recalculates **Total cost** with every change. For a **Cast Spell**
+property that spends charges, the game values 50 charges at full price.
+At zero charges, that spell adds nothing to the cost. Single-use spells,
+spells that spend zero charges, and spells with daily or unlimited uses
+keep their value. **Total cost** shows the calculated amount before the
+game applies its 1 gp minimum to ordinary identified items.
+
+Charges go up to 250, the most the game reads. A stack can be larger than
+the base item's limit (Aurora stops at the limit, and the game keeps the
+stack whole).
 
 An armor's part lists offer the rows of its parts_*.2da that have an `ACBONUS`,
 as in Aurora. Every part's list also offers **0 (none)** first, which the game's

@@ -5,7 +5,7 @@
 //!
 //! The computation is the engine's, checked against `nwserver` for every
 //! base-game item (`engine_item_cost.rs`), down to its single-precision
-//! arithmetic and the way it picks the "two most expensive" spells.
+//! arithmetic and its two spell costs tracked in property order.
 
 use std::sync::Arc;
 
@@ -360,47 +360,48 @@ impl GameData {
         base.unwrap_or(0.0) * value
     }
 
-    /// A Cast Spell property's cost: the spell's times its charge cost's,
-    /// and for spells used by charges, the share of 50 charges left.
-    fn spell_cost(&self, p: &ItemProperty, charges: u32) -> f32 {
+    /// The game scales spells that spend charges, even on an empty item.
+    /// Aurora's Creature CR uses the full price at every charge count.
+    fn spell_cost(&self, p: &ItemProperty, charges: u32, aurora: bool) -> f32 {
         let spell = self.float("iprp_spells", p.subtype as usize, "Cost").unwrap_or(0.0);
         let per = self.float("iprp_chargecost", p.cost_value as usize, "Cost").unwrap_or(0.0);
         let cost = spell * per;
-        if charges > 0 && PER_CHARGE.contains(&p.cost_value) {
+        if !aurora && PER_CHARGE.contains(&p.cost_value) {
             cost * charges as f32 / 50.0
         } else {
             cost
         }
     }
 
-    /// The item's value, as the engine computes it (and stores in `Cost`):
+    /// The calculated value Moonglow writes to the blueprint's `Cost`:
     ///
     /// - base cost: baseitems.2da `BaseCost` (armor: armor.2da `COST` of
     ///   its armor class);
     /// - passive properties: their costs summed, squared, times 1000;
-    /// - spells: half of each, plus half of the most expensive and a quarter
-    ///   of the second (as the engine tracks them: a new most expensive
-    ///   does not make the old one second);
+    /// - spells: half of each, plus half of first and a quarter of second.
+    ///   A new high replaces first and leaves second unchanged. Only other
+    ///   spells can raise second, in property order;
     /// - (base + spells, and the passive part, each truncated) times
     ///   `ItemMultiplier`, truncated, plus `AddCost`, times the stack.
     ///
-    /// The engine's gold value then shows plot and creature items as 0 and
-    /// other items as at least 1; this is the value before that.
+    /// This precedes the game's adjustments for identified items. Scripts
+    /// see 0 for plot items, creature weapons and hides, and gold itself,
+    /// and at least 1 for other items.
     pub fn item_cost(&self, item: &ItemValue) -> u32 {
         self.item_cost_by(item, false)
     }
 
     /// The item's value as Aurora computes it (for a creature's challenge
-    /// rating): [`item_cost`](Self::item_cost), each property's cost read
-    /// from the cost table the property names. The two differ only for a
-    /// property whose `CostTable` is not its type's (the Black Blade of
-    /// Disaster's On Hit Cast Spell: 3,920,650 gold here and in its stored
-    /// `Cost`, 3,212,110 by the engine's rule).
+    /// rating). Unlike [`item_cost`](Self::item_cost), this uses a passive
+    /// property's own `CostTable` when specified (the Black Blade of
+    /// Disaster's On Hit Cast Spell gives 3,920,650 gold here and in its
+    /// stored `Cost`, 3,212,110 in the game). It values Cast Spell at
+    /// full price regardless of the item's remaining charges.
     pub fn item_cost_in_aurora(&self, item: &ItemValue) -> u32 {
         self.item_cost_by(item, true)
     }
 
-    fn item_cost_by(&self, item: &ItemValue, own: bool) -> u32 {
+    fn item_cost_by(&self, item: &ItemValue, aurora: bool) -> u32 {
         let Ok(base_items) = self.table("baseitems") else { return 0 };
         let row = item.base_item as usize;
         let base = if self.is_armor(item.base_item) {
@@ -414,7 +415,7 @@ impl GameData {
         let (mut half, mut first, mut second) = (0.0f32, 0.0f32, 0.0f32);
         for p in &item.properties {
             if p.property == CAST_SPELL {
-                let cost = self.spell_cost(p, item.charges);
+                let cost = self.spell_cost(p, item.charges, aurora);
                 half += cost / 2.0;
                 if cost > first {
                     first = cost;
@@ -422,7 +423,7 @@ impl GameData {
                     second = cost;
                 }
             } else {
-                let cost = self.property_cost_by(p, own);
+                let cost = self.property_cost_by(p, aurora);
                 if cost >= 0.0 {
                     positive += cost;
                 } else {
@@ -970,7 +971,11 @@ mod tests {
             ("iprp_costtable", "Name Label\n0 **** Base\n1 iprp_bonuscost Bonus\n"),
             ("iprp_bonuscost", "Label Cost\n0 zero 0\n1 one 1\n2 two 2\n3 three 3\n"),
             ("iprp_spells", "Label Cost\n0 Small 1000\n1 Big 4000\n2 Mid 2000\n"),
-            ("iprp_chargecost", "Label Cost\n0 Random 0\n1 Single 0.5\n2 5_Charges 0.25\n"),
+            (
+                "iprp_chargecost",
+                "Label Cost\n0 Random 0\n1 Single 0.5\n2 Five 0.25\n3 Four 0.4\n4 Three 0.6\n\
+                 5 Two 0.8\n6 One 1\n7 Free 3\n",
+            ),
         ];
         let mut mem = MemContainer::new();
         for (name, body) in tables {
@@ -1172,6 +1177,31 @@ mod tests {
     }
 
     #[test]
+    fn empty_items_lose_only_the_value_of_spells_that_consume_charges() {
+        let gd = data();
+        let mut item = ItemValue {
+            base_item: 1,
+            stack_size: 1,
+            properties: vec![prop(CAST_SPELL, 1, 2)],
+            ..Default::default()
+        };
+        // The game scales by charges left, before its 1 gp minimum.
+        // Aurora uses full price when it rates the creature wearing the item.
+        for (charges, price) in [(0, 0), (10, 200), (50, 1000), (250, 5000)] {
+            item.charges = charges;
+            assert_eq!(gd.item_cost(&item), price);
+            assert_eq!(gd.item_cost_in_aurora(&item), 1000);
+        }
+        item.charges = 0;
+        item.properties = vec![prop(CAST_SPELL, 1, 6), prop(CAST_SPELL, 0, 7)];
+        assert_eq!(gd.item_cost(&item), 3000);
+        item.base_item = 0;
+        item.add_cost = 7;
+        item.stack_size = 3;
+        assert_eq!(gd.item_cost(&item), ((10 + 3000) * 2 + 7) * 3);
+    }
+
+    #[test]
     fn costs_follow_the_engine() {
         let gd = data();
         let sword = |properties| ItemValue {
@@ -1200,6 +1230,9 @@ mod tests {
             ..Default::default()
         };
         let spells = vec![prop(CAST_SPELL, 2, 1), prop(CAST_SPELL, 1, 1), prop(CAST_SPELL, 0, 1)];
+        assert_eq!(gd.item_cost(&misc(spells, 0)), 1750 + 1000 + 125);
+        // If Small came second before Big became first, it stays second.
+        let spells = vec![prop(CAST_SPELL, 2, 1), prop(CAST_SPELL, 0, 1), prop(CAST_SPELL, 1, 1)];
         assert_eq!(gd.item_cost(&misc(spells, 0)), 1750 + 1000 + 125);
         // Spells used by charges are worth the share of 50 charges left;
         // single-use ones are not.

@@ -3,10 +3,13 @@ type: Research Note
 title: 'The tile border: what the client draws past an area''s edge'
 description: What the NWN:EE client draws past an area's edge (its tile border, the "void" that Aurora and Moonglow drew black), read from the client's pictures and its shader uniforms - which edge tile goes where, how it is turned, how deep, how it is lit - and how Moonglow's area view draws it (Tile Border, off by default).
 tags: [research, tilesets, rendering, client, area-view]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:37:50Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:41:59Z }
 verified:
   - { by: claude-code/claude-opus-5-5, at: 2026-11-01T22:54:51Z }
 sources:
+  - id: camera-fog
+    resource: crates/mg-area/src/scene.rs
+    title: Camera distance, fog amount, and skybox checks in the_fog_starts_nearer_for_a_nearer_camera
   - id: request
     resource: human:august (2026-11-01), passing on a builder's request on 3.1.4
     title: 'An option to simulate what the client draws for the void: faded geometry depending on tileset'
@@ -104,9 +107,10 @@ patched `inc_standard` in the scratch override (`MG_MATERIAL=1` and `2`):
 
 The area's own tiles have 255 there. So a border with no sun diffuse is
 black whatever the ambient, and under the usual light it shows at about
-0.38 of the area's brightness: the "faded" ground. Far off, the client's
-own fog (always on, from 30 m before the clip distance) blends it into
-the fog's color; past the border is the fog's or sky's color. At night
+0.38 of the area's brightness: the "faded" ground. At a distance, the client's
+[fog](../findings.md#fog) blends the border into the fog color. The start
+depends on the camera distance and fog amount. The fog ends at the clip
+distance. Past the border, you see the fog color or the sky. At night
 the moon's diffuse takes the sun's place (`MG_MOON`: 3 of 255 for a moon
 of 404040 under a sun of C0C0C0).
 

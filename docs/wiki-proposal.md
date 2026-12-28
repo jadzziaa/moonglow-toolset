@@ -3,8 +3,17 @@ type: Proposal
 title: Proposed corrections to nwn.wiki
 description: Proposed corrections to fifteen nwn.wiki pages that say something the game or Aurora does differently - for each, what the page says, what it should say and how that was checked - in order of how much trouble the current text causes.
 tags: [nwn-wiki, corrections, proposal]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-30T04:20:30Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:09Z }
 sources:
+  - id: pricing
+    resource: crates/mg-corpus-tests/tests/engine_item_cost.rs
+    title: GetGoldPieceValue at creation and after re-identification
+  - id: particle-faces
+    resource: crates/mg-render/tests/render.rs
+    title: Two-sided particle checks under both shader settings
+  - id: camera-fog
+    resource: crates/mg-area/src/scene.rs
+    title: Camera distance, fog amount, and skybox checks in the_fog_starts_nearer_for_a_nearer_camera
   - id: findings
     resource: findings.md
     title: Moonglow's findings (the complete list, with the tests)
@@ -29,12 +38,11 @@ so anyone with the game can run them. `docs/findings.md` has the complete
 findings, including many the wiki does not cover at all (not proposed
 here: only contradictions are).
 
-Entries are in order of how much trouble the current text can cause.
-Each page's edit, ready to paste (the passage to find, the text to put in
-its place, an edit summary and the evidence), is in
-[wiki-corrections/](wiki-corrections/index.md), written against the page
-versions of the mirror's sync of 2026-10-26, which are still those of
-2026-10-03.
+The entries start with the errors most likely to affect builders.
+Each [draft](wiki-corrections/index.md) identifies the wiki page and
+version, the passage to change, the replacement, and the evidence.
+On December 28, 2026, the item, emitter, and fog drafts matched the
+source passages in the local wiki mirror.
 
 ## Wrong, and likely to mislead
 
@@ -98,39 +106,31 @@ table of GFF file types.
 [itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da)
 (version 25), "Item Costs".
 
-- **Says:** (a) the charge multiplier is in "iprp_charges.2da"; (b) of the
-  cast-spell costs "the two highest are also added on again", half and a
-  quarter; (c) the game does not recalculate an item's cost except when it
-  is identified, uses charges, or has properties added or removed.
-- **Proposed:**
-  - (a) The table is `iprp_chargecost.2da`.
-  - (b) The two are found in one pass in property order, and the pass has
-    a bug: a cost above the current highest becomes the highest *without
-    the old highest becoming the second*; otherwise a cost above the
-    current second becomes the second. So the runner-up's extra quarter
-    counts only when it comes after the most expensive spell. Sixteen
-    base-game items are priced lower than a true top two would give
-    (`x0_it_mneck002`: 6526, not 7538).
-  - The charges ÷ 50 scaling applies only to `iprp_chargecost` rows 2–6 (5
-    down to 1 charges per use), and only when the item has charges left.
-    Single Use, 0 Charges/Use and the uses-per-day rows are never scaled.
-  - The final sum, in single-precision float: plus = trunc(base + spells)
-    + trunc(P² × 1000); minus = trunc(N² × 1000), with P and N the totals
-    of the positive and the negative property costs; unit = trunc(max(plus
-    − minus, 0) × ItemMultiplier); value = (unit + AddCost) × stack size.
-    The additional cost counts once per item in the stack, and the
-    per-item value is truncated before multiplying by the stack.
-  - Scripts get 0 for plot items, creature items and gold, and otherwise
-    at least 1.
-  - (c) Add to the list: an item is also priced anew when it is created.
-    `GetGoldPieceValue` straight after `CreateObject` returns the computed
-    value, not the `Cost` stored in the blueprint (which is stale in about
-    9% of the base game's blueprints).
-- **Checked:** engine, `engine_item_cost.rs` `item_costs_match_the_engine`:
-  all 2,763 base-game items created in `nwserver`, every value equal to
-  the formula's; made-up wands for the charge rows. Negative costs and the
-  no-charges-left case are covered only by unit tests (no base item has
-  them). Items placed in areas and store stock were not probed for (c).
+- **The page** names the wrong charge table, counts the two highest spell
+  costs, and omits item creation from the times the game calculates the price.
+- **Proposed corrections**
+  - Use `iprp_chargecost.2da`. For rows 2–6, multiply the spell cost by
+    the remaining charges and divide by 50, even at zero. Row 7 means
+    0 Charges/Use. Its value stays the same, as do rows 1 and 8–13.
+  - Use single precision in that order. Acid Fog at 3 charges per use
+    with 20 charges left contributes just under 12,870 gp.
+  - Track two costs, first and second, in property order. Both start at
+    zero. A new high replaces first and leaves second alone. Otherwise,
+    a cost above second replaces second. Add half of each cost, half
+    of first, and a quarter of second. An earlier second can keep its
+    quarter after a new high.
+  - Truncate the base plus spell total and the passive costs separately.
+    Apply `ItemMultiplier`, truncate, add `AddCost`, then multiply by
+    the stack size. The [item findings](findings.md#items-and-costs)
+    give the full formula and exceptions to the 1 gp minimum.
+  - When the game creates an identified item, `GetGoldPieceValue` already
+    reflects the calculated price. The blueprint's `Cost` can be stale.
+- **Evidence** — `item_costs_match_the_engine` compared 2,763 stock items
+  after re-identification and the 1,272 initially identified items on
+  creation. It checked all 156 Aid cases and five spell controls both
+  times. The [item draft](wiki-corrections/38175507-item-costs.md)
+  gives the results. Negative property costs have unit tests only.
+  The probe did not cover items placed in areas or store stock.
 
 ### 5. SET File Format: primary rules are in use
 
@@ -210,15 +210,15 @@ table of GFF file types.
 (version 5).
 
 - **Says:** a skybox extends, or increases, the fog clip distance by 90 m.
-- **Proposed:** A skybox does not change the fog. The fog's end is the
-  Fog Clip Distance and its start is min(30 − fog amount, end − 1) meters
-  from the camera, with or without a skybox; fog is on even at amount 0.
-  If a skybox makes the game draw tiles 90 m further, that is the draw
-  distance, and those tiles are fully fogged.
-- **Checked:** game client, `client_render.rs`
-  `fog_uniforms_match_the_client` (the shader's `fogStart`/`fogEnd`).
-  **Not checked:** how far geometry is drawn with a skybox; the 90 m may
-  well be right for that.
+- **Proposed** — A skybox does not change the fog. Fog ends at the Fog
+  Clip Distance. It starts at the smaller of `camera distance + 10 − Fog Amount`
+  and `Fog Clip Distance − 1`, in meters. Camera distance is the distance
+  from the player. Fog remains on at Fog Amount 0.
+- **Evidence** — `fog_uniforms_match_the_client` and
+  `night_fog::fog_start_follows_the_camera` read the client's shader values.
+  With Fog Amount 12 and a clip of 45 m, the start moves from 18 m to
+  3.5 m as the camera moves from 20 m to 5.5 m. These checks measure fog
+  only. They do not establish how far the game draws geometry.
 
 ### 9. feat.2da: CRValue is read as an integer
 
@@ -269,18 +269,19 @@ table of GFF file types.
 [MDL ASCII Emitter Nodes](https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes)
 (version 27).
 
-- **Says:** `m_isTinted` tints particles "to the ambient colour of the
-  scene"; `twosidedtex` decides "if the particle is visible from both
-  sides".
-- **Proposed:** `m_isTinted` multiplies the particles by the light at the
-  emitter: the area's ambient plus its diffuse color, plus point lights.
-  `twosidedtex` has no visible effect (one-sided particles show from
-  behind too). `mass`: gravity is mass × 9.8 m/s². `bounce_co`: a particle
-  hitting the ground keeps 0.8 of its speed along the ground and 0.8 ×
-  `bounce_co` of its speed off it.
-- **Checked:** game client screenshots of probe emitters (`client_render.rs`
-  `particles_look`). This was exploration, measured from pictures, without
-  asserted tests: the weakest evidence in this list.
+- **Lighting and motion.** `m_isTinted` uses the ambient and diffuse light
+  at the emitter, plus point lights. Gravity is `mass` × 9.8 m/s². After
+  a bounce the particle keeps 0.8 of its horizontal speed and 0.8 ×
+  `bounce_co` of its vertical speed.
+- **Faces.** `Billboard_to_World_Z` faces up. `Billboard_to_Local_Z`
+  faces along the emitter's local Z axis. For either mode,
+  `twosidedtex 1` shows the back too. `Aligned_to_World_Z` stays
+  upright and turns to face the camera, so that test showed its front.
+- **Evidence** — In the [client comparison](wiki-corrections/26738875-emitter-nodes.md),
+  only the two-sided horizontal particle was visible from below.
+  Swapping the flags swapped the visible particle. The GPU test
+  `twosidedtex_shows_the_backs_of_flat_particles` checks all three modes
+  with both shader settings.
 
 ### 13. Creature JSON: MaxHitPoints
 

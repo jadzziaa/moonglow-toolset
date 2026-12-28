@@ -3,6 +3,17 @@
 ## 2026-12-28
 * **Update**: [GPU slots](locks.md#gpu-slots) count holders across test binaries. Each render can use a different amount of GPU time and memory.
 
+* Updated the [item editor](manual/05-blueprints.md), [findings](findings.md),
+  and [wiki proposal](wiki-proposal.md). The [charged gear tests](research/notes_creature_cr.md#charged-gear)
+  distinguish the game's price from Aurora's challenge rating. The drafts cover
+  [charges and spell order](wiki-corrections/38175507-item-costs.md),
+  [particle faces](wiki-corrections/26738875-emitter-nodes.md), and fog in
+  [Area Lighting](wiki-corrections/38174907-area-lighting.md) and
+  [Render Distance](wiki-corrections/38175000-render-distance.md).
+  The [model](research/notes_models.md), [shader](research/notes_shaders.md#f-fog),
+  and [tile border](research/notes_tile_border.md) notes distinguish what
+  the client showed from what the wiki reports.
+
 * Updated [nasher project precision](manual/03-modules.md#compiled-scripts-locks-and-precision)
   and [JSON merges](manual/03-modules.md#results-and-conflicts) for nasher 1.2.3.
   The [format notes](research/notes_nasher.md) cover older projects and

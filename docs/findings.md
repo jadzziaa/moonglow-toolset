@@ -3,8 +3,11 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-20T05:27:16Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 sources:
+  - id: particle-faces
+    resource: docs/research/notes_models.md
+    title: Client observations for horizontal and upright particles
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
     title: Checks in the game
@@ -44,7 +47,8 @@ searched; a few facts here may be in them.
 
 ### An item's value (`GetGoldPieceValue`, UTI `Cost`)
 
-All arithmetic is single-precision float.
+Use single precision for floating-point operations. Keep the fractions
+until the truncation steps below.
 
 1. **Base cost:** `baseitems.2da BaseCost`. For armor (`ModelType` 3),
    `armor.2da COST` at the row given by `parts_chest.2da ACBONUS` of
@@ -55,41 +59,74 @@ All arithmetic is single-precision float.
    table is the `iprp_costtable.Name` row named by `CostTableResRef`, factor
    1 if that is 0 or empty). Positive costs sum into P, negative ones (as
    magnitudes) into N.
-3. **Each spell:** `iprp_spells.Cost[Subtype]` × `iprp_chargecost.Cost[CostValue]`.
-   Only for `CostValue` 2–6 (5 down to 1 charges per use), and only if
-   `Charges` > 0, multiply by Charges / 50. Single Use (row 1), 0
-   Charges/Use (row 7) and the per-day rows are never scaled.
-4. **Spell total:** half of every spell's cost, plus first/2, plus
-   second/4, where first and second come from one pass in property order
-   that is buggy: a cost above first becomes first *without demoting the
-   old first to second*; otherwise a cost above second becomes second. So
-   the runner-up's quarter counts only if it comes after the dearest spell.
-5. **Totals:** plus = trunc(base + spell total) + trunc(P² × 1000); minus =
-   trunc(N² × 1000); unit = trunc(max(plus − minus, 0) × `ItemMultiplier`);
-   value = (unit + `AddCost`) × `StackSize`. AddCost counts once per item,
-   and the per-item value is truncated before the stack multiplies it.
-6. **What scripts see:** 0 for plot items, creature-slot items (claws,
-   bites, hides) and gold (base item 76); otherwise at least 1 (99 plain
-   arrows compute 0 but report 1). An unidentified item reports
-   trunc(`BaseCost` × `ItemMultiplier`) × stack, without properties or
-   AddCost, and can be 0.
+3. **Each spell** costs `iprp_spells.Cost[Subtype]` ×
+   `iprp_chargecost.Cost[CostValue]`. For `CostValue` 2–6 (5 down to 1
+   charge per use), multiply that result by `Charges` and then divide by
+   50. At zero charges the spell contributes zero. Single Use (row 1),
+   0 Charges/Use (row 7), uses per day (rows 8–12) and Unlimited Use
+   (row 13) keep their value.
+4. **Spell total** is half of every spell's cost plus first/2 plus
+   second/4. Start both slots at zero and visit spells in property order.
+   A cost above first replaces first and leaves second unchanged.
+   Otherwise a cost above second replaces second. The old first never
+   moves to second. A spell already in second can keep its quarter even
+   when a more expensive spell comes later.
+5. **Totals** use two positive terms and one negative term. Compute
+   plus = trunc(base + spell total) + trunc(P² × 1000) and
+   minus = trunc(N² × 1000). Then unit = trunc(max(plus − minus, 0) ×
+   `ItemMultiplier`) and value = (unit + `AddCost`) × `StackSize`.
+   AddCost counts once per item, after truncation.
+6. **Script values** are 0 for plot items, creature-slot items (claws,
+   bites, hides) and gold (base item 76). Other identified items report
+   at least 1 gp, even a stack of 99 plain arrows with a calculated value
+   of 0. Items created from blueprints with `Identified` 0 can report
+   less than the identified price. The stock scroll `x2_it_sparscr305`
+   gives 0 gp on creation and 216 gp after identification. The small
+   miscellaneous item `nw_it_msmlmisc05` gives 1 and 14,400 gp respectively,
+   despite its zero base cost.
 
-- **Checked:** engine, `engine_item_cost.rs` `item_costs_match_the_engine`:
-  every base-game item (2,763) created in `nwserver`, values compared, all
-  equal; made-up wands pin the charge rules (Aid: single use 600; 3
-  charges/use with 10 charges 585; 0 charges/use 13,500). 16 base items
-  show the top-two bug (`x0_it_mneck002`: 6526, against 7538 for a true top
-  two). Stacked magic ammunition values are exact multiples of the stack
-  (1881 = 19 × 99). Negative costs and the zero-charges case are checked
-  only by unit tests (`crates/mg-rules/src/items.rs`); no base item has them.
-- **Moonglow:** `crates/mg-rules/src/items.rs` (`GameData::item_cost`,
-  `property_cost`, `spell_cost`).
-- **Wiki:** incomplete and partly wrong. The "Item Costs" section of the
-  itemprops/itempropdef/iprp_costtable page says "the two highest are also
-  added on again" (wrong when the cheaper spell comes first), names the
-  table "iprp_charges.2da" (it is `iprp_chargecost`), and omits which rows
-  are scaled, the separate truncations, AddCost per item and the minimum
-  of 1.
+- **Checked** in `engine_item_cost.rs`, `item_costs_match_the_engine`, on
+  a private Linux `nwserver` 89.8193.37, data r1284. Each synthetic item
+  starts identified, with stack size 1, `AddCost` 0 and stored `Cost` 1,234.
+  The blueprint sets `Charges` before `CreateObject`. The following
+  `GetGoldPieceValue` readings held both immediately and after clearing
+  and restoring identification.
+  - **Aid** (property 15, subtype 1, cost table 3) on base items 0, 24 and
+    46, rows 1–13, with 0, 1, 10 and 50 charges makes 156 cases. On a
+    small miscellaneous item (24), row 4 gives 1, 58, 585 and 2,925 gp.
+    Row 7 gives 13,500 gp every time. With zero charges, row 4 leaves a
+    short sword (0) worth 20 gp and a magic wand (46) worth 1 gp.
+  - **Acid Fog** (subtype 0) on base item 24, row 4, with 20 charges
+    gives 12,869 gp. The single-precision product of 49,500 and 0.65 is
+    just below 32,175. After scaling, the spell costs about 12,869.999.
+    Three copies together give 28,957 gp.
+  - **Property order** on base item 24, row 6, with 50 charges gives
+    51,750 gp for Aid then Acid Fog and 52,875 gp for Acid Fog then Aid.
+    With Animate Dead (subtype 2), Aid and Acid Fog in that order, Aid
+    stays in second and the item is worth 58,500 gp.
+- **Stock items** share the same server run. The full sweep matched all
+  2,763 blueprints after re-identification and all 1,272 initially
+  identified items on creation. None pairs zero charges with a spell that
+  consumes them. Sorting spells by decreasing price raised 16 calculated
+  prices. For example, `x0_it_mneck002` is worth 6,526 gp when identified.
+  Sorting would give 7,538 gp. Negative property costs are covered by
+  unit tests in `crates/mg-rules/src/items.rs`.
+- **Moonglow** writes the result of `GameData::item_cost` in
+  [items.rs](../crates/mg-rules/src/items.rs) to the blueprint's `Cost`
+  before the game's 1 gp minimum. On base item 24 with Aid, row 4, and
+  zero charges, that amount is 0. A separate `ObjectToJson` check on
+  creation showed 1 in the live item's `Cost`.
+- **Creature challenge ratings** use the full spell value regardless of
+  the charges left. Aurora's [charged gear tests](research/notes_creature_cr.md#charged-gear)
+  covered rows 2–6 at charge counts from 0 to 250.
+- A second private server run checked 90 Acid Fog items, all six
+  orders of Acid Fog, Aid, and Animate Dead, and the 40 swords from
+  the second Aurora module. All 136 prices matched on creation and
+  after identification. Charges above 50 increased the game price
+  without raising the creature's rating.
+- The [Item Costs correction](wiki-corrections/38175507-item-costs.md)
+  covers the charge table name, the rows that scale, the Acid Fog example,
+  spell order, truncation, `AddCost` per item and the 1 gp minimum.
 
 ### A torso with no `ACBONUS` is clothing
 
@@ -114,14 +151,16 @@ no weight on the General page and a base cost of 0 (a builder's report on
 
 ### Created items are priced anew
 
-`GetGoldPieceValue` straight after `CreateObject` already equals the value
-above, not the blueprint's stored `Cost`, which is stale in about 9% of
-shipped blueprints (`nw_it_mbelt016` stores 14440 and reports 14441;
-`nw_wammar002` stores 1940, from multiplying the stack before truncating,
-and reports 1881).
+For identified items, `GetGoldPieceValue` immediately after `CreateObject`
+already reflects the game calculation. Of the 2,763 shipped blueprints,
+265 store a `Cost` different from the calculation before the game's
+adjustments. For example, `nw_it_mbelt016` stores 14,440 and reports
+14,441. The 99 magic arrows in `nw_wammar002` store 1,940 and report
+1,881 (19 × 99).
 
-- **Checked:** engine, the log of `engine_item_cost.rs` (logged, not
-  asserted). Placed instances and store stock were not probed.
+- **Checked** by `engine_item_cost.rs` on creation for identified blueprints
+  and after re-identification for all items in the run. Placed instances
+  and store stock were not probed.
 - **Wiki:** the Item Costs section says the game doesn't recalculate the
   value "dynamically… unless…" and does not list object creation.
 
@@ -726,16 +765,17 @@ return `0xRRGGBB`. `Tile_SrcLight1/2` stores the
 
 ### Fog
 
-`fogEnd` = `FogClipDist`; `fogStart` = min(30 − `Sun/MoonFogAmount` −
-(20 − the camera's distance), `fogEnd` − 1), in meters, where the
-camera's distance is how far the client's camera stands from the player
-(as `SetCameraFacing` gives it; 20 as a player enters, where the
-formula reads min(30 − amount, end − 1)). Zoomed in, the fog starts
-nearer: with an amount of 12 and the camera at 5.5 m it starts 3.5 m off,
-not 18. The pitch changes nothing, nor day or night (the moon's amount
-and color at night, the sun's by day). Fog is always on, even at amount
-0; amounts above 30 start it behind the camera. A skybox changes neither
-value. The fog color is the stored color, in gamma space.
+Fog ends at `FogClipDist`. Its start in meters is the smaller of
+`camera distance + 10 − FogAmount` and `FogClipDist − 1`. Use the
+distance from the player that `SetCameraFacing` takes. With a 45 m
+clip and Fog Amount 12, fog starts at 18 m at the entry distance of
+20 m and at 3.5 m when the camera moves to 5.5 m. The pitch and skybox
+do not change either distance. These measurements concern fog alone.
+
+The same rule applies to the sun by day and the moon at night. Fog
+remains on at amount 0. If the amount exceeds camera distance plus 10,
+the fog starts behind the camera. The fog color is the stored color,
+in gamma space.
 
 - **Checked:** game client, `client_render.rs` `fog_uniforms_match_the_client`
   (the camera as a player enters) and `night_fog.rs`
@@ -1397,8 +1437,16 @@ Gravity is `mass` × 9.8 m/s²; `velocity` is in m/s. On hitting the ground a
 particle keeps 0.8 of its speed along it and 0.8 × `bounce_co` off it.
 `m_isTinted` multiplies a particle by the area's ambient plus diffuse
 (added in gamma space) plus point lights. The three-stop values
-(`colorMid`, `alphaMid`, `sizeMid`, `percentStart/Mid/End`) and
-`twosidedtex` change nothing visible. A tile's own emitters (the
+(`colorMid`, `alphaMid`, `sizeMid`, `percentStart/Mid/End`) had no visible
+effect in the client tests.
+
+`twosidedtex` controls the backs of flat particles. `Billboard_to_World_Z`
+faces up. `Billboard_to_Local_Z` faces along the emitter's local Z axis.
+With `twosidedtex 0` only the front shows. With `twosidedtex 1` both
+sides show. The upright `Aligned_to_World_Z` particles turn toward the
+camera, so even from below you see their fronts.
+
+A tile's own emitters (the
 `tni01` smithy's forge fire, which lives 5 seconds) burn in the client's
 picture taken some seconds after the player enters; whether the client
 runs them ahead when the area loads was not measured (Moonglow runs an
@@ -1407,11 +1455,15 @@ emitter new to its view ahead, a tile's as an object's).
 - **Checked:** game client screenshots, `client_render.rs` `particles_look`
   (exploration, no assertions; numbers in `docs/research/notes_models.md`);
   `heed_armourer_look` (the forge's fire).
+- The [flat-particle comparison](wiki-corrections/26738875-emitter-nodes.md)
+  swapped the flags on two overhead particles and two below the camera.
+  The renderer test `twosidedtex_shows_the_backs_of_flat_particles` checks
+  the same result on both shader paths.
 - **Moonglow:** `crates/mg-render/src/particles.rs`; `crates/mg-area/src/scene.rs`
   (`AreaScene::particles`: an emitter new to the view, an object's or a
   tile's, is run ahead).
 - **Wiki:** "MDL ASCII Emitter Nodes" describes `mass`, `bounce_co`,
-  `m_isTinted` and `twosidedtex` loosely or differently.
+  `m_isTinted`, and `twosidedtex` in less detail.
 
 ### A static placeable is an object to scripts
 

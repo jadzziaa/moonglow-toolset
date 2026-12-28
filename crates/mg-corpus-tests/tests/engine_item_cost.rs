@@ -1,6 +1,6 @@
-//! Item costs compared with the engine: every base-game item blueprint,
-//! created in `nwserver` and re-identified (which makes the engine compute
-//! its value again from its properties), against `mg_rules::item_cost`.
+//! Compare `GameData::item_cost` with `GetGoldPieceValue` in a private
+//! `nwserver`. Sweep stock blueprints and always include the charge and
+//! property order probes in the same module.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -70,29 +70,52 @@ fn engine_values(
         .collect()
 }
 
-/// Items made up to settle what the base game does not show: spells used
-/// by charges, once, or with no charge per use, on an item with 10 charges.
-fn synthetic() -> Vec<(String, Gff)> {
-    let mut out = Vec::new();
-    for (name, charge_cost) in [("mg_cost_single", 1u16), ("mg_cost_three", 4), ("mg_cost_zero", 7)]
-    {
-        let mut g = Gff::new(*b"UTI ");
-        g.root.set("TemplateResRef", Value::resref(ResRef::from_str(name).unwrap()));
-        g.root.set("BaseItem", Value::Int(24));
-        g.root.set("Charges", Value::Byte(10));
-        g.root.set("StackSize", Value::Word(1));
-        g.root.set("Identified", Value::Byte(1));
+/// Set Charges in the blueprint before creation. A stale Cost makes a
+/// cached value distinguishable from the engine's calculation.
+fn spell_item(name: &str, base: i32, charges: u8, row: u16, spells: &[u16]) -> (String, Gff) {
+    let mut g = Gff::new(*b"UTI ");
+    g.root.set("TemplateResRef", Value::resref(ResRef::from_str(name).unwrap()));
+    g.root.set("BaseItem", Value::Int(base));
+    g.root.set("Charges", Value::Byte(charges));
+    g.root.set("StackSize", Value::Word(1));
+    g.root.set("Identified", Value::Byte(1));
+    g.root.set("AddCost", Value::Dword(0));
+    g.root.set("Cost", Value::Dword(1234));
+    let mut properties = Vec::new();
+    for &spell in spells {
         let mut p = Struct::new(0);
         p.set("PropertyName", Value::Word(15));
-        p.set("Subtype", Value::Word(1));
+        p.set("Subtype", Value::Word(spell));
         p.set("CostTable", Value::Byte(3));
-        p.set("CostValue", Value::Word(charge_cost));
+        p.set("CostValue", Value::Word(row));
         p.set("Param1", Value::Byte(255));
         p.set("Param1Value", Value::Byte(0));
         p.set("ChanceAppear", Value::Byte(100));
-        g.root.set("PropertiesList", Value::List(vec![p]));
-        out.push((name.to_string(), g));
+        properties.push(p);
     }
+    g.root.set("PropertiesList", Value::List(properties));
+    (name.to_owned(), g)
+}
+
+fn synthetic() -> Vec<(String, Gff)> {
+    // Aid on a short sword, a small miscellaneous item and a magic wand.
+    // The three bases separate the multiplier, the 1 gp floor and base cost.
+    let mut out = Vec::new();
+    for base in [0, 24, 46] {
+        for row in 1..=13 {
+            for charges in [0, 1, 10, 50] {
+                let name = format!("mg_aid{base}_{row}_{charges}");
+                out.push(spell_item(&name, base, charges, row, &[1]));
+            }
+        }
+    }
+    // Acid Fog exposes single-precision rounding. A new high leaves the
+    // second slot alone, even when Aid already holds it after Animate Dead.
+    out.push(spell_item("mg_fog", 24, 20, 4, &[0]));
+    out.push(spell_item("mg_three_fog", 24, 20, 4, &[0, 0, 0]));
+    out.push(spell_item("mg_aid_fog", 24, 50, 6, &[1, 0]));
+    out.push(spell_item("mg_fog_aid", 24, 50, 6, &[0, 1]));
+    out.push(spell_item("mg_dead_aid_fog", 24, 50, 6, &[2, 1, 0]));
     out
 }
 
@@ -115,14 +138,13 @@ fn item_costs_match_the_engine() {
         })
         .collect();
     items.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut items = mg_testkit::sweep(items, 8);
+    let items = mg_testkit::sweep(items, 8);
     let synth = synthetic();
     let extra: Vec<_> = synth
         .iter()
         .map(|(name, g)| (ResKey::parse(name, ResType::UTI).unwrap(), g.to_bytes().unwrap()))
         .collect();
-    items.extend(synth);
-    let names: Vec<String> = items.iter().map(|(r, _)| r.clone()).collect();
+    let names: Vec<String> = items.iter().chain(&synth).map(|(r, _)| r.clone()).collect();
     let engine = engine_values(&root, &names, &extra);
 
     let base_items = gd.table("baseitems").unwrap();
@@ -132,9 +154,16 @@ fn item_costs_match_the_engine() {
         slots != 0 && slots & !0x3_C000 == 0
     };
     let mut failures = Vec::new();
-    let mut compared = 0;
+    for (r, g) in &synth {
+        let value = mg_rules::ItemValue::from_gff(&g.root);
+        let shown = i64::from(gd.item_cost(&value)).max(1);
+        let expected = [shown, shown, 1, i64::from(value.charges)];
+        if engine.get(r) != Some(&expected) {
+            failures.push(format!("{r}: expected {expected:?}, engine {:?}", engine.get(r)));
+        }
+    }
     for (r, g) in &items {
-        let Some(&[_, identified, _, _]) = engine.get(r) else {
+        let Some(&[created, identified, _, _]) = engine.get(r) else {
             failures.push(format!("{r}: not logged by the engine"));
             continue;
         };
@@ -150,11 +179,11 @@ fn item_costs_match_the_engine() {
         } else {
             ours
         };
-        compared += 1;
-        if shown != identified {
-            failures.push(format!("{r}: ours {ours}, engine {identified}"));
+        if shown != identified || (g.root.integer("Identified") == Some(1) && shown != created) {
+            failures
+                .push(format!("{r}: expected {shown}, created {created}, identified {identified}"));
         }
     }
-    eprintln!("compared {compared} items");
+    eprintln!("compared {} stock items and {} spell probes", items.len(), synth.len());
     assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
 }

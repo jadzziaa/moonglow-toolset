@@ -13,7 +13,13 @@ sources:
   - id: corpus
     resource: crates/mg-corpus-tests/tests/mdl_compile.rs
     title: every_binary_model_writes_back_the_same and decompiled_models_compile_back over the whole install (MOONGLOW_FULL_CORPUS=1, 89.8193.37), 2026-10-29
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-11T00:20:31Z }
+  - id: particle-sides
+    resource: crates/mg-corpus-tests/tests/client_render.rs
+    title: particles_look probes for upright and horizontal particles
+  - id: local-z
+    resource: crates/mg-corpus-tests/tests/client_render/local_z.rs
+    title: local_z_particles_lie_as_the_client_lays_them
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:45:41Z }
 ---
 
 # NWN:EE model and texture formats: research notes for Moonglow Toolset
@@ -673,8 +679,9 @@ Probe emitters (an overridden `plc_a01` in a scratch user directory) in the sand
 - `bounce`: at the ground a particle keeps 0.8 of its speed along it and 0.8 × `bounce_co` off it (`bounce_co` 1 from 3 m: hops of 1.87, 1.2, 0.75 m; 0.5 from 1.5 m: one hop of 0.22 m, then it slides to rest about 1 m out).
 - `m_isTinted`: the colour times the light at the emitter, the same for all its particles: the area's ambient and diffuse colours added as they are (0x40 + 0x80 grey → 0xC0, whatever the facing); under tile lights alone 156–162 at three emitters, where the renderer's light attenuation gives 141–144.
 - The three-stop values (`colorMid`, `alphaMid`, `sizeMid`, `percentStart/Mid/End` as fractions 0–1, percents 0–100 or bytes 0–255) change nothing: the client draws start to end. The game's compiler keeps them (B.8) all the same.
-- `twosidedtex` changes nothing visible: one-sided `Aligned_to_World_Z` particles show from below too.
 - `render Aligned_to_World_Z` particles stand upright (a Shaft of Light's beam) and `Billboard_to_World_Z` ones lie flat, facing up (the glow at its foot): a 1 m quad of each just above the floor, the first is cut in half by the floor and the second is whole (`particles_look`, `MG_PARTICLES=worldz`, 2026-10-08). Moonglow had them the other way round until 1.19.2.
+- `twosidedtex` controls whether the back of a `Billboard_to_World_Z` particle shows. Two client runs placed the camera between pairs of white particles at 1 m and 4.5 m. Both lower particles showed. Overhead, only the one with `twosidedtex 1` showed. Swapping the flags swapped which overhead particle showed. The earlier `Aligned_to_World_Z` probe faced the camera even when viewed from below, so it never exposed a back.[^particle-sides]
+- For `Billboard_to_Local_Z`, the front faces along the emitter's local Z axis. Of two particles with their backs to the camera, only the one with `twosidedtex 1` showed.[^local-z]
 - Not measured: wind (`affectedByWind`, needs area wind), `splat`, `deadspace`.
 - Taken again on 2026-10-30 with the camera the test asks for (`SetCameraFacing(90, 9, 80)` given a second after entry; before, the client kept its own, the numbers read against the green dots of the throws' plane): mass 1 from 1.5 m lands 0.54 m out and mass 0.5 from 3 m 1.07 m (9.8 × mass and velocity 1: 0.55 and 1.11), `bounce_co` 1's hops 1.82, 1.14 and 0.74 m and 0.5's 0.22 m: as above.
 
@@ -2183,3 +2190,5 @@ From `lang/en/docs/CHANGELOG.md` and `Neverwinter Nights Enhanced Edition (v74..
 
 [^viewer]: Moonglow Viewer, PLAN §10.1 (2026-10-07), measured in the client and with the game's compiler; not run again here.
 [^corpus]: `mdl_compile.rs` over the whole install, 2026-10-29.
+[^particle-sides]: Client observations reported 2026-12-28. To repeat the horizontal comparison, use `particles_look` with `MG_PARTICLES=worldz-sides` and `worldz-sides-reversed`. The upright control is `sides`.
+[^local-z]: `client_render/local_z.rs` compares the client and Moonglow with two emitters turned −90° about X.

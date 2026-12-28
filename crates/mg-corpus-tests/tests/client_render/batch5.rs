@@ -95,8 +95,8 @@ const WATER_PARTS: [(&str, Option<&str>); 5] = [
 /// 83.9) with Moonglow's fog on; with it off, as `surfaces_in_moonglow`
 /// and the readings' `moonglow_beside` draw, 54.3, 65.4, 69.1: the 10.9
 /// of 255 was the comparison's fog, which the client lays over the far
-/// water at a fog amount of 0 too (its start 30 m before the fog clip
-/// distance, as Moonglow's, `fog_uniforms_match_the_client`). By part,
+/// water at a fog amount of 0 too (30 m from the camera at the usual
+/// 20 m camera distance, `fog_uniforms_match_the_client`). By part,
 /// fog left out: `liquid` 43.0, 53.7, 57.8 against 42.4, 53.4, 57.5;
 /// `reflection` 22.9, 23.9, 19.5 against 25.0, 26.1, 21.3; `refraction`
 /// 20.0, 23.5, 26.8 against 23.5, 27.5, 31.0 (Moonglow's copy shows the
