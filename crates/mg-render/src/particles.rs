@@ -380,13 +380,22 @@ struct RestartedSprites {
     rng: Rng,
 }
 
+/// One cursor per simulation. A loop step describes the animation's
+/// travel for detonations. A sample numbers a whole particle update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastStep {
+    Ordinary,
+    Loop(u64),
+    Sample(u64),
+}
+
 /// The particles of one model instance.
 #[derive(Debug, Clone)]
 pub struct Particles {
     emitters: Vec<EmitterSim>,
     rng: Rng,
     restarted: Option<Box<RestartedSprites>>,
-    last_loop_step: Option<u64>,
+    last_step: LastStep,
     /// The height `bounce` particles bounce at (world space): the ground
     /// under the object; 0 unless set.
     pub ground: f32,
@@ -679,7 +688,7 @@ impl Particles {
             emitters,
             rng,
             restarted: None,
-            last_loop_step: None,
+            last_step: LastStep::Ordinary,
             ground: 0.0,
             stopped: false,
         }
@@ -758,6 +767,34 @@ impl Particles {
         transform: Mat4,
     ) {
         self.update_with_beam(model, anim, time, dt, pose, transform, None);
+    }
+
+    /// Number of the last [`Self::update_sampled`] since an ordinary update.
+    /// Reading a simulation for another camera leaves its cursor alone.
+    pub fn last_sample(&self) -> Option<u64> {
+        match self.last_step {
+            LastStep::Sample(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// As [`Self::update`], remembering which sample of an external clock
+    /// this simulation reached. The caller selects the samples to advance.
+    /// Between samples, finite `inherit_local` particles keep the node
+    /// space in which the update stored them, even under a newer pose.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_sampled(
+        &mut self,
+        model: &Model,
+        anim: Option<&Animation>,
+        time: f32,
+        dt: f32,
+        pose: &[Mat4],
+        transform: Mat4,
+        number: u64,
+    ) {
+        self.update(model, anim, time, dt, pose, transform);
+        self.last_step = LastStep::Sample(number);
     }
 
     /// As [`Self::update`], with optional world-space endpoints for a beam.
@@ -842,11 +879,11 @@ impl Particles {
         step: Option<(u64, f32, Option<f32>)>,
     ) {
         let (loop_travel, start) = match step {
-            Some((n, _, _)) if self.last_loop_step == Some(n) => (Some(0.0), None),
+            Some((n, _, _)) if self.last_step == LastStep::Loop(n) => (Some(0.0), None),
             Some((_, seconds, start)) => (Some(seconds), start),
             None => (None, None),
         };
-        self.last_loop_step = step.map(|(n, ..)| n);
+        self.last_step = step.map_or(LastStep::Ordinary, |(n, ..)| LastStep::Loop(n));
         let start = start.zip(frame.clock).map(|(t, a)| crate::anim::time_in(a, t));
         let dt = dt.clamp(0.0, 0.25);
         let t = frame.time;
@@ -1168,7 +1205,18 @@ impl Particles {
             let p = |which, default| param(e, at, which, default);
             let (s0, s1) = (p(P::SizeStart, 1.0), p(P::SizeEnd, 1.0));
             let softness = soft(s0, s1, e.render);
-            let world = transform * pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
+            // The caller may have stepped playback past the last sample
+            // retained for a paused view. Without another update there
+            // was no change of basis for finite inherit_local particles.
+            let mut node_pose = pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
+            if matches!(self.last_step, LastStep::Sample(_))
+                && em.flags & (0x40 | 0x100) == 0x100
+                && !(e.update == Update::Single && em.looping)
+                && let Some(last) = e.last_node
+            {
+                node_pose = last;
+            }
+            let world = transform * node_pose;
             let grown = grown_by(world);
             let (s0, s1) = (s0 * grown, s1 * grown);
             let tint = (em.flags & 0x8 != 0).then(|| world.w_axis.truncate());

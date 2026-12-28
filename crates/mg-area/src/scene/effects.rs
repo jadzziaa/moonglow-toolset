@@ -27,9 +27,11 @@ use crate::live::{
 use crate::{AreaModel, ObjectKind};
 
 mod motion;
+mod sampling;
 pub(crate) use motion::Anchor;
 use motion::Position;
 pub use motion::Projectile;
+pub(crate) use sampling::ParticleSteps;
 
 /// Why an effect was not applied.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -114,7 +116,8 @@ impl AreaScene {
     /// played, as the client's do ([`Notice::EffectEnded`]); any other
     /// lasts until [`Live::remove_effect`] or [`Live::finish_effect`].
     /// Returns the names of models that could not be loaded. The effect
-    /// uses the others.
+    /// uses the others. Use [`Live::set_effect_particle_step`] after applying
+    /// to sample this attachment's emitters at 30 Hz.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_effect(
         &mut self,
@@ -355,6 +358,7 @@ impl AreaScene {
                     }
                     (None, None) => None,
                 };
+                m.particle_steps.step(&c, dt, m.drawn.as_ref(), world);
                 m.drawn = world.map(|world| {
                     posed += 1;
                     let animation = m.player.animation().map(str::to_string);
@@ -439,14 +443,26 @@ impl AreaScene {
                 let drawn = mg_render::guard::guarded(&name, || {
                     let mut batches = Vec::new();
                     let mut keys = Vec::new();
-                    for em in c.emitting(d.animation.as_deref(), d.time) {
+                    let clock = m.particle_steps.clock();
+                    let (animation, time) =
+                        clock.map_or((d.animation.as_deref(), d.time), |s| s.current());
+                    for em in c.emitting(animation, time) {
                         let key =
                             SimKey::of_effect(object, effect, e.serial, n, em.source, em.model);
+                        let sim = sims.entry(key).or_insert_with(|| {
+                            let mut sim = particles::Particles::new_seeded(em.model, key.seed());
+                            if let Some(clock) = clock {
+                                clock.start(&mut sim, c, em.source, d.world);
+                            }
+                            sim
+                        });
+                        keys.push(key);
+                        if let Some(clock) = clock {
+                            batches.extend(clock.draw(sim, c, em, d.world, dt, camera));
+                            continue;
+                        }
                         let at = d.world * em.transform;
                         let t = em.held_at.unwrap_or(d.time);
-                        let sim = sims.entry(key).or_insert_with(|| {
-                            particles::Particles::new_seeded(em.model, key.seed())
-                        });
                         sim.ground = d.world.w_axis.z;
                         let dt = if d.first { 0.0 } else { dt };
                         sim.update_with_beam(
@@ -466,7 +482,6 @@ impl AreaScene {
                             at,
                             camera,
                         ));
-                        keys.push(key);
                     }
                     (batches, keys)
                 });
@@ -554,13 +569,22 @@ impl EffectModel {
         if !self.composed.emits() {
             return;
         }
+        // The hook follows every step. The last particle sample can be
+        // slightly earlier in the clip, or just before a clip change.
+        let (animation, time) = match self.particle_steps.clock() {
+            Some(clock) => {
+                let (animation, time) = clock.current();
+                (animation.map(str::to_owned), time)
+            }
+            None => (d.animation, d.time),
+        };
         leftovers.push(Leftover {
             serial,
             from,
             composed: self.composed.clone(),
             world: d.world,
-            animation: d.animation,
-            time: d.time,
+            animation,
+            time,
             age: 0.0,
             done: AtomicBool::new(false),
         });
@@ -578,6 +602,7 @@ impl EffectModel {
             node,
             follow,
             player,
+            particle_steps: ParticleSteps::default(),
             gone: false,
             held: 0.0,
             still,

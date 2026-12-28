@@ -27,7 +27,7 @@ use crate::live::{Drawn, EffectKey, Live, Notice, ObjectKey};
 mod effects;
 use crate::walk::Walkmesh;
 use crate::{AreaModel, AreaObject, AreaTile, Lighting, ObjectKind, TILE_SIZE};
-pub(crate) use effects::Anchor;
+pub(crate) use effects::{Anchor, ParticleSteps};
 pub use effects::{EffectError, Projectile, placed_models};
 
 /// How many objects' particles are simulated in a frame at most (an area
@@ -1761,7 +1761,9 @@ impl AreaScene {
     /// [`AreaScene::particles_and_chunks`] of the objects as [`Live`] has
     /// them: a keyed object's emitters follow what it plays and its time
     /// ([`AreaScene::step`]). Every keyed object's simulations, added or
-    /// not, are kept by its key ([`SimKey`]).
+    /// not, are kept by its key ([`SimKey`]). An attachment selected by
+    /// [`Live::set_effect_particle_step`] takes its completed samples on
+    /// each positive draw. A second view can keep its own `sims`.
     pub fn particles_live(
         &self,
         area: &AreaModel,
