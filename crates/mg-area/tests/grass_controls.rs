@@ -1,6 +1,7 @@
 //! Two columns of dense grass. The eastern tiles turn a quarter, with a
 //! mover on the seam. The grass is the only visible geometry.
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
@@ -74,6 +75,16 @@ donemodel lawn
 
 fn grass(scene: &Scene) -> impl Iterator<Item = &Instance> {
     scene.instances.iter().filter(|i| i.grass)
+}
+
+fn same_grass(a: &Scene, b: &Scene) {
+    assert_eq!(grass(a).count(), grass(b).count());
+    for (left, right) in grass(a).zip(grass(b)) {
+        assert_eq!(left.model.id, right.model.id);
+        assert_eq!(left.transform, right.transform);
+        assert_eq!(left.pose, right.pose);
+        assert!(left.state == right.state, "the grass vertices or visibility changed");
+    }
 }
 
 fn view(area: &AreaModel, camera: &Camera) -> View {
@@ -168,13 +179,12 @@ fn grass_at_a_seam() {
         ..Default::default()
     };
     let unaffected = show(elsewhere);
-    assert_eq!(grass(&unaffected).count(), grass(&ordinary).count());
-    assert!(grass(&unaffected).all(|i| i.state.is_none()));
+    same_grass(&ordinary, &unaffected);
     let pressed = show(still);
     check_seam(&ordinary, &pressed, actor);
     let seam = picture("seam", &pressed, &camera);
     let gust = loaded.scene_with_grass(&area, &View { time: 3.0, ..front }, None, still);
-    assert!(picture("wind", &gust, &camera) != seam);
+    let wind = picture("wind", &gust, &camera);
     let shifted = picture("east", &show(moved), &camera);
     let both = GrassOptions { movers: &[actor, east], ..soft };
     let together = picture("both", &show(both), &camera);
@@ -182,31 +192,49 @@ fn grass_at_a_seam() {
     let faded = picture("soft", &show(soft), &camera);
     let facing_back = loaded.scene_with_grass(&area, &view(&area, &back), None, soft);
     let reversed = picture("back", &facing_back, &back);
-    assert!(picture("still", &show(still), &camera) == seam);
-    assert!(picture("withdrawn", &show(GrassOptions::default()), &camera) == base);
-    assert!(picture("ordinary-again", &loaded.scene_live(&area, &front, &live), &camera) == base);
 
-    // The seam is in the foreground. The 30 m boundary runs through
-    // the upper half. The far end of the field fills the top sixth.
+    // Metal can round a few samples differently even on a repeat draw
+    // of the same scene. Sum each pixel's largest channel change.
+    // Repeats varied by less than two full channel swings. The smallest
+    // intended change exceeded 1,500 on both shader paths.
+    const NOISE: usize = 4 * 255;
+    const VISIBLE: usize = 500 * 255;
     let (w, h) = (w as usize, h as usize);
-    let changes = |a: &[u8], b: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
+    let difference = |a: &[u8], b: &[u8], xs: Range<usize>, ys: Range<usize>| {
         a.as_chunks::<4>()
             .0
             .iter()
             .zip(b.as_chunks::<4>().0)
             .enumerate()
-            .filter(|(i, (p, q))| xs.contains(&(i % w)) && ys.contains(&(i / w)) && p != q)
-            .count()
+            .filter(|(i, _)| xs.contains(&(i % w)) && ys.contains(&(i / w)))
+            .map(|(_, (p, q))| (0..4).map(|c| p[c].abs_diff(q[c])).max().unwrap() as usize)
+            .sum::<usize>()
     };
-    for half in [0..w / 2, w / 2..w] {
-        assert!(changes(&base, &seam, half, h / 2..h) > 20);
+    let same_picture = |name: &str, a: &[u8], b: &[u8]| {
+        let diff = difference(a, b, 0..w, 0..h);
+        assert!(diff <= NOISE, "{name} changed by {diff}");
+    };
+    for (name, expected, image, actual) in [
+        ("still", &pressed, &seam, show(still)),
+        ("withdrawn", &ordinary, &base, show(GrassOptions::default())),
+        ("ordinary-again", &ordinary, &base, loaded.scene_live(&area, &front, &live)),
+    ] {
+        same_grass(expected, &actual);
+        same_picture(name, image, &picture(name, &actual, &camera));
     }
-    assert_eq!(changes(&base, &shifted, 0..w / 2, 0..h), 0);
-    assert!(changes(&base, &shifted, w / 2..w, h / 2..h) > 20);
-    assert!(changes(&together, &shifted, 0..w / 2, h / 2..h) > 20);
-    assert_eq!(changes(&base, &faded, 0..w, h / 2..h), 0);
-    assert!(changes(&cut, &faded, 0..w, h / 6..h / 2) > 50);
-    assert!(changes(&base, &cut, 0..w, 0..h / 6) > 100);
+
+    // The seam is in the foreground. The 30 m boundary runs through
+    // the upper half. The far end of the field fills the top sixth.
+    assert!(difference(&wind, &seam, 0..w, 0..h) > VISIBLE);
+    for half in [0..w / 2, w / 2..w] {
+        assert!(difference(&base, &seam, half, h / 2..h) > VISIBLE);
+    }
+    assert!(difference(&base, &shifted, 0..w / 2, 0..h) <= NOISE);
+    assert!(difference(&base, &shifted, w / 2..w, h / 2..h) > VISIBLE);
+    assert!(difference(&together, &shifted, 0..w / 2, h / 2..h) > VISIBLE);
+    assert!(difference(&base, &faded, 0..w, h / 2..h) <= NOISE);
+    assert!(difference(&cut, &faded, 0..w, h / 6..h / 2) > VISIBLE);
+    assert!(difference(&base, &cut, 0..w, 0..h / 6) > VISIBLE);
     for image in [&cut, &faded, &reversed, &together] {
         assert!(image[..w * 4 * (h / 6)].as_chunks::<4>().0.iter().all(|p| p[..3] == [0; 3]));
         assert!(image[w * 4 * (h / 2)..].as_chunks::<4>().0.iter().any(|p| p[1] > 30));
@@ -220,7 +248,9 @@ fn grass_at_a_seam() {
     loaded.update(&gpu, &game, &other);
     assert_eq!(grass(&loaded.scene_with_grass(&other, &front, None, still)).count(), 0);
     loaded.update(&gpu, &game, &area);
-    assert!(picture("restored", &loaded.scene(&area, &front), &camera) == base);
+    let restored = loaded.scene(&area, &front);
+    assert!(grass(&restored).all(|i| i.state.is_none()));
+    same_picture("restored", &base, &picture("restored", &restored, &camera));
 }
 
 /// While distant tiles wait for a merged model they draw just a prefix
