@@ -231,28 +231,11 @@ pub(crate) const SHARED_MAKERS: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
-/// The `.rs` files under `crates/mg-ui/src`, as (their name from there,
-/// their text up to their tests' module).
+/// The editor and shared canvas, without modules of tests.
 fn sources() -> Vec<(String, String)> {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    let mut dirs = vec![src.clone()];
-    while let Some(dir) = dirs.pop() {
-        for e in std::fs::read_dir(&dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                dirs.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                files.push(p);
-            }
-        }
-    }
-    files.sort();
-    files
-        .into_iter()
-        .map(|path| {
-            let name = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-            let text = std::fs::read_to_string(&path).unwrap();
+    crate::editor_sources::files(false)
+        .map(|(file, text)| {
+            let name = file.strip_prefix("mg-ui/src/").unwrap_or(file).to_owned();
             // (Less its tests' modules: `#[cfg(test)]` then `mod name;`, or
             // `mod name {` to the `}` that closes it at the line's start.)
             let lines: Vec<&str> = text.lines().collect();

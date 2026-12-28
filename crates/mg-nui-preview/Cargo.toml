@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 egui.workspace = true
 egui-wgpu.workspace = true
+epaint.workspace = true
 image.workspace = true
 mg-core.workspace = true
 mg-image.workspace = true

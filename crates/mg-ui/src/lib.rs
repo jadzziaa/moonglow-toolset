@@ -33,6 +33,9 @@ pub mod dialog_view;
 pub mod dialogs;
 mod dock_look;
 pub mod dock_reports;
+#[cfg(test)]
+#[path = "../tests/support/editor_sources.rs"]
+mod editor_sources;
 pub mod faction_view;
 mod form_pages;
 mod gff_view;

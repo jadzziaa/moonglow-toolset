@@ -2946,6 +2946,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui_kittest",
+ "epaint",
  "image",
  "mg-core",
  "mg-image",

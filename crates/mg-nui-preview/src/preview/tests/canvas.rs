@@ -309,6 +309,12 @@ fn wrapped_preview_toolbar_stays_compact() {
                     },
                 );
             h.run();
+            let label = if live {
+                "Interact · UI scale 100%"
+            } else {
+                "Game preview · UI scale 100% · State: Follow pointer"
+            };
+            h.get_by_label(label);
             let top = h.get_by_label("Interact").rect().top();
             let canvas = h.state().state.preview_rect.unwrap();
             assert!(

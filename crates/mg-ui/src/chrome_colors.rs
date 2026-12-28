@@ -49,19 +49,19 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("widgets.rs", 1, "a PLT palette's tones (data)"),
     ("script_view.rs", 7, "the script colors of Options › Script Editor (data), and its tests"),
     ("blueprint/situated.rs", 5, "transition destinations marked on the area's map (a picture)"),
-    ("nui_view/draw.rs", 2, "NUI draw lists as the game draws them"),
-    ("nui_view/preview.rs", 2, "NUI windows as the game draws them"),
-    ("nui_view/preview/chart.rs", 3, "NUI windows as the game draws them"),
-    ("nui_view/preview/color_picker.rs", 5, "NUI windows as the game draws them"),
-    ("nui_view/preview/combo.rs", 1, "NUI windows as the game draws them"),
-    ("nui_view/preview/picture.rs", 1, "NUI windows as the game draws them"),
-    ("nui_view/preview/typeset.rs", 3, "NUI windows as the game draws them"),
-    ("nui_view/skin.rs", 18, "NUI windows as the game draws them, and its tests"),
-    ("nui_view/preview/node.rs", 11, "NUI windows as the game draws them"),
-    ("nui_view/preview/sliders.rs", 1, "NUI windows as the game draws them"),
-    ("nui_view/preview/stage.rs", 10, "the game's screen behind a NUI window"),
-    ("nui_view/preview/tests/canvas.rs", 3, "tests"),
-    ("nui_view/preview/tests/native.rs", 1, "tests"),
+    ("mg-nui-preview/src/draw.rs", 2, "NUI draw lists as the game draws them"),
+    ("mg-nui-preview/src/preview.rs", 2, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/chart.rs", 3, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/color_picker.rs", 5, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/combo.rs", 1, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/picture.rs", 1, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/typeset.rs", 3, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/skin.rs", 18, "NUI windows as the game draws them, and its tests"),
+    ("mg-nui-preview/src/preview/node.rs", 11, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/sliders.rs", 1, "NUI windows as the game draws them"),
+    ("mg-nui-preview/src/preview/stage.rs", 10, "the game's screen behind a NUI window"),
+    ("mg-nui-preview/src/preview/tests/canvas.rs", 3, "tests"),
+    ("mg-nui-preview/src/preview/tests/native.rs", 1, "tests"),
 ];
 
 /// Named colors that are no color of the interface, by what is on their
@@ -116,31 +116,20 @@ fn aliased(text: &str) -> bool {
 
 #[test]
 fn no_interface_color_is_written_into_the_code() {
-    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, out);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                out.push(p);
-            }
-        }
-    }
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    walk(&src, &mut files);
+    let mut kept: std::collections::BTreeMap<_, _> =
+        KEPT.iter().map(|&(file, count, _)| (file, count)).collect();
+    assert_eq!(kept.len(), KEPT.len(), "duplicate color allowance");
     let mut wrong = Vec::new();
-    for path in files {
-        let name = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+    for (file, text) in crate::editor_sources::files(false) {
+        let name = file.strip_prefix("mg-ui/src/").unwrap_or(file);
         if name == "chrome_colors.rs" {
             continue;
         }
-        let text = std::fs::read_to_string(&path).unwrap();
-        if aliased(&text) {
+        if aliased(text) {
             wrong.push(format!("{name}: a color constructor named without a call (an alias)"));
         }
-        let n = written(&text);
-        let kept = KEPT.iter().find(|(f, ..)| *f == name).map_or(0, |k| k.1);
+        let n = written(text);
+        let kept = kept.remove(name).unwrap_or_default();
         // (Exactly: one taken out lowers the count kept, so that none
         // goes back in unseen.)
         if n != kept {
@@ -148,6 +137,9 @@ fn no_interface_color_is_written_into_the_code() {
                 "{name}: {n} colors written, {kept} kept (a token of the theme, or a reason here)"
             ));
         }
+    }
+    for name in kept.keys() {
+        wrong.push(format!("{name}: missing file with a color allowance"));
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

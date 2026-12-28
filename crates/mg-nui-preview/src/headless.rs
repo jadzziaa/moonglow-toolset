@@ -51,7 +51,7 @@ pub struct Options {
     /// (as a player resizing it would): `None` keeps the geometry's.
     pub size: Option<[f32; 2]>,
     /// Controls drawn in a state of their own, by ID (`None`: every
-    /// control, but those given one by ID), as the Creator's Canvas menu
+    /// control, but those given one by ID), as the Creator's State menu
     /// shows the selected one. A control its binds disable is drawn
     /// disabled whatever its state here, as in the game.
     pub states: BTreeMap<Option<String>, Look>,

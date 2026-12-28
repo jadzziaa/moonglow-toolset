@@ -6,20 +6,8 @@
 //! sources, so that a new way round fails here instead of being found
 //! later.
 
-use std::path::Path;
-
-/// Walk a source tree without its tests.
-fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            let text = std::fs::read_to_string(&path).unwrap();
-            out.push((path.display().to_string(), without_tests(&text).to_string()));
-        }
-    }
-}
+#[path = "support/editor_sources.rs"]
+mod editor_sources;
 
 /// `text` up to its tests: the first `#[cfg(test)]` that opens a block
 /// (a test module written in the file). One that only names a module of
@@ -39,13 +27,8 @@ fn without_tests(text: &str) -> &str {
 }
 
 /// All editor and shared canvas sources, as (file, code).
-fn crate_sources() -> Vec<(String, String)> {
-    let mut files = Vec::new();
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    for name in ["mg-ui", "mg-search", "mg-nui-preview", "mg-uikit"] {
-        sources(&crates.join(name).join("src"), &mut files);
-    }
-    files
+fn crate_sources() -> Vec<(&'static str, &'static str)> {
+    editor_sources::files(true).map(|(name, text)| (name, without_tests(text))).collect()
 }
 
 /// Every dropdown is drawn by `widgets` (`widgets::dropdown`, the lists of
@@ -57,7 +40,7 @@ fn every_dropdown_goes_through_the_widgets() {
     assert!(files.len() > 40, "the sources were found");
     let elsewhere: Vec<String> = files
         .iter()
-        .filter(|(file, _)| !Path::new(file).ends_with("mg-ui/src/widgets.rs"))
+        .filter(|(file, _)| *file != "mg-ui/src/widgets.rs")
         .flat_map(|(file, code)| {
             code.lines()
                 .enumerate()
@@ -90,11 +73,7 @@ fn the_module_changes_only_through_the_one_gate() {
     // A command is applied in one place.
     let applied = lines_with("ws.apply(");
     assert!(
-        applied.len() == 1
-            && applied[0].starts_with(&format!(
-                "{}:",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("lib.rs").display()
-            )),
+        applied.len() == 1 && applied[0].starts_with("mg-ui/src/lib.rs:"),
         "apply commands with Moonglow::apply, not the workspace's:\n{}",
         applied.join("\n")
     );

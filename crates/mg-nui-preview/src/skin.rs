@@ -1048,12 +1048,12 @@ impl Assets {
                 self.font_issues.push(format!("Invalid font: {resref}"));
                 continue;
             }
-            ctx.add_font(egui::epaint::text::FontInsert {
+            ctx.add_font(epaint::text::FontInsert {
                 name: font_key,
                 data: egui::FontData::from_owned(bytes),
-                families: vec![egui::epaint::text::InsertFontFamily {
+                families: vec![epaint::text::InsertFontFamily {
                     family: family.clone(),
-                    priority: egui::epaint::text::FontPriority::Highest,
+                    priority: epaint::text::FontPriority::Highest,
                 }],
             });
             self.fixed_origins.insert(format!("{resref}.ttf"), origin);

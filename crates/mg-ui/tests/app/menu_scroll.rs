@@ -23,30 +23,13 @@ const EXEMPT: &[(&str, &str)] = &[];
 const ABOVE: usize = 2;
 const BELOW: usize = 40;
 
-/// Each opener of a menu in the source of `mg-ui` and `mg-uikit` has the
+/// Each menu opener in the editor, its shared crates and the kit has the
 /// kit's scroll (`show_menu`, `menu_scroll` or `keyed_menu`) within the
 /// lines that show its rows.
 #[test]
 fn every_menu_goes_through_the_kit_s_scroll() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let mut files = Vec::new();
-    for krate in ["mg-ui/src", "mg-uikit/src"] {
-        let mut dirs = vec![root.join(krate)];
-        while let Some(dir) = dirs.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if path.extension().is_some_and(|e| e == "rs") {
-                    files.push(path);
-                }
-            }
-        }
-    }
     let mut missing = Vec::new();
-    for path in &files {
-        let text = std::fs::read_to_string(path).unwrap();
-        let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+    for (name, text) in crate::editor_sources::files(true) {
         let lines: Vec<&str> = text.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             let code = line.split("//").next().unwrap_or_default();
@@ -62,6 +45,5 @@ fn every_menu_goes_through_the_kit_s_scroll() {
             }
         }
     }
-    assert!(files.len() > 100, "the sources found: {}", files.len());
     assert!(missing.is_empty(), "menus without the kit's scroll:\n{}", missing.join("\n"));
 }

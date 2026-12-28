@@ -286,7 +286,7 @@ struct Said<'a> {
 
 /// What stands over the canvas's corners (M4's U19, the NUI board's
 /// `vp-tl` and `vp-br`), over the window's room and not in rows of their
-/// own: at the top left "Game preview · UI scale 100% · Canvas: Follow
+/// own: at the top left "Game preview · UI scale 100% · State: Follow
 /// pointer" (the window's size and where its resources come from in its
 /// tip; in Interact what the canvas does then), the resources' issues under
 /// it, or with View's Resources where each picture and font came from; at
@@ -316,7 +316,7 @@ fn corners(ui: &mut Ui, room: Rect, state: &mut Canvas, assets: &skin::Assets, s
         (true, _) => format!("Interact · UI scale {scale}%"),
         (false, true) => {
             format!(
-                "Game preview · UI scale {scale}% · Canvas: {}",
+                "Game preview · UI scale {scale}% · State: {}",
                 super::super::STATES[state.preview_state]
             )
         }
