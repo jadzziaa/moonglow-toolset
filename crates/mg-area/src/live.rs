@@ -318,12 +318,24 @@ impl Live {
     /// and before stepping. As usual, give
     /// [`AreaScene::particles_live`](crate::AreaScene::particles_live) the
     /// same elapsed seconds and keep its simulations between calls. Extra
-    /// camera draws with zero elapsed time consume no steps. Each simulation
-    /// starts without prewarming. A very long step samples at most the last
-    /// eight seconds.
+    /// camera draws with zero elapsed time consume no steps. Each view
+    /// starts without prewarming. A single long step samples up to the
+    /// last eight seconds, interpolating hook position with the latest
+    /// orientation. A view that skips draws can only recover recent
+    /// samples. Keep drawing each view for continuous playback.
     ///
     /// Returns false for an absent attachment or one already being
     /// removed. Repeating the same setting leaves the clock undisturbed.
+    ///
+    /// ```
+    /// # use mg_area::{AreaModel, AreaScene, EffectDuration, EffectError, EffectKey, Live, ObjectKey};
+    /// # fn attach(scene: &mut AreaScene, gpu: &mg_render::Gpu, game: &mg_rules::GameData,
+    /// #     area: &AreaModel, live: &mut Live, host: ObjectKey, effect: EffectKey, row: u32)
+    /// #     -> Result<(), EffectError> {
+    /// scene.apply_effect(gpu, game, area, live, host, effect, row, EffectDuration::Lasting)?;
+    /// assert!(live.set_effect_particle_step(host, effect, true));
+    /// # Ok(()) }
+    /// ```
     pub fn set_effect_particle_step(
         &mut self,
         object: ObjectKey,

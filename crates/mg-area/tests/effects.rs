@@ -74,7 +74,7 @@ fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
 /// medium ground), 13 a duration effect on the head whose model's
 /// dangly strip its own animation swings (`tst_vdang`: its node at the
 /// origin in `impact`, a metre east in `duration`), 14 a beam whose
-/// strikes are three seconds apart.
+/// strikes are three seconds apart, 16 a moving fountain on the ground.
 const COLUMNS: [&str; 9] = [
     "Label",
     "Type_FD",
@@ -232,6 +232,32 @@ fn game() -> GameData {
             + &still("tst_light", "Whi_10m", 1.0)
             + "donemodel tst_light\n",
     );
+    // A narrow fountain crosses the host's feet twice per loop. Its
+    // particles stay where they were born, relative to the host.
+    let sweep = |clip: &str, length: f32| {
+        format!(
+            "newanim {clip} tst_sweep\n  length {length}\n  transtime 0\n  animroot tst_sweep\n\
+             node dummy tst_sweep\n  parent NULL\nendnode\nnode dummy arm\n  parent tst_sweep\n  \
+             positionkey 3\n    0 -1 0 0\n    {} 1 0 0\n    {length} -1 0 0\nendnode\n\
+             doneanim {clip} tst_sweep\n",
+            length * 0.5
+        )
+    };
+    add(
+        "tst_sweep",
+        ResType::MDL,
+        effect_model(
+            "tst_sweep",
+            &[sweep("impact", 0.125), sweep("duration", 0.5), sweep("cessation", 0.25)],
+        )
+        .replace(
+            "endmodelgeom",
+            "node dummy arm\n  parent tst_sweep\nendnode\n\
+             node emitter spark\n  parent arm\n  update Fountain\n  render Normal\n  texture spark\n  \
+             blend Lighten\n  inherit_local 1\n  birthrate 60\n  lifeExp 0.375\n  sizeStart 0.2\n  \
+             sizeEnd 0.05\nendnode\nendmodelgeom",
+        ),
+    );
     let r = |cells: [&'static str; 9]| cells.to_vec();
     let effects = table(
         &COLUMNS,
@@ -375,6 +401,7 @@ fn game() -> GameData {
             ),
             (14, r(["VFX_BEAM", "B", "0", "****", "****", "****", "****", "****", "8"])),
             (15, r(["VFX_BAD_BEAM", "B", "0", "****", "****", "****", "****", "****", "7"])),
+            (16, r(["SWEEP", "D", "0", "****", "****", "****", "tst_sweep", "****", "****"])),
         ],
     );
     add("visualeffects", ResType::TWODA, effects);
@@ -796,6 +823,165 @@ fn finishing_one_attachment_skips_cessation_and_leaves_its_particles_to_expire()
     assert!(!live.finish_effect(b, FX), "removal already started");
     assert!(scene.step(&area, &mut live, 0.1).is_empty());
     assert_eq!(live.effect_player(Some(b), FX, 0).unwrap().now().unwrap().0, "cessation");
+}
+
+/// A moving emitter sampled at the end of a long draw would put every
+/// birth in the same place. Keep the 30 Hz trail even across clip changes.
+#[test]
+fn an_attachment_samples_the_same_trail_at_equal_ages() {
+    let Some(gpu) = gpu() else { return };
+    let game = game();
+    let host = ObjectKey(1);
+    let a = area(&game, vec![creature(3., 0., None, host.0)]);
+    let v = view(&a);
+    let mut scene = AreaScene::new(&gpu, &game, &a);
+    const TICK: f32 = 1. / 30.;
+    let mut run = |fixed: bool, pieces: &[f32], count: usize| {
+        let mut live = Live::default();
+        live.add(host);
+        let missing = scene.apply_effect(&gpu, &game, &a, &mut live, host, FX, 16, KEPT).unwrap();
+        assert!(missing.is_empty());
+        if fixed {
+            assert!(live.set_effect_particle_step(host, FX, true));
+        }
+        let mut sims = HashMap::new();
+        let mut step = |dt| {
+            assert!(scene.step(&a, &mut live, dt).is_empty());
+            let (batches, _) = scene.particles_live(&a, &v, &live, &mut sims, dt, Mat4::IDENTITY);
+            batches
+        };
+        if pieces[0] <= TICK {
+            assert!(step(0.).is_empty());
+        }
+        (0..count)
+            .map(|_| {
+                let mut frame = Vec::new();
+                for &dt in pieces {
+                    frame = step(dt);
+                }
+                frame
+            })
+            .collect::<Vec<_>>()
+    };
+    let control = run(false, &[TICK], 36);
+    assert_eq!(control[0][0].vertices.len(), 12);
+    let center = |i: usize| {
+        let vs = &control[1][0].vertices;
+        (vs[i].pos[0] + vs[i + 2].pos[0]) * 0.5
+    };
+    assert!((center(0) - center(12)).abs() > 0.4, "two distinct sample positions");
+    for (pieces, ticks) in [
+        (&[TICK][..], 1),
+        (&[TICK / 4.; 4], 1),
+        (&[TICK / 8., TICK / 4., TICK / 2., TICK / 8.], 1),
+        // Ten 30 ms draws cross tick boundaries and finish at the ninth.
+        (&[0.03; 10], 9),
+        // The first draw can span more than the ordinary 0.25 s clamp.
+        (&[0.4], 12),
+    ] {
+        for (i, frame) in run(true, pieces, control.len() / ticks).iter().enumerate() {
+            let tick = (i + 1) * ticks;
+            let reference = &control[tick - 1];
+            assert_eq!(frame.len(), 1);
+            let (a, b) = (&frame[0].vertices, &reference[0].vertices);
+            assert_eq!(a.len(), b.len(), "births at tick {tick} in {pieces:?}");
+            for (p, q) in a.iter().zip(b) {
+                assert!(
+                    Vec3::from(p.pos).abs_diff_eq(Vec3::from(q.pos), 1e-5),
+                    "tick {tick} in {pieces:?}: {:?} vs {:?}",
+                    p.pos,
+                    q.pos
+                );
+            }
+        }
+    }
+}
+
+/// Only one application uses fixed steps. Its model and the host still
+/// move between samples. The two views keep separate particle histories.
+#[test]
+fn an_attachment_does_not_step_its_neighbors_or_outlive_its_key() {
+    let Some(gpu) = gpu() else { return };
+    let game = game();
+    let debris = Object { look: Look::Model(Preview::model("tst_debris")), ..placeable(12., 3) };
+    let a = area(&game, vec![creature(3., 0., None, 1), creature(8., 0., None, 2), debris]);
+    let v = view(&a);
+    let mut scene = AreaScene::new(&gpu, &game, &a);
+    let (host, other) = (ObjectKey(1), ObjectKey(2));
+    let mut setup = || {
+        let mut live = Live::default();
+        live.add(host);
+        live.add(other);
+        scene.apply_effect_at(&gpu, &game, &mut live, FX, 1, Mat4::IDENTITY).unwrap();
+        assert!(!live.set_effect_particle_step(host, FX, true));
+        for (who, key, row) in [(host, FX, 16), (host, SECOND, 9), (other, FX, 9)] {
+            scene.apply_effect(&gpu, &game, &a, &mut live, who, key, row, KEPT).unwrap();
+        }
+        live
+    };
+    let mut live = setup();
+    let mut ordinary = setup();
+    let mut sims = HashMap::new();
+    let mut second = HashMap::new();
+    let mut control = HashMap::new();
+    let camera = Mat4::IDENTITY;
+    let half = 1. / 60.;
+    let selected = |b: &ParticleBatch| b.texture.as_deref() == Some("spark");
+    let mut previous = Vec::new();
+    for i in 1..=13 {
+        assert!(live.set_effect_particle_step(host, FX, true));
+        let dt = if i == 8 { 0. } else { half };
+        assert_eq!(scene.step(&a, &mut live, dt), scene.step(&a, &mut ordinary, dt));
+        assert_eq!(live.player(host), ordinary.player(host));
+        assert_eq!(
+            live.effect_player(Some(host), FX, 0),
+            ordinary.effect_player(Some(host), FX, 0)
+        );
+        let restart = if i == 6 { &[ObjectKey(3)][..] } else { &[] };
+        let draw = |l, sims| scene.particles_live_restarting(&a, &v, l, sims, dt, camera, restart);
+        let (actual, chunks) = draw(&live, &mut sims);
+        let (normal, others) = draw(&ordinary, &mut control);
+        assert!(actual.iter().filter(|b| !selected(b)).eq(normal.iter().filter(|b| !selected(b))));
+        assert!(!others.is_empty());
+        assert!(chunks.iter().map(|x| x.transform).eq(others.iter().map(|x| x.transform)));
+        if i == 1 {
+            assert!(!actual.iter().any(selected));
+            assert!(normal.iter().any(selected));
+            assert_eq!(live.effect_player(Some(host), FX, 0).unwrap().time(), half);
+        }
+        let sparks = |b: Vec<ParticleBatch>| b.into_iter().filter(selected).collect::<Vec<_>>();
+        let here = sparks(actual);
+        if dt == 0. {
+            assert_eq!(here, previous);
+        }
+        // The second view sometimes skips an update. It must pick up
+        // the missed sample without advancing the first view again.
+        if i != 4 {
+            assert_eq!(sparks(draw(&live, &mut second).0), here);
+        }
+        if i == 3 {
+            // Reorient the billboards for a camera-only draw, then return.
+            let mut turn = |cam| sparks(scene.particles_live(&a, &v, &live, &mut sims, 0., cam).0);
+            assert_eq!(here[0].vertices.len(), 12);
+            assert_ne!(turn(Mat4::from_rotation_y(1.)), here);
+            assert_eq!(turn(camera), here);
+        }
+        previous = here;
+    }
+    assert!(live.finish_effect(host, FX));
+    assert!(!live.set_effect_particle_step(host, FX, true));
+    assert_eq!(
+        scene.step(&a, &mut live, 0.),
+        [Notice::EffectEnded { object: Some(host), effect: FX }]
+    );
+    scene.apply_effect(&gpu, &game, &a, &mut live, host, FX, 16, KEPT).unwrap();
+    scene.step(&a, &mut live, half);
+    let (batches, _) = scene.particles_live(&a, &v, &live, &mut sims, half, camera);
+    let old = sims.values().find(|s| s.stopped()).unwrap();
+    assert_eq!(old.count(), 12);
+    let counts =
+        batches.into_iter().filter(selected).map(|b| b.vertices.len() / 6).collect::<Vec<_>>();
+    assert_eq!(counts, [1, 12], "only the new attachment uses the ordinary interval");
 }
 
 /// A lighting effect lights its object while it lasts: at a creature's
