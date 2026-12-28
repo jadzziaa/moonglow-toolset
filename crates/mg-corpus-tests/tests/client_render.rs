@@ -1326,8 +1326,10 @@ fn placeable_light_uniforms() {
 }
 
 /// L5: the client's fog uniforms (read back through the debug shader) are
-/// Moonglow's fog: the end at the fog clip distance, the start the fog
-/// amount nearer than 30 m (at most 1 m before the end), with or without a
+/// Moonglow's fog. At the entry camera distance (20 m), fog starts at
+/// 30 m minus the fog amount, capped at the fog clip distance minus 1 m.
+/// See `night_fog::fog_start_follows_the_camera` for other distances.
+/// The end stays at the fog clip distance, with or without a
 /// skybox, by day (the sun's fog) and at night (the moon's), outdoors and
 /// in. `MG_FOG_CASES=amount:clip[:flags],...` measures others, the flags
 /// `n` for night and `i` for an interior (as `12:22:ni`, the Shard of

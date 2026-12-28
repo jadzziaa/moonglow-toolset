@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+* Corrected the [fog proposal](wiki-proposal.md), the [shader](research/notes_shaders.md#f-fog)
+  and [tile border](research/notes_tile_border.md) notes,
+  and the [Area Lighting](wiki-corrections/38174907-area-lighting.md) and
+  [Render Distance](wiki-corrections/38175000-render-distance.md) drafts.
+  Camera distance affects where fog starts. The skybox does not change fog distance.
+
 * Updated [nasher project precision](manual/03-modules.md#compiled-scripts-locks-and-precision)
   and [JSON merges](manual/03-modules.md#results-and-conflicts) for nasher 1.2.3.
   The [format notes](research/notes_nasher.md) cover older projects and

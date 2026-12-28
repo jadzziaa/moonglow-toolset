@@ -3,8 +3,11 @@ type: Proposal
 title: Proposed corrections to nwn.wiki
 description: Proposed corrections to fifteen nwn.wiki pages that say something the game or Aurora does differently - for each, what the page says, what it should say and how that was checked - in order of how much trouble the current text causes.
 tags: [nwn-wiki, corrections, proposal]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-30T04:20:30Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:41:59Z }
 sources:
+  - id: camera-fog
+    resource: crates/mg-area/src/scene.rs
+    title: Camera distance, fog amount, and skybox checks in the_fog_starts_nearer_for_a_nearer_camera
   - id: findings
     resource: findings.md
     title: Moonglow's findings (the complete list, with the tests)
@@ -210,15 +213,15 @@ table of GFF file types.
 (version 5).
 
 - **Says:** a skybox extends, or increases, the fog clip distance by 90 m.
-- **Proposed:** A skybox does not change the fog. The fog's end is the
-  Fog Clip Distance and its start is min(30 − fog amount, end − 1) meters
-  from the camera, with or without a skybox; fog is on even at amount 0.
-  If a skybox makes the game draw tiles 90 m further, that is the draw
-  distance, and those tiles are fully fogged.
-- **Checked:** game client, `client_render.rs`
-  `fog_uniforms_match_the_client` (the shader's `fogStart`/`fogEnd`).
-  **Not checked:** how far geometry is drawn with a skybox; the 90 m may
-  well be right for that.
+- **Proposed** — A skybox does not change the fog. Fog ends at the Fog
+  Clip Distance. It starts at the smaller of `camera distance + 10 − Fog Amount`
+  and `Fog Clip Distance − 1`, in meters. Camera distance is the distance
+  from the player. Fog remains on at Fog Amount 0.
+- **Evidence** — `fog_uniforms_match_the_client` and
+  `night_fog::fog_start_follows_the_camera` read the client's shader values.
+  With Fog Amount 12 and a clip of 45 m, the start moves from 18 m to
+  3.5 m as the camera moves from 20 m to 5.5 m. These checks measure fog
+  only. They do not establish how far the game draws geometry.
 
 ### 9. feat.2da: CRValue is read as an integer
 
