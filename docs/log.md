@@ -1,6 +1,7 @@
 # Update log
 
 ## 2026-12-28
+* Documented [CI measurements](PLAN.md#ci-measurements), the separate develop dependency cache and focused checks.
 * **Update**: [GPU slots](locks.md#gpu-slots) count holders across test binaries. Each render can use a different amount of GPU time and memory.
 
 * Updated the [item editor](manual/05-blueprints.md), [findings](findings.md),

@@ -3,8 +3,11 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T11:09:29Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:00:25Z }
 sources:
+  - { id: ci, resource: .github/workflows/ci.yml }
+  - { id: dependency-cache, resource: .github/workflows/cache.yml }
+  - { id: ci-report, resource: tools/ci/report.py }
   - { id: walls, resource: crates/mg-render/src/cutaway.rs }
   - { id: picks, resource: crates/mg-area/src/pick.rs }
   - { id: mask, resource: crates/mg-render/src/renderer/selection.rs }
@@ -503,18 +506,47 @@ files run side by side; at most eight servers run at once
 How this came about, with the timings before and after, is in the
 [test review](test-review.md).
 
-**CI.** `.github/workflows/ci.yml` runs on Linux, Windows and macOS, two
-jobs on each side by side: Lint (`cargo fmt --check` and the three clippy
-commands of `CLAUDE.md`) and Test (`cargo test --workspace --lib --bins
---tests`, the corpus tests skipping without a game, then the doc tests).
-The tests are built without debug information
-(`CARGO_PROFILE_TEST_DEBUG=0`); the build's `--timings` report is each
-Test job's artifact, to read where the time went (Windows builds every
-unit about 1.8 times as long as Linux, compile and link alike, so its
-Test job is the long pole; `rust-lld` there didn't shorten it). The dependencies' builds are
-cached (rust-cache), saved by `develop` alone: a branch or pull request
-starts from develop's cache and saves none, so a branch that changes
-the dependencies builds the changed ones on each of its runs.
+### CI measurements
+
+CI runs Lint and Test side by side on Linux,
+Windows and macOS. Lint runs formatting and [Clippy](../tools/ci/clippy.sh).
+Test builds the workspace tests except the local corpus, runs them, then runs
+the documentation tests. All test steps, including the Windows search for
+executables that need DXC, inherit `CARGO_PROFILE_TEST_DEBUG=0`. Each Test job
+uploads its Cargo timing report. [Local checks](../CLAUDE.md#commands) keep
+the normal development profile.[^ci]
+
+Only a successful push run of CI for the same commit in this repository can
+supply an earlier result. A pull request checks its merge commit. Full CI
+saves dependencies only on develop. When a tested commit reaches develop
+and skips both matrices, a separate workflow
+checks the six cache keys. It uses the same runner, job ID, compiler, Cargo
+profile and commands for each. An exact hit needs no download. A different
+compiler or dependency graph can require a new build. Cache maintenance
+cannot count as verification.[^dependency-cache]
+
+For a completed workflow, run `python3 tools/ci/report.py RUN_ID` from this
+checkout with GitHub CLI access. Include any related cache run as a second
+ID to count its runner time too. For offline analysis, save the Actions run
+JSON, that attempt's jobs page and its log archive as `ID.json`, `ID.jobs`
+and `ID.zip` in one directory and pass `--offline DIRECTORY`. Each ID
+covers one attempt. The report counts Cargo
+compilation and check lines, including repeated builds with different
+features. Cache times include unpacking or compression. A lookup alone
+does not transfer an archive.[^ci-report]
+
+Compare the same jobs on the same platforms, compiler and dependency graph.
+Use the first failed job to begin diagnosis. The last job measures the wait
+for all results, and the sum of job durations measures runner use. Include
+failed attempts in cost comparisons. A partial cache hit can still rebuild
+every dependency, so check actual compilation counts before attributing a
+speedup to the cache.
+
+[^ci]: [Branch and pull request checks](../.github/workflows/ci.yml).
+[^dependency-cache]: [Develop dependency cache](../.github/workflows/cache.yml).
+[^ci-report]: [Job and cache measurements](../tools/ci/report.py).
+
+### Oracle differences
 
 When an oracle tool disagrees with Moonglow, an engine test decides and the
 divergence is recorded (see `CLAUDE.md`). So far: `nwn_twoda` drops `""` 2DA

@@ -8,6 +8,40 @@ renderer), licensed GPL-3.0. The architecture and the record of the phases are i
 
 ## Commands
 
+**While editing**, check the changed package and run the smallest test that
+would catch the regression. Examples from the workspace root follow.
+
+```sh
+cargo check -p mg-preview
+cargo test -p mg-preview --lib
+cargo test -p mg-ui --test app quick_open::a_resource_is_opened_by_its_name -- --exact
+cargo test -p mg --no-default-features --test cli
+```
+
+The last command is for CLI work outside NUI preview. It leaves out the
+render and layout cases. Run `cargo test -p mg --test cli` with normal
+features for preview work and before submitting a CLI change.
+
+**Before submitting**, check the packages that use the changed code, including
+any with different features. For example, start with
+`cargo tree --workspace --invert mg-preview`, then run the relevant package
+tests and Clippy checks. Keep the focused test in the submission notes.
+
+```sh
+cargo test -p mg-preview -p mg -p mg-ui --lib --bins --tests
+cargo fmt --all --check
+cargo clippy -p mg-preview -p mg -p mg-ui --all-targets -- -D warnings
+```
+
+**For integration**, run the whole suite below with the default features
+and profiles, `cargo test --workspace --doc`, and `cargo fmt --all --check`.
+`bash tools/ci/clippy.sh` runs all the Clippy checks below plus the separate
+no-default-feature checks for the CLI, preview and standalone area scene.
+Use the full corpus before a release. In CI start investigating the first
+failure while the remaining platforms run. Check all results, including the
+Windows renderer and DXC checks, before tagging. See
+[CI measurements](docs/PLAN.md#ci-measurements).
+
 ```sh
 cargo test --workspace --exclude mg-corpus-tests --lib --bins --tests   # unit, UI and command-line tests
 cargo test -p mg-corpus-tests --release --tests                         # corpus, differential and engine tests (skip without a game install)
