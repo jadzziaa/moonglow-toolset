@@ -39,8 +39,8 @@ pub(crate) fn detail(app: &Moonglow, editor: Option<&Tab>, panel: crate::Panel) 
         crate::Panel::Properties => {
             // (The window's own, where a variant is edited in its place:
             // the selection is the variant's.)
-            let node = work.window.pointer(&state.selected)?;
-            Some(match state.selected.is_empty() {
+            let node = work.window.pointer(&state.canvas.selected)?;
+            Some(match state.canvas.selected.is_empty() {
                 true => "Window".to_string(),
                 false if layouts::is_swap(&work.settings, node) => {
                     format!("Swap layout · {}", node["id"].as_str().unwrap_or_default())
@@ -125,11 +125,11 @@ pub(crate) fn components(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
             }
         },
     );
-    let can_add = state.resize.is_none()
+    let can_add = !state.canvas.resizing()
         && state
             .work
             .as_ref()
-            .is_some_and(|w| design::insertion_parent(&w.window, &state.selected).is_some());
+            .is_some_and(|w| design::insertion_parent(&w.window, &state.canvas.selected).is_some());
     let query = mg_core::text::Needle::new(&state.search);
     let scroll = egui::ScrollArea::vertical().id_salt(("nui-components", o.key)).auto_shrink(false);
     scroll.show(ui, |ui| {
@@ -295,7 +295,7 @@ pub(super) fn act_rows(
     keymap: &crate::keys::Keymap,
 ) -> Option<Act> {
     use crate::keys::Cmd;
-    if state.resize.is_some() {
+    if state.canvas.resizing() {
         mg_uikit::menu_note(ui, "Finish resizing to change elements.");
         return None;
     }
@@ -307,7 +307,7 @@ pub(super) fn act_rows(
         ("Delete Element", Op::Delete, Cmd::NuiDelete),
     ] {
         let keys = keymap.label(cmd, ui.ctx());
-        let enabled = shortcuts::can_edit(v, &state.selected, op);
+        let enabled = shortcuts::can_edit(v, &state.canvas.selected, op);
         let row = ui.add_enabled_ui(enabled, |ui| {
             mg_uikit::menu_row_with_keys(ui, egui::Button::new(label), &keys)
         });
@@ -318,19 +318,24 @@ pub(super) fn act_rows(
     for (label, ty) in
         [("Wrap in Column", "col"), ("Wrap in Row", "row"), ("Wrap in Group", "group")]
     {
-        if ui.add_enabled(!state.selected.is_empty(), egui::Button::new(label)).clicked() {
+        if ui.add_enabled(!state.canvas.selected.is_empty(), egui::Button::new(label)).clicked() {
             chosen = Some(Act::Wrap(ty));
         }
     }
     mg_uikit::menu_separator(ui);
     for (label, key, op, enabled) in [
-        ("Copy Element", egui::Key::C, 0, !state.selected.is_empty()),
-        ("Cut Element", egui::Key::X, 1, shortcuts::can_edit(v, &state.selected, Op::Delete)),
+        ("Copy Element", egui::Key::C, 0, !state.canvas.selected.is_empty()),
+        (
+            "Cut Element",
+            egui::Key::X,
+            1,
+            shortcuts::can_edit(v, &state.canvas.selected, Op::Delete),
+        ),
         (
             "Paste Element",
             egui::Key::V,
             2,
-            design::insertion_parent(v, &state.selected).is_some()
+            design::insertion_parent(v, &state.canvas.selected).is_some()
                 && shortcuts::has_clipboard(ui.ctx()),
         ),
     ] {
@@ -356,9 +361,9 @@ pub(super) fn act(
 ) {
     match act {
         Act::Op(Op::Delete) => structure::delete_selected(v, state),
-        Act::Op(op) => rearrange(v, &mut state.selected, op),
-        Act::Wrap(ty) => structure::wrap(v, &state.selected, ty),
-        Act::Clip(op) => shortcuts::clipboard(ctx, v, s, &mut state.selected, op),
+        Act::Op(op) => rearrange(v, &mut state.canvas.selected, op),
+        Act::Wrap(ty) => structure::wrap(v, &state.canvas.selected, ty),
+        Act::Clip(op) => shortcuts::clipboard(ctx, v, s, &mut state.canvas.selected, op),
         Act::None => {}
     }
 }
@@ -510,7 +515,7 @@ fn rows(state: &mut State) -> std::sync::Arc<[Row]> {
         state.work.as_ref().map(|w| w.of.clone()),
         state.collapsed.clone(),
         state.layer_search.clone(),
-        state.edit_view.clone(),
+        state.canvas.edit_view.clone(),
         findings.clone(),
     );
     if let Some(kept) = &state.layer_rows
@@ -549,7 +554,7 @@ fn rows(state: &mut State) -> std::sync::Arc<[Row]> {
     if let Some(work) = &state.work {
         // While a variant is edited, the tree is still the window's own.
         let main = match &state.swapped {
-            Some(_) => state.main_doc.as_ref().unwrap_or(&work.window),
+            Some(_) => state.canvas.main_doc.as_ref().unwrap_or(&work.window),
             None => &work.window,
         };
         let tree = Tree {
@@ -559,7 +564,7 @@ fn rows(state: &mut State) -> std::sync::Arc<[Row]> {
             active_root: &work.window["root"],
             search: &search,
             collapsed: &state.collapsed,
-            edit_view: state.edit_view.as_deref(),
+            edit_view: state.canvas.edit_view.as_deref(),
         };
         walk(main, "", 0, tree, &mut out);
     }
@@ -743,11 +748,11 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
     }
     // A new selection (the canvas's, a link's) unfolds the rows over it,
     // and is brought into sight: before Expand All and Collapse All.
-    let reveal = state.tree_selection != state.selected;
+    let reveal = state.tree_selection != state.canvas.selected;
     if reveal {
-        let selected = state.selected.clone();
+        let selected = state.canvas.selected.clone();
         state.collapsed.retain(|p| !p.is_empty() && !selected.starts_with(&format!("{p}/")));
-        state.tree_selection.clone_from(&state.selected);
+        state.tree_selection.clone_from(&state.canvas.selected);
     }
     // (A press in Layers gives them the keys, as a row's click does.)
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect()) {
@@ -795,7 +800,7 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
     }
     if collapse && let Some(work) = &state.work {
         state.collapsed.extend(design::tree_paths(&work.window, &Default::default()));
-        state.selected.clear();
+        state.canvas.selected.clear();
         // (Its own choice: not a new one to bring into sight.)
         state.tree_selection.clear();
     }
@@ -815,16 +820,17 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                 .show(ui);
         },
     );
-    if state.selected_many.len() > 1 {
+    if state.canvas.selected_many.len() > 1 {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            ui.weak(format!("{} selected · Delete removes them", state.selected_many.len()));
+            ui.weak(format!("{} selected · Delete removes them", state.canvas.selected_many.len()));
         });
     }
     app.outliner.marks_now.push((owner, window));
     let rows = rows(&mut state);
     let here = layers_have_keys(app, &ctx, key) && crate::tree::keys_free(ui);
-    let chosen_at = chosen_control_index(&rows, &state.selected, state.edit_view.as_deref());
+    let chosen_at =
+        chosen_control_index(&rows, &state.canvas.selected, state.canvas.edit_view.as_deref());
     let moved = here && app.outliner.marks_moved == Some(owner);
     if moved {
         app.outliner.marks_moved = None;
@@ -869,9 +875,10 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                 ui.new_child(egui::UiBuilder::new().id_salt(("nui-layer", i)).max_rect(place));
             match row {
                 Row::Control { path, words, detail, mark, branch, main, icon, tip, .. } => {
-                    let editable_tree = is_editable_tree(*main, state.edit_view.as_deref());
+                    let editable_tree = is_editable_tree(*main, state.canvas.edit_view.as_deref());
                     let marked = editable_tree
-                        && (state.selected == *path || state.selected_many.contains(path));
+                        && (state.canvas.selected == *path
+                            || state.canvas.selected_many.contains(path));
                     let mut tree_row = mg_uikit::TreeRow::new(words.as_str()).icon(*icon).fit();
                     if let Some(detail) = detail {
                         tree_row = tree_row.second(detail.as_str());
@@ -912,7 +919,9 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                         && let Some(work) = &state.work
                     {
                         let doc = match &state.swapped {
-                            Some(_) if *main => state.main_doc.as_ref().unwrap_or(&work.window),
+                            Some(_) if *main => {
+                                state.canvas.main_doc.as_ref().unwrap_or(&work.window)
+                            }
                             _ => &work.window,
                         };
                         if let Some(node) = doc.pointer(path) {
@@ -923,7 +932,7 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                         }
                     }
                     if editable_tree {
-                        structure::drag_target(&mut row_ui, &r, path, &mut state, false);
+                        structure::drag_target(&mut row_ui, &r, path, &mut state.canvas, false);
                         // (The window read where it is, not copied: only a
                         // component dragged over the row reads it.)
                         if let Some(work) = state.work.take() {
@@ -968,9 +977,9 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                     }
                 }
                 Row::Draw { path, index, words, main, .. } => {
-                    let chosen = is_editable_tree(*main, state.edit_view.as_deref())
-                        && state.selected == *path
-                        && state.draw_item == Some((path.clone(), *index));
+                    let chosen = is_editable_tree(*main, state.canvas.edit_view.as_deref())
+                        && state.canvas.selected == *path
+                        && state.canvas.draw_item == Some((path.clone(), *index));
                     let r = row_ui.add(
                         mg_uikit::IconButton::new(mg_uikit::Icon::Layers, words.as_str())
                             .selectable(chosen)
@@ -985,22 +994,22 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                         )
                     });
                     if r.clicked() {
-                        if *main && state.edit_view.is_some() {
+                        if *main && state.canvas.edit_view.is_some() {
                             layouts::edit(&mut state, None);
                         }
-                        structure::select(&mut state, path, false);
-                        state.draw_item = Some((path.clone(), *index));
+                        structure::select(&mut state.canvas, path, false);
+                        state.canvas.draw_item = Some((path.clone(), *index));
                         let owner = egui::Id::unique((key, path.as_str()));
                         ctx.data_mut(|d| d.insert_temp(draw::reveal_of(owner), *index));
                     }
                 }
                 Row::Initial { path, .. } => {
                     let b = egui::Button::new("Initial Contents")
-                        .selected(state.edit_view.is_none())
+                        .selected(state.canvas.edit_view.is_none())
                         .frame(false);
                     if row_ui.add(b).clicked() {
                         layouts::edit(&mut state, None);
-                        state.selected = format!("{path}/children/0");
+                        state.canvas.selected = format!("{path}/children/0");
                     }
                 }
                 Row::Variant { group, name, active, .. } => {
@@ -1022,8 +1031,8 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
         if state.collapsed.remove(&path) {
         } else {
             state.collapsed.insert(path.clone());
-            if path.is_empty() || state.selected.starts_with(&format!("{path}/")) {
-                state.selected = path;
+            if path.is_empty() || state.canvas.selected.starts_with(&format!("{path}/")) {
+                state.canvas.selected = path;
             }
         }
     }
@@ -1034,10 +1043,10 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
     if let Some((i, additive)) = clicked
         && let Row::Control { path, main, .. } = &rows[i]
     {
-        if *main && state.edit_view.is_some() {
+        if *main && state.canvas.edit_view.is_some() {
             layouts::edit(&mut state, None);
         }
-        structure::select(&mut state, path, additive);
+        structure::select(&mut state.canvas, path, additive);
         app.outliner.marks_keys = Some(owner);
         give_keys(&ctx, Keys::Marks);
     }
@@ -1111,7 +1120,7 @@ fn keys(
     let tree_at = |controls: &[usize], c: usize| {
         matches!(
             &rows[controls[c]],
-            Row::Control { main, .. } if is_editable_tree(*main, state.edit_view.as_deref())
+            Row::Control { main, .. } if is_editable_tree(*main, state.canvas.edit_view.as_deref())
         )
     };
     let path_of = |controls: &[usize], c: usize| match &rows[controls[c]] {
@@ -1120,7 +1129,7 @@ fn keys(
     };
     let selected_at = |controls: &[usize]| -> Option<usize> {
         (0..controls.len())
-            .find(|&c| tree_at(controls, c) && path_of(controls, c) == state.selected)
+            .find(|&c| tree_at(controls, c) && path_of(controls, c) == state.canvas.selected)
     };
     let mut to = None;
     if previous || next || fold || unfold || pressed.is_some() {
@@ -1137,7 +1146,9 @@ fn keys(
             let path = path_of(controls, c);
             let up = array_position(&path)
                 .map(|(p, _, _)| p.rsplit_once('/').map_or(String::new(), |(p, _)| p.to_owned()))
-                .or_else(|| (state.edit_view.is_none() && path == "/root").then(String::new))?;
+                .or_else(|| {
+                    (state.canvas.edit_view.is_none() && path == "/root").then(String::new)
+                })?;
             (0..controls.len()).find(|&c| tree_at(controls, c) && path_of(controls, c) == up)
         };
         to = if next {
@@ -1197,11 +1208,11 @@ fn keys(
         let path = path_of(controls, to);
         if let Row::Control { main, .. } = &rows[controls[to]]
             && *main
-            && state.edit_view.is_some()
+            && state.canvas.edit_view.is_some()
         {
             layouts::edit(state, None);
         }
-        structure::select(state, &path, false);
+        structure::select(&mut state.canvas, &path, false);
         app.outliner.marks_moved = Some(owner);
         ctx.request_repaint();
     }

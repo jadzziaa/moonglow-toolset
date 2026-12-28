@@ -8,6 +8,57 @@ renderer), licensed GPL-3.0. The architecture and the record of the phases are i
 
 ## Commands
 
+**While editing**, check the changed package and run the smallest test that
+would catch the regression. Examples from the workspace root follow.
+
+```sh
+cargo check -p mg-preview
+cargo test -p mg-preview --lib
+cargo test -p mg-search --lib tests::tiers_go_exact_prefix_word_start_substring -- --exact
+cargo test -p mg-nui-preview --lib
+cargo test -p mg-ui --test app quick_open::a_resource_is_opened_by_its_name -- --exact
+cargo test -p mg --no-default-features --test cli
+```
+
+The last command is for CLI work outside NUI preview. It leaves out the
+render and layout cases. Run `cargo test -p mg --test cli` with normal
+features for preview work and before submitting a CLI change.
+
+Run CLI tests with different feature sets one at a time in a checkout.
+They share the `target/debug/mg` executable. A build without default features
+can replace it while another test needs `nui render` or `nui layout`.
+For concurrent runs, set a separate `CARGO_TARGET_DIR` as well as
+`MOONGLOW_TEST_OUTPUT` for each build.
+
+For a focused editor test, you can turn off optimization and debug info
+for `mg-ui` alone. This can shorten a rebuild but slow down a full UI run.
+Leave the default test stack in place.
+
+```sh
+cargo --config profile.test.package.mg-ui.opt-level=0 --config profile.test.package.mg-ui.debug=0 test -p mg-ui --test app properties_panel::a_change_applies_at_once_and_undo_takes_it_back -- --exact
+```
+
+**Before submitting**, check the packages that use the changed code, including
+any with different features. For example, start with
+`cargo tree --workspace --invert mg-preview`, then run the relevant package
+tests and Clippy checks. Keep the focused test in the submission notes.
+
+```sh
+cargo test -p mg-preview -p mg -p mg-ui --lib --bins --tests
+cargo fmt --all --check
+cargo clippy -p mg-preview -p mg -p mg-ui --all-targets -- -D warnings
+```
+
+**For integration**, run the whole suite below with the default features
+and profiles, `cargo test --workspace --doc`, and `cargo fmt --all --check`.
+`bash tools/ci/clippy.sh` runs all the Clippy checks below plus the separate
+no-default-feature checks for the CLI, preview and standalone area scene.
+It also checks that the CLI builds without the editor.
+Use the full corpus before a release. In CI start investigating the first
+failure while the remaining platforms run. Check all results, including the
+Windows renderer and DXC checks, before tagging. See
+[CI measurements](docs/PLAN.md#ci-measurements).
+
 ```sh
 cargo test --workspace --exclude mg-corpus-tests --lib --bins --tests   # unit, UI and command-line tests
 cargo test -p mg-corpus-tests --release --tests                         # corpus, differential and engine tests (skip without a game install)
@@ -78,7 +129,9 @@ and the sandboxed Luau runtime; the API is documented in
 holds those and the examples in `docs/plugins/` to the code), `mg-render` (wgpu renderer), `mg-preview`
 (blueprint previews: what a creature, item, placeable or door looks like),
 `mg-serve` (runs the game's headless server on a module: `mg serve`,
-`mg test`, the engine tests), `mg-ui` (egui app; UI tests with
+`mg test`, the engine tests), `mg-search` (Quick Open resource ranking and name filters), `mg-nui-preview`
+(the canvas shared by the NUI Creator, `mg nui layout` and `mg nui render`),
+`mg-ui` (egui app; UI tests with
 `egui_kittest` in `crates/mg-ui/tests`; to look at a window's layout,
 render it with `tests/screens.rs`: `cargo test -p mg-ui --test screens --
 --ignored` writes PNGs to `target/test-output/screens/`), `mg-testkit` (corpus locator, oracle

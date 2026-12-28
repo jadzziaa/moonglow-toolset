@@ -6,7 +6,7 @@
 use super::*;
 use egui::{Pos2, Vec2};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Session {
     source: Value,
     initial: Settings,
@@ -16,7 +16,7 @@ pub(super) struct Session {
     pub closed: bool,
     pub row_values: std::collections::BTreeMap<(String, usize), Value>,
     /// The window's generation it was last found to be of
-    /// (`State::window_gen`), so that a frame of the same one compares
+    /// (`Canvas::window_gen`), so that a frame of the same one compares
     /// nothing; and a stamp its window or settings take again each time
     /// they change, which no other session shares (what is kept of the
     /// window it draws is kept under it).
@@ -34,7 +34,7 @@ pub(super) struct Change {
     pub normalization: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct WindowMove {
     pub source: Value,
     pub origin: Pos2,
@@ -300,7 +300,7 @@ impl Session {
 pub(super) fn resize_handles(
     ui: &mut Ui,
     doc: &Value,
-    state: &mut State,
+    state: &mut Canvas,
     selected: Option<egui::Rect>,
     scale: f32,
     canvas_origin: Pos2,
@@ -365,8 +365,8 @@ pub(super) fn resize_handles(
 }
 
 /// A drag only changes the rendered copy until release: one module Undo step.
-#[derive(Clone)]
-pub(super) struct Resize {
+#[derive(Clone, Debug)]
+pub struct Resize {
     pub path: String,
     pub source: Value,
     pub origin: Pos2,
@@ -405,7 +405,7 @@ pub(super) fn cross_room(doc: &Value, path: &str) -> Vec2 {
 }
 
 impl Resize {
-    pub(super) fn move_to(&mut self, pointer: Pos2) {
+    pub fn move_to(&mut self, pointer: Pos2) {
         let delta = (pointer - self.origin) / self.scale.max(0.001);
         let minimum = if self.path.is_empty() { 80.0 } else { 8.0 };
         let room = cross_room(&self.source, &self.path).max(Vec2::splat(minimum));
@@ -433,7 +433,7 @@ impl Resize {
 
     /// The size as the gesture has it, on the axes it changed: the other
     /// keeps what the window says of it (none, or a bind).
-    pub(super) fn apply(&self, doc: &mut Value) {
+    pub fn apply(&self, doc: &mut Value) {
         let Some(node) = doc.pointer_mut(&self.path) else { return };
         let (node, width, height) = if self.path.is_empty() {
             (field(node, "geometry"), "w", "h")

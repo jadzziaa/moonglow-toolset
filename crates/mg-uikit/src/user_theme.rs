@@ -1,4 +1,4 @@
-//! User themes: a TOML file that changes the [tokens](crate::tokens) of
+//! User themes: a TOML file that changes the [tokens](mod@crate::tokens) of
 //! the dark or the light theme (the owner's ruling T4, "Themes: 1A 2A 3A
 //! 4A 5A"; `docs/user-themes-proposal.md`).
 //!

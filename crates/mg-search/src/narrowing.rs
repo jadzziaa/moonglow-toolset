@@ -14,8 +14,8 @@ const KEPT: usize = 64;
 
 /// The filters kept, each with what it found, by places in the list
 /// searched, the widest first. Cheap to clone (egui's memory holds one).
-#[derive(Clone, Default)]
-pub(crate) struct Narrowing {
+#[derive(Clone, Debug, Default)]
+pub struct Narrowing {
     kept: Vec<(Needle, Arc<Vec<u32>>)>,
 }
 
@@ -23,7 +23,7 @@ impl Narrowing {
     /// The places among `len` names that `query` (not empty) finds,
     /// `found` telling of each: the filters it does not narrow are let go,
     /// then it is looked for among what the one left found, or in all.
-    pub(crate) fn find(
+    pub fn find(
         &mut self,
         query: Needle,
         len: usize,
@@ -47,13 +47,12 @@ impl Narrowing {
     }
 
     /// Lets every filter go (the list searched changed).
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.kept.clear();
     }
 
     /// How many filters are kept (for tests).
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    pub fn kept(&self) -> usize {
         self.kept.len()
     }
 }
@@ -82,9 +81,9 @@ mod tests {
         }
         n.find(Needle::new("gui_"), names.len(), |i| names[i as usize].contains("gui_"));
         n.find(Needle::new("gui_o"), names.len(), |i| names[i as usize].contains("gui_o"));
-        let (kept, before) = (n.len(), searched.get());
+        let (kept, before) = (n.kept(), searched.get());
         let back = n.find(Needle::new("gui_"), names.len(), |_| unreachable!());
-        assert_eq!((back.len(), n.len()), (3, kept - 1));
+        assert_eq!((back.len(), n.kept()), (3, kept - 1));
         assert_eq!(searched.get(), before);
     }
 }

@@ -2698,6 +2698,7 @@ dependencies = [
  "mg-mdl",
  "mg-module",
  "mg-nui",
+ "mg-nui-preview",
  "mg-nwsync",
  "mg-plugin",
  "mg-preview",
@@ -2710,7 +2711,6 @@ dependencies = [
  "mg-set",
  "mg-testkit",
  "mg-tlk",
- "mg-ui",
  "rustix 1.1.5",
  "serde_json",
  "toml",
@@ -2940,6 +2940,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "mg-nui-preview"
+version = "0.0.0"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "egui_kittest",
+ "epaint",
+ "image",
+ "mg-core",
+ "mg-image",
+ "mg-module",
+ "mg-nui",
+ "mg-render",
+ "mg-resman",
+ "mg-rules",
+ "mg-search",
+ "mg-tlk",
+ "mg-uikit",
+ "png",
+ "serde",
+ "serde_json",
+ "skrifa",
+ "toml",
+ "wgpu",
+]
+
+[[package]]
 name = "mg-nwsync"
 version = "0.0.0"
 dependencies = [
@@ -3078,6 +3105,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mg-search"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mg-core",
+ "mg-resman",
+]
+
+[[package]]
 name = "mg-serve"
 version = "0.0.0"
 dependencies = [
@@ -3170,7 +3206,6 @@ dependencies = [
  "image",
  "jiff",
  "log",
- "memchr",
  "mg-2da",
  "mg-area",
  "mg-audio",
@@ -3182,6 +3217,7 @@ dependencies = [
  "mg-mdl",
  "mg-module",
  "mg-nui",
+ "mg-nui-preview",
  "mg-nwsync",
  "mg-plugin",
  "mg-preview",
@@ -3190,6 +3226,7 @@ dependencies = [
  "mg-rules",
  "mg-schema",
  "mg-script",
+ "mg-search",
  "mg-serve",
  "mg-set",
  "mg-ssf",
@@ -3198,13 +3235,11 @@ dependencies = [
  "mg-tlk",
  "mg-uikit",
  "mg-update",
- "png",
  "ron",
  "rustix 1.1.5",
  "serde",
  "serde_json",
  "siphasher",
- "skrifa",
  "toml",
  "wgpu",
  "zip",

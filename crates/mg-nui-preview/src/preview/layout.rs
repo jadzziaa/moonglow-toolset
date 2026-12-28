@@ -8,13 +8,13 @@ use super::*;
 /// children ask again, so without them a window was walked whole once for
 /// each level of it (a group's column of 1,000 rows, four times a frame).
 /// Kept for a pass, and from one frame to the next while the window is
-/// known not to have changed (`State::measured`): the column was still
+/// known not to have changed (`Canvas::measured`): the column was still
 /// measured whole once a frame for its group's scroll extent, and each of
 /// its rows asked whether it fills its width and height.
 pub(super) type Naturals = std::cell::RefCell<Measured>;
 
 #[derive(Default)]
-pub(in crate::nui_view) struct Measured {
+pub(crate) struct Measured {
     pub(super) naturals: std::collections::HashMap<(usize, usize), Vec2>,
     plans: std::collections::HashMap<(usize, usize), std::rc::Rc<Plan>>,
     /// Brought from a frame before this one, and (in a debug build) which
@@ -27,7 +27,7 @@ pub(in crate::nui_view) struct Measured {
 
 impl Measured {
     /// What was kept, for a pass of another frame.
-    pub(in crate::nui_view) fn carry(mut self) -> Measured {
+    pub(crate) fn carry(mut self) -> Measured {
         self.carried = true;
         self.checked.clear();
         self
@@ -282,7 +282,7 @@ pub(super) fn choice_rects(
         .collect()
 }
 
-pub(in crate::nui_view) fn window_size(window: &Value, s: &Settings) -> Vec2 {
+pub(crate) fn window_size(window: &Value, s: &Settings) -> Vec2 {
     let geometry = resolved(&window["geometry"], s);
     let limits = resolved(&window["size_constraint"], s);
     let axis = |value: &Value, min: &str, max: &str, default| {

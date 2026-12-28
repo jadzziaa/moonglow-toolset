@@ -5,7 +5,7 @@ use std::sync::Arc;
 /// How a text is drawn: its font (the skin's name for it), the canvas scale,
 /// its color, where it sits in its rectangle and whether it wraps there.
 #[derive(Clone, Copy)]
-pub(in crate::nui_view) struct TextStyle<'a> {
+pub(crate) struct TextStyle<'a> {
     pub font: &'a str,
     pub scale: f32,
     pub color: Color32,
@@ -13,7 +13,7 @@ pub(in crate::nui_view) struct TextStyle<'a> {
     pub wrap: bool,
 }
 
-pub(in crate::nui_view) fn text(
+pub(crate) fn text(
     p: &Painter,
     assets: &skin::Assets,
     rect: Rect,
@@ -145,7 +145,7 @@ pub(super) const SNAPPED_TEXT: usize = 8192;
 
 /// A job whose glyphs advance by `native_advances`: egui's own advance, and
 /// before each next glyph the space that makes up the difference.
-pub(in crate::nui_view) fn native_job(
+pub(crate) fn native_job(
     ctx: &egui::Context,
     text: &str,
     font_id: &egui::FontId,

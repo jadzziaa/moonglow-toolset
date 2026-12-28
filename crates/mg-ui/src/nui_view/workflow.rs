@@ -252,8 +252,8 @@ pub(super) fn ui(
                     *view = to.clone();
                 }
             }
-            if state.edit_view.as_ref() == Some(&from) {
-                state.edit_view = Some(to);
+            if state.canvas.edit_view.as_ref() == Some(&from) {
+                state.canvas.edit_view = Some(to);
             }
         }
         ui.separator();
@@ -301,7 +301,7 @@ pub(super) fn images(
             ui.weak("Choose individual row images in the list's Row Data.");
         }
         if !node["image_region"].is_object() && ui.button("Add Crop Region").clicked() {
-            let name = preview::string(&node[field], s, None);
+            let name = mg_nui_preview::string(&node[field], s, None);
             let size = assets.picture(&name).map_or(egui::vec2(64.0, 64.0), |p| p.size);
             node["image_region"] = json!({"x":0.0,"y":0.0,"w":size.x,"h":size.y});
         }

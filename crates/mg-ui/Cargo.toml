@@ -23,12 +23,12 @@ mg-image.workspace = true
 glam.workspace = true
 image.workspace = true
 jiff.workspace = true
-png.workspace = true
 mg-gff.workspace = true
 mg-mdl.workspace = true
 mg-nwsync = { workspace = true, features = ["http"] }
 mg-module.workspace = true
 mg-nui.workspace = true
+mg-nui-preview.workspace = true
 mg-plugin.workspace = true
 mg-serve.workspace = true
 mg-preview = { workspace = true, features = ["render", "usage"] }
@@ -37,18 +37,17 @@ mg-resman.workspace = true
 mg-rules.workspace = true
 mg-ssf.workspace = true
 mg-schema.workspace = true
+mg-search.workspace = true
 mg-script.workspace = true
 mg-set.workspace = true
 mg-tiles.workspace = true
 mg-tlk.workspace = true
 mg-uikit = { workspace = true, features = ["dock"] }
 mg-update.workspace = true
-memchr.workspace = true
 ron.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 siphasher.workspace = true
-skrifa.workspace = true
 toml.workspace = true
 wgpu.workspace = true
 

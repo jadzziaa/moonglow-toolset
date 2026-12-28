@@ -28,7 +28,8 @@ use node::{Bar, Control, Renderer, scroll_by};
 #[cfg(test)]
 use picture::image_rect;
 pub(super) use picture::{Props, draw_image};
-pub(super) use stage::{canvas, still};
+pub use stage::canvas;
+pub(super) use stage::still;
 use typeset::*;
 pub(super) use typeset::{TextStyle, text};
 
@@ -57,7 +58,7 @@ const HUGE: f64 = 1e18;
 pub(super) fn flag(v: &Value, s: &Settings, row: Option<usize>, default: bool) -> bool {
     val(v, s, row).as_bool().unwrap_or(default)
 }
-pub(super) fn string(v: &Value, s: &Settings, row: Option<usize>) -> String {
+pub fn string(v: &Value, s: &Settings, row: Option<usize>) -> String {
     format_string(v, s, row, None)
 }
 pub(super) fn localized_string(

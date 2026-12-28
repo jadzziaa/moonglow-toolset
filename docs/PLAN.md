@@ -3,8 +3,14 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T11:09:29Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T12:03:08Z }
 sources:
+  - { id: search, resource: crates/mg-search/src/lib.rs }
+  - { id: nui-canvas, resource: crates/mg-nui-preview/src/lib.rs }
+  - { id: editor-sources, resource: crates/mg-ui/tests/support/editor_sources.rs }
+  - { id: ci, resource: .github/workflows/ci.yml }
+  - { id: dependency-cache, resource: .github/workflows/cache.yml }
+  - { id: ci-report, resource: tools/ci/report.py }
   - { id: walls, resource: crates/mg-render/src/cutaway.rs }
   - { id: picks, resource: crates/mg-area/src/pick.rs }
   - { id: mask, resource: crates/mg-render/src/renderer/selection.rs }
@@ -170,9 +176,14 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-area` | areas as the area editor shows them: tiles with their lights and animation loops, placed objects with their previews and outlines, sun, moon and fog, read from an area's files or built from values (`values`); the renderer's scene of an area, its objects added, moved and taken out and its tiles set anew (a server's `SetTile`: `AreaModel::set_tiles`, `AreaScene::update_tiles`, `Ground::update_tiles`) without building it again; picking, arranging and the walkmesh; the editing half (undoable edits, painting, reshaping, Change Tileset: mg-edit and mg-module) is the default feature `edit`, which a game client (Moonglow Client) leaves off |
 | `mg-update` | the app updating itself: the releases GitHub lists, the package each install takes, its checks against the release's `SHA256SUMS` signed with minisign, the download beside what it replaces, and the install's steps; the requests themselves (ureq) are the feature `http`, the GUI's alone ([the design](update-install-proposal.md)) |
 | `mg-uikit` | the suite's look, on egui alone so that Moonglow Viewer takes it too: the color tokens of the dark and light themes, metrics, the theme applied to egui's style, fonts, the drawn icon set and the generic form helpers ([the UI redesign](ui-redesign-proposal.md)) |
+| `mg-search` | resource indexes, Quick Open ranking and incremental name filters [^search] |
+| `mg-nui-preview` | NUI canvas, interaction, layout and offscreen rendering [^nui-canvas] |
 | `mg-ui` | egui widgets and editors |
-| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
+| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-nui-preview, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
 | `apps/moonglow` | the GUI application |
+
+[^search]: [Resource search](../crates/mg-search/src/lib.rs).
+[^nui-canvas]: [NUI canvas](../crates/mg-nui-preview/src/lib.rs).
 
 Test support: `mg-testkit` (corpus locator, oracle tools, engine runner),
 `mg-testkit-gpu` (the GPU hold, `gpu::hold`, on mg-lock alone, whose
@@ -503,18 +514,59 @@ files run side by side; at most eight servers run at once
 How this came about, with the timings before and after, is in the
 [test review](test-review.md).
 
-**CI.** `.github/workflows/ci.yml` runs on Linux, Windows and macOS, two
-jobs on each side by side: Lint (`cargo fmt --check` and the three clippy
-commands of `CLAUDE.md`) and Test (`cargo test --workspace --lib --bins
---tests`, the corpus tests skipping without a game, then the doc tests).
-The tests are built without debug information
-(`CARGO_PROFILE_TEST_DEBUG=0`); the build's `--timings` report is each
-Test job's artifact, to read where the time went (Windows builds every
-unit about 1.8 times as long as Linux, compile and link alike, so its
-Test job is the long pole; `rust-lld` there didn't shorten it). The dependencies' builds are
-cached (rust-cache), saved by `develop` alone: a branch or pull request
-starts from develop's cache and saves none, so a branch that changes
-the dependencies builds the changed ones on each of its runs.
+### CI measurements
+
+CI runs Lint and Test side by side on Linux,
+Windows and macOS. Lint runs formatting and [Clippy](../tools/ci/clippy.sh).
+Test builds the workspace tests except the local corpus, runs them, then runs
+the documentation tests. All test steps, including the Windows search for
+executables that need DXC, inherit `CARGO_PROFILE_TEST_DEBUG=0`. Each Test job
+uploads its Cargo timing report. [Local checks](../CLAUDE.md#commands) keep
+the normal development profile.[^ci]
+
+The CLI and the NUI Creator use one canvas. A default build of `mg` can
+draw a window without compiling the editor. A build without default
+features leaves out the preview and GPU stack. Clippy checks these
+dependency graphs separately because a workspace build unifies features.
+The [editor source list](../crates/mg-ui/tests/support/editor_sources.rs)
+includes Quick Open search and every crate that depends directly on egui
+or the UI kit. The [dropdown and edit checks](../crates/mg-ui/tests/one_gate.rs)
+and the menu scrolling check cover the kit too. The color, icon, dialog and
+context menu checks cover its callers.
+
+Only a successful push run of CI for the same commit in this repository can
+supply an earlier result. A pull request checks its merge commit. Full CI
+saves dependencies only on develop. When a tested commit reaches develop
+and skips both matrices, a separate workflow
+checks the six cache keys. It uses the same runner, job ID, compiler, Cargo
+profile and commands for each. An exact hit needs no download. A different
+compiler or dependency graph can require a new build. Cache maintenance
+cannot count as verification.[^dependency-cache]
+
+For a completed workflow, run `python3 tools/ci/report.py RUN_ID` from this
+checkout with GitHub CLI access. Include any related cache run as a second
+ID to count its runner time too. The report includes all attempts, even
+when a retry ran only one failed job. For offline analysis, save the latest
+Actions run JSON, that attempt's jobs page and its log archive as
+`ID.json`, `ID.jobs` and `ID.zip` in one directory and pass
+`--offline DIRECTORY`. For earlier attempts, use `ID-1.json`, `ID-1.jobs`
+and `ID-1.zip` for the first attempt and so on. The report counts Cargo
+compilation and check lines, including repeated builds with different
+features. Cache times include unpacking or compression. A lookup alone
+does not transfer an archive.[^ci-report]
+
+Compare the same jobs on the same platforms, compiler and dependency graph.
+Use the first failed job to begin diagnosis. The last job measures the wait
+for all results, and the sum of job durations measures runner use. Include
+failed attempts in cost comparisons. A partial cache hit can still rebuild
+every dependency, so check actual compilation counts before attributing a
+speedup to the cache.
+
+[^ci]: [Branch and pull request checks](../.github/workflows/ci.yml).
+[^dependency-cache]: [Develop dependency cache](../.github/workflows/cache.yml).
+[^ci-report]: [Job and cache measurements](../tools/ci/report.py).
+
+### Oracle differences
 
 When an oracle tool disagrees with Moonglow, an engine test decides and the
 divergence is recorded (see `CLAUDE.md`). So far: `nwn_twoda` drops `""` 2DA

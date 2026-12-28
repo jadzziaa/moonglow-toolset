@@ -12,39 +12,7 @@ use egui::{Color32, Galley, Ui};
 use mg_script::lex::{Token, TokenKind, tokenize};
 
 use crate::script_view::{Palette, element};
-
-/// The id of what [`watch_fonts`] keeps.
-fn fonts_id() -> egui::Id {
-    egui::Id::unique("script-layout-fonts")
-}
-
-/// Numbers each font atlas egui makes: a galley laid out before is drawn
-/// from the old atlas's places, wrong, and what keeps galleys lays them out
-/// again. egui makes its fonts again when its atlas is full or the text
-/// options change, and another context (a test's next harness, given the
-/// same window) has fonts of its own. The numbers are the process's, never
-/// a context's count, so two contexts never share one.
-/// Called once a frame (a tiny text egui keeps laid out while it is asked
-/// for: another galley for it is another font atlas).
-pub(crate) fn watch_fonts(ctx: &egui::Context) {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let fresh = || NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let probe = ctx
-        .fonts_mut(|f| f.layout_no_wrap("0".into(), egui::FontId::monospace(10.0), Color32::WHITE));
-    ctx.data_mut(|d| {
-        let (held, made) = d.get_temp_mut_or_insert_with(fonts_id(), || (probe.clone(), fresh()));
-        if !Arc::ptr_eq(held, &probe) {
-            *held = probe;
-            *made = fresh();
-        }
-    });
-}
-
-/// The number of the font atlas that galleys are laid out in now
-/// ([`watch_fonts`]; 0 before it first runs).
-pub(crate) fn fonts_made(ctx: &egui::Context) -> u64 {
-    ctx.data(|d| d.get_temp::<(Arc<Galley>, u64)>(fonts_id()).map_or(0, |(_, made)| made))
-}
+pub(crate) use mg_uikit::fonts::{fonts_made, watch_fonts};
 
 /// What the galleys were laid out with: any of it changed, every line is
 /// laid out again.

@@ -30,13 +30,22 @@ jobs:
       already: ${{ steps.find.outputs.already }}
     steps:
       - id: find
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        # Only reuse successful push CI for this exact tree. A PR tests
+        # its merge result. Cache maintenance has a different workflow ID.
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq .total_count || echo 0)
-          echo "runs of $SHA that passed: $passed"
-          if [ "$passed" -gt 0 ]; then echo "already=true" >> "$GITHUB_OUTPUT"; fi
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          if gh api "$runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=10" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg id "$GITHUB_RUN_ID" '
+              any(.workflow_runs[];
+                .head_sha == $sha and .head_repository.full_name == $repo and
+                .path == ".github/workflows/ci.yml" and .event == "push" and
+                .conclusion == "success" and (.id | tostring) != $id)'
+          then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          fi
 
   # Format and clippy beside the tests, not before them: on Windows they
   # were two of its job's fifteen minutes. A job of their own also keeps
@@ -57,34 +66,19 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
       - name: Linux libraries
         if: runner.os == 'Linux'
         # ALSA for sound playback (rodio).
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev python3-yaml jq
+      - name: Check CI decisions and reporting
+        if: runner.os == 'Linux'
+        run: /usr/bin/python3 -I -m unittest discover -s tools/ci
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Clippy (the tests run by hand)
-        # `test = false` in their manifests: --all-targets leaves them out.
-        run: |
-          cargo clippy -p mg-ui --test screens --test frame_perf --test world_perf --test campaign_perf --test editor_perf --test nui_perf --test desktop_windows -- -D warnings
-          cargo clippy -p mg-corpus-tests --test client_render --test client_minimap --test client_nui -- -D warnings
-      - name: Clippy (mg and mg-preview without the GPU)
-        # Their default features are on in everything above.
-        run: cargo clippy -p mg -p mg-preview --no-default-features --all-targets -- -D warnings
-      - name: Clippy (mg-area's scene without the editor)
-        # A game client's build (Moonglow Client): no mg-edit, mg-module or
-        # mg-script. A run of its own: with `mg` beside it, the features
-        # would be unified and `edit` turned on again.
         shell: bash
-        run: |
-          set -euo pipefail
-          cargo clippy -p mg-area --no-default-features --all-targets -- -D warnings
-          # (The tree taken first: a `cargo tree` that fails fails the step.)
-          tree=$(cargo tree -p mg-area --no-default-features -e normal --prefix none)
-          ! grep -E '^mg-(edit|module|script) ' <<<"$tree"
+        run: bash tools/ci/clippy.sh
 
   test:
     needs: tested
@@ -119,7 +113,7 @@ jobs:
         # per repository, and a branch's pushes (each change to a manifest
         # is a new key) evicted develop's, whose next runs started cold.
         with:
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
       - name: Linux libraries
         if: runner.os == 'Linux'
         # ALSA for sound playback (rodio).

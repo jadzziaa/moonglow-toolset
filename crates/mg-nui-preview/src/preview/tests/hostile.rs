@@ -1,6 +1,8 @@
 //! Windows no editor would write, on the canvas: a JUI is text a builder
 //! may edit by hand, and the preview draws whatever parses.
 use super::super::*;
+use mg_core::ResType;
+use mg_resman::ResKey;
 use std::time::{Duration, Instant};
 
 /// Values no property expects.
@@ -283,8 +285,8 @@ fn settings() -> Settings {
 }
 
 /// The states of the canvas a document is drawn in.
-fn states(doc: &Value) -> Vec<State> {
-    let base = || State { zoom: 1.0, ..Default::default() };
+fn states(doc: &Value) -> Vec<Canvas> {
+    let base = || Canvas { zoom: 1.0, ..Default::default() };
     let resize = |path: &str| interaction::Resize {
         path: path.into(),
         source: doc.clone(),
@@ -298,14 +300,14 @@ fn states(doc: &Value) -> Vec<State> {
     };
     vec![
         base(),
-        State { preview_interactive: true, ..base() },
-        State { preview_interactive: true, preview_scale: 2.0, screen_preview: true, ..base() },
-        State { selected: "/root/children/0".into(), preview_state: 4, zoom: 0.0, ..base() },
-        State { selected: "/root/children/1/children/0".into(), preview_state: 3, ..base() },
-        State { resize: Some(resize("")), ..base() },
-        State { resize: Some(resize("/root/children/0")), ..base() },
-        State { resize: Some(resize("/root/children/3")), selected: "/root".into(), ..base() },
-        State {
+        Canvas { preview_interactive: true, ..base() },
+        Canvas { preview_interactive: true, preview_scale: 2.0, screen_preview: true, ..base() },
+        Canvas { selected: "/root/children/0".into(), preview_state: 4, zoom: 0.0, ..base() },
+        Canvas { selected: "/root/children/1/children/0".into(), preview_state: 3, ..base() },
+        Canvas { resize: Some(resize("")), ..base() },
+        Canvas { resize: Some(resize("/root/children/0")), ..base() },
+        Canvas { resize: Some(resize("/root/children/3")), selected: "/root".into(), ..base() },
+        Canvas {
             window_move: Some(interaction::WindowMove {
                 source: doc.clone(),
                 origin: pos2(10.0, 10.0),

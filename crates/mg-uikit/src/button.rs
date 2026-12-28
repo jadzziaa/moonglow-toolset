@@ -50,7 +50,7 @@ pub enum ButtonLook {
     /// in `text-2`, words in `text`.
     Flat,
     /// A toggle (`.toggle`): `raised` while off, `accent-fill` while on
-    /// ([`KitButton::on`]).
+    /// ([`KitButton::toggle`]).
     Toggle,
     /// The main action (`.btn.primary`): `accent-fill` and `on-fill`;
     /// disabled, a word button's (`.btn:disabled` wins: `raised` and

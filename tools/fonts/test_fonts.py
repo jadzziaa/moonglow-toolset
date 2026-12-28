@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the test fonts in crates/mg-ui/tests/fixtures/fonts: Moonglow's own,
+"""Makes the test fonts in crates/mg-nui-preview/tests/fixtures/fonts: Moonglow's own,
 glyphs of plain boxes (no font's outlines copied). `boxes.ttf` has an
 ordinary line (ascent 1,900 and descent 500 in an em of 2,048, as the
 game's fonts); `sliver.ttf` the same glyphs with a line one unit of
@@ -9,7 +9,7 @@ import pathlib
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-OUT = pathlib.Path(__file__).resolve().parents[2] / "crates/mg-ui/tests/fixtures/fonts"
+OUT = pathlib.Path(__file__).resolve().parents[2] / "crates/mg-nui-preview/tests/fixtures/fonts"
 
 
 def box(width, height):

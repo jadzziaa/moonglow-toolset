@@ -1049,7 +1049,7 @@ pub fn icons_drawn(ctx: &egui::Context) -> Vec<(Icon, Rect)> {
 }
 
 /// The lines the last pass of `ctx` drew along the top of the panes'
-/// tabs in front ([`crate::dock::marks`], with the `dock` feature), each
+/// tabs in front (`crate::dock::marks`, with the `dock` feature), each
 /// with its color (`accent` in the pane with the focus, `line-soft` in the
 /// others), while the icons are recorded ([`record_icons`]; else none).
 pub fn front_lines_drawn(ctx: &egui::Context) -> Vec<(Rect, egui::Color32)> {

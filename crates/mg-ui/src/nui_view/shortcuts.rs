@@ -133,9 +133,9 @@ fn navigate(v: &Value, state: &mut State, forward: bool) {
     let paths = design::tree_paths(v, &state.collapsed);
     // (Nothing to move through: a window whose root is not there.)
     let Some(last) = paths.len().checked_sub(1) else { return };
-    let at = paths.iter().position(|p| p == &state.selected).unwrap_or(0);
+    let at = paths.iter().position(|p| p == &state.canvas.selected).unwrap_or(0);
     let next = if forward { (at + 1).min(last) } else { at.saturating_sub(1) };
-    state.selected = paths[next].clone();
+    state.canvas.selected = paths[next].clone();
 }
 
 pub(super) fn keys(
@@ -147,9 +147,9 @@ pub(super) fn keys(
 ) {
     // Keys, with the pointer over the editor and no text being typed:
     // Options › Keyboard's (left for others, as the other editors' are).
-    if (state.preview_interactive
-        && state.preview_rect.is_some_and(|rect| ui.rect_contains_pointer(rect)))
-        || state.resize.is_some()
+    if (state.canvas.preview_interactive
+        && state.canvas.preview_rect.is_some_and(|rect| ui.rect_contains_pointer(rect)))
+        || state.canvas.resizing()
         || !ui.is_enabled()
         || !ui.rect_contains_pointer(ui.max_rect())
         || ui.memory(|m| m.focused().is_some())
@@ -165,11 +165,11 @@ pub(super) fn keys(
         (Cmd::NuiMoveUp, Op::MoveUp),
         (Cmd::NuiMoveDown, Op::MoveDown),
     ] {
-        if ui.input(|i| keymap.pressed(i, cmd)) && can_edit(v, &state.selected, op) {
+        if ui.input(|i| keymap.pressed(i, cmd)) && can_edit(v, &state.canvas.selected, op) {
             if op == Op::Delete {
                 structure::delete_selected(v, state);
             } else {
-                rearrange(v, &mut state.selected, op);
+                rearrange(v, &mut state.canvas.selected, op);
             }
         }
     }
@@ -178,21 +178,21 @@ pub(super) fn keys(
             navigate(v, state, forward);
         }
     }
-    let branch = v.pointer(&state.selected).is_some_and(|n| {
-        state.selected.is_empty() || n["children"].is_array() || n["row_template"].is_array()
+    let branch = v.pointer(&state.canvas.selected).is_some_and(|n| {
+        state.canvas.selected.is_empty() || n["children"].is_array() || n["row_template"].is_array()
     });
     if ui.input(|i| keymap.pressed(i, Cmd::NuiFold)) {
-        if branch && !state.collapsed.contains(&state.selected) {
-            state.collapsed.insert(state.selected.clone());
-        } else if let Some((parent, _, _)) = array_position(&state.selected) {
-            state.selected = parent.rsplit_once('/').map_or("", |(p, _)| p).into();
+        if branch && !state.collapsed.contains(&state.canvas.selected) {
+            state.collapsed.insert(state.canvas.selected.clone());
+        } else if let Some((parent, _, _)) = array_position(&state.canvas.selected) {
+            state.canvas.selected = parent.rsplit_once('/').map_or("", |(p, _)| p).into();
         } else {
-            state.selected.clear();
+            state.canvas.selected.clear();
         }
     }
     if ui.input(|i| keymap.pressed(i, Cmd::NuiUnfold))
         && branch
-        && !state.collapsed.remove(&state.selected)
+        && !state.collapsed.remove(&state.canvas.selected)
     {
         navigate(v, state, true);
     }
@@ -201,7 +201,7 @@ pub(super) fn keys(
     let clip = [copy, cut, paste];
     for (op, pressed) in clip.into_iter().enumerate() {
         if pressed {
-            clipboard(ui.ctx(), v, s, &mut state.selected, op);
+            clipboard(ui.ctx(), v, s, &mut state.canvas.selected, op);
         }
     }
 }

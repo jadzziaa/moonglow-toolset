@@ -379,7 +379,7 @@ fn element(
                 return (id.into(), None);
             }
             let base = format!("{}_event", node["type"].as_str().unwrap_or("control"));
-            let mut ids = mg_nui::element_ids(state.main_doc.as_ref().unwrap_or(doc));
+            let mut ids = mg_nui::element_ids(state.canvas.main_doc.as_ref().unwrap_or(doc));
             ids.extend(mg_nui::element_ids(doc));
             for v in s.variants.values() {
                 ids.extend(mg_nui::element_ids(v));
@@ -487,10 +487,10 @@ fn insert_menu(ui: &mut Ui, handler: &mg_nui::Handler, s: &Settings) -> Option<S
 }
 
 pub(super) fn inspector(ui: &mut Ui, doc: &mut Value, s: &mut Settings, state: &mut State) {
-    let target = if state.selected.is_empty() {
+    let target = if state.canvas.selected.is_empty() {
         Target::Window
     } else {
-        Target::Control(state.selected.clone())
+        Target::Control(state.canvas.selected.clone())
     };
     form::section(ui, "nui-events", "Events", true, None, None, |ui| {
         editor(ui, doc, s, state, Some(target));
@@ -536,7 +536,7 @@ fn editor_of(
     scope: Option<Target>,
 ) -> Option<(String, String)> {
     let mut new_id = None;
-    let edit_view_id = state.edit_view.as_deref().map(egui::util::hash);
+    let edit_view_id = state.canvas.edit_view.as_deref().map(egui::util::hash);
     ui.push_id(("events", &scope, edit_view_id), |ui| {
         if scope.is_none() {
             widgets::section_heading(ui, "Events");

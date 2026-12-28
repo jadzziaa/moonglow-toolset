@@ -33,6 +33,9 @@ pub mod dialog_view;
 pub mod dialogs;
 mod dock_look;
 pub mod dock_reports;
+#[cfg(test)]
+#[path = "../tests/support/editor_sources.rs"]
+mod editor_sources;
 pub mod faction_view;
 mod form_pages;
 mod gff_view;
@@ -57,7 +60,6 @@ mod model_textures;
 pub mod model_view;
 pub mod module_folder;
 pub mod module_props;
-mod narrowing;
 mod nui_view;
 /// The NUI designer's header and panels' names (M4's U18), for the tests
 /// and plugins that find its controls.
@@ -79,7 +81,7 @@ pub mod open_tabs;
 pub mod pipelines_kept;
 /// NUI windows drawn off the screen: `mg nui render` and `mg nui layout`.
 pub mod nui_render {
-    pub use crate::nui_view::headless::{
+    pub use mg_nui_preview::{
         Area, Element, Error, Layout, Look, Options, Picture, Window, layout, render,
     };
 }

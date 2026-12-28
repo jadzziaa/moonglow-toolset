@@ -322,7 +322,7 @@ impl StepList {
 
 /// A wizard page's bar (`.pg-h`): [`PAGE_BAR_HEIGHT`] high across the
 /// room `ui` has, on `bar` with a `line` under it, the page's icon in
-/// `text-2` and its title in `text`, [`PAGE_BAR_PADDING`] in. Takes that
+/// `text-2` and its title in `text`, `PAGE_BAR_PADDING` in. Takes that
 /// row; its response names the title for a screen reader (a heading's
 /// label).
 pub fn page_bar(ui: &mut Ui, icon: Option<Icon>, title: &str) -> Response {

@@ -9,7 +9,7 @@ pub(super) struct Renderer<'a> {
     pub(super) scale: f32,
     /// The game's UI scale.
     pub(super) ui_scale: f32,
-    pub(super) state: &'a mut State,
+    pub(super) state: &'a mut Canvas,
     pub(super) dropped: &'a mut Option<(String, &'static str)>,
     pub(super) unsupported: &'a mut BTreeSet<String>,
     pub(super) window_font: &'a str,

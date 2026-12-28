@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:30:37Z }
 sources:
   - id: particle-faces
     resource: docs/research/notes_models.md
@@ -4830,7 +4830,7 @@ a line.
   the module's NUI event script, showed where the caret was.
 - **Moonglow:** the NUI Creator's preview (Interact) draws a NUI text
   field as the game's, without page keys
-  (`crates/mg-ui/src/nui_view/preview/text_controls.rs`); Moonglow's own
+  (`crates/mg-nui-preview/src/preview/text_controls.rs`); Moonglow's own
   text fields of several lines have them (`widgets::page_keys`).
 - **Wiki:** missing (the NUI pages don't name the keys a text field
   takes).

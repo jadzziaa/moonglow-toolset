@@ -2,18 +2,18 @@
 use super::*;
 use std::borrow::Cow;
 
-pub(in crate::nui_view) fn canvas(
+pub fn canvas(
     ui: &mut Ui,
     v: &mut Value,
     s: &Settings,
-    state: &mut State,
+    state: &mut Canvas,
     assets: &mut skin::Assets,
 ) {
     if state.preview_scale == 0.0 {
         state.preview_scale = 1.0;
     }
     track_gestures(ui, v, state);
-    let mut runtime = session(crate::nui_view::trusted(ui.ctx(), state), v, s, state);
+    let mut runtime = session(crate::trusted(ui.ctx(), state), v, s, state);
     // What is shown in the window's place: a simulation's window, the window
     // as a gesture under way leaves it, or a variant inside its window.
     // Otherwise it is the window itself, and nothing is copied.
@@ -26,14 +26,12 @@ pub(in crate::nui_view) fn canvas(
     // it is known not to have changed since the last pass: what is worked
     // out of it (the variant's window, a long chart's series) is kept
     // under it. A gesture's copy is of none.
-    let gesture =
-        state.resize.is_some() || state.draw_drag.is_some() || state.window_move.is_some();
+    let gesture = state.gesture_in_progress();
     let revision = (!gesture).then(|| {
         let session = runtime.as_ref().filter(|_| state.preview_interactive).map(|r| r.revision);
         (state.window_gen, session)
     });
-    let trusted =
-        revision.is_some() && crate::nui_view::trusted(ui.ctx(), state) == Some(state.window_gen);
+    let trusted = revision.is_some() && crate::trusted(ui.ctx(), state) == Some(state.window_gen);
     if gesture {
         let mut shown = other.map_or_else(|| v.clone(), Cow::into_owned);
         if let Some(resize) = &state.resize {
@@ -145,11 +143,11 @@ pub(in crate::nui_view) fn canvas(
 /// guides, its top left at the top left of `ui`, at `state`'s UI scale
 /// (`mg nui render` and `layout`): no toolbar, no zoom, no input taken.
 /// Returns the kinds of control it could not draw.
-pub(in crate::nui_view) fn still(
+pub(crate) fn still(
     ui: &mut Ui,
     v: &mut Value,
     s: &Settings,
-    state: &mut State,
+    state: &mut Canvas,
     assets: &skin::Assets,
 ) -> BTreeSet<String> {
     if assets.recording() {
@@ -190,7 +188,7 @@ pub(in crate::nui_view) fn still(
 
 /// A resize or a move of the window under way: dropped when the window
 /// changed under it or on Esc, and following the pointer otherwise.
-fn track_gestures(ui: &Ui, v: &Value, state: &mut State) {
+fn track_gestures(ui: &Ui, v: &Value, state: &mut Canvas) {
     if state.resize.as_ref().is_some_and(|r| r.source != *v)
         || ui.input(|i| i.key_pressed(egui::Key::Escape))
     {
@@ -219,7 +217,7 @@ fn session(
     generation: Option<u64>,
     v: &Value,
     s: &Settings,
-    state: &mut State,
+    state: &mut Canvas,
 ) -> Option<interaction::Session> {
     let mut runtime = state.runtime.take();
     if state.preview_interactive && runtime.as_mut().is_none_or(|r| !r.matches(generation, v, s)) {
@@ -235,7 +233,7 @@ fn session(
 }
 
 /// A resize or a move of the window ends when the pointer lets go: one edit.
-fn release_gestures(ui: &Ui, authored: &mut Value, state: &mut State) {
+fn release_gestures(ui: &Ui, authored: &mut Value, state: &mut Canvas) {
     let released = ui.input(|i| i.pointer.any_released());
     if released
         && let Some(resize) = state.resize.take()
@@ -297,7 +295,7 @@ struct Said<'a> {
 /// so that it reads in both themes over the game's black; only the zoom
 /// takes the pointer, and only where it stands: the canvas beside them
 /// takes its clicks.
-fn corners(ui: &mut Ui, room: Rect, state: &mut State, assets: &skin::Assets, said: &Said<'_>) {
+fn corners(ui: &mut Ui, room: Rect, state: &mut Canvas, assets: &skin::Assets, said: &Said<'_>) {
     let t = mg_uikit::tokens(ui.ctx());
     let pad = 8.0;
     let inner = room.shrink(pad);
@@ -429,7 +427,7 @@ pub(super) struct Stage<'a> {
     revision: Option<(u64, Option<u64>)>,
     s: &'a Settings,
     assets: &'a skin::Assets,
-    state: &'a mut State,
+    state: &'a mut Canvas,
     /// A simulation whose window was closed.
     closed: bool,
     row_values: &'a std::collections::BTreeMap<(String, usize), Value>,
@@ -713,9 +711,9 @@ impl Stage<'_> {
         // What the last pass worked out of the window, where it is the
         // window itself or the variant's window kept with it (not another
         // copy shown in its place), at the same scale, and known since not
-        // to have changed (`State::measured`).
+        // to have changed (`Canvas::measured`).
         let at = (self.state.window_gen, scale.to_bits(), self.ui_scale.to_bits());
-        let trusted = crate::nui_view::trusted(ui.ctx(), self.state) == Some(self.state.window_gen);
+        let trusted = crate::trusted(ui.ctx(), self.state) == Some(self.state.window_gen);
         let kept = match self.state.measured.take() {
             Some((was, kept))
                 if was == at && trusted && (self.shown.is_none() || self.shown_kept) =>

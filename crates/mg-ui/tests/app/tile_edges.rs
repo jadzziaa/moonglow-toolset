@@ -595,7 +595,7 @@ fn near_line(p: Vec2, e: Vec2) -> bool {
 
 /// The harness for a case: the game's shaders on when it asks, and their
 /// programs made before it goes on.
-fn harness(case: &Case) -> Option<(Harness<'static, Moonglow>, ResRef)> {
+fn harness(case: &Case) -> Option<(Box<Harness<'static, Moonglow>>, ResRef)> {
     let name = format!("edge-{}", case.name);
     let (mut app, rs, area) = area_app(&name, case.tileset, None, 4, None, &|_, _, _| {})?;
     if case.shaders {
@@ -608,7 +608,7 @@ fn harness(case: &Case) -> Option<(Harness<'static, Moonglow>, ResRef)> {
     let mut h = area_gpu_harness(app, rs, AREA_HARNESS_WIDTH, 800.0);
     h.run_steps(3);
     settle(&mut h);
-    Some((h, area))
+    Some((Box::new(h), area))
 }
 
 /// Waits for the game's programs to be made and says how many models
@@ -635,7 +635,8 @@ fn game_programs(h: &mut Harness<'_, Moonglow>, area: ResRef) -> usize {
 /// A case's area, built and looked at as the case asks, before anything
 /// is placed or led.
 struct Set {
-    h: Harness<'static, Moonglow>,
+    // Keep the whole window off the nested setup, drive and run stack frames.
+    h: Box<Harness<'static, Moonglow>>,
     area: ResRef,
     g: mg_area::walk::Ground,
     /// The raised tile and the other tile of the edge (indices).

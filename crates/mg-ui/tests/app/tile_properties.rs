@@ -57,19 +57,21 @@ fn differ(a: &mg_gff::Struct, b: &mg_gff::Struct) -> Vec<String> {
 /// (columns 1 and 2 of row 1) selected, their main light 2 set apart
 /// (3 and 11) so that they differ in a field nothing changes.
 fn two_tiles(name: &str) -> Option<(Harness<'static, Moonglow>, ResRef)> {
-    let (mut h, area) = two_tiles_set(name)?;
-    select_two(&mut h, area);
-    Some((h, area))
+    two_tiles_set(name).map(|(mut h, area)| {
+        select_two(&mut h, area);
+        (h, area)
+    })
 }
 
 /// [`two_tiles`]' area before anything is selected (its main lights 2
 /// set apart).
 fn two_tiles_set(name: &str) -> Option<(Harness<'static, Moonglow>, ResRef)> {
-    let (mut h, area) = area_harness(name)?;
-    wide_window(&mut h);
-    set_field(&mut h, area, 5, "Tile_MainLight2", 3);
-    set_field(&mut h, area, 6, "Tile_MainLight2", 11);
-    Some((h, area))
+    area_harness(name).map(|(mut h, area)| {
+        wide_window(&mut h);
+        set_field(&mut h, area, 5, "Tile_MainLight2", 3);
+        set_field(&mut h, area, 6, "Tile_MainLight2", 11);
+        (h, area)
+    })
 }
 
 /// Select Tiles on, tiles 5 and 6 selected: the panel shows them.

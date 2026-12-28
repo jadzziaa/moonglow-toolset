@@ -404,18 +404,8 @@ mod tests {
     #[test]
     fn every_icon_used_is_drawn() {
         let mut used = Tools::icons();
-        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut files = vec![std::path::PathBuf::from(src)];
         let mut named = 0;
-        while let Some(path) = files.pop() {
-            if path.is_dir() {
-                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
-                continue;
-            }
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap();
+        for (file, text) in crate::editor_sources::files(false) {
             for (at, _) in text.match_indices("Icon::") {
                 // (Not egui's `CursorIcon::`.)
                 if text[..at].ends_with(|c: char| c.is_ascii_alphanumeric()) {
@@ -432,7 +422,7 @@ mod tests {
                     continue;
                 }
                 let icon = Icon::ALL.into_iter().find(|i| format!("{i:?}") == name);
-                let icon = icon.unwrap_or_else(|| panic!("{}: Icon::{name}", path.display()));
+                let icon = icon.unwrap_or_else(|| panic!("{file}: Icon::{name}"));
                 used.push(icon);
                 named += 1;
             }

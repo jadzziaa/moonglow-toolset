@@ -18,7 +18,7 @@
 //! momentum, as is any wheel with Ctrl (or Cmd) held, which egui makes a
 //! zoom (`InputState::zoom_delta`). A fine-step stream is left to egui
 //! whole: once a fraction of a line has come, whole lines too until the
-//! wheel has rested for [`FINE_REST`] (a fine-step wheel sends 1.0 lines
+//! wheel has rested for `FINE_REST` (a fine-step wheel sends 1.0 lines
 //! now and then, which given at once among smoothed fractions would
 //! jerk). Smoothing it all is the safe side: a fraction cannot be given
 //! unsmoothed without egui's smoothing turned off for the touchpads too.

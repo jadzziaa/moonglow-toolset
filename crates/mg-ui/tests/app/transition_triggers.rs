@@ -257,9 +257,10 @@ pub(crate) fn two_areas(
         raise(m, area, raised);
         raise(m, other, raised_second);
     };
-    let (h, area) = area_harness_with(name, "ttr01", None, 4, None, &second)?;
-    let other = h.state().ws.as_ref()?.module.areas().ok()?.into_iter().find(|a| *a != area)?;
-    Some((h, area, other))
+    area_harness_with(name, "ttr01", None, 4, None, &second).and_then(|(h, area)| {
+        let other = h.state().ws.as_ref()?.module.areas().ok()?.into_iter().find(|a| *a != area)?;
+        Some((h, area, other))
+    })
 }
 
 /// Trigger `t`'s points, each where the game takes it: its position plus

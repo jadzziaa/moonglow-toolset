@@ -1,9 +1,11 @@
 use super::super::*;
 use egui_kittest::{Harness, kittest::Queryable};
+use mg_core::ResType;
+use mg_resman::ResKey;
 
 /// The header's Interact and Reset over the canvas (M4's U18: the
 /// canvas's row had them), for the cases that draw the canvas alone.
-fn header(ui: &mut Ui, state: &mut State) {
+fn header(ui: &mut Ui, state: &mut Canvas) {
     // (A panel of its own over the canvas: the canvas under it at whole
     // pixels, as under the header.)
     egui::Panel::top("test-header").exact_size(24.0).show(ui, |ui| {
@@ -22,7 +24,7 @@ fn header(ui: &mut Ui, state: &mut State) {
 struct Case {
     doc: Value,
     settings: Settings,
-    state: State,
+    state: Canvas,
     assets: skin::Assets,
 }
 
@@ -38,7 +40,7 @@ fn harness(children: Value, settings: Settings) -> Harness<'static, Case> {
                 header(ui, &mut t.state);
                 preview::canvas(ui, &mut t.doc, &t.settings, &mut t.state, &mut t.assets)
             },
-            Case { doc, settings, state: State::default(), assets: skin::Assets::default() },
+            Case { doc, settings, state: Canvas::default(), assets: skin::Assets::default() },
         )
 }
 
@@ -302,11 +304,17 @@ fn wrapped_preview_toolbar_stays_compact() {
                     Case {
                         doc: mg_nui::window(),
                         settings: Settings::default(),
-                        state: State { preview_interactive: live, ..Default::default() },
+                        state: Canvas { preview_interactive: live, ..Default::default() },
                         assets,
                     },
                 );
             h.run();
+            let label = if live {
+                "Interact · UI scale 100%"
+            } else {
+                "Game preview · UI scale 100% · State: Follow pointer"
+            };
+            h.get_by_label(label);
             let top = h.get_by_label("Interact").rect().top();
             let canvas = h.state().state.preview_rect.unwrap();
             assert!(
@@ -475,7 +483,7 @@ fn an_end_button_held_scrolls_a_hundredth_of_its_bar_a_client_frame() {
     let lines: Vec<String> = (0..40).map(|i| format!("Line {i}")).collect();
     let labels: Vec<Value> =
         (0..40).map(|i| json!({"type":"label","value":format!("G {i}"),"height":30})).collect();
-    type Offset = fn(&State) -> f32;
+    type Offset = fn(&Canvas) -> f32;
     let cases: [(Value, &str, Offset); 3] = [
         (
             json!({"type":"list","row_template":[[{"type":"label","value":"Entry"},150,true]],

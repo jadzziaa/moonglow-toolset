@@ -20,7 +20,7 @@ use mg_resman::{ResKey, ResMan};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{State, layouts, preview, skin};
+use super::{Canvas, layouts, preview, skin};
 
 /// A window of a module, and where its skin, pictures, fonts and strings
 /// are found.
@@ -98,7 +98,7 @@ pub enum Look {
 }
 
 impl Look {
-    /// As `State::preview_state` counts them.
+    /// As `Canvas::preview_state` counts them.
     pub(super) fn mode(self) -> usize {
         match self {
             Look::Normal => 1,
@@ -539,7 +539,7 @@ fn frames(
 ) -> Result<(Layout, egui::Context), Error> {
     let (mut doc, settings, said) = document(w, o)?;
     let scale = if o.scale.is_finite() { o.scale.clamp(0.25, 4.0) } else { 1.0 };
-    let mut state = State {
+    let mut state = Canvas {
         preview_scale: scale,
         preview_clean: true,
         zoom: 1.0,

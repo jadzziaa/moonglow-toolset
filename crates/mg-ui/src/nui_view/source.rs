@@ -186,11 +186,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     };
     checks::note_failures(app, key, &checked, &mut state);
     // (A variant chosen to edit: the switch to where it is written, once.)
-    if state.source_variant != state.edit_view {
-        if state.edit_view.is_some() {
+    if state.source_variant != state.canvas.edit_view {
+        if state.canvas.edit_view.is_some() {
             switch_to(&mut state, SourceOf::Settings);
         }
-        state.source_variant = state.edit_view.clone();
+        state.source_variant = state.canvas.edit_view.clone();
     }
     let asked = header(app, ui, key, &mut state);
     if let Some(of) = asked.switch {
@@ -351,9 +351,9 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
     // link) shown in the text: the cursor at its first line, where it
     // changed since the source last showed it and the text isn't typed in.
     let mut select = None;
-    if !focused && state.source_shown.as_ref() != Some(&state.selected) {
-        state.source_shown = Some(state.selected.clone());
-        let at = pointer_in(of, state.edit_view.as_deref(), &state.selected);
+    if !focused && state.source_shown.as_ref() != Some(&state.canvas.selected) {
+        state.source_shown = Some(state.canvas.selected.clone());
+        let at = pointer_in(of, state.canvas.edit_view.as_deref(), &state.canvas.selected);
         select = at.and_then(|p| span(&draft.text, &p)).map(|(start, _)| start);
     }
     // (In the script editor's font and colors, Options › Script Editor's.)
@@ -498,14 +498,14 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
         let byte = cursor.map(|c| byte_at(&draft.text, c)).unwrap_or_default();
         let line = draft.text[..byte].bytes().filter(|b| *b == b'\n').count();
         state.source_lines = Some((line, line));
-        let several = state.selected_many.len() > 1;
-        let ours =
-            state.selected.is_empty() || state.source_chose.as_ref() == Some(&state.selected);
+        let several = state.canvas.selected_many.len() > 1;
+        let ours = state.canvas.selected.is_empty()
+            || state.source_chose.as_ref() == Some(&state.canvas.selected);
         let follows = !several && (clicked || ours);
         let path = control_at(&draft.text, byte)
-            .and_then(|p| design_path(of, state.edit_view.as_deref(), &p))
+            .and_then(|p| design_path(of, state.canvas.edit_view.as_deref(), &p))
             .filter(|p| state.work.as_ref().is_some_and(|w| w.window.pointer(p).is_some()));
-        if let Some(path) = path.filter(|p| follows && *p != state.selected) {
+        if let Some(path) = path.filter(|p| follows && *p != state.canvas.selected) {
             let mut chosen = Chosen::of(state);
             chosen.selected = path.clone();
             chosen.selected_many.clear();
