@@ -24,6 +24,14 @@ The last command is for CLI work outside NUI preview. It leaves out the
 render and layout cases. Run `cargo test -p mg --test cli` with normal
 features for preview work and before submitting a CLI change.
 
+For a focused editor test, you can turn off optimization and debug info
+for `mg-ui` alone. This can shorten a rebuild but slow down a full UI run.
+Leave the default test stack in place.
+
+```sh
+cargo --config profile.test.package.mg-ui.opt-level=0 --config profile.test.package.mg-ui.debug=0 test -p mg-ui --test app properties_panel::a_change_applies_at_once_and_undo_takes_it_back -- --exact
+```
+
 **Before submitting**, check the packages that use the changed code, including
 any with different features. For example, start with
 `cargo tree --workspace --invert mg-preview`, then run the relevant package
@@ -38,7 +46,8 @@ cargo clippy -p mg-preview -p mg -p mg-ui --all-targets -- -D warnings
 **For integration**, run the whole suite below with the default features
 and profiles, `cargo test --workspace --doc`, and `cargo fmt --all --check`.
 `bash tools/ci/clippy.sh` runs all the Clippy checks below plus the separate
-no-default-feature checks for the CLI, preview and standalone area scene. It also checks that the CLI builds without the editor.
+no-default-feature checks for the CLI, preview and standalone area scene.
+It also checks that the CLI builds without the editor.
 Use the full corpus before a release. In CI start investigating the first
 failure while the remaining platforms run. Check all results, including the
 Windows renderer and DXC checks, before tagging. See
