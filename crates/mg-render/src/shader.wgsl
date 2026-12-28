@@ -158,8 +158,8 @@ fn vertex_light(pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let back = max(-d, 0.0) * (1.0 - clamp(draws[this_draw].diffuse.a, 0.0, 1.0));
         diffuse += c * (back + 2.0 * smoothstep(0.0, 2.0, d * 0.8 + 0.2));
     }
-    return max(draws[this_draw].emissive.rgb + ambient * draws[this_draw].ambient.rgb
-        + diffuse * draws[this_draw].diffuse.rgb, vec3<f32>(0.0));
+    return clamp(draws[this_draw].emissive.rgb + ambient * draws[this_draw].ambient.rgb
+        + diffuse * draws[this_draw].diffuse.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn finish(v: VertexIn, pos: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>) -> VertexOut {
@@ -879,10 +879,13 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     if (r2 > 0.0) {
         specular = acc.specular * (r2 * 0.25) / (n_dot_v * (1.0 - k) + k);
     }
-    let env_spec = select(mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough)), 0.0,
-        draws[this_draw].params.y < 0.0);
+    let env_spec = mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough));
     var env_sample: vec3<f32>;
-    if (draws[this_draw].extra.x > 0.5) {
+    if (draws[this_draw].params.y < 0.0) {
+        // Keep a metal's diffuse share, just as with a black environment
+        // in the game shaders. Removing the map does not repaint the metal.
+        env_sample = vec3<f32>(0.0);
+    } else if (draws[this_draw].extra.x > 0.5) {
         // Cube maps: the reflected view in world space.
         // (At the level the direction's derivatives give, worked out here:
         // `textureSampleGrad` on a cube map is written for Metal with 2D
@@ -904,6 +907,7 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     ambient = ambient * ao;
     var total = draws[this_draw].emissive.rgb + (1.0 - env_spec) * (ambient + diffuse);
     total = max(total, vec3<f32>(0.0));
+    if (legacy()) { total = min(total, vec3<f32>(1.0)); }
     var rgb = color.rgb * total;
     if (draws[this_draw].maps2.x > 0.5) {
         rgb = rgb + lin(textureSampleGrad(tex_illum, samp0, uv, duv1, duv2).rgb);

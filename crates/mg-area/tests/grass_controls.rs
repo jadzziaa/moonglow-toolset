@@ -100,7 +100,9 @@ fn check_seam(base: &Scene, pressed: &Scene, actor: GrassMover) {
         let mesh = before.model.mesh_data(0).unwrap();
         let vertices = after.state.as_ref().unwrap().meshes[0].vertices.as_ref().unwrap();
         let world = after.transform;
-        for (card, drawn) in mesh.vertices.chunks_exact(4).zip(vertices.chunks_exact(4)) {
+        for (card, drawn) in
+            mesh.vertices.as_chunks::<4>().0.iter().zip(vertices.as_chunks::<4>().0)
+        {
             assert_eq!(card[0], drawn[0].pos);
             assert_eq!(card[1], drawn[1].pos);
             if card[2] == drawn[2].pos {
@@ -147,7 +149,7 @@ fn grass_at_a_seam() {
     let mut picture = |name: &str, scene: &Scene, camera: &Camera| {
         let image = renderer.render_image(&gpu, &game.resman, scene, camera, w, h);
         let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
-        for p in image.data.chunks_exact(4) {
+        for p in image.data.as_chunks::<4>().0 {
             ppm.extend_from_slice(&p[..3]);
         }
         std::fs::write(dir.join(format!("{name}.ppm")), ppm).unwrap();
@@ -188,8 +190,10 @@ fn grass_at_a_seam() {
     // the upper half. The far end of the field fills the top sixth.
     let (w, h) = (w as usize, h as usize);
     let changes = |a: &[u8], b: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| {
-        a.chunks_exact(4)
-            .zip(b.chunks_exact(4))
+        a.as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<4>().0)
             .enumerate()
             .filter(|(i, (p, q))| xs.contains(&(i % w)) && ys.contains(&(i / w)) && p != q)
             .count()
@@ -204,8 +208,8 @@ fn grass_at_a_seam() {
     assert!(changes(&cut, &faded, 0..w, h / 6..h / 2) > 50);
     assert!(changes(&base, &cut, 0..w, 0..h / 6) > 100);
     for image in [&cut, &faded, &reversed, &together] {
-        assert!(image[..w * 4 * (h / 6)].chunks_exact(4).all(|p| p[..3] == [0; 3]));
-        assert!(image[w * 4 * (h / 2)..].chunks_exact(4).any(|p| p[1] > 30));
+        assert!(image[..w * 4 * (h / 6)].as_chunks::<4>().0.iter().all(|p| p[..3] == [0; 3]));
+        assert!(image[w * 4 * (h / 2)..].as_chunks::<4>().0.iter().any(|p| p[1] > 30));
     }
     assert!(grass(&facing_back).all(|i| i.transform.w_axis.y > 20.0));
     let disabled = View { grass: None, ..front };

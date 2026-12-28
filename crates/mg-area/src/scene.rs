@@ -2172,6 +2172,23 @@ impl AreaScene {
     /// [`scene`](Self::scene), or [`scene_live`](Self::scene_live) with
     /// `live`, with grass controls for this picture alone. [`View::grass`]
     /// still determines whether grass is drawn and supplies the camera.
+    /// Send the current movers each frame. Omit departed actors, or use
+    /// an empty slice to leave only the wind.
+    ///
+    /// ```
+    /// # use mg_area::{AreaModel, AreaScene, GrassMover, GrassOptions, Live, View};
+    /// # fn draw(loaded: &AreaScene, area: &AreaModel, view: &View, live: &Live,
+    /// #         feet: glam::Vec3, creature_index: u32) -> mg_render::Scene {
+    /// let movers = [GrassMover { position: feet, radius: 0.85 }];
+    /// let grass = GrassOptions { movers: &movers, distance: Some(30.0), soft_edge: 4.0 };
+    /// let mut scene = loaded.scene_with_grass(area, view, Some(live), grass);
+    /// // Each part of an area object carries its index in area.objects.
+    /// for part in scene.instances.iter_mut().filter(|i| i.object == Some(creature_index)) {
+    ///     part.suppress_reflections = true;
+    /// }
+    /// # scene
+    /// # }
+    /// ```
     pub fn scene_with_grass(
         &self,
         area: &AreaModel,

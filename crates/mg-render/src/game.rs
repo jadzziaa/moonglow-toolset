@@ -1502,6 +1502,8 @@ impl PipelineKey {
 #[derive(Debug)]
 pub(crate) struct GamePipeline {
     id: u32,
+    /// Upper bound for one more draw, including new lights and alignment.
+    max_draw_bytes: u64,
     /// Its key's content ([`PipelineKey::content`]): the order its draws
     /// are drawn in.
     content: u64,
@@ -1812,6 +1814,13 @@ struct Region {
 }
 
 impl Region {
+    /// Every occupied region gets at most one stride of padding in
+    /// GameShaders::upload. Charge for that only at its first use.
+    fn extend_by(&mut self, stride: u32) -> u64 {
+        self.stride = stride;
+        u64::from(stride) + if self.bytes.is_empty() { u64::from(stride.max(16)) } else { 0 }
+    }
+
     /// Start with the material's bytes. Only the per-draw fields will change.
     fn push_template(&mut self, template: &[u8]) -> (u32, &mut [u8]) {
         debug_assert_eq!(template.len(), self.stride as usize);
@@ -2004,6 +2013,10 @@ pub(crate) struct GameShaders {
     /// draws' then the lights'): laid out in `data` as the frame is
     /// uploaded.
     regions: Vec<[Region; 4]>,
+    /// Bytes charged to the frame so far and the largest power-of-two
+    /// storage binding this device accepts for the whole buffer.
+    value_bytes: u64,
+    value_limit: u64,
     /// Each program pair's values' number ([`GamePipeline::values`]).
     value_ids: HashMap<ValuesKey, u32>,
     /// The places of the lights' values written this frame, by pipeline's
@@ -2741,6 +2754,8 @@ impl GameShaders {
             mapped_at_creation: false,
         });
         gpu.queue.write_buffer(&zero, 0, &[0; ZERO_SIZE as usize]);
+        let limits = gpu.device.limits();
+        let limit = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
         GameShaders {
             // Keyholing and `NO_DISCARD` belong to the pipeline.
             preamble: Preamble { keyholing: false, ..Preamble::default() },
@@ -2760,6 +2775,8 @@ impl GameShaders {
             shared_bones: Fast::default(),
             bone_slices: 0,
             regions: Vec::new(),
+            value_bytes: 0,
+            value_limit: 1 << limit.max(1).ilog2(),
             value_ids: HashMap::new(),
             light_places: Vec::new(),
             templates: Fast::default(),
@@ -3132,7 +3149,14 @@ impl GameShaders {
                         *next_values_id += 1;
                         *next_values_id
                     });
+                let max_draw_bytes = b
+                    .stages
+                    .iter()
+                    .flat_map(|s| s.draw.iter().chain(&s.lights))
+                    .map(|p| 2 * u64::from(p.size.max(16)))
+                    .sum();
                 Some(Arc::new(GamePipeline {
+                    max_draw_bytes,
                     id: self.next_id,
                     content: key.key.content(),
                     values,
@@ -3162,6 +3186,7 @@ impl GameShaders {
 
     /// Starts a frame's blocks, with the frame's lights.
     pub(crate) fn begin(&mut self, lights: &[[[f32; 4]; 2]]) {
+        self.value_bytes = 0;
         self.lights.clear();
         self.lights.push([[0.0; 4]; 2]);
         self.lights.extend_from_slice(lights);
@@ -3199,6 +3224,17 @@ impl GameShaders {
         }
     }
 
+    /// Large legacy light arrays can fit one draw easily and run
+    /// out of room in a crowded frame with many different light sets.
+    /// Leave further draws to the built-in shader with its compact list.
+    pub(crate) fn fits(&mut self, pipeline: &GamePipeline) -> bool {
+        if self.value_bytes + pipeline.max_draw_bytes <= self.value_limit {
+            return true;
+        }
+        self.fail("draw data", "the view exceeds the GPU storage binding limit".into());
+        false
+    }
+
     /// Writes a draw's values (and its pipeline's frame blocks, the first
     /// time the frame draws with it); the draw to make of it.
     pub(crate) fn push<'a>(
@@ -3226,7 +3262,7 @@ impl GameShaders {
         for (stage, plan) in pipeline.stages.iter().enumerate() {
             if let Some(p) = &plan.draw {
                 let r = &mut self.regions[at][stage];
-                r.stride = p.size;
+                self.value_bytes += r.extend_by(p.size);
                 let (at, out) = if p.material.is_empty() {
                     // Transforms and other per-draw fields alone.
                     r.take()
@@ -3250,7 +3286,7 @@ impl GameShaders {
                     Some(&place) if place != u32::MAX => place,
                     _ => {
                         let r = &mut self.regions[at][LIGHTS_REGION + stage];
-                        r.stride = p.size;
+                        self.value_bytes += r.extend_by(p.size);
                         let (place, out) = r.take();
                         fill(p, f, d, out);
                         if known.len() <= set {
@@ -3350,6 +3386,7 @@ impl GameShaders {
             r.base = (at / stride) as u32;
             end = at + r.bytes.len() as u64;
         }
+        debug_assert!(end <= self.value_bytes && self.value_bytes <= self.value_limit);
         if self.data.size() < end.max(16) {
             self.data = storage_buffer(gpu, "game draws' values", end.next_power_of_two());
             self.storage_gen += 1;
@@ -4019,6 +4056,7 @@ mod tests {
         let mut r = super::Region { stride: 4, ..Default::default() };
         let template = [7, 2, 3, 4];
         for index in 0..4 {
+            assert_eq!(r.extend_by(4), if index == 0 { 20 } else { 4 });
             let (at, bytes) = r.push_template(&template);
             assert_eq!(at, index);
             assert_eq!(bytes, &template);
@@ -4029,6 +4067,7 @@ mod tests {
         assert_eq!(zero, &[0; 4]);
         assert_eq!(r.bytes, [0, 2, 3, 4, 1, 2, 3, 4, 2, 2, 3, 4, 3, 2, 3, 4, 0, 0, 0, 0]);
         r.bytes.clear();
+        assert_eq!(r.extend_by(4), 20);
         let (at, fresh) = r.push_template(&template);
         assert_eq!(at, 0);
         assert_eq!(fresh, &template);

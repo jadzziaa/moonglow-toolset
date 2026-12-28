@@ -332,6 +332,16 @@ fn light_maps_follow_the_receivers_back_on_screen() {
     let empty = draw(&mut renderer, &scene, &away);
     assert_eq!(renderer.drawn.light_shadows, 24);
     assert_eq!(renderer.drawn.light_maps_drawn, 0);
+    // The ring is just over four meters from the light. The picture's
+    // shading range must neither evict nor add casters in the shadow atlas.
+    let mut altered = scene.clone();
+    for (cutoff, multiplier, expected) in [(6.0, 1.0, 24), (2.0, 10.0, 0)] {
+        altered.lights[0].cutoff = cutoff;
+        altered.lighting =
+            Some(mg_render::Lighting::new(&gpu, true, 3, multiplier, 1.5, 0.2).unwrap());
+        draw(&mut renderer, &altered, &away);
+        assert_eq!(renderer.drawn.light_shadows, expected);
+    }
     assert_eq!(empty.data, draw(&mut control, &lit, &away).data);
     let close = draw(&mut renderer, &scene, &near);
     let drawn = renderer.drawn.light_maps_drawn;

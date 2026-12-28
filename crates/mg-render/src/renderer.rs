@@ -650,6 +650,8 @@ struct Surface {
     linear: [Vec3; 3],
     /// As [`Picture::gray_water`]. Both shader paths bind the original image.
     gray_water: bool,
+    /// Only the built-in shader can ignore the mask without an opaque copy.
+    missing_opaque: bool,
 }
 
 /// What a model's [`Surface`]s are kept by: the model, and of the
@@ -3042,6 +3044,9 @@ impl Renderer {
             self.game.fail(g, "it is a geometry program, which wgpu has no stage for".into());
             return false;
         }
+        if surface.missing_opaque {
+            return false;
+        }
         let own = if surface.water { !self.water_now } else { surface.ripple.is_some() };
         slots.custom.is_some() || (slots.effect.is_none() && !own)
     }
@@ -3156,6 +3161,10 @@ impl Renderer {
         if !self.game_shaders {
             return 0;
         }
+        // A saved list belongs to the ordinary view, regardless of which
+        // picture happened to draw last.
+        self.apply_shader_quality();
+        self.game.set_lighting(crate::Lighting::default());
         let (format, samples) = (self.color_format, self.sample_count);
         (lines.iter())
             .filter_map(|l| crate::game::PipelineKey::from_line(l))
@@ -3636,17 +3645,25 @@ impl Renderer {
             env,
             sampling,
         );
+        // Shiny water still reads the original mip's alpha for clarity,
+        // even if its TXI also specifies a reflection map.
+        let water = tex.as_ref().is_some_and(|t| t.water);
         let opaque = inst.suppress_reflections && mask && has_alpha;
+        let mut missing_opaque = false;
         if self.game_shaders
             && opaque
+            && !water
             && let Some(name) = &mut key.0[0]
         {
-            name.insert_str(0, OPAQUE);
-            self.texture_read(gpu, assets, name, Role::Picture).ok()??;
+            let copy = format!("{OPAQUE}{name}");
+            if self.texture_read(gpu, assets, &copy, Role::Picture).ok()?.is_some() {
+                *name = copy;
+            } else {
+                missing_opaque = true;
+            }
         }
         let hint = slots.normal_variant;
-        let water = tex.as_ref().is_some_and(|t| t.water);
-        let water_env = water.then(|| area().to_ascii_lowercase());
+        let water_env = (water && !inst.suppress_reflections).then(|| area().to_ascii_lowercase());
         let water_cube = match &water_env {
             Some(env) => {
                 self.texture_read(gpu, assets, env, Role::Picture).ok()?.is_some_and(|t| t.cube)
@@ -3657,6 +3674,7 @@ impl Renderer {
             (self.material_group(gpu, assets, &(key.0.clone(), env, key.2)), water_cube)
         });
         Some(Surface {
+            missing_opaque,
             gray_water: tex.as_ref().is_some_and(|t| t.gray_water),
             water_material,
             linear: [lin(mat.ambient), lin(mat.diffuse), lin(mat.emissive)],
@@ -4163,13 +4181,9 @@ impl Renderer {
         // (Planned for a map, or for the stencil volumes.)
         let for_volumes = self.shadow_volumes;
         // (Its floor set once the sun's plan has walked the receivers.)
-        let mut light_plan = crate::shadow::light_plan(
-            scene,
-            &sources,
-            camera,
-            for_volumes,
-            self.cap_creature_light_shadows,
-        );
+        // The shading cutoff does not move casters into or out of the shadow atlas.
+        let mut light_plan =
+            crate::shadow::light_plan(scene, camera, for_volumes, self.cap_creature_light_shadows);
         // (Whether there may be shadows: what they fall on is drawn first
         // where there are, and among the rest where there aren't.)
         let may_shadow = scene.shadows.is_some_and(|s| s.opacity > 0.0) || light_plan.is_some();
@@ -4659,7 +4673,9 @@ impl Renderer {
                             Some(m) if traits.water && slots.custom.is_none() => m,
                             _ => (surface.material, surface.env_cube),
                         };
-                        if let Some((p, fringe)) = pipelines {
+                        if let Some((p, fringe)) = pipelines
+                            && self.game.fits(&p)
+                        {
                             // (A program that moves the mesh's vertices, a
                             // sway or an offset, takes them out of its box: on
                             // the screen, its box grown by as far as they go.)
@@ -4895,7 +4911,7 @@ impl Renderer {
                         ],
                         spec_color: slots
                             .specular_color
-                            .map_or([0.0; 4], |c| c.extend(1.0).to_array()),
+                            .map_or([0.0; 4], |c| lighting.color(c).extend(1.0).to_array()),
                         // (w: which part of a see-through mesh, below; 3 a
                         // cut-out, solid where it is not cut.)
                         extra: [
@@ -5481,6 +5497,9 @@ impl Renderer {
                 ) else {
                     continue;
                 };
+                if !self.game.fits(&p) {
+                    continue;
+                }
                 let textured = batches[k]
                     .texture
                     .as_deref()

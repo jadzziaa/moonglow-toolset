@@ -12,7 +12,7 @@ pub const MAX_LIGHTS: usize = 32;
 
 /// One picture's lighting. Set it on the finished [`Scene`], including a
 /// scene built by an area or preview. It changes neither shader quality
-/// nor how many lights can cast shadows.
+/// nor a lamp's shadow reach or caster budget.
 ///
 /// ```
 /// # fn picture(gpu: &mg_render::Gpu, scene: &mut mg_render::Scene) -> Result<(), &'static str> {

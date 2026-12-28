@@ -611,14 +611,13 @@ pub(crate) fn light_projection(light: Vec3, at: Vec3, radius: f32, reach: f32) -
 /// ([`crate::Renderer::cap_creature_light_shadows`]).
 pub(crate) fn light_plan<'a>(
     scene: &'a Scene,
-    lights: &[PointLight],
     camera: &Camera,
     volumes: bool,
     cap_creatures: bool,
 ) -> Option<LightPlan<'a>> {
     let skins = !volumes;
     let shadows = scene.light_shadows.filter(|s| s.opacity > 0.0)?;
-    let casting = casting_lights(lights, camera.target, scene.light_shadows_by_day);
+    let casting = casting_lights(&scene.lights, camera.target, scene.light_shadows_by_day);
     if casting.is_empty() {
         return None;
     }
@@ -659,7 +658,7 @@ pub(crate) fn light_plan<'a>(
     let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
     for group in [true, false].into_iter().filter(|&p| volumes && (p || cap_creatures)) {
         for &l in &casting {
-            let light = &lights[l];
+            let light = &scene.lights[l];
             let mut near: Vec<(f32, usize)> = (creatures.iter().enumerate())
                 .filter(|(_, (_, parts))| parts[0].light_shadow_capped == group)
                 .filter(|(_, (_, parts))| casts_rigid(parts))
@@ -731,7 +730,7 @@ pub(crate) fn light_plan<'a>(
         let mut cast = casting
             .iter()
             .filter(|&&l| {
-                let light = &lights[l];
+                let light = &scene.lights[l];
                 (own.is_none() || light.object != own)
                     && reaches(light, at, radius)
                     && (!capped(parts.as_slice()) || capped_cast.contains(&(l, k)))
@@ -749,7 +748,7 @@ pub(crate) fn light_plan<'a>(
                 break;
             }
             cast_from.push(l);
-            let light = &lights[l];
+            let light = &scene.lights[l];
             let from = light.position + Vec3::Z * light.shadow_lift;
             let reach = light.shadow_radius;
             plan.lights.push(light_projection(from, at, radius, reach));
@@ -2532,11 +2531,11 @@ mod tests {
         // The lights': the skin within the lamp's reach casts, with its
         // bone; out of it, nothing of it is left; nor where skins cast
         // nothing.
-        let lit = light_plan(&near, &near.lights, &camera, MAP, false).expect("a plan");
+        let lit = light_plan(&near, &camera, MAP, false).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (2, 2, 1));
-        let lit = light_plan(&far, &far.lights, &camera, MAP, false).expect("a plan");
+        let lit = light_plan(&far, &camera, MAP, false).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
-        let lit = light_plan(&near, &near.lights, &camera, VOLUMES, false).expect("a plan");
+        let lit = light_plan(&near, &camera, VOLUMES, false).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
         // The lamp the rigid one's own (a lamp post's light): the skin
         // alone casts from it, as in the client; with the post alone,
@@ -2544,10 +2543,10 @@ mod tests {
         let mut owned = scene(1.0);
         owned.instances[1].object = Some(1);
         owned.lights[0].object = Some(1);
-        let lit = light_plan(&owned, &owned.lights, &camera, MAP, false).expect("a plan");
+        let lit = light_plan(&owned, &camera, MAP, false).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 1));
         owned.instances.pop();
-        assert!(light_plan(&owned, &owned.lights, &camera, MAP, false).is_none());
+        assert!(light_plan(&owned, &camera, MAP, false).is_none());
     }
 
     /// At High, of the placeables and doors (capped) in a casting light's
@@ -2609,7 +2608,7 @@ mod tests {
             near: 0.1,
             far: 100.0,
         };
-        let high = light_plan(&scene, &scene.lights, &camera, VOLUMES, false).expect("a plan");
+        let high = light_plan(&scene, &camera, VOLUMES, false).expect("a plan");
         // (Each lamp its cap; each creature from both lamps.)
         assert_eq!(high.lights.len(), 2 * MAX_CAPPED_LIGHT_SHADOWS + 4);
         // (By each lamp the nearest: their casters' places 2 to 2 + the
@@ -2624,7 +2623,7 @@ mod tests {
             let nearest: Vec<f32> = (0..MAX_CAPPED_LIGHT_SHADOWS).map(|i| 2.0 + i as f32).collect();
             assert_eq!(xs, nearest, "by the lamp at {y}");
         }
-        let fast = light_plan(&scene, &scene.lights, &camera, MAP, false).expect("a plan");
+        let fast = light_plan(&scene, &camera, MAP, false).expect("a plan");
         // (Every placeable from both lamps, whose cutoff, past their
         // radius, reaches the other's crowd.)
         assert_eq!(fast.lights.len(), 2 * (2 * placeables) + 4);
@@ -2721,19 +2720,19 @@ mod tests {
         };
         let placeables: Vec<f32> = (0..MAX_CAPPED_LIGHT_SHADOWS).map(|i| 2.0 + i as f32).collect();
         // Off: the placeables' cap, every creature.
-        let high = light_plan(&scene, &scene.lights, &camera, VOLUMES, false).expect("a plan");
+        let high = light_plan(&scene, &camera, VOLUMES, false).expect("a plan");
         assert_eq!(high.lights.len(), MAX_CAPPED_LIGHT_SHADOWS + crowd);
         assert_eq!(west(&high), nearest(crowd));
         assert_eq!(east(&high), placeables);
         // On: the nearest creatures that cast at High, as many as the
         // placeables, each their own.
-        let capped = light_plan(&scene, &scene.lights, &camera, VOLUMES, true).expect("a plan");
+        let capped = light_plan(&scene, &camera, VOLUMES, true).expect("a plan");
         assert_eq!(capped.lights.len(), 2 * MAX_CAPPED_LIGHT_SHADOWS);
         assert_eq!(west(&capped), nearest(MAX_CAPPED_LIGHT_SHADOWS));
         assert_eq!(east(&capped), placeables);
         // Fast: every one, the skin too, either way.
         for cap in [false, true] {
-            let fast = light_plan(&scene, &scene.lights, &camera, MAP, cap).expect("a plan");
+            let fast = light_plan(&scene, &camera, MAP, cap).expect("a plan");
             assert_eq!(fast.lights.len(), 2 * crowd + 2, "capped {cap}");
         }
     }
@@ -2797,7 +2796,7 @@ mod tests {
             assert_eq!(with.light, whole.light, "at {place}");
             assert_eq!((with.casters.len(), with.floor), (whole.casters.len(), whole.floor));
             // (Nor a light's shadow of it.)
-            assert!(light_plan(&scene, &scene.lights, &camera, MAP, false).is_none(), "at {place}");
+            assert!(light_plan(&scene, &camera, MAP, false).is_none(), "at {place}");
         }
     }
 
@@ -2852,7 +2851,7 @@ mod tests {
         };
         let (sun, walked) = plan_and_receivers(&scene, &camera, 1.5, MAP);
         let sun = sun.expect("a plan");
-        assert!(light_plan(&scene, &scene.lights, &camera, MAP, false).is_some());
+        assert!(light_plan(&scene, &camera, MAP, false).is_some());
         assert_eq!(sun.floor, 0.0);
         assert_eq!(walked, Some(receivers(&scene)), "one rule for the walk and the sun's plan");
         assert_eq!(floor_of(receivers(&scene)), sun.floor, "the lights' floor");
