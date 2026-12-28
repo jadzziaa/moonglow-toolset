@@ -40,6 +40,7 @@ pub mod border;
 #[cfg(feature = "edit")]
 pub mod edit;
 pub mod grass;
+mod grass_controls;
 mod grass_view;
 pub mod live;
 pub mod marker;
@@ -55,6 +56,7 @@ pub mod terrain;
 pub mod values;
 pub mod walk;
 
+pub use grass_controls::{GrassMover, GrassOptions};
 pub use grass_view::{CHUNK, GrassDraw, Grown, chunk_of, grass_chosen};
 pub use live::{EffectDuration, EffectKey, Live, Notice, ObjectKey};
 pub use mg_rules::rows::{REPLACE_TEX, replacement_row, replacement_value};

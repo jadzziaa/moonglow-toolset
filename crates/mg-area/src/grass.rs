@@ -405,10 +405,13 @@ fn near(faces: &[&WalkFace], middle: Vec3, reach: f32, rng: &mut fastrand::Rng) 
     middle
 }
 
+/// How far below its point on the walkmesh a tuft starts, so that it
+/// stands in the ground on a slope.
+pub(crate) const ROOT_DEPTH: f32 = 0.05;
+
 /// A tuft standing at `foot`.
 fn tuft(foot: Vec3, height: f32, rng: &mut fastrand::Rng) -> Tuft {
-    // (Its foot a little in the ground, so that it stands on a slope.)
-    let foot = foot - Vec3::Z * 0.05;
+    let foot = foot - Vec3::Z * ROOT_DEPTH;
     let size = height * (0.75 + 0.25 * rng.f32());
     let across =
         Vec3::from((Vec2::from_angle(rng.f32() * std::f32::consts::TAU) * size / 2.0, 0.0));

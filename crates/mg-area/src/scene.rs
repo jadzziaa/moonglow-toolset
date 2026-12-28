@@ -2169,6 +2169,23 @@ impl AreaScene {
         self.scene_with(area, view, &[], Some(live))
     }
 
+    /// [`scene`](Self::scene), or [`scene_live`](Self::scene_live) with
+    /// `live`, with grass controls for this picture alone. [`View::grass`]
+    /// still determines whether grass is drawn and supplies the camera.
+    pub fn scene_with_grass(
+        &self,
+        area: &AreaModel,
+        view: &View,
+        live: Option<&Live>,
+        options: crate::GrassOptions<'_>,
+    ) -> Scene {
+        let mut scene = self.scene_with(area, view, &[], live);
+        if let Some(sight) = view.grass {
+            options.apply(&mut scene.instances, sight.eye);
+        }
+        scene
+    }
+
     /// The authored length, in seconds, of the animation `name` as the
     /// keyed-or-not object at index `i` of `area` plays it: `name` after
     /// the object's `AnimationReplace` and a creature model's `c` name

@@ -12,6 +12,8 @@ use mg_render::Gpu;
 mod creature_values;
 #[path = "../effects.rs"]
 mod effects;
+#[path = "../grass_controls.rs"]
+mod grass_controls;
 #[path = "../live.rs"]
 mod live;
 #[path = "../scene_updates.rs"]
