@@ -59,11 +59,9 @@ struct Draw {
     // The texture's turn (the game's `m_texture`: a tile's ground turned
     // with it): x = cos, y = sin.
     uv_turn: vec4<f32>,
-    // x = number of lights, y = cut away foreground, z = first bone,
-    // w = 1 if the mesh's tangents were made (not the model's)
+    // x = number of lights, y = first light index in order, z = first bone,
+    // w bits: 1 generated tangents, 2 cut away foreground
     light_count: vec4<u32>,
-    // Up to 32 light indices.
-    light_index: array<vec4<u32>, 8>,
 };
 
 // From this alpha a see-through mesh's surface counts as solid.
@@ -78,6 +76,7 @@ const SOLID_ALPHA: f32 = 0.95;
 // that is another. Draws of one mesh are instances of one draw; an
 // instance's values are those `order` names for its number.
 @group(0) @binding(3) var<storage, read> draws: array<Draw>;
+// Offset to the draw order, packed light indices, then the draw order.
 @group(0) @binding(4) var<storage, read> order: array<u32>;
 // The shadows laid so far: what the picture was multiplied by (white
 // where none are).
@@ -118,7 +117,50 @@ struct VertexOut {
     @location(4) color: vec4<f32>,
     @location(5) uv1: vec2<f32>,
     @location(6) @interpolate(flat) draw: u32,
+    @location(7) vertex_light: vec3<f32>,
 };
+
+fn legacy() -> bool {
+    return frame.time.y > 0.5;
+}
+
+fn point(i: u32) -> Light {
+    return lights[order[draws[this_draw].light_count.y + i]];
+}
+
+fn attenuation(f: f32) -> f32 {
+    let fade = select(1.0 - f, 1.0, legacy());
+    return fade / (frame.light_params.x + frame.light_params.y * f);
+}
+
+// Without enhanced lighting a plain mesh is lit at its vertices, in
+// gamma space. A normal map still needs per-fragment lighting.
+fn vertex_light(pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var ambient = frame.area_ambient.rgb;
+    var diffuse = vec3<f32>(0.0);
+    let count = draws[this_draw].light_count.x;
+    for (var i = 0u; i <= count; i++) {
+        var l = frame.area_dir.xyz;
+        var c = frame.area_diffuse.rgb;
+        if (i < count) {
+            let light = point(i);
+            let delta = light.pos.xyz - pos;
+            let r2 = abs(light.color.a);
+            if (r2 == 0.0) { continue; }
+            c = light.color.rgb * attenuation(dot(delta, delta) / r2);
+            if (light.color.a < 0.0) {
+                ambient += c;
+                continue;
+            }
+            l = normalize(delta);
+        }
+        let d = dot(n, l);
+        let back = max(-d, 0.0) * (1.0 - clamp(draws[this_draw].diffuse.a, 0.0, 1.0));
+        diffuse += c * (back + 2.0 * smoothstep(0.0, 2.0, d * 0.8 + 0.2));
+    }
+    return max(draws[this_draw].emissive.rgb + ambient * draws[this_draw].ambient.rgb
+        + diffuse * draws[this_draw].diffuse.rgb, vec3<f32>(0.0));
+}
 
 fn finish(v: VertexIn, pos: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>) -> VertexOut {
     var out: VertexOut;
@@ -136,6 +178,9 @@ fn finish(v: VertexIn, pos: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>) ->
         out.clip.z = out.clip.w * 0.99999;
     }
     out.normal_view = (draws[this_draw].normal_matrix * vec4<f32>(normal, 0.0)).xyz;
+    if (legacy() && draws[this_draw].maps2.w < 0.5) {
+        out.vertex_light = vertex_light(out.pos_view, normalize(out.normal_view));
+    }
     out.uv = uv;
     let t = frame.view * (draws[this_draw].world * vec4<f32>(tangent.xyz, 0.0));
     out.tangent_view = vec4<f32>(t.xyz, tangent.w);
@@ -144,7 +189,7 @@ fn finish(v: VertexIn, pos: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>) ->
 
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
-    this_draw = order[v.instance];
+    this_draw = order[order[0] + v.instance];
     return finish(v, v.pos, v.normal, v.tangent);
 }
 
@@ -156,7 +201,7 @@ struct SkinIn {
 // Up to four bone influences, as the game's skinned shaders (vslit_sk).
 @vertex
 fn vs_skinned(v: VertexIn, s: SkinIn) -> VertexOut {
-    this_draw = order[v.instance];
+    this_draw = order[order[0] + v.instance];
     var pos = vec3<f32>(0.0);
     var normal = vec3<f32>(0.0);
     var tangent = vec3<f32>(0.0);
@@ -178,10 +223,12 @@ fn vs_skinned(v: VertexIn, s: SkinIn) -> VertexOut {
 }
 
 fn lin(c: vec3<f32>) -> vec3<f32> {
+    if (legacy()) { return c; }
     return sign(c) * pow(abs(c), vec3<f32>(2.2));
 }
 
 fn gam(c: vec3<f32>) -> vec3<f32> {
+    if (legacy()) { return c; }
     return sign(c) * pow(abs(c), vec3<f32>(1.0 / 2.2));
 }
 
@@ -433,7 +480,7 @@ fn wall_opening(in: VertexOut) -> f32 {
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var c = shade(in, front);
-    if (draws[this_draw].light_count.y != 0u) {
+    if ((draws[this_draw].light_count.w & 2u) != 0u) {
         let level = wall_opening(in);
         if (level >= 0.3) {
             discard;
@@ -471,7 +518,7 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     var tsb = tangent_frame(surface_n, dp1, dp2, duv1, duv2);
     let own_t = in.tangent_view.xyz;
     let own = in.tangent_view.w != 0.0 && dot(own_t, own_t) > 1e-12
-        && draws[this_draw].light_count.w == 0u;
+        && (draws[this_draw].light_count.w & 1u) == 0u;
     if (own) {
         let tn = normalize(own_t);
         let handed = select(-1.0, 1.0, in.tangent_view.w >= 0.0);
@@ -564,7 +611,9 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     if (env_mapped) {
         if (has_texture) {
             env_level = 1.0 - tex.a;
-            tex = vec4<f32>(mix(tex.rgb, vec3<f32>(0.666667), env_level), tex.a);
+            if (!legacy() || nm_variant) {
+                tex = vec4<f32>(mix(tex.rgb, vec3<f32>(0.666667), env_level), tex.a);
+            }
         } else {
             tex = vec4<f32>(0.666667, 0.666667, 0.666667, 1.0);
             env_level = 1.0;
@@ -663,6 +712,25 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
         return vec4<f32>(color_clamp(gam(color.rgb)), color.a);
     }
 
+    if (legacy() && !nm_variant) {
+        var base = color.rgb;
+        if (env_mapped) {
+            var env: vec3<f32>;
+            if (draws[this_draw].extra.x > 0.5) {
+                env = textureSampleLevel(tex_env_cube, samp_env, env_dir, 0.0).rgb;
+            } else {
+                env = textureSampleGrad(tex_env, samp_env, env_uv, denv1, denv2).rgb;
+            }
+            base = mix(base, env, env_level);
+        }
+        var rgb = base * in.vertex_light;
+        if (draws[this_draw].maps2.x > 0.5) {
+            let glow = textureSampleGrad(tex_illum, samp0, uv, duv1, duv2).r;
+            rgb = base * base * (in.vertex_light + glow);
+        }
+        return finish_color(in, vec4<f32>(rgb, color.a), baked, fx);
+    }
+
     // Water: small waves crossing it tip its surface this way and that, so
     // what it reflects (the environment, the lights) moves over it. Waves
     // of Moonglow's own, standing in for Enhanced Edition's water shader.
@@ -725,6 +793,8 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     var spec_color: vec3<f32>;
     if (draws[this_draw].spec_color.w > 0.5) {
         spec_color = draws[this_draw].spec_color.rgb;
+    } else if (legacy()) {
+        spec_color = albedo;
     } else if (height_mapped) {
         spec_color = mix(vec3<f32>(1.0), albedo, metal);
     } else {
@@ -759,15 +829,15 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
             c = frame.area_diffuse.rgb;
             att = 1.0;
         } else {
-            let light = lights[draws[this_draw].light_index[i / 4u][i % 4u]];
+            let light = point(i);
             let to_light = light.pos.xyz - in.pos_view;
             let d2 = dot(to_light, to_light);
             let r_cut2 = abs(light.color.a);
-            if (d2 > r_cut2) {
+            if (r_cut2 == 0.0 || (!legacy() && d2 > r_cut2)) {
                 continue;
             }
             let f = d2 / r_cut2;
-            att = (1.0 - f) / (frame.light_params.x + frame.light_params.y * f);
+            att = attenuation(f);
             if (light.color.a < 0.0) {
                 acc.ambient = acc.ambient + light.color.rgb * att;
                 continue;
@@ -809,7 +879,8 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     if (r2 > 0.0) {
         specular = acc.specular * (r2 * 0.25) / (n_dot_v * (1.0 - k) + k);
     }
-    let env_spec = mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough));
+    let env_spec = select(mix(fresnel(spec0, n_dot_v), spec0, sqrt(rough)), 0.0,
+        draws[this_draw].params.y < 0.0);
     var env_sample: vec3<f32>;
     if (draws[this_draw].extra.x > 0.5) {
         // Cube maps: the reflected view in world space.
@@ -843,12 +914,16 @@ fn shade(in: VertexOut, front: bool) -> vec4<f32> {
     rgb = rgb + spec_color * specular;
 
     // Back to gamma; fog in gamma space.
-    rgb = gam(rgb);
+    return finish_color(in, vec4<f32>(gam(rgb), color.a), baked, fx);
+}
+
+fn finish_color(in: VertexOut, color: vec4<f32>, baked: vec4<f32>, fx: u32) -> vec4<f32> {
+    var rgb = color.rgb;
     // Baked shading: a lightmap on the second coordinates, else the vertex
     // colors, their shadows eased as the material says.
-    if (fx_lightmap) {
+    if ((fx & 4u) != 0u) {
         rgb = rgb * baked.rgb;
-    } else if (fx_colors) {
+    } else if ((fx & 1u) != 0u) {
         let lit = min(in.color.rgb * (max(draws[this_draw].effect.z, 0.0) + 1.0), vec3<f32>(1.0));
         rgb = rgb * min(lit + max(draws[this_draw].effect.w, 0.0), vec3<f32>(1.0));
     }

@@ -161,6 +161,9 @@ pub(crate) enum Key {
     NumLights,
     LightPosition,
     LightColor,
+    LightAmbient,
+    LightDiffuse,
+    LightQuadraticAtten,
     /// The draw's lights' places in the frame's ([`mg_shader::LIGHT_INDEX`],
     /// which the programs read `lightPosition` and `lightColor` through).
     LightIndex,
@@ -261,6 +264,9 @@ pub(crate) fn key(name: &str) -> Key {
         "numLights" => NumLights,
         "lightPosition" => LightPosition,
         "lightColor" => LightColor,
+        "lightAmbient" => LightAmbient,
+        "lightDiffuse" => LightDiffuse,
+        "lightQuadraticAtten" => LightQuadraticAtten,
         mg_shader::LIGHT_INDEX => LightIndex,
         "lightAreaAmbient" => LightAreaAmbient,
         "lightAreaDiffuse" => LightAreaDiffuse,
@@ -452,11 +458,12 @@ pub(crate) struct FrameValues {
     pub(crate) size: (f32, f32),
     pub(crate) near: f32,
     pub(crate) far: f32,
-    /// Linear.
+    /// Linear with enhanced lighting, otherwise gamma.
     pub(crate) area_ambient: Vec3,
     pub(crate) area_diffuse: Vec3,
     /// View space, towards the light.
     pub(crate) area_direction: Vec3,
+    pub(crate) legacy_lighting: bool,
     pub(crate) max_intensity_inv: f32,
     pub(crate) falloff: f32,
     /// (enabled, start, end, 1 / (end - start)).
@@ -518,13 +525,14 @@ pub(crate) struct DrawValues<'a> {
     pub(crate) world: Mat4,
     /// Bind pose to pose, in the skin node's space; empty: not skinned.
     pub(crate) bones: &'a [[[f32; 4]; 4]],
-    /// Linear; diffuse's alpha the mesh's.
+    /// In the frame's color space. Diffuse alpha is the mesh's.
     pub(crate) ambient: [f32; 4],
     pub(crate) diffuse: [f32; 4],
     pub(crate) emissive: [f32; 4],
     /// Which texture slots have a texture.
     pub(crate) bound: [bool; 16],
     pub(crate) env_cube: bool,
+    pub(crate) no_env: bool,
     pub(crate) alpha_discard: f32,
     pub(crate) cutaway: bool,
     /// The frame's lights, each its view-space position (w 1) and its
@@ -672,11 +680,13 @@ fn value<'a>(
         }
         AlphaDiscard => Val::F(d.alpha_discard),
         EnvMapCube | TexEnvCubeBound => Val::I(i32::from(d.env_cube)),
-        TexEnvBound => Val::I(i32::from(!d.env_cube)),
+        TexEnvBound => Val::I(i32::from(!d.no_env && !d.env_cube)),
         TexNoiseBound => Val::I(1),
         NumLights => Val::I(d.light_index.len() as i32),
         LightPosition => Val::Lights(d.light_index, d.frame_lights, 0),
         LightColor => Val::Lights(d.light_index, d.frame_lights, 1),
+        // Legacy arrays are filled element by element in fill_member.
+        LightAmbient | LightDiffuse | LightQuadraticAtten => Val::Zero,
         LightIndex => Val::Places(d.light_index),
         LightAreaAmbient => Val::V(v3(f.area_ambient, 0.0)),
         LightAreaDiffuse => Val::V(v3(f.area_diffuse, 0.0)),
@@ -879,6 +889,31 @@ fn fill_member(
     mv: &mut Option<Mat4>,
     out: &mut [u8],
 ) {
+    if matches!(key, Key::LightAmbient | Key::LightDiffuse | Key::LightQuadraticAtten) {
+        if !f.legacy_lighting {
+            return;
+        }
+        // The older programs divide by 1 + q*d². Factor max_inv out of
+        // the denominator and into the color. A light contributes to
+        // exactly one of the two color arrays.
+        for (i, &light) in d.light_index.iter().take(m.count.unwrap_or(1) as usize).enumerate() {
+            let Some([_, [r, g, b, radius2]]) = d.frame_lights.get(light as usize).copied() else {
+                continue;
+            };
+            if radius2 == 0.0 || f.max_intensity_inv <= 0.0 {
+                continue;
+            }
+            let v = if matches!(key, Key::LightQuadraticAtten) {
+                Val::F(f.falloff / (f.max_intensity_inv * radius2.abs()))
+            } else if matches!(key, Key::LightAmbient) == (radius2 < 0.0) {
+                Val::V(v3(Vec3::new(r, g, b) / f.max_intensity_inv, 0.0))
+            } else {
+                continue;
+            };
+            put_one(out, m.offset + i as u32 * m.stride, m.ty, &v, 0);
+        }
+        return;
+    }
     let v = value(key, set, m.ty, f, d, mv);
     if matches!(v, Val::Zero) {
         return;
@@ -997,7 +1032,8 @@ pub fn part(m: &Member) -> Part {
         | MaterialDiffuse | MaterialEmissive | GlobalColor | TextureBound(_) | AlphaDiscard
         | EnvMapCube | TexEnvBound | TexEnvCubeBound | BlendMode | ParticleSoftness
         | KeyholeCanDissolve => Part::Draw,
-        NumLights | LightPosition | LightColor | LightIndex => Part::Lights,
+        NumLights | LightPosition | LightColor | LightIndex | LightAmbient | LightDiffuse
+        | LightQuadraticAtten => Part::Lights,
         Bones => Part::Bones,
         Param(name) if unfilled(&name) => Part::Frame,
         // (An MTR's parameter is one value, a float, a vector or an int:
@@ -1027,9 +1063,6 @@ fn unfilled(name: &str) -> bool {
             | "userinputMousePosition"
             | "playerInCutscene"
             | "cameraDialogState"
-            | "lightAmbient"
-            | "lightDiffuse"
-            | "lightQuadraticAtten"
             | "texFBColor"
             | "texFBDepth"
     ) || ["target", "scriptable", "keyhole", "windPointSource"].iter().any(|p| name.starts_with(p))
@@ -1918,6 +1951,10 @@ impl TemplateKey {
     }
 }
 
+/// Shader variants shared by views with the same compile-time options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct LightVariant(u32, bool);
+
 /// The game's programs, their pipelines and the frame's blocks.
 #[derive(Debug)]
 pub(crate) struct GameShaders {
@@ -1933,7 +1970,7 @@ pub(crate) struct GameShaders {
     /// ([`crate::Assets::source`]; 0, the one of all that give none):
     /// a key is assembled once a source, not each time it is looked for.
     /// Let go of with the source ([`GameShaders::forget_source`]).
-    by_source: HashMap<u64, HashMap<PipelineKey, Made>>,
+    by_source: HashMap<(u64, LightVariant), HashMap<PipelineKey, Made>>,
     worker: Option<WorkerLink>,
     /// Bumped as the programs are forgotten: what the worker made of the
     /// ones before is dropped.
@@ -2819,6 +2856,16 @@ impl GameShaders {
         self.forget_material_groups();
     }
 
+    pub(crate) fn set_lighting(&mut self, lighting: crate::Lighting) {
+        self.preamble.max_lights = lighting.max_lights as u32;
+        self.preamble.gamma_correction = lighting.enhanced;
+        self.preamble.fragment_lighting = lighting.enhanced;
+    }
+
+    pub(crate) fn light_variant(&self) -> LightVariant {
+        LightVariant(self.preamble.max_lights, self.preamble.gamma_correction)
+    }
+
     pub(crate) fn fail(&mut self, what: &str, why: String) {
         if !self.failures.iter().any(|(w, _)| w == what) {
             // (A warning: in the debug log, where Windows has no console.)
@@ -2841,7 +2888,7 @@ impl GameShaders {
         wait: bool,
     ) -> Ready {
         let ready = |p: &Option<Arc<GamePipeline>>| p.clone().map_or(Ready::No, Ready::Yes);
-        let source = assets.source().map_or(0, mg_resman::Identity::id);
+        let source = (assets.source().map_or(0, mg_resman::Identity::id), self.light_variant());
         // (Assembled before for this source: made, or being made; one
         // asked for ahead and dropped, failing, is asked for again.)
         if let Some(made) = self.by_source.get(&source).and_then(|m| m.get(key)) {
@@ -2901,7 +2948,9 @@ impl GameShaders {
     /// of): what its keys were assembled to, and the pipelines no other
     /// source's keys are.
     pub(crate) fn forget_source(&mut self, source: u64) {
-        if self.by_source.remove(&source).is_none() {
+        let before = self.by_source.len();
+        self.by_source.retain(|&(id, _), _| id != source);
+        if self.by_source.len() == before {
             return;
         }
         let used: std::collections::HashSet<&Made> =
@@ -2968,7 +3017,7 @@ impl GameShaders {
         }
         let made = Made::of(key, &vs, &fs);
         // (Kept as the source's: what it asks for ahead stays while it does.)
-        let source = assets.source().map_or(0, mg_resman::Identity::id);
+        let source = (assets.source().map_or(0, mg_resman::Identity::id), self.light_variant());
         self.by_source.entry(source).or_default().insert(key.clone(), made.clone());
         if self.pipelines.contains_key(&made) || self.pending.contains(&made) {
             return false;

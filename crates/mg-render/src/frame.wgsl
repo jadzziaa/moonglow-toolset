@@ -18,7 +18,7 @@ struct Frame {
     fog_color: vec4<f32>,
     // 1 / max intensity, falloff factor, target width and height (pixels)
     light_params: vec4<f32>,
-    // x = seconds, for what moves by itself (water).
+    // x = seconds, for what moves by itself (water), y = legacy lighting.
     time: vec4<f32>,
     // Opening center in NDC, minimum and maximum diameter.
     cutaway: vec4<f32>,

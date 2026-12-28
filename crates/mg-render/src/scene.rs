@@ -30,6 +30,13 @@ pub struct Instance {
     /// `client_render.rs`, `MG_LYING_ENVD=1` with `MG_REFLECTION`
     /// `default` and `plc_g_env`).
     pub env_map_default: bool,
+    /// Disable environment reflections on this part, including maps its
+    /// material requests. Reflection masks stay solid. Ordinary texture
+    /// transparency and the part's own opacity still apply.
+    ///
+    /// For a multipart creature set this on each of its instances. Leave
+    /// `env_map` in place so the renderer can recognize its masks.
+    pub suppress_reflections: bool,
     /// Colours for PLT textures by layer (skin, hair, metal 1 and 2, cloth
     /// 1 and 2, leather 1 and 2, tattoo 1 and 2); `None`: colour 0.
     pub plt_colors: Option<[u8; 10]>,
@@ -118,6 +125,7 @@ impl Instance {
             state: None,
             env_map: None,
             env_map_default: false,
+            suppress_reflections: false,
             plt_colors: None,
             textures: None,
             replaced: None,
@@ -170,10 +178,11 @@ pub struct PointLight {
     pub position: Vec3,
     /// Linear colour, at most 1 per channel.
     pub color: Vec3,
-    /// The distance where the light ends, metres.
+    /// The distance where the light ends, in meters, at the default
+    /// cutoff multiplier. [`Scene::lighting`] scales it for this frame.
     pub cutoff: f32,
     pub ambient_only: bool,
-    /// 1 (highest) to 5: which lights are kept past 32.
+    /// 1 (highest) to 5: which lights are kept at the draw limit.
     pub priority: u32,
     /// A creature's shadow can be cast from it ([`Scene::light_shadows`]):
     /// a light node flagged `shadow` of a radius of 10 m or more (the
@@ -348,6 +357,10 @@ pub struct Scene {
     /// Open foreground walls for this picture. `None` shows everything.
     pub cutaway: Option<crate::Cutaway>,
     pub lights: Vec<PointLight>,
+    /// Independent controls for this view. None preserves the original
+    /// 32 lights per mesh and includes all reaching lights in particle
+    /// tint. With settings, the limit applies to both.
+    pub lighting: Option<crate::Lighting>,
     pub area: AreaLight,
     pub fog: Option<Fog>,
     /// Clear colour, gamma space.

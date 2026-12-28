@@ -1,7 +1,7 @@
 //! What a mesh needs of the scene before it is drawn: the lights that reach
 //! it, and whether the camera sees it at all.
 //!
-//! Each mesh takes the 32 most important lights that reach it. Trying every
+//! Each mesh takes the most important lights that reach it. Trying every
 //! light for every mesh was the larger part of drawing a large area (750
 //! lights by 3,700 meshes, every frame): the lights are sorted once into
 //! the squares of a grid on the ground that they reach, and a mesh tries
@@ -10,7 +10,8 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use crate::renderer::MAX_LIGHTS;
+#[cfg(test)]
+use crate::MAX_LIGHTS;
 use crate::scene::PointLight;
 
 /// A square's side, meters (a tile's), unless the lights lie wider than
@@ -36,7 +37,8 @@ pub(crate) type Reaching = (u32, f32, u32);
 /// asks nothing, and the grid, filled and dropped every frame, was made
 /// for nothing.
 pub(crate) struct LightGrid<'a> {
-    lights: &'a [PointLight],
+    pub(crate) lights: &'a [PointLight],
+    limit: usize,
     /// The lights are sorted into the squares.
     built: bool,
     /// The grid's corner, its squares' side and how many there are each
@@ -58,9 +60,10 @@ pub(crate) struct LightGrid<'a> {
 
 impl<'a> LightGrid<'a> {
     /// The grid of `lights`, not sorted yet.
-    pub(crate) fn new(lights: &'a [PointLight]) -> LightGrid<'a> {
+    pub(crate) fn new(lights: &'a [PointLight], limit: usize) -> LightGrid<'a> {
         LightGrid {
             lights,
+            limit,
             built: false,
             min: (0.0, 0.0),
             square: SQUARE,
@@ -75,20 +78,8 @@ impl<'a> LightGrid<'a> {
     }
 
     /// The grid of `lights`, sorted into its squares.
-    fn sorted(lights: &'a [PointLight]) -> LightGrid<'a> {
-        let mut grid = LightGrid {
-            lights,
-            built: true,
-            min: (0.0, 0.0),
-            square: SQUARE,
-            across: 0,
-            down: 0,
-            starts: Vec::new(),
-            items: Vec::new(),
-            wide: Vec::new(),
-            tried: Vec::new(),
-            search: 0,
-        };
+    fn sorted(lights: &'a [PointLight], limit: usize) -> LightGrid<'a> {
+        let mut grid = LightGrid { built: true, ..Self::new(lights, limit) };
         if lights.len() < FEW {
             return grid;
         }
@@ -181,12 +172,12 @@ impl<'a> LightGrid<'a> {
     }
 
     /// The lights that reach a mesh, a ball of `radius` around `centre`,
-    /// into `out`: the [`MAX_LIGHTS`] most important (by priority, then
+    /// into `out`: the most important up to the draw limit (by priority, then
     /// the nearest, then as the scene lists them).
     pub(crate) fn reaching(&mut self, centre: Vec3, radius: f32, out: &mut Vec<Reaching>) {
         out.clear();
         if !self.built {
-            *self = LightGrid::sorted(self.lights);
+            *self = LightGrid::sorted(self.lights, self.limit);
         }
         let lights = self.lights;
         let mut try_light = |i: u32| {
@@ -233,9 +224,9 @@ impl<'a> LightGrid<'a> {
         let order = |a: &Reaching, b: &Reaching| {
             a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
         };
-        if out.len() > MAX_LIGHTS {
-            out.select_nth_unstable_by(MAX_LIGHTS - 1, order);
-            out.truncate(MAX_LIGHTS);
+        if out.len() > self.limit {
+            out.select_nth_unstable_by(self.limit - 1, order);
+            out.truncate(self.limit);
         }
         out.sort_unstable_by(order);
     }
@@ -268,6 +259,7 @@ pub(crate) struct ReachCache {
     /// The lights the kept choices were made among: each one's place,
     /// reach and priority, as bits.
     lights: Vec<[u32; 5]>,
+    limit: usize,
     /// The choices made, and their lights one after another.
     choices: Vec<Choice>,
     chosen: Vec<Reaching>,
@@ -320,12 +312,14 @@ const KEPT: usize = 4096;
 impl ReachCache {
     /// Begins a frame of `lights`: what was kept is let go if any of them
     /// differs from those it was chosen among.
-    pub(crate) fn begin(&mut self, lights: &[PointLight]) {
+    pub(crate) fn begin(&mut self, grid: &LightGrid<'_>) {
+        let lights = grid.lights;
         let key = |l: &PointLight| {
             let p = l.position;
             [p.x.to_bits(), p.y.to_bits(), p.z.to_bits(), l.cutoff.to_bits(), l.priority]
         };
-        let same = self.lights.len() == lights.len()
+        let same = self.limit == grid.limit
+            && self.lights.len() == lights.len()
             && self.lights.iter().zip(lights).all(|(k, l)| *k == key(l));
         // (The sets numbered anew with the lights, or where many more are
         // kept than a frame asks for: a camera moving about. Their numbers
@@ -338,6 +332,7 @@ impl ReachCache {
             self.now.clear();
             self.sets.clear();
             self.numbered.clear();
+            self.limit = grid.limit;
             self.lights.clear();
             self.lights.extend(lights.iter().map(key));
         } else if self.choices.len() > 2 * self.taken + KEPT {
@@ -674,8 +669,8 @@ mod tests {
                 7 => lights[3].color = Vec3::new(0.2, 0.4, 0.8),
                 _ => {}
             }
-            cache.begin(&lights);
-            let mut grid = LightGrid::new(&lights);
+            let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
+            cache.begin(&grid);
             // (The grid is sorted only where a mesh asks it: not in a
             // frame whose meshes are those of the frame before, under the
             // same lights.)
@@ -722,8 +717,8 @@ mod tests {
         assert_ne!(every(&lights, key.0, key.1), every(&lights, exact.0, exact.1));
         let mut cache = ReachCache::default();
         let mut out = Vec::new();
-        cache.begin(&lights);
-        let mut grid = LightGrid::new(&lights);
+        let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
+        cache.begin(&grid);
         cache.reaching(&mut grid, key, exact, 0, &mut out);
         assert_eq!(out, every(&lights, exact.0, exact.1));
         assert!(out.iter().all(|&(_, _, i)| i != 0), "the far one left out");
@@ -747,8 +742,8 @@ mod tests {
         let mut cache = ReachCache::default();
         let mut out = Vec::new();
         // A frame of all of them, then one of ten (in other places).
-        cache.begin(&lights);
-        let mut grid = LightGrid::new(&lights);
+        let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
+        cache.begin(&grid);
         let mut sets = Vec::new();
         for (place, (centre, radius)) in meshes.iter().enumerate() {
             sets.push(cache.reaching(
@@ -760,16 +755,16 @@ mod tests {
             ));
         }
         assert_eq!(cache.choices.len(), meshes.len());
-        cache.begin(&lights);
-        let mut grid = LightGrid::new(&lights);
+        let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
+        cache.begin(&grid);
         for (place, (centre, radius)) in meshes[100..110].iter().enumerate() {
             cache.reaching(&mut grid, (*centre, *radius), (*centre, *radius), place + 3, &mut out);
         }
         // Those ten are kept, the rest let go.
-        cache.begin(&lights);
+        let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
+        cache.begin(&grid);
         assert_eq!(cache.choices.len(), 10);
         assert_eq!(cache.by_ball.len(), 10);
-        let mut grid = LightGrid::new(&lights);
         for (place, (centre, radius)) in meshes[100..110].iter().enumerate() {
             let set = cache.reaching(
                 &mut grid,
@@ -808,7 +803,7 @@ mod tests {
                 lights.push(light(Vec3::new(30.0, 30.0, 1.0), 25.0, 3));
                 lights.push(light(Vec3::new(30.0, 30.0, 1.0), 25.0, 3));
             }
-            let mut grid = LightGrid::new(&lights);
+            let mut grid = LightGrid::new(&lights, MAX_LIGHTS);
             let mut out = Vec::new();
             for mesh in 0..300 {
                 let centre = Vec3::new(

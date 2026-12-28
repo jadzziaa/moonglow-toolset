@@ -13,6 +13,8 @@ use mg_render::{
 
 #[path = "render/frame_data.rs"]
 mod frame_data;
+#[path = "render/scene_controls.rs"]
+mod scene_controls;
 #[path = "render/shared_textures.rs"]
 mod shared_textures;
 

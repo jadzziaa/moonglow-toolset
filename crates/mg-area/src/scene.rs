@@ -2604,6 +2604,7 @@ impl AreaScene {
         Scene {
             instances,
             lights,
+            lighting: None,
             area: light,
             fog,
             background,
