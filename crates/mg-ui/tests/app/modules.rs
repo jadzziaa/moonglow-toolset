@@ -1166,26 +1166,42 @@ fn an_area_exported_alone_takes_its_git_and_gic() {
     for (t, kind) in [(ResType::GIT, *b"GIT "), (ResType::GIC, *b"GIC ")] {
         m.set(ResKey::parse("start", t).unwrap(), Gff::new(kind).to_bytes().unwrap());
     }
-    m.set(ResKey::parse("hello", ResType::NSS).unwrap(), b"void main() {}\n".to_vec());
+    let area = ResKey::parse("start", ResType::ARE).unwrap();
+    let mut are = m.gff(&area).unwrap().unwrap();
+    are.root.set("OnEnter", mg_gff::Value::ResRef(b"hello".to_vec()));
+    m.set_gff(area, &are).unwrap();
     m.save().unwrap();
-    let erf = dir.join("start.erf");
-    let dialogs = NoDialogs { save: vec![erf.clone()], ..Default::default() };
+    let alone = dir.join("start.erf");
+    let with_script = dir.join("with-script.erf");
+    let dialogs =
+        NoDialogs { save: vec![alone.clone(), with_script.clone()], ..Default::default() };
     let mut app = Moonglow::new(None, Box::new(dialogs));
+    app.settings.no_export_dependencies = true;
     app.open_module(&path);
     let mut h = window_harness(app);
-    let area = ResKey::parse("start", ResType::ARE).unwrap();
-    h.state_mut().actions.push(mg_ui::Action::ExportDialog(vec![area]));
-    h.run();
-    h.state_mut().export.as_mut().unwrap().dependencies = false;
-    h.run();
-    h.get_by_label("Export 1…").click();
-    h.run();
-    let bytes = std::fs::read(&erf).unwrap();
-    let archive = mg_erf::Erf::read(&bytes).unwrap();
-    let mut names: Vec<String> =
-        archive.entries.iter().map(|e| ResKey::new(e.resref, e.restype).to_string()).collect();
-    names.sort();
-    assert_eq!(names, ["start.are", "start.gic", "start.git"]);
+    // An override adds the referenced script just this once. The area's
+    // own files must travel together in both archives.
+    for (include, path) in [(true, with_script), (false, alone)] {
+        h.state_mut().actions.push(mg_ui::Action::ExportDialog(vec![area]));
+        h.run();
+        assert!(!h.state().export.as_ref().unwrap().dependencies);
+        if include {
+            h.get_by_label("Include the resources they use").click();
+            h.run();
+        }
+        h.get_by_label("Export 1…").click();
+        h.run();
+        let bytes = std::fs::read(path).unwrap();
+        let archive = mg_erf::Erf::read(&bytes).unwrap();
+        let mut names: Vec<_> =
+            archive.entries.iter().map(|e| ResKey::new(e.resref, e.restype).to_string()).collect();
+        names.sort();
+        let mut expected = vec!["start.are", "start.gic", "start.git"];
+        if include {
+            expected.insert(0, "hello.nss");
+        }
+        assert_eq!(names, expected);
+    }
 }
 
 /// Files for File › Import Files… and Import Folder…: a script the sample

@@ -1100,6 +1100,9 @@ pub struct Settings {
     /// Options › General: what Export does with an archive that is there
     /// already (its question's "Always do this" sets it too).
     pub export_existing: ExistingArchive,
+    /// Leave optional dependencies unchecked when opening the regular Export window.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_export_dependencies: bool,
     /// Options › General › Questions: files there already where Moonglow
     /// writes (the question's "Always do this" sets it too).
     pub files_there: FilesThere,

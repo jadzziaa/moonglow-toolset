@@ -78,6 +78,7 @@ pub struct OptionsDraft {
     pub mod_beside_folder: bool,
     pub module_folders: ModuleFolders,
     pub export_existing: ExistingArchive,
+    pub export_dependencies: bool,
     pub files_there: FilesThere,
     pub missing_feats: MissingFeats,
     pub ask_before_delete: bool,
@@ -511,6 +512,7 @@ impl OptionsDraft {
             mod_beside_folder: !s.no_mod_beside_folder,
             module_folders: s.module_folders,
             export_existing: s.export_existing,
+            export_dependencies: !s.no_export_dependencies,
             files_there: s.files_there,
             missing_feats: s.missing_feats,
             ask_before_delete: !s.delete_without_asking,
@@ -659,6 +661,7 @@ impl OptionsDraft {
             no_mod_beside_folder,
             module_folders,
             export_existing,
+            no_export_dependencies,
             files_there,
             missing_feats,
             delete_without_asking,
@@ -785,6 +788,7 @@ impl OptionsDraft {
             no_mod_beside_folder: !self.mod_beside_folder,
             module_folders: self.module_folders,
             export_existing: self.export_existing,
+            no_export_dependencies: !self.export_dependencies,
             files_there: self.files_there,
             missing_feats: self.missing_feats,
             delete_without_asking: !self.ask_before_delete,
@@ -2781,6 +2785,8 @@ fn general_section(
                 });
                 ui.label("minutes");
             });
+            ui.check_box(&mut draft.export_dependencies, "Export referenced resources by default")
+                .on_hover_text("Start Export with \"Include the resources they use\" checked");
         }
         "Opening Modules" => {
             ui.check_box(&mut draft.last_area, "Open a module on the area opened last")
@@ -3128,6 +3134,7 @@ mod tests {
         // Set elsewhere while the tab is open.
         let mut now = s.clone();
         now.files_there = crate::settings::FilesThere::Replace;
+        now.no_export_dependencies = true;
         now.update_skipped = Some("9.9.9".into());
         now.scratch_dir = Some("/tmp/scratch".into());
         // Changed in the tab.
@@ -3135,6 +3142,7 @@ mod tests {
         let t = d.apply(&now);
         assert_eq!(t.build_on_save, d.build_on_save);
         assert_eq!(t.files_there, crate::settings::FilesThere::Replace);
+        assert!(!OptionsDraft::from_settings(&t).export_dependencies);
         assert_eq!(t.update_skipped.as_deref(), Some("9.9.9"));
         assert_eq!(t.scratch_dir, now.scratch_dir);
         // An option changed in the tab wins over one set elsewhere.

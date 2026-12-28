@@ -3,8 +3,11 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T05:24:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T13:27:55Z }
 sources:
+  - id: export-dependencies
+    resource: crates/mg-ui/src/options.rs, crates/mg-ui/src/lib.rs, crates/mg-ui/src/transfer.rs
+    title: Default and per-export choices for referenced resources
   - id: nasher-json
     resource: crates/mg-gff/src/json.rs, apps/mg/src/merge.rs, crates/mg-corpus-tests/tests/nasher.rs
     title: nasher 1.2.3 JSON numbers and merges with older project files
@@ -2078,12 +2081,17 @@ used, even after a restart.
    scripts, and blueprints first, then other resources by extension.
    Use **Kind** and **Filter** to narrow it. **Select the N Listed**
    and **Clear Them** affect only the visible list.
-2. Choose whether to include resources they use, such as an area's
-   blueprints and scripts or a conversation's scripts. You can also
-   move creatures from module factions to standard factions.
+2. **Include the resources they use** adds referenced resources from the
+   module, such as an area's blueprints and scripts. Clear it to leave
+   those out unless you selected them. You can also move creatures from
+   module factions to standard factions.
 3. Check the count at the bottom. Choose **Export N…** for an archive
    or **Export N as Files…** for separate files. **Cancel** closes
    the window.
+
+To start with **Include the resources they use** off, go to **Tools ›
+Options › General › Saving and Exporting** and clear **Export referenced
+resources by default**. You can change the choice for a single export.
 
 In the module tree, select resources with Ctrl or Shift, then right-click
 and choose **Export › Export…**. For a placed object, use **Export as
@@ -2128,7 +2136,8 @@ module was opened". Adjust the selection before exporting.
   even if adding an area changed it. Importing it would replace the
   other module's area list, haks, and start location.
 - Removed resources count separately. You cannot export them.
-- **Include the resources they use** starts off.
+- **Include the resources they use** starts off for **Export Changed
+  Resources…**, regardless of your setting for regular exports.
 - A warning lists open scripts and 2DAs with unsaved changes.
   Export uses the last saved versions.
 

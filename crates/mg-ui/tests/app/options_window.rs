@@ -105,6 +105,7 @@ fn change_every_page(h: &mut Harness<'_, Moonglow>) {
     settle(h);
     h.get_by_label("125%").click();
     settle(h);
+    click_in_sight(h, "Export referenced resources by default");
     page_row(h, "Script Editor").click();
     settle(h);
     click_in_sight(h, "Check for errors as you type");
@@ -236,6 +237,9 @@ fn ok_and_cancel(mode: Mode) {
     let all = changed(&before, &h.state().settings);
     assert!(all.iter().all(|c| c.1), "{mode:?}: every page's change set on OK: {all:?}");
     assert_eq!(h.state().settings.autosave_every(), 17, "the number typed and not left");
+    let (saved, unread) = mg_ui::Settings::read_fields(&h.state().settings.saved_text()).unwrap();
+    assert!(unread.is_empty(), "{unread:?}");
+    assert!(saved.no_export_dependencies, "the Export default survives a restart");
     assert_eq!(h.state().options_applied(), 1, "{mode:?}: one apply");
     assert_eq!(writes, 1, "{mode:?}: one change of the settings");
     h.run_steps(5);

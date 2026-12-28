@@ -6500,7 +6500,7 @@ impl Moonglow {
                 if self.ws.is_some() {
                     self.export = Some(ExportDraft {
                         selected: keys.into_iter().collect(),
-                        dependencies: true,
+                        dependencies: !self.settings.no_export_dependencies,
                         ..Default::default()
                     });
                 }
