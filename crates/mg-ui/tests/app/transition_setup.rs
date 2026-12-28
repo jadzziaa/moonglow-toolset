@@ -729,7 +729,11 @@ fn one_way_connections_write_one_end() {
 /// says `cd` holds `Second`, the builder being `ab`: Second is read-only
 /// here.
 fn read_only_world(name: &str) -> Option<World> {
-    let World { h, field, second } = world(name)?;
+    // Finish setting up the first window before reserving space for the second.
+    world(name).and_then(|world| reopen_read_only(name, world))
+}
+
+fn reopen_read_only(name: &str, World { h, field, second }: World) -> Option<World> {
     let mut m = h.state().ws.as_ref()?.module.clone();
     drop(h);
     let dir = mg_testkit::scratch_dir(&format!("ui-area-{name}-project"));
