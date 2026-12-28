@@ -1925,9 +1925,26 @@ fn particles_look() {
                 probe_emitter("normal", [column(6), 0.0, 0.0], column_of),
             ]
         }
+        "worldz-sides" | "worldz-sides-reversed" => {
+            // The camera is between the two heights. Both lower particles
+            // show their fronts. Only the two-sided one shows overhead.
+            let reversed = set == "worldz-sides-reversed";
+            let flat = "update Single\n  render Billboard_to_World_Z\n  sizeStart 1\n  \
+                        sizeEnd 1\n  velocity 0";
+            let particle = |name, i, z, two| {
+                let flag = u8::from(two ^ reversed);
+                probe_emitter(name, [column(i), 0.0, z], &format!("{flat}\n  twosidedtex {flag}"))
+            };
+            vec![
+                particle("low_a", 1, 1.0, false),
+                particle("low_b", 3, 1.0, true),
+                particle("high_a", 5, 4.5, false),
+                particle("high_b", 7, 4.5, true),
+            ]
+        }
         "sides" => {
-            // Upright quads (`worldz` shows they are), seen from above (low)
-            // and below (high).
+            // These stay upright and turn to the camera. Even seen from
+            // below they show their fronts, whatever the flag.
             let upright = "render Aligned_to_World_Z\n  sizeStart 0.3\n  sizeEnd 0.3\n  birthrate 4\n  \
                         velocity 0.5\n  lifeExp 2";
             vec![

@@ -4,7 +4,7 @@ title: "MDL ASCII Emitter Nodes: mass, bounce_co, m_isTinted and twosidedtex as 
 description: Ready-to-paste edit for the nwn.wiki MDL ASCII Emitter Nodes page, making mass, bounce_co, m_isTinted and twosidedtex precise from what the game client was seen to draw.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-30T04:20:00Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:47:53Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes
 sources:
   - id: proposal
@@ -14,6 +14,9 @@ sources:
   - id: page
     resource: https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes
     title: "nwn.wiki: MDL ASCII Emitter Nodes, version 27"
+  - id: particle-sides
+    resource: ../research/notes_models.md
+    title: B.20a Particles in the client
 ---
 
 # MDL ASCII Emitter Nodes
@@ -46,8 +49,12 @@ mass, bounce_co, m_isTinted, twosidedtex: what they do in game, as measured from
 
 **Find** (row twosidedtex): "If the particle is visible from both sides"
 
-**Replace with:** "Meant to make the particle visible from both sides, but in testing it has no visible effect: one-sided particles show from behind too"
+**Replace with:** "For Billboard_to_World_Z and Billboard_to_Local_Z, 0 shows only the front of the particle and 1 shows both sides. The front faces up for Billboard_to_World_Z and along the emitter's local Z axis for Billboard_to_Local_Z. Aligned_to_World_Z stays upright and turns to face the camera."
 
 ## How it was checked
 
-`client_render.rs` `particles_look` in Moonglow Toolset's `crates/mg-corpus-tests/tests/`: probe emitters drawn by the game client, run on an off-screen display with a scratch user directory, and measured from screenshots (gravity 9.80 m/s² for mass 1, 4.83 for 0.5). This is exploration with no asserted tests, the weakest evidence of these edits; the tests read the tester's own game install.
+`particles_look` in Moonglow Toolset's `crates/mg-corpus-tests/tests/client_render.rs` runs the game client offscreen with a scratch user directory. It saves screenshots for manual inspection. Measurements gave gravity of 9.80 m/s² for mass 1 and 4.83 for mass 0.5.
+
+The original upright particles always faced the camera. Two further client runs placed the camera between pairs of horizontal white particles at 1 m and 4.5 m. Both lower particles were visible. Only the upper particle with `twosidedtex 1` was visible from below. Swapping the flags made the other upper particle visible in its place. A separate Local Z test turned two emitters away from the camera and found the same rule.[^particle-sides]
+
+[^particle-sides]: [Model research notes, B.20a](../research/notes_models.md) give the client probes and their results.
