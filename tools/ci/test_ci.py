@@ -121,3 +121,16 @@ class Report(unittest.TestCase):
         self.assertEqual(stats["jobs"][0]["compiled"], 1)
         self.assertEqual(stats["jobs"][1]["cache"], "exact")
         self.assertNotIn("restore_s", stats["jobs"][1])
+
+        # A retry of just the failed job adds its own cost, even on a green run.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for stem, attempt, batch in [("1-1", 1, jobs), ("1", 2, [dict(jobs[0], conclusion="success")])]:
+                (root / f"{stem}.json").write_text(json.dumps(dict(
+                    run, run_attempt=attempt, conclusion=batch[0]["conclusion"])))
+                (root / f"{stem}.jobs").write_text(json.dumps(dict(
+                    jobs=[dict(j, run_attempt=attempt) for j in batch], total_count=len(batch))))
+                (root / f"{stem}.zip").write_bytes(data.getvalue())
+            attempts = list(report.read(1, root))
+            self.assertEqual([r["first_failure_s"] for r in attempts], [7, None])
+            self.assertEqual([r["runner_s"] for r in attempts], [14, 5])

@@ -54,7 +54,10 @@ def cargo(log):
 def report(run, jobs, logs):
     if run["status"] != "completed" or jobs["total_count"] != len(jobs["jobs"]):
         raise ValueError("Expected a completed run and all its jobs")
-    active = [j for j in jobs["jobs"] if j["conclusion"] != "skipped"]
+    active = [j for j in jobs["jobs"] if j["conclusion"] != "skipped" and j["started_at"]]
+    if any(j.get("run_id", run["id"]) != run["id"] or
+           j.get("run_attempt", run["run_attempt"]) != run["run_attempt"] for j in active):
+        raise ValueError("Jobs from different runs or attempts")
     start = run["run_started_at"]
     red = [j["completed_at"] for j in active if j["conclusion"] in ("failure", "timed_out")]
     rows = []
@@ -81,17 +84,23 @@ def report(run, jobs, logs):
 
 
 def read(number, directory):
-    if directory:
-        def get(suffix):
-            return (directory / f"{number}.{suffix}").read_bytes()
-        return report(json.loads(get("json")), json.loads(get("jobs")), get("zip"))
-
-    def api(path):
+    """Read all attempts. A partial rerun has its own jobs and log archive."""
+    def get(path, name):
+        if directory:
+            return (directory / name).read_bytes()
         return subprocess.check_output(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{number}{path}"])
 
-    run = json.loads(api(""))
-    path = f'/attempts/{run["run_attempt"]}'
-    return report(run, json.loads(api(path + "/jobs?per_page=100")), api(path + "/logs"))
+    latest = json.loads(get("", f"{number}.json"))
+    for attempt in range(1, latest["run_attempt"] + 1):
+        path = f"/attempts/{attempt}"
+        stem, run = str(number), latest
+        if attempt != latest["run_attempt"]:
+            stem = f"{number}-{attempt}"
+            run = json.loads(get(path, stem + ".json"))
+        if run["id"] != number or run["run_attempt"] != attempt:
+            raise ValueError(f"Expected run {number}, attempt {attempt}")
+        jobs = json.loads(get(path + "/jobs?per_page=100", stem + ".jobs"))
+        yield report(run, jobs, get(path + "/logs", stem + ".zip"))
 
 
 def main():
@@ -99,7 +108,7 @@ def main():
     parser.add_argument("run", nargs="+", type=int, help="CI and any related cache run IDs")
     parser.add_argument("--offline", type=Path, help="directory with ID.json, ID.jobs and ID.zip")
     args = parser.parse_args()
-    runs = [read(n, args.offline) for n in dict.fromkeys(args.run)]
+    runs = [row for n in dict.fromkeys(args.run) for row in read(n, args.offline)]
     print(json.dumps(dict(runs=runs, total_runner_s=sum(r["runner_s"] for r in runs)), indent=2))
 
 

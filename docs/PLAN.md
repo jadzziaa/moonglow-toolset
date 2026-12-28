@@ -3,7 +3,7 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:30:37Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:43:19Z }
 sources:
   - { id: search, resource: crates/mg-search/src/lib.rs }
   - { id: nui-canvas, resource: crates/mg-nui-preview/src/lib.rs }
@@ -541,10 +541,12 @@ cannot count as verification.[^dependency-cache]
 
 For a completed workflow, run `python3 tools/ci/report.py RUN_ID` from this
 checkout with GitHub CLI access. Include any related cache run as a second
-ID to count its runner time too. For offline analysis, save the Actions run
-JSON, that attempt's jobs page and its log archive as `ID.json`, `ID.jobs`
-and `ID.zip` in one directory and pass `--offline DIRECTORY`. Each ID
-covers one attempt. The report counts Cargo
+ID to count its runner time too. The report includes all attempts, even
+when a retry ran only one failed job. For offline analysis, save the latest
+Actions run JSON, that attempt's jobs page and its log archive as
+`ID.json`, `ID.jobs` and `ID.zip` in one directory and pass
+`--offline DIRECTORY`. For earlier attempts, use `ID-1.json`, `ID-1.jobs`
+and `ID-1.zip` for the first attempt and so on. The report counts Cargo
 compilation and check lines, including repeated builds with different
 features. Cache times include unpacking or compression. A lookup alone
 does not transfer an archive.[^ci-report]
