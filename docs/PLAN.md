@@ -3,10 +3,11 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T11:43:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T12:03:08Z }
 sources:
   - { id: search, resource: crates/mg-search/src/lib.rs }
   - { id: nui-canvas, resource: crates/mg-nui-preview/src/lib.rs }
+  - { id: editor-sources, resource: crates/mg-ui/tests/support/editor_sources.rs }
   - { id: ci, resource: .github/workflows/ci.yml }
   - { id: dependency-cache, resource: .github/workflows/cache.yml }
   - { id: ci-report, resource: tools/ci/report.py }
@@ -527,8 +528,11 @@ The CLI and the NUI Creator use one canvas. A default build of `mg` can
 draw a window without compiling the editor. A build without default
 features leaves out the preview and GPU stack. Clippy checks these
 dependency graphs separately because a workspace build unifies features.
-The [editor source checks](../crates/mg-ui/tests/one_gate.rs) cover the
-editor, canvas, search and UI kit together.
+The [editor source list](../crates/mg-ui/tests/support/editor_sources.rs)
+includes Quick Open search and every crate that depends directly on egui
+or the UI kit. The [dropdown and edit checks](../crates/mg-ui/tests/one_gate.rs)
+and the menu scrolling check cover the kit too. The color, icon, dialog and
+context menu checks cover its callers.
 
 Only a successful push run of CI for the same commit in this repository can
 supply an earlier result. A pull request checks its merge commit. Full CI
