@@ -55,13 +55,12 @@
 //! Measured in the client (`client_render.rs`, `particles_look`): the
 //! gravity, bouncing, tinting, and that the three-stop values (`colorMid`,
 //! `alphaMid`, `sizeMid`, `percentStart`/`Mid`/`End`) change nothing the
-//! client draws, so they are not used; nor does `twosidedtex` (both sides
-//! of aligned particles show), but on a `Billboard_to_Local_Z` emitter,
-//! whose particles show only their front without it
-//! (`local_z_particles_lie_as_the_client_lays_them`). The drag and Bezier details and the
-//! lightning shape are guesses from the wiki's descriptions; wind
-//! (`affectedByWind`), `splat`, `deadspace`, `inheritvel` and
-//! `inherit_part` are not simulated.
+//! client draws, so they are not used. `twosidedtex` shows the backs of
+//! `Billboard_to_World_Z` and `Billboard_to_Local_Z` particles. Upright
+//! `Aligned_to_World_Z` particles turn to the eye. The drag and Bezier
+//! details and the lightning shape are guesses from the wiki's descriptions.
+//! Wind (`affectedByWind`), `splat`, `deadspace`, `inheritvel` and `inherit_part`
+//! are not simulated.
 
 use std::sync::Arc;
 
@@ -1282,7 +1281,14 @@ impl Particles {
                         }
                         (r, u)
                     }
-                    Render::BillboardToWorldZ => (Vec3::X, Vec3::Y),
+                    // The front faces world +Z, however the emitter is
+                    // turned (`particles_look`, `MG_PARTICLES=worldz-sides`).
+                    Render::BillboardToWorldZ => {
+                        if !em.two_sided && eye.z <= pos.z {
+                            continue;
+                        }
+                        (Vec3::X, Vec3::Y)
+                    }
                     Render::AlignedToParticleDir => {
                         let world_vel =
                             if inherit { world.transform_vector3(q.vel) } else { q.vel };
@@ -2075,6 +2081,28 @@ mod tests {
         assert!(heights("Aligned_to_World_Z") > 0.2, "upright");
         assert!(heights("Billboard_to_World_Z") < 1e-4, "flat");
         assert!(heights("Billboard_to_Local_Z") < 1e-4, "flat when the emitter is not rotated");
+    }
+
+    /// Even when the emitter points down, World Z particles face up.
+    /// The eye is between the first particle and the one just born.
+    #[test]
+    fn world_z_tests_each_particle_at_its_own_height() {
+        let mut m = fountain_with("Billboard_to_World_Z", &[]);
+        let pose = crate::rest_pose(&m);
+        let mut p = Particles::new(&m);
+        let down = Mat4::from_rotation_x(std::f32::consts::PI);
+        for _ in 0..2 {
+            p.update(&m, None, 0.0, 0.1, &pose, down);
+        }
+        let eye = Vec3::new(0.0, -5.0, -0.05);
+        let view = Mat4::look_at_rh(eye, eye + Vec3::Y, Vec3::Z);
+        let front = p.batches(&m, None, 0.0, &pose, down, view);
+        assert_eq!(front[0].vertices.len(), 6);
+        assert!(front[0].vertices.iter().all(|v| v.pos[2] < eye.z));
+        let NodeKind::Emitter(e) = &mut m.nodes[1].kind else { unreachable!() };
+        e.two_sided = true;
+        let both = p.batches(&m, None, 0.0, &pose, down, view);
+        assert_eq!(both[0].vertices.len(), 12);
     }
 
     /// A `Billboard_to_Local_Z` particle lies in its emitter's local XY
