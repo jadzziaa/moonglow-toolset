@@ -71,6 +71,11 @@ class Decisions(unittest.TestCase):
             self.assertEqual(job["strategy"], fill["strategy"])
             self.assertEqual(job["runs-on"], fill["runs-on"])
             self.assertEqual(job.get("env"), fill.get("env"))
+            if key == "test":
+                python = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-python@"))
+                setup = next(s for s in fill["steps"] if s.get("uses") == python["uses"])
+                self.assertEqual(python["with"], setup["with"])
+                self.assertLess(fill["steps"].index(setup), len(fill["steps"]) - 1)
             self.assertEqual(fill["needs"], "promotion")
             self.assertEqual(fill["if"], "needs.promotion.outputs.reused == 'true'")
             build = "Clippy" if key == "lint" else "Build the tests"

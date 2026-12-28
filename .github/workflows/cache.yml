@@ -79,6 +79,11 @@ jobs:
         if: steps.lookup.outputs.cache-hit != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
+      # setup-python also sets PKG_CONFIG_PATH, tracked by native builds.
+      - uses: actions/setup-python@v5
+        if: steps.restore.outputs.cache-hit == 'false' && github.job == 'test'
+        with:
+          python-version: "3.12"
       - name: Build missing dependencies
         if: steps.restore.outputs.cache-hit == 'false'
         shell: bash
