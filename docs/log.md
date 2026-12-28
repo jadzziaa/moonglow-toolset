@@ -1,6 +1,7 @@
 # Update log
 
 ## 2026-12-28
+* **Update**: [GPU slots](locks.md#gpu-slots) count holders across test binaries. Each render can use a different amount of GPU time and memory.
 
 * Updated [nasher project precision](manual/03-modules.md#compiled-scripts-locks-and-precision)
   and [JSON merges](manual/03-modules.md#results-and-conflicts) for nasher 1.2.3.

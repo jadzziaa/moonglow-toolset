@@ -1,13 +1,9 @@
 //! A few GPU devices at a time in a test binary.
 //!
-//! libtest runs a binary's tests on many threads; tests that each open a
-//! wgpu device (the area viewer, the renderer, previews) would otherwise
-//! have a dozen or more Vulkan devices open at once, a load that once
-//! brought a developer's machine down (a kernel panic during the test
-//! suite, cause unlogged). A test calls [`hold`] before it opens a device
-//! and keeps its place until it ends; past [`places`] at once, the other
-//! GPU tests wait their turn. Tests that do not use the GPU run in
-//! parallel as before.
+//! libtest runs a binary's tests on many threads. A GPU test calls [`hold`]
+//! before it opens a device and keeps its place until it ends or calls
+//! [`release`]. When all [`places`] are taken, other GPU tests wait their
+//! turn. Tests that do not use the GPU run in parallel as before.
 //!
 //! One device at a time made the UI tests one long queue (each opens and
 //! draws in about a fifth of a second: 42 s of the UI tests' 42), so a few

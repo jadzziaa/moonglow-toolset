@@ -183,11 +183,10 @@ installed game; `crates/mg-corpus-tests/examples/observed_schema.rs`).
   same few. A test that runs the client or uses the display takes the display
   lock first (`mg_testkit::display::hold()`; the client tests'
   `common::gpu_after_display()` is both in order): display, then GPU, never
-  the reverse (it panics otherwise). The cap is there because a test suite with dozens at once coincided
-  with a kernel panic on the development machine. A test that changes what
-  every render does (`mg_render::guard::fail_on`) takes the GPU alone
-  (`gpu::alone()`), and process-wide state a window reads is the window's
-  own, or other tests' windows take it.
+  the reverse (it panics otherwise). A test that changes what every render
+  does (`mg_render::guard::fail_on`) calls `gpu::alone()` to exclude other
+  GPU tests in its process. It still takes one machine slot. Process-wide
+  state a window reads is the window's own, or other tests' windows take it.
 - **Something that looks wrong in a view is reproduced as a picture
   before it is fixed.** Render the view itself and look at it, before
   and after the change: `crates/mg-ui/tests/screens.rs` for the window;
