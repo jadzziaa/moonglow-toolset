@@ -247,6 +247,13 @@ impl Gpu {
         Ok(Gpu::new(device, queue))
     }
 
+    /// Storage buffers are bound whole and grow in powers of two.
+    pub(crate) fn storage_limit(&self) -> u64 {
+        let limits = self.device.limits();
+        let bytes = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
+        1 << bytes.max(1).ilog2()
+    }
+
     /// The samples a pixel a target asked for with `wanted` gets on this
     /// device: `wanted`, but one on wgpu's OpenGL back end.
     /// [`Renderer::new`](crate::Renderer::new), [`Targets::new`](crate::Targets::new)

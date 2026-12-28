@@ -2724,6 +2724,9 @@ impl Renderer {
                 mapped_at_creation: false,
             })
         };
+        let limit = gpu.storage_limit();
+        let storage =
+            |label, size: u64| buffer(label, size.min(limit), wgpu::BufferUsages::STORAGE);
         let draw_size = std::mem::size_of::<DrawUniform>() as u64;
         let frame_buffer = buffer(
             "frame",
@@ -2800,10 +2803,10 @@ impl Renderer {
             views: Default::default(),
             dynamic_buffer: buffer("dynamic vertices", 1 << 16, wgpu::BufferUsages::VERTEX),
             frame_buffer,
-            light_buffer: buffer("lights", 32 * 256, wgpu::BufferUsages::STORAGE),
-            bone_buffer: buffer("bones", 64 * 64, wgpu::BufferUsages::STORAGE),
-            draw_buffer: buffer("draws", draw_size * 64, wgpu::BufferUsages::STORAGE),
-            order_buffer: buffer("draw order", 4 * 64, wgpu::BufferUsages::STORAGE),
+            light_buffer: storage("lights", 32 * 256),
+            bone_buffer: storage("bones", 64 * 64),
+            draw_buffer: storage("draws", draw_size * 64),
+            order_buffer: storage("draw order", 4 * 64),
             frame_buffers: 0,
             batcher: Batcher::default(),
             white: Arc::new(GpuTexture::solid(gpu, "white", [255; 4])),

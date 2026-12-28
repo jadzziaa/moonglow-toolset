@@ -2755,9 +2755,7 @@ impl GameShaders {
             mapped_at_creation: false,
         });
         gpu.queue.write_buffer(&zero, 0, &[0; ZERO_SIZE as usize]);
-        let limits = gpu.device.limits();
-        let limit = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
-        let value_limit = 1 << limit.max(1).ilog2();
+        let value_limit = gpu.storage_limit();
         GameShaders {
             // Keyholing and `NO_DISCARD` belong to the pipeline.
             preamble: Preamble { keyholing: false, ..Preamble::default() },
@@ -2786,9 +2784,9 @@ impl GameShaders {
             set_on: HashMap::new(),
             data: storage_buffer(gpu, "game draws' values", value_limit.min(1 << 16)),
             order: Vec::new(),
-            order_buffer: storage_buffer(gpu, "game draws' order", 1 << 12),
+            order_buffer: storage_buffer(gpu, "game draws' order", value_limit.min(1 << 12)),
             lights: Vec::new(),
-            light_table: storage_buffer(gpu, "game draws' lights", 1 << 12),
+            light_table: storage_buffer(gpu, "game draws' lights", value_limit.min(1 << 12)),
             frames: Blocks::new(gpu, "game frame blocks"),
             filled: Vec::new(),
             filled_base: 0,

@@ -148,16 +148,20 @@ void main() {
 /// fit the same number of meshes if they share their lights.
 #[test]
 fn a_full_light_buffer_only_affects_the_current_frame() {
+    use mg_render::Lighting;
     mg_testkit::gpu::hold();
     let Some(adapter) = mg_render::headless_adapter() else { return };
-    let limits = wgpu::Limits { max_storage_buffer_binding_size: 1 << 15, ..Default::default() };
+    let limits = wgpu::Limits { max_storage_buffer_binding_size: 1 << 13, ..Default::default() };
     let desc = mg_render::backend::device_descriptor("small binding", adapter.features(), limits);
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).unwrap();
     let gpu = Gpu::new(device, queue);
+    assert!(Lighting::supports(&gpu, 64));
+    assert!(!Lighting::supports(&gpu, 128));
+    assert!(Lighting::new(&gpu, true, 128, 2., 1.5, 0.2).is_err());
     let assets = light_count_assets();
     let (_, camera) = clip_space_scene(&gpu);
     let mut scene = Scene {
-        lighting: Some(mg_render::Lighting::new(&gpu, false, 128, 2., 1.5, 0.2).unwrap()),
+        lighting: Some(Lighting::new(&gpu, false, 32, 2., 1.5, 0.2).unwrap()),
         ..Default::default()
     };
     for i in 0..16 {
@@ -176,6 +180,15 @@ fn a_full_light_buffer_only_affects_the_current_frame() {
     r.render_image(&gpu, &assets, &scene, &camera, 128, 128);
     assert_eq!(r.drawn.game, 16);
     assert!(!r.game_storage_limited());
+
+    // One mesh can use the full advertised count on this device.
+    scene.lighting = Some(Lighting::new(&gpu, false, 64, 2., 1.5, 0.2).unwrap());
+    scene.instances.truncate(1);
+    scene.instances[0].transform.w_axis.x = 0.;
+    scene.lights.resize(64, scene.lights[0]);
+    let image = r.render_image(&gpu, &assets, &scene, &camera, 128, 128);
+    assert_eq!(r.drawn.game, 1);
+    assert_eq!(image.pixel(64, 64)[..2], [64, 64]);
 }
 
 /// Two meshes with disjoint clusters bigger than the largest setting.
