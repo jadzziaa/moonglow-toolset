@@ -4,7 +4,7 @@ title: itemprops.2da (Item Costs) — charges, spell order, totals and creation
 description: Ready-to-paste edit for the Item Costs section of the nwn.wiki itemprops/itempropdef/iprp_costtable/iprp_paramtable page, matching how the engine prices items.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:53:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da
 sources:
   - id: proposal
@@ -23,7 +23,7 @@ verified:
 
 # itemprops.2da (Item Costs) — charges, spell order, totals and creation
 
-This draft covers the Item Costs section of [itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), version 25 in the December 18, 2026 mirror.[^page]
+This draft covers the Item Costs section of [itemprops.2da, itempropdef.2da, iprp_costtable.2da and iprp_paramtable.2da](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), version 25 in the December 28, 2026 mirror.[^page]
 
 ## Edit summary
 
@@ -37,7 +37,7 @@ Replace the step that names `iprp_charges.2da`.
 
 ## Change 2
 
-Replace the game calculation from “Multiply both together” through the step that halves the spell cost. Keep the separate note about the toolset.
+Replace the game calculation from “Multiply both together” through the step that halves the spell cost. Keep the note about full charges separate from the game calculation.
 
 > Multiply the spell cost by the charge multiplier. Use single-precision floating point throughout.
 >
@@ -82,6 +82,8 @@ The 156 Aid blueprints combine base items 0, 24 and 46, rows 1–13 and 0, 1, 10
 
 The full run also matched all 2,763 stock items after re-identification. On creation it matched all 1,272 stock items that started identified. Changing to descending spell order would raise 16 stock prices, including `x0_it_mneck002` from 6,526 to 7,538 gp. Negative property costs have unit tests only. The creation checks cover `CreateObject` and leave placed items and store stock untested. See [Findings](../findings.md#items-and-costs).[^findings]
 
-[^page]: [Item Costs, version 25](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), checked against the December 18 mirror.
+In a separate check, the server matched all 90 Acid Fog cases and all six orders of Acid Fog, Aid, and Animate Dead. Aurora's **Creature CR** uses the full spell value at any charge count. See the [charged gear tests](../research/notes_creature_cr.md#charged-gear).
+
+[^page]: [Item Costs, version 25](https://nwn.wiki/spaces/NWN1/pages/38175507/itemprops.2da+itempropdef.2da+iprp_costtable.2da+and+iprp_paramtable.2da), checked against the December 28 mirror.
 [^engine]: [Server probe and comparison](../../crates/mg-corpus-tests/tests/engine_item_cost.rs), run on December 28, 2026.
 [^findings]: [Items and costs](../findings.md#items-and-costs) includes the full formula and engine results.

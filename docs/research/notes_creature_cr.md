@@ -3,12 +3,15 @@ type: Research Note
 title: Creature challenge rating (Aurora's calculation)
 description: How Aurora computes a creature's challenge rating (the engine only returns the stored value) and shows it in Creature Properties, worked out from probe creatures and every stock blueprint and checked against Aurora; implemented in mg_rules::challenge.
 tags: [creatures, challenge-rating, aurora, rules]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T01:06:23Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 sources:
   - id: nwtoolset
     resource: "nwtoolset.exe 89.8193.37, 0x52EDE0-0x531874 (the calculation), 0x60B29C and 0x6157B0 (the templates)"
   - id: captures
     resource: "~/.local/share/moonglow-oracle/captures/creature-cr-*.mod, creature-cr-shown.tsv"
+  - id: charged-gear
+    resource: crates/mg-rules/src/items.rs
+    title: Aurora Creature CR and the game value a charge-consuming spell differently
   - id: report
     resource: "a builder's report for 5.16.0: epic undead rated high and low against Aurora, and a request for the decimal value"
 ---
@@ -69,17 +72,18 @@ is computed and added to a single-precision running sum:
   first probes set `MovementRate`, which no UTC has and Aurora does not
   read, and every stock bandit has `WalkRate` 7, so they showed the
   appearance alone.)
-- **V**: the value of the equipped items (`Equip_ItemList`); carried items
-  (`ItemList`) do not count, nor do creature weapons and hides. Aurora
-  values each item itself (a copy of the Black Blade of Disaster with
-  `Cost` 1 or 1,000,000 rates the same; `AddCost` counts), by the engine's
-  rule (`GameData::item_cost`) except that a property's cost table is the
-  one the property names (`CostTable`), where it names one; 0 takes its
-  type's (itempropdef.2da `CostTableResRef`). They differ for the Black
-  Blade's On Hit Cast Spell, whose `CostTable` is 13 (spell level) where
-  itempropdef.2da has 26 (caster level): 3,920,650 gold in Aurora (and in
-  its stored `Cost`), 3,212,110 by the engine's rule. Moonglow's is
-  `GameData::item_cost_in_aurora`.
+- **V** is the total value of equipped items (`Equip_ItemList`). Carried
+  items (`ItemList`), creature weapons, and hides do not count. Aurora
+  recalculates each value. Changing the Black Blade of Disaster's stored
+  `Cost` from 1 to 1,000,000 leaves the rating unchanged. `AddCost` counts.
+  `GameData::item_cost_in_aurora` differs from the game in two ways.
+  - A passive property can name its own `CostTable`. Zero uses the type's
+    `CostTableResRef` in itempropdef.2da. The Black Blade's On Hit Cast
+    Spell specifies table 13 (spell level) in place of 26 (caster level).
+    Aurora values the blade at 3,920,650 gp and the game at 3,212,110 gp.
+  - Cast Spell uses its full cost, even on an empty item. The
+    [game price](../findings.md#items-and-costs) scales spells that
+    consume charges by the number left. See [Charged gear](#charged-gear).
 - **S**: the spells.2da `Innate` levels of `SpecAbilityList`.
 - **P**: the `Innate` levels of the spells each class casts from:
   `MemorizedList0`–`9` for classes that memorize (classes.2da
@@ -304,6 +308,28 @@ base HP 25) with one thing changed, made by
   single special abilities, wizard and sorcerer spell lists, equipped and
   carried items, feats without a CRValue, each over hit points 1–90 (where
   the rating steps up shows the change's size).
+
+### Charged gear
+
+On December 28, 2026, Aurora 89.8193.37 rebuilt 5,040 challenge ratings
+with **Build Module** › **Compile** › **Creature CR**. Each test used the
+plain level 5 fighter from `creature-cr-terms.mod` at 1–90 base hit points.
+The fighter held one short sword in the right hand. Each sword had a
+stored `Cost` of 1,234 gp. Each initial rating was 42. Changing the hit
+points exposed differences that rounding would hide on a single creature.
+
+Of the 16 swords in `creature-cr-charges.mod`, three used Acid Fog at
+1 charge per use. At 0, 10, and 50 charges, all 90 ratings matched the
+plain sword with 99,000 gp of `AddCost`. At 10 charges the game adds
+19,800 gp. That control differed at 34 hit point values. Acid Fog at
+3 charges per use gave the same ratings at 0, 20, and 50 charges. Aid
+also matched at 0 and 50.
+
+The 40 swords in `creature-cr-charge-rows.mod` covered rows 2–6 of
+iprp_chargecost.2da with 0, 1, 10, 50, 100, and 250 charges. All six
+sets of ratings for each row matched the plain sword with the full
+spell value added. Row 7 (0 Charges/Use) was also constant. The test
+measured the rating Aurora saves. It did not measure a sale price.
 
 ## Earlier probes
 

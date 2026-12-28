@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:50:41Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -24,6 +24,7 @@ sources:
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
   - { id: inventory, resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list" }
   - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
+  - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
 ---
 
 # Blueprints
@@ -1580,7 +1581,9 @@ Aurora does on OK), with Aurora's calculation for the rating:
   d12.
 - The speed is the creature's **Movement rate** (Statistics page), or the
   appearance's speed if it is **Default**.
-- The value of each item that the creature wears is added.
+- Equipment counts toward the rating. For **Cast Spell**, the rating
+  uses the full value even if the item has run out of charges. The
+  item's **Total cost** uses the charges left.
 
 When Aurora's Creature Properties opens, it gives a creature at least one base
 hit point for each level (a level 30 wizard with 20 gets 30), and the rating

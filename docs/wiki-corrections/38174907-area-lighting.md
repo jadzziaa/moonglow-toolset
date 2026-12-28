@@ -4,7 +4,7 @@ title: "Area Lighting: fixed main light radii, and a skybox does not change the 
 description: Ready-to-paste edit for the nwn.wiki Area Lighting page, saying the game draws tile main lights with fixed radii colored from lightcolor.2da, and that the fog is the same with or without a skybox.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:41:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/38174907/Area+Lighting
 sources:
   - id: camera-fog
@@ -21,7 +21,7 @@ sources:
 
 # Area Lighting
 
-https://nwn.wiki/spaces/NWN1/pages/38174907/Area+Lighting, edit written against version 7. Unchanged on nwn.wiki as of the mirror's sync of 2026-10-26.
+https://nwn.wiki/spaces/NWN1/pages/38174907/Area+Lighting, version 7 in the December 28, 2026 mirror.
 
 ## Edit summary
 

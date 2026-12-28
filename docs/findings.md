@@ -3,8 +3,11 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:53:39Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 sources:
+  - id: particle-faces
+    resource: docs/research/notes_models.md
+    title: Client observations for horizontal and upright particles
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
     title: Checks in the game
@@ -110,9 +113,17 @@ until the truncation steps below.
   unit tests in `crates/mg-rules/src/items.rs`.
 - **Moonglow** writes the result of `GameData::item_cost` in
   [items.rs](../crates/mg-rules/src/items.rs) to the blueprint's `Cost`
-  before the game's 1 gp minimum. On base item
-  24 with Aid, row 4 and zero charges, that amount is 0. A separate
-  `ObjectToJson` check on creation showed 1 in the live item's `Cost`.
+  before the game's 1 gp minimum. On base item 24 with Aid, row 4, and
+  zero charges, that amount is 0. A separate `ObjectToJson` check on
+  creation showed 1 in the live item's `Cost`.
+- **Creature challenge ratings** use the full spell value regardless of
+  the charges left. Aurora's [charged gear tests](research/notes_creature_cr.md#charged-gear)
+  covered rows 2–6 at charge counts from 0 to 250.
+- A second private server run checked 90 Acid Fog items, all six
+  orders of Acid Fog, Aid, and Animate Dead, and the 40 swords from
+  the second Aurora module. All 136 prices matched on creation and
+  after identification. Charges above 50 increased the game price
+  without raising the creature's rating.
 - The [Item Costs correction](wiki-corrections/38175507-item-costs.md)
   covers the charge table name, the rows that scale, the Acid Fog example,
   spell order, truncation, `AddCost` per item and the 1 gp minimum.
@@ -754,16 +765,17 @@ return `0xRRGGBB`. `Tile_SrcLight1/2` stores the
 
 ### Fog
 
-`fogEnd` = `FogClipDist`; `fogStart` = min(30 − `Sun/MoonFogAmount` −
-(20 − the camera's distance), `fogEnd` − 1), in meters, where the
-camera's distance is how far the client's camera stands from the player
-(as `SetCameraFacing` gives it; 20 as a player enters, where the
-formula reads min(30 − amount, end − 1)). Zoomed in, the fog starts
-nearer: with an amount of 12 and the camera at 5.5 m it starts 3.5 m off,
-not 18. The pitch changes nothing, nor day or night (the moon's amount
-and color at night, the sun's by day). Fog is always on, even at amount
-0; amounts above 30 start it behind the camera. A skybox changes neither
-value. The fog color is the stored color, in gamma space.
+Fog ends at `FogClipDist`. Its start in meters is the smaller of
+`camera distance + 10 − FogAmount` and `FogClipDist − 1`. Use the
+distance from the player that `SetCameraFacing` takes. With a 45 m
+clip and Fog Amount 12, fog starts at 18 m at the entry distance of
+20 m and at 3.5 m when the camera moves to 5.5 m. The pitch and skybox
+do not change either distance. These measurements concern fog alone.
+
+The same rule applies to the sun by day and the moon at night. Fog
+remains on at amount 0. If the amount exceeds camera distance plus 10,
+the fog starts behind the camera. The fog color is the stored color,
+in gamma space.
 
 - **Checked:** game client, `client_render.rs` `fog_uniforms_match_the_client`
   (the camera as a player enters) and `night_fog.rs`
@@ -1425,8 +1437,16 @@ Gravity is `mass` × 9.8 m/s²; `velocity` is in m/s. On hitting the ground a
 particle keeps 0.8 of its speed along it and 0.8 × `bounce_co` off it.
 `m_isTinted` multiplies a particle by the area's ambient plus diffuse
 (added in gamma space) plus point lights. The three-stop values
-(`colorMid`, `alphaMid`, `sizeMid`, `percentStart/Mid/End`) and
-`twosidedtex` change nothing visible. A tile's own emitters (the
+(`colorMid`, `alphaMid`, `sizeMid`, `percentStart/Mid/End`) had no visible
+effect in the client tests.
+
+`twosidedtex` controls the backs of flat particles. `Billboard_to_World_Z`
+faces up. `Billboard_to_Local_Z` faces along the emitter's local Z axis.
+With `twosidedtex 0` only the front shows. With `twosidedtex 1` both
+sides show. The upright `Aligned_to_World_Z` particles turn toward the
+camera, so even from below you see their fronts.
+
+A tile's own emitters (the
 `tni01` smithy's forge fire, which lives 5 seconds) burn in the client's
 picture taken some seconds after the player enters; whether the client
 runs them ahead when the area loads was not measured (Moonglow runs an
@@ -1435,11 +1455,15 @@ emitter new to its view ahead, a tile's as an object's).
 - **Checked:** game client screenshots, `client_render.rs` `particles_look`
   (exploration, no assertions; numbers in `docs/research/notes_models.md`);
   `heed_armourer_look` (the forge's fire).
+- The [flat-particle comparison](wiki-corrections/26738875-emitter-nodes.md)
+  swapped the flags on two overhead particles and two below the camera.
+  The renderer test `twosidedtex_shows_the_backs_of_flat_particles` checks
+  the same result on both shader paths.
 - **Moonglow:** `crates/mg-render/src/particles.rs`; `crates/mg-area/src/scene.rs`
   (`AreaScene::particles`: an emitter new to the view, an object's or a
   tile's, is run ahead).
 - **Wiki:** "MDL ASCII Emitter Nodes" describes `mass`, `bounce_co`,
-  `m_isTinted` and `twosidedtex` loosely or differently.
+  `m_isTinted`, and `twosidedtex` in less detail.
 
 ### A static placeable is an object to scripts
 

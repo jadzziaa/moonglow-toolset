@@ -4,7 +4,7 @@ title: "MDL ASCII Emitter Nodes: mass, bounce_co, m_isTinted and twosidedtex as 
 description: Ready-to-paste edit for the nwn.wiki MDL ASCII Emitter Nodes page, making mass, bounce_co, m_isTinted and twosidedtex precise from what the game client was seen to draw.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:47:53Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes
 sources:
   - id: proposal
@@ -21,7 +21,7 @@ sources:
 
 # MDL ASCII Emitter Nodes
 
-https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes, edit written against version 27. Unchanged on nwn.wiki as of the mirror's sync of 2026-10-26.
+https://nwn.wiki/spaces/NWN1/pages/26738875/MDL+ASCII+Emitter+Nodes, version 27 in the December 28, 2026 mirror.
 
 ## Edit summary
 

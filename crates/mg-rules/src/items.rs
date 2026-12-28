@@ -360,14 +360,13 @@ impl GameData {
         base.unwrap_or(0.0) * value
     }
 
-    /// Scale spells that consume charges even when the item is empty.
-    /// Keep the full-price fallback at zero for Aurora's separate gear
-    /// estimate. The server probes establish the game's rule only.
+    /// The game scales spells that spend charges, even on an empty item.
+    /// Aurora's Creature CR uses the full price at every charge count.
     fn spell_cost(&self, p: &ItemProperty, charges: u32, aurora: bool) -> f32 {
         let spell = self.float("iprp_spells", p.subtype as usize, "Cost").unwrap_or(0.0);
         let per = self.float("iprp_chargecost", p.cost_value as usize, "Cost").unwrap_or(0.0);
         let cost = spell * per;
-        if PER_CHARGE.contains(&p.cost_value) && (!aurora || charges > 0) {
+        if !aurora && PER_CHARGE.contains(&p.cost_value) {
             cost * charges as f32 / 50.0
         } else {
             cost
@@ -396,8 +395,8 @@ impl GameData {
     /// rating). Unlike [`item_cost`](Self::item_cost), this uses a passive
     /// property's own `CostTable` when specified (the Black Blade of
     /// Disaster's On Hit Cast Spell gives 3,920,650 gold here and in its
-    /// stored `Cost`, 3,212,110 in the game). It also retains the existing
-    /// full-price estimate for spells on empty items.
+    /// stored `Cost`, 3,212,110 in the game). It values Cast Spell at
+    /// full price regardless of the item's remaining charges.
     pub fn item_cost_in_aurora(&self, item: &ItemValue) -> u32 {
         self.item_cost_by(item, true)
     }
@@ -1186,10 +1185,14 @@ mod tests {
             properties: vec![prop(CAST_SPELL, 1, 2)],
             ..Default::default()
         };
-        // Raw Cost, before GetGoldPieceValue's 1 gp minimum. Keep the
-        // separate valuation used for Aurora's challenge rating unchanged.
-        assert_eq!(gd.item_cost(&item), 0);
-        assert_eq!(gd.item_cost_in_aurora(&item), 1000);
+        // The game scales by charges left, before its 1 gp minimum.
+        // Aurora uses full price when it rates the creature wearing the item.
+        for (charges, price) in [(0, 0), (10, 200), (50, 1000), (250, 5000)] {
+            item.charges = charges;
+            assert_eq!(gd.item_cost(&item), price);
+            assert_eq!(gd.item_cost_in_aurora(&item), 1000);
+        }
+        item.charges = 0;
         item.properties = vec![prop(CAST_SPELL, 1, 6), prop(CAST_SPELL, 0, 7)];
         assert_eq!(gd.item_cost(&item), 3000);
         item.base_item = 0;

@@ -4,7 +4,7 @@ title: "Render Distance with Fog and Skyboxes: a skybox does not change the fog"
 description: Draft correction for Render Distance with Fog and Skyboxes. The skybox does not change the fog, and the camera distance affects where fog starts.
 tags: [nwn-wiki, corrections]
 status: draft
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T06:41:59Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
 resource: https://nwn.wiki/spaces/NWN1/pages/38175000/Render+Distance+with+Fog+and+Skyboxes
 sources:
   - id: camera-fog
@@ -21,7 +21,7 @@ sources:
 
 # Render Distance with Fog and Skyboxes
 
-https://nwn.wiki/spaces/NWN1/pages/38175000/Render+Distance+with+Fog+and+Skyboxes, edit written against version 5. Unchanged on nwn.wiki as of the mirror's sync of 2026-10-26.
+https://nwn.wiki/spaces/NWN1/pages/38175000/Render+Distance+with+Fog+and+Skyboxes, version 5 in the December 28, 2026 mirror.
 
 ## Edit summary
 
