@@ -223,6 +223,12 @@ fn a_build_without_compiling_packs_the_sources() {
     // (A project's tree keeps a compiled script beside its source only
     // where the builder put it: the save leaves it out as build output.)
     std::fs::write(project.join("src/both.ncs"), b"NCS V1.0 both").unwrap();
+    // Older nasher trees keep extra digits and signed zero. A build reads
+    // both without rewriting the source or changing the packed zero.
+    let legacy = project.join("src/old.uti.json");
+    let text = r#"{"__data_type":"UTI ","X":{"type":"float","value":95.97790000000001},
+                   "Y":{"type":"double","value":-0.0}}"#;
+    std::fs::write(&legacy, text).unwrap();
     let built = dir.join("built.mod");
     let build = |json: &[&str]| {
         crate::mg()
@@ -246,6 +252,10 @@ fn a_build_without_compiling_packs_the_sources() {
         assert_eq!(packed.get(&key(name, t)), m.get(&key(name, t)), "{name}: {have:?}");
     }
     assert_eq!(packed.get(&key("kid", ResType::MDL)), Some(&model[..]), "{have:?}");
+    let old = packed.gff(&key("old", ResType::UTI)).unwrap().unwrap();
+    assert_eq!(old.root.float("X"), Some(95.9779));
+    assert_eq!(old.root.get("Y"), Some(&mg_gff::Value::Double(-0.0)));
+    assert_eq!(std::fs::read_to_string(legacy).unwrap(), text);
     for name in ["both", "orphan"] {
         let k = key(name, ResType::NCS);
         assert_eq!(packed.get(&k), m.get(&k), "{name}'s compiled script kept: {have:?}");

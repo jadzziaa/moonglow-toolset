@@ -6,9 +6,9 @@
 //! `.nss`, anything else is the file itself; `nasher.cfg` names the targets
 //! (the files packed from the tree) and which files each one takes.
 //!
-//! Moonglow writes a resource's source file exactly as `nasher unpack` would
-//! (see `docs/research/notes_nasher.md`), so saving a module changes only the
-//! files of the resources that changed.
+//! Moonglow writes GFF JSON as nasher 1.2.3 does (see
+//! `docs/research/notes_nasher.md`). Saving a module changes only the
+//! source files of the resources that changed.
 
 mod cfg;
 pub(crate) mod glob;
@@ -243,6 +243,16 @@ impl Conversion {
 #[cfg(test)]
 mod source_tests {
     use super::*;
+
+    #[test]
+    fn nasher_decimal_preserves_a_large_double() {
+        let conv = Conversion::default();
+        let mut gff = Gff::new(*b"UTI ");
+        gff.root.set("Measure", mg_gff::Value::Double(15_000_000_000_000_030.0));
+        let text = conv.to_source(ResType::UTI, &gff).unwrap();
+        assert!(text.contains("\"value\": 15000000000000030.0\n"), "{text}");
+        assert_eq!(conv.from_source("x.uti.json", text.as_bytes()).unwrap(), gff);
+    }
 
     /// A source file with bytes that aren't UTF-8 inside a string (text
     /// another tool wrote out as the game's own bytes) opens: the stray

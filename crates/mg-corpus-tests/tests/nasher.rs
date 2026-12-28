@@ -1,4 +1,4 @@
-//! nasher source trees: every shipped module unpacked by nasher itself must
+//! nasher source trees: every shipped module unpacked by nasher 1.2.3 must
 //! give, file for file, the text Moonglow writes for the same resources, and
 //! Moonglow must read each file back to a resource it writes as the same
 //! text (so an untouched tree saves without changes). Opened as a project,
@@ -20,6 +20,36 @@ use mg_module::{Module, ModuleLocation};
 use mg_resman::ResKey;
 use mg_testkit::{Shared, bundled_modules, corpus, nwn_tool, oracle_tool, scratch_dir, sweep};
 use rayon::prelude::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Json,
+    LegacyJson,
+    Nwnt,
+}
+
+/// Ordinary runs can still check older projects. Require the reference
+/// release for the full corpus or when missing oracles must fail the run.
+fn json_oracle() -> Option<(PathBuf, Format)> {
+    let required = mg_testkit::full_corpus() || mg_testkit::corpus_required();
+    let Some(nasher) = nwn_tool("nasher").filter(|_| nwn_tool("nwn_gff").is_some()) else {
+        let why = "GFF JSON tests need nasher 1.2.3 and nwn_gff (set NWN_TOOLS_BIN)";
+        assert!(!required, "{why}");
+        eprintln!("skipped: {why}");
+        return None;
+    };
+    let out = Command::new(&nasher).arg("--version").output().unwrap();
+    assert!(out.status.success(), "{} --version failed", nasher.display());
+    let version = std::str::from_utf8(&out.stdout).unwrap().trim();
+    if version == "nasher 1.2.3" {
+        return Some((nasher, Format::Json));
+    }
+    let legacy =
+        matches!(version, "nasher 1.1.3" | "nasher 1.2.0" | "nasher 1.2.1" | "nasher 1.2.2");
+    assert!(!required && legacy, "expected nasher 1.2.3, found {version} (set NWN_TOOLS_BIN)");
+    eprintln!("{version}: checking older project compatibility, not exact JSON spelling");
+    Some((nasher, Format::LegacyJson))
+}
 
 /// Unpacks `module` into the project at `dir` with nasher (made with its
 /// default rules, everything into `src`, if there is none), removing the
@@ -93,7 +123,7 @@ fn first_difference(a: &str, b: &str) -> String {
 }
 
 /// Compares one unpacked module; returns the problems found.
-fn check_module(nasher: &Path, module: &Path) -> (usize, Vec<String>) {
+fn check_module(nasher: &Path, module: &Path, format: Format) -> (usize, Vec<String>) {
     let name = module.file_stem().unwrap().to_string_lossy().to_string();
     let dir = unpacked(nasher, module, false);
     let data = std::fs::read(module).unwrap();
@@ -121,18 +151,19 @@ fn check_module(nasher: &Path, module: &Path) -> (usize, Vec<String>) {
                 continue;
             }
         };
-        if ours != theirs {
+        if format == Format::Json && ours != theirs {
             problems.push(format!("{name}/{file}: {}", first_difference(&ours, &theirs)));
             continue;
         }
-        // Read back and written again, the text is unchanged.
+        // Reading nasher's file must give the same output as reading the
+        // original resource, even when the file uses the older spelling.
         match conv.from_source(&file, theirs.as_bytes()) {
             Ok(back) => {
                 let again = conv.to_source(key.restype, &back).unwrap();
-                if again != theirs {
+                if again != ours {
                     problems.push(format!(
                         "{name}/{file}: not stable: {}",
-                        first_difference(&again, &theirs)
+                        first_difference(&again, &ours)
                     ));
                 }
             }
@@ -146,13 +177,13 @@ fn check_module(nasher: &Path, module: &Path) -> (usize, Vec<String>) {
 #[test]
 fn moonglow_writes_what_nasher_unpacks() {
     let root = corpus!();
-    let nasher = oracle_tool!("nasher");
-    let _ = oracle_tool!("nwn_gff");
+    let Some((nasher, format)) = json_oracle() else { return };
     let modules = sweep(bundled_modules(&root), 6);
-    let results: Vec<_> = modules.par_iter().map(|m| check_module(&nasher, m)).collect();
+    let results: Vec<_> = modules.par_iter().map(|m| check_module(&nasher, m, format)).collect();
     let checked: usize = results.iter().map(|r| r.0).sum();
     let problems: Vec<&String> = results.iter().flat_map(|r| &r.1).collect();
-    eprintln!("{checked} files of {} modules agree with nasher", modules.len());
+    assert!(checked > 0, "no GFF files checked");
+    eprintln!("{checked} GFF files checked in {} nasher trees", modules.len());
     assert!(
         problems.is_empty(),
         "{} of {checked} files differ:\n{}",
@@ -193,13 +224,16 @@ fn copy_dir(from: &Path, to: &Path) {
 /// Opens nasher's tree of `module` as a project, saves it untouched (nothing
 /// may be written), then edits it, saves, and compares the tree with nasher's
 /// unpack of the edited module into the original tree.
-fn edit_project(nasher: &Path, module: &Path, scratch: &Path, nwnt: bool) -> Vec<String> {
+fn edit_project(nasher: &Path, module: &Path, scratch: &Path, format: Format) -> Vec<String> {
+    let nwnt = format == Format::Nwnt;
     let name = module.file_stem().unwrap().to_string_lossy().replace(' ', "_");
     let name = if nwnt { format!("{name}-nwnt") } else { name };
     let dir = scratch.join(&name);
     copy_dir(&unpacked(nasher, module, nwnt), &dir);
     let expected = scratch.join(format!("{name}-nasher"));
-    copy_dir(&dir, &expected);
+    if format != Format::LegacyJson {
+        copy_dir(&dir, &expected);
+    }
     let before = tree(&dir);
 
     let mut m = Module::open(&dir).unwrap();
@@ -262,6 +296,25 @@ fn edit_project(nasher: &Path, module: &Path, scratch: &Path, nwnt: bool) -> Vec
     // nasher's unpack of the same module into the original tree.
     let edited = scratch.join(format!("{name}-edited.mod"));
     m.save_as(&ModuleLocation::Archive(edited.clone())).unwrap();
+    if format == Format::LegacyJson {
+        // Nothing outside the edited resources may pick up the new spelling.
+        let changed_git = git.map(|k| PathBuf::from(format!("src/{k}.json")));
+        let removed = nss.map(|k| PathBuf::from(format!("src/{k}")));
+        let after = tree(&dir);
+        for (path, bytes) in &before {
+            if path != Path::new("src/module.ifo.json")
+                && Some(path) != changed_git.as_ref()
+                && Some(path) != removed.as_ref()
+            {
+                assert!(after.get(path) == Some(bytes), "{name}: {} changed", path.display());
+            }
+        }
+        let packed = Module::open(&edited).unwrap();
+        for key in m.keys() {
+            assert!(packed.get(key) == m.get(key), "{name}: {key} changed in the archive");
+        }
+        return problems;
+    }
     nasher_unpack(nasher, &edited, &expected, nwnt);
     let (ours, theirs) = (tree(&dir), tree(&expected));
     for (path, bytes) in &theirs {
@@ -401,8 +454,7 @@ fn a_talk_table_the_module_takes_in_is_packed_as_nasher_packs_it() {
 #[test]
 fn projects_save_what_nasher_unpacks() {
     let root = corpus!();
-    let nasher = oracle_tool!("nasher");
-    let _ = oracle_tool!("nwn_gff");
+    let Some((nasher, format)) = json_oracle() else { return };
     let scratch = scratch_dir("nasher-projects");
     // (Swept before the .nwm are left out, so that the modules are among
     // those the other test unpacks.)
@@ -410,8 +462,9 @@ fn projects_save_what_nasher_unpacks() {
         .into_iter()
         .filter(|m| m.extension().is_some_and(|e| e == "mod"))
         .collect();
+    assert!(!modules.is_empty());
     let problems: Vec<String> =
-        modules.par_iter().flat_map(|m| edit_project(&nasher, m, &scratch, false)).collect();
+        modules.par_iter().flat_map(|m| edit_project(&nasher, m, &scratch, format)).collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
@@ -430,6 +483,6 @@ fn projects_kept_as_nwnt_save_what_nasher_unpacks() {
         .collect();
     assert!(!modules.is_empty());
     let problems: Vec<String> =
-        modules.par_iter().flat_map(|m| edit_project(&nasher, m, &scratch, true)).collect();
+        modules.par_iter().flat_map(|m| edit_project(&nasher, m, &scratch, Format::Nwnt)).collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

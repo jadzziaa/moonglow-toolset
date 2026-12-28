@@ -85,8 +85,8 @@ named.
 The later work on Moonglow follows what builders have long asked of Aurora
 ([the survey](docs/research/community_pain_points.md)):
 - **Modules in git:** [nasher](https://github.com/squattingmonk/nasher)
-  projects open and save in place. Moonglow writes exactly what nasher
-  writes.
+  projects open and save in place. Moonglow writes GFF JSON in nasher
+  1.2.3's format and reads older projects.
 - **Where things are used:** Find References for any script, area,
   conversation, blueprint, or tag. Rename everywhere in one step. Find and
   Replace across the text of a module.

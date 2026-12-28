@@ -3,8 +3,11 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-24T17:07:35Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T05:24:39Z }
 sources:
+  - id: nasher-json
+    resource: crates/mg-gff/src/json.rs, apps/mg/src/merge.rs, crates/mg-corpus-tests/tests/nasher.rs
+    title: nasher 1.2.3 JSON numbers and merges with older project files
   - id: file-drops
     resource: crates/mg-ui/src/transfer/drops.rs
     title: File drops in the main window and detached editors
@@ -18,7 +21,7 @@ sources:
   - id: folder-destination
     resource: crates/mg-module/src/folder.rs, check_new_destination
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-24T17:07:35Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-28T05:33:10Z }
 ---
 
 # Modules
@@ -294,7 +297,7 @@ A `.mod` is one binary file, so git cannot show what changed in it or merge two 
 
 **To open a project**, use **File › Open Folder…** and choose the folder with `nasher.cfg`. Moonglow edits the default target if it packs a module, else a target that does. A `nasher.cfg` that is not all UTF-8 (a description typed in Windows-1252) opens too, as nasher reads it. If Moonglow adds a line to it, every other byte stays.
 
-**Save** writes only the files of the resources you changed, exactly as `nasher unpack` would, so `git diff` shows only your changes. New resources go where the project's rules put them, deleted ones lose their files, and other files are not touched.
+**Save** writes only the resources you changed. New files go where the project's rules put them. Deleting a resource removes its file.
 
 Moonglow writes a new file even if `include` in `nasher.cfg` does not take it in, and says so in the log. nasher would not pack that file, and reopening the project would not read it. Add its extension to the include (for a NUI window, `jui` and `txt`).
 
@@ -406,7 +409,9 @@ A lock (the area view's **Lock**) is a selection aid the game ignores, so a proj
 - An area file written by an earlier Moonglow can already carry locks. Each object still locked keeps its lock in the file until you unlock it.
 - A `.mod` and a module folder keep locks in their files, as before.
 
-nasher rounds numbers to 4 decimal places (`truncateFloats`), so objects can differ by up to a ten-thousandth of a meter from a `.mod`, which can show in the game as up to one degree of turn. Moonglow follows the project's settings (`.nasher/user.cfg`): decimal places, codepage, and whether the area list is kept up to date.
+nasher rounds numbers to 4 decimal places by default (`truncateFloats`). An object's position can differ from the `.mod` by up to a ten-thousandth of a meter. In the game, you might see up to one degree of turn. Moonglow reads the decimal places, codepage, and area list settings from `.nasher/user.cfg`.
+
+Moonglow writes JSON numbers like nasher 1.2.3. The first time you edit a resource from an older project, `git diff` may show `95.97790000000001` shortened to `95.9779` or `-0.0` changed to `0.0`. Building the project leaves the source files alone.
 
 ### NWNT projects
 
@@ -536,6 +541,10 @@ GFF stays binary. For JSON and NWNT, the driver follows `nasher unpack`
 for key order, decimal places, and codepage. It looks for a nasher project
 above `--path` or your file, then in the working folder (the repository
 root for Git). Use `--project DIR` to specify another project.
+
+When all three files are JSON, the driver treats `-0.0` and `0.0` as the
+same value. A teammate can move an object while you change its tag, even
+if your editor also changes the sign of zero.
 
 If the result matches your file, the driver leaves its bytes intact.
 If it matches theirs, you get their file.

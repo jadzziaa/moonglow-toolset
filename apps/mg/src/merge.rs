@@ -77,6 +77,20 @@ fn read(path: &Path, conv: &Conversion) -> Result<Read> {
     Ok(Read { gff, data, form })
 }
 
+/// nasher 1.2.3 writes a rounded -0.0 as 0.0. Ignore that change in
+/// JSON merges only. Keep the input bytes for a merge that takes one side.
+fn normalize_json_zeros(s: &mut mg_gff::Struct) {
+    for field in &mut s.fields {
+        match &mut field.value {
+            Value::Float(x) if *x == 0.0 => *x = 0.0,
+            Value::Double(x) if *x == 0.0 => *x = 0.0,
+            Value::Struct(child) => normalize_json_zeros(child),
+            Value::List(items) => items.iter_mut().for_each(normalize_json_zeros),
+            _ => {}
+        }
+    }
+}
+
 /// The settings of the nasher project at or above `dir`, if it is in one.
 fn project_settings(dir: &Path) -> Option<Settings> {
     let dir = std::path::absolute(dir).ok()?;
@@ -152,8 +166,13 @@ pub(crate) fn merge_gff(args: &Args<'_>) -> Result<Output> {
     };
     let conv = Conversion::of(&settings);
     let cp = conv.codepage;
-    let (base, ours, theirs) =
-        (read(args.base, &conv)?, read(args.ours, &conv)?, read(args.theirs, &conv)?);
+    let mut inputs = [read(args.base, &conv)?, read(args.ours, &conv)?, read(args.theirs, &conv)?];
+    if inputs.iter().all(|input| input.form == Form::Json) {
+        for input in &mut inputs {
+            normalize_json_zeros(&mut input.gff.root);
+        }
+    }
+    let [base, ours, theirs] = inputs;
     let merged =
         mg_module::merge::merge(&base.gff, &ours.gff, &theirs.gff, prefer.unwrap_or(Prefer::Ours));
     let name = args.path.unwrap_or(args.ours).display().to_string();

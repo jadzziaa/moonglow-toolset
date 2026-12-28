@@ -47,7 +47,10 @@ and neverwinter.nim's tools and nasher as oracles (`NWN_TOOLS_BIN`, default
 `~/.local/opt/neverwinter/bin`), plus nwnmdlcomp for models (also found in
 `~/Projects/neverblender/tools/bin`), nwn-mdl-spec's conformance suite for the
 model compiler (`NWN_MDL_SPEC`, default `~/.local/share/moonglow-oracle/nwn-mdl-spec`)
-and Pillow (`python3`) for textures.
+and Pillow (`python3`) for textures. For exact GFF JSON comparisons, put
+nasher 1.2.3 in `NWN_TOOLS_BIN`. A full or required corpus run needs that
+version. A sample with nasher 1.1.3 or 1.2.0 through 1.2.2 checks older
+projects for reading, saving and packing.
 `MOONGLOW_REQUIRE_CORPUS=1` turns skips into failures. `MOONGLOW_HAKS`
 (folders, separated as `PATH` is) adds a builder's haks to those the
 tests take as installed: the shader test's baseline is 108 of 108 with

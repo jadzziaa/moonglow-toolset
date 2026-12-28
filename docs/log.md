@@ -1,5 +1,12 @@
 # Update log
 
+## 2026-12-28
+
+* Updated [nasher project precision](manual/03-modules.md#compiled-scripts-locks-and-precision)
+  and [JSON merges](manual/03-modules.md#results-and-conflicts) for nasher 1.2.3.
+  The [format notes](research/notes_nasher.md) cover older projects and
+  exact Double readback.
+
 ## 2026-12-26
 
 * Updated [the module tree](manual/02-main-window.md#the-module-tree) and the

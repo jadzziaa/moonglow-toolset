@@ -131,6 +131,61 @@ fn nasher_json_merges_and_keeps_its_bytes() {
     assert_eq!(std::fs::read_to_string(&o).unwrap(), theirs_text);
 }
 
+#[test]
+fn only_json_merges_ignore_the_sign_of_zero() {
+    let dir = mg_testkit::scratch_dir("mg-merge-gff-zero");
+    let item = |tag: &str, x: f32| {
+        let mut g = Gff::new(*b"UTI ");
+        g.root.set("Tag", Value::String(tag.into()));
+        g.root.set("X", Value::Float(x));
+        let mut child = Struct::new(1);
+        child.set("Y", Value::Double(f64::from(x)));
+        g.root.set("Extra", Value::List(vec![child]));
+        g
+    };
+    // A legacy project, a tag edit saved with nasher 1.2.3, and a real move.
+    let inputs = [item("old", -0.0), item("new", 0.0), item("old", 0.5)];
+    let [base, ours, theirs] =
+        ["base", "ours", "theirs"].map(|n| dir.join(n).display().to_string());
+    let run = || mg(&["merge-gff", &base, &ours, &theirs]);
+    let json = |g: &Gff| mg_gff::to_json(g, Default::default()).unwrap().to_string();
+    let [old, tagged, moved] = inputs.each_ref().map(json);
+    std::fs::write(&base, &old).unwrap();
+    std::fs::write(&ours, &tagged).unwrap();
+    std::fs::write(&theirs, &moved).unwrap();
+    let (ok, m) = run();
+    assert!(ok && m["result"] == "merged", "{m}");
+    assert_eq!(std::fs::read_to_string(&ours).unwrap(), json_text(ResType::UTI, &item("new", 0.5)));
+
+    // A change in spelling alone leaves the winning side's bytes intact.
+    let zero = json(&item("old", 0.0));
+    std::fs::write(&ours, &zero).unwrap();
+    let (ok, m) = run();
+    assert!(ok && m["result"] == "theirs", "{m}");
+    assert_eq!(std::fs::read_to_string(&ours).unwrap(), moved);
+    std::fs::write(&ours, &old).unwrap();
+    std::fs::write(&theirs, zero).unwrap();
+    let (ok, m) = run();
+    assert!(ok && m["result"] == "ours" && m["written"].is_null(), "{m}");
+    assert_eq!(std::fs::read_to_string(&ours).unwrap(), old);
+
+    // A real disagreement beside the move still gets its own conflict.
+    std::fs::write(&ours, &tagged).unwrap();
+    std::fs::write(&theirs, json(&item("other", 0.5))).unwrap();
+    let (ok, m) = run();
+    assert!(!ok && m["conflicts"].as_array().unwrap().len() == 1, "{m}");
+    assert_eq!(m["conflicts"][0]["path"], "/Tag");
+    assert_eq!(std::fs::read_to_string(&ours).unwrap(), tagged);
+
+    // The same bit changes in binary files still conflict.
+    for (path, g) in [&base, &ours, &theirs].into_iter().zip(&inputs) {
+        std::fs::write(path, g.to_bytes().unwrap()).unwrap();
+    }
+    let (ok, m) = run();
+    assert!(!ok && m["conflicts"].as_array().unwrap().len() == 2, "{m}");
+    assert_eq!(read(Path::new(&ours)), inputs[1]);
+}
+
 /// NWNT (a project's with `gffFormat = nwnt`) merges as JSON does, and is
 /// written as `nwn_nwnt` writes it.
 #[test]

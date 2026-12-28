@@ -30,7 +30,8 @@ mg-ssf.workspace = true
 rayon.workspace = true
 regex-lite.workspace = true
 same-file = "1"
-serde_json.workspace = true
+# Read nasher's shortest decimal spelling back to the exact GFF Double.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 toml.workspace = true
 toml_edit.workspace = true
 tempfile = { version = "3.27", default-features = false }
