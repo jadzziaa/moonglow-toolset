@@ -1,5 +1,13 @@
 # Update log
 
+## 2026-12-28
+
+* Corrected the [fog proposal](wiki-proposal.md), the [shader](research/notes_shaders.md#f-fog)
+  and [tile border](research/notes_tile_border.md) notes,
+  and the [Area Lighting](wiki-corrections/38174907-area-lighting.md) and
+  [Render Distance](wiki-corrections/38175000-render-distance.md) drafts.
+  Camera distance affects where fog starts. The skybox does not change fog distance.
+
 ## 2026-12-26
 
 * Updated [the module tree](manual/02-main-window.md#the-module-tree) and the
