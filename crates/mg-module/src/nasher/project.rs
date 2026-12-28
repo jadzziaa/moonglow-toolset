@@ -113,6 +113,40 @@ fn built(key: &ResKey, resources: &Resources) -> bool {
     key.restype == ResType::NCS && resources.contains_key(&ResKey::new(key.resref, ResType::NSS))
 }
 
+/// Older nasher JSON can spell the same number with extra digits or a
+/// minus on zero. Compare the actual numbers, without rounding the old file
+/// to the project's precision and hiding a real edit.
+fn same_source(form: Form, file: &[u8], text: &[u8]) -> bool {
+    use serde_json::Value as Json;
+    fn same(a: &Json, b: &Json) -> bool {
+        match (a, b) {
+            (Json::Array(a), Json::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y))
+            }
+            (Json::Object(a), Json::Object(b)) => {
+                a.len() == b.len()
+                    && a.iter().all(|(key, x)| {
+                        let Some(y) = b.get(key) else { return false };
+                        // At high precision 16 digits may give a different Double
+                        // but still describe exactly the same GFF Float.
+                        if key == "value"
+                            && a.get("type").is_some_and(|t| t == "float")
+                            && let (Some(x), Some(y)) = (x.as_f64(), y.as_f64())
+                        {
+                            return x as f32 == y as f32;
+                        }
+                        same(x, y)
+                    })
+            }
+            _ => a == b,
+        }
+    }
+    let json = |bytes: &[u8]| serde_json::from_slice::<Json>(bytes);
+    file == text
+        || (form == Form::Json
+            && matches!((json(file), json(text)), (Ok(a), Ok(b)) if same(&a, &b)))
+}
+
 /// Whether a file's name is in lower case (as nasher's pack renames
 /// every source file).
 fn is_lower(path: &Path) -> bool {
@@ -1106,14 +1140,18 @@ impl Project {
                 Some(src) => {
                     let text = self.source_bytes(key, src.form, bytes, Some(&src.file))?;
                     let current = disk(&src.path)?;
-                    if (text[..] == src.file[..] && !self.spellings.contains_key(key))
-                        || current.as_deref() == Some(&text[..])
+                    let path = src.path.to_path_buf();
+                    let consolidate = self.spellings.contains_key(key);
+                    if current.as_deref() == Some(&text)
+                        || (!consolidate && text[..] == src.file[..])
                     {
-                        steps.push(Step::Adopt(*key, src.path.to_path_buf(), src.form, text));
-                    } else if current.as_deref() != Some(&src.file[..]) {
-                        conflicts.push(src.path.to_path_buf());
+                        steps.push(Step::Adopt(*key, path, src.form, text));
+                    } else if current.as_deref() != Some(&src.file) {
+                        conflicts.push(path);
+                    } else if !consolidate && same_source(src.form, &src.file, &text) {
+                        steps.push(Step::Adopt(*key, path, src.form, src.file.to_vec()));
                     } else {
-                        steps.push(Step::Write(*key, src.path.to_path_buf(), src.form, text));
+                        steps.push(Step::Write(*key, path, src.form, text));
                     }
                 }
                 None => {
@@ -1134,8 +1172,8 @@ impl Project {
                     }
                     let text = self.source_bytes(key, form, bytes, None)?;
                     match disk(&path)? {
-                        Some(existing) if existing == text => {
-                            steps.push(Step::Adopt(*key, path, form, text))
+                        Some(existing) if same_source(form, &existing, &text) => {
+                            steps.push(Step::Adopt(*key, path, form, existing))
                         }
                         Some(_) => conflicts.push(path),
                         None => steps.push(Step::Write(*key, path, form, text)),
@@ -2378,6 +2416,58 @@ mod tests {
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].starts_with("a/b.nss: not written: the name is not a file's"), "{said:?}");
         assert!(!root.join("src/a").exists() && !root.join("src/gone.ndb").exists());
+    }
+
+    #[test]
+    fn legacy_digits_compare_at_the_fields_precision() {
+        let same = |kind: &str| {
+            let field = |n: &str| format!(r#"{{"type":"{kind}","value":{n}}}"#);
+            let old = field("1.570794224739075");
+            let new = field("1.5707942247390747");
+            same_source(Form::Json, old.as_bytes(), new.as_bytes())
+        };
+        assert!(same("float"));
+        assert!(!same("double"));
+    }
+
+    #[test]
+    fn locks_and_area_versions_keep_legacy_json_until_a_real_edit() {
+        let root = scratch("legacy-floats");
+        module().save_as(&project_location(&root)).unwrap();
+        let area = key("a1", ResType::ARE);
+        let objects = key("a1", ResType::GIT);
+        let mut git = Gff::new(*b"GIT ");
+        let mut creature = Struct::new(4);
+        creature.set("XPosition", Value::Float(-0.0));
+        git.root.set("Creature List", Value::List(vec![creature]));
+        let mut are = Gff::new(*b"ARE ");
+        are.root.set("Height", Value::Float(95.9779));
+        let legacy = |name: &str, gff: &Gff| {
+            let style = mg_gff::TextStyle { g16_floats: true, ..mg_gff::TextStyle::NASHER };
+            let text =
+                mg_gff::to_json_text(&mg_gff::to_json(gff, Default::default()).unwrap(), style);
+            let file = root.join("src").join(name);
+            std::fs::write(&file, &text).unwrap();
+            (file, text)
+        };
+        let (git_file, old_git) = legacy("a1.git.json", &git);
+        let (are_file, old_are) = legacy("a1.are.json", &are);
+        let (mut project, current) = Project::open(&root, None).unwrap();
+        let mut saved = current.clone();
+        git.root.list_mut("Creature List").unwrap()[0].set(crate::locks::LOCKED, Value::Byte(1));
+        saved.insert(objects, git.to_bytes().unwrap().into());
+        are.root.set("Version", Value::Dword(9));
+        saved.insert(area, are.to_bytes().unwrap().into());
+        let (report, _) = project.unpack(&current, &saved, None).unwrap();
+        assert_eq!(report, SaveReport::default());
+        assert_eq!(std::fs::read_to_string(&git_file).unwrap(), old_git);
+        assert_eq!(std::fs::read_to_string(&are_file).unwrap(), old_are);
+
+        are.root.set("Tag", Value::String(b"new".to_vec()));
+        saved.insert(area, are.to_bytes().unwrap().into());
+        assert_eq!(project.save(&saved).unwrap().written, std::slice::from_ref(&are_file));
+        let text = std::fs::read_to_string(are_file).unwrap();
+        assert!(text.contains("\"new\"") && text.contains("95.9779\n"), "{text}");
     }
 
     #[test]

@@ -336,17 +336,16 @@ pub struct TextStyle {
     /// `truncateFloats` does (default 4); under a `Bearing` or `Orientation`
     /// key, -π rounded becomes +π.
     pub float_places: Option<u8>,
-    /// Prints floats with 16 significant digits (C's `%.16g`, then `.0` if
-    /// nothing marks the number as a float), as nasher's build of Nim does,
-    /// rather than with the shortest digits that read back exactly, as
-    /// `nwn_gff` does.
+    /// Use nasher 1.1.3's 16 significant digits (C's `%.16g`) and keep
+    /// the sign of rounded zero. The default uses Nim's shortest digits.
     pub g16_floats: bool,
 }
 
 impl TextStyle {
-    /// nasher's default: sorted keys, floats to 4 places, printed `%.16g`.
+    /// nasher 1.2.3 sorts keys and rounds to four places, with a single
+    /// spelling for zero.
     pub const NASHER: TextStyle =
-        TextStyle { sort_keys: true, float_places: Some(4), g16_floats: true };
+        TextStyle { sort_keys: true, float_places: Some(4), g16_floats: false };
 }
 
 /// JSON as text, laid out as neverwinter.nim (Nim's `pretty`) writes it: two
@@ -408,11 +407,13 @@ fn write_pretty(out: &mut String, v: &Json, style: TextStyle, indent: usize, bea
             (Some(i), _) if !n.is_f64() => out.push_str(&i.to_string()),
             (_, Some(u)) if !n.is_f64() => out.push_str(&u.to_string()),
             _ => {
-                let f = n.as_f64().unwrap_or_default();
-                let f = match style.float_places {
-                    Some(places) => truncate_float(f, places, bearing),
-                    None => f,
-                };
+                let mut f = n.as_f64().unwrap_or_default();
+                if let Some(places) = style.float_places {
+                    f = truncate_float(f, places, bearing);
+                    if !style.g16_floats && f == 0.0 {
+                        f = 0.0;
+                    }
+                }
                 mg_core::nim::push_float(out, f, style.g16_floats);
             }
         },
@@ -543,10 +544,10 @@ mod tests {
         assert!(from_json(&bad, Codepage::default()).is_err());
     }
 
-    /// Measured from nasher (`unpack --truncateFloats:32`, which leaves
+    /// Measured from nasher 1.1.3 (`unpack --truncateFloats:32`, which leaves
     /// these values as they are).
     #[test]
-    fn floats_print_as_nasher_prints_them() {
+    fn legacy_nasher_floats() {
         for (v, text) in [
             (1.5707942247390747, "1.570794224739075"),
             (95.9779, "95.97790000000001"),
@@ -568,9 +569,33 @@ mod tests {
             (100.0, "100.0"),
             (0.3, "0.3"),
         ] {
-            let style = TextStyle { float_places: None, ..TextStyle::NASHER };
+            let style = TextStyle { g16_floats: true, ..TextStyle::default() };
             assert_eq!(to_json_text(&json!(v), style), format!("{text}\n"), "{v:e}");
         }
+    }
+
+    #[test]
+    fn nasher_writes_a_float_as_rounded() {
+        for (v, text) in [
+            (95.9779_f32, "95.9779"),
+            (94.74, "94.74"),
+            (-0.9239, "-0.9239"),
+            (0.07, "0.07"),
+            (1.570_794_2, "1.5708"),
+            (3.0, "3.0"),
+            (-0.0001, "-0.0001"),
+            (-0.00001, "0.0"),
+            (-0.0, "0.0"),
+            (0.00001, "0.0"),
+        ] {
+            let j = json!(f64::from(v));
+            assert_eq!(to_json_text(&j, TextStyle::NASHER), format!("{text}\n"), "{v:e}");
+        }
+        let legacy = TextStyle { g16_floats: true, ..TextStyle::NASHER };
+        assert_eq!(to_json_text(&json!(-0.00001), legacy), "-0.0\n");
+        assert_eq!(to_json_text(&json!(-0.0), TextStyle::default()), "-0.0\n");
+        let two = TextStyle { float_places: Some(2), ..TextStyle::NASHER };
+        assert_eq!(to_json_text(&json!({"Bearing": -0.003}), two), "{\n  \"Bearing\": 0.0\n}\n");
     }
 
     #[test]
