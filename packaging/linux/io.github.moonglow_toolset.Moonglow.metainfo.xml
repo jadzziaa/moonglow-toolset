@@ -46,6 +46,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.43.0" date="2026-12-28">
+      <description>
+        <p>Moonglow now writes JSON numbers the same way as nasher 1.2.3.
+        Coordinates such as 95.9779 keep their usual precision without
+        extra digits.</p>
+        <p>When you merge JSON files, a change to the sign of zero no
+        longer causes a false conflict. See the release notes for
+        behavior changes.</p>
+      </description>
+    </release>
     <release version="5.42.0" date="2026-12-27">
       <description>
         <p>In the module tree, the area menu now says View instead of
