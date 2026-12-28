@@ -7,7 +7,6 @@
 //! play is `mg_preview::vfx`'s.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use glam::{Mat4, Vec3};
@@ -292,7 +291,7 @@ impl AreaScene {
         // longest.)
         leftovers.retain_mut(|l| {
             l.age += dt;
-            !l.done.load(Ordering::Relaxed) && l.age <= LEFTOVER_LONGEST
+            !l.simulations.is_empty() && l.age <= LEFTOVER_LONGEST
         });
         effects.retain(|&(object, key), e| {
             // Time before launch belongs to neither the flight nor its
@@ -450,7 +449,7 @@ impl AreaScene {
                         let key =
                             SimKey::of_effect(object, effect, e.serial, n, em.source, em.model);
                         let sim = sims.entry(key).or_insert_with(|| {
-                            let mut sim = particles::Particles::new_seeded(em.model, key.seed());
+                            let mut sim = m.simulations.seeded(em.model, key.seed());
                             if let Some(clock) = clock {
                                 clock.start(&mut sim, c, em.source, d.world);
                             }
@@ -497,7 +496,6 @@ impl AreaScene {
         for l in &live.leftovers {
             let c = &l.composed;
             let (object, effect, n) = l.from;
-            let mut any = false;
             for em in c.emitting(l.animation.as_deref(), l.time) {
                 let key = SimKey::of_leftover(l.serial, n, em.source, em.model);
                 let owned = SimKey::of_effect(object, effect, l.serial, n, em.source, em.model);
@@ -512,11 +510,7 @@ impl AreaScene {
                 if sim.live() {
                     out.extend(sim.batches(em.model, em.animation, t, &em.pose, at, camera));
                     seen.insert(key);
-                    any = true;
                 }
-            }
-            if !any {
-                l.done.store(true, Ordering::Relaxed);
             }
         }
     }
@@ -586,7 +580,7 @@ impl EffectModel {
             animation,
             time,
             age: 0.0,
-            done: AtomicBool::new(false),
+            simulations: std::mem::take(&mut self.simulations),
         });
     }
 
@@ -603,6 +597,7 @@ impl EffectModel {
             follow,
             player,
             particle_steps: ParticleSteps::default(),
+            simulations: particles::SimulationGroup::default(),
             gone: false,
             held: 0.0,
             still,

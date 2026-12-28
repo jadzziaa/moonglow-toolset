@@ -62,7 +62,7 @@
 //! Wind (`affectedByWind`), `splat`, `deadspace`, `inheritvel` and `inherit_part`
 //! are not simulated.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use mg_mdl::{AnimNode, Animation, Model, NodeKind};
@@ -389,6 +389,25 @@ enum LastStep {
     Sample(u64),
 }
 
+/// The simulations of one model across views. A view can drop its
+/// particles without ending another view's trail.
+#[derive(Debug, Default)]
+pub struct SimulationGroup(OnceLock<Arc<()>>);
+
+impl SimulationGroup {
+    /// A new independent [seeded simulation](Particles::new_seeded) in this group.
+    pub fn seeded(&self, model: &Model, seed: u64) -> Particles {
+        let mut sim = Particles::new_seeded(model, seed);
+        sim.group = Some(self.0.get_or_init(Arc::default).clone());
+        sim
+    }
+
+    /// No view still holds a simulation or a clone of one.
+    pub fn is_empty(&self) -> bool {
+        self.0.get().is_none_or(|owner| Arc::strong_count(owner) == 1)
+    }
+}
+
 /// The particles of one model instance.
 #[derive(Debug, Clone)]
 pub struct Particles {
@@ -396,6 +415,7 @@ pub struct Particles {
     rng: Rng,
     restarted: Option<Box<RestartedSprites>>,
     last_step: LastStep,
+    group: Option<Arc<()>>,
     /// The height `bounce` particles bounce at (world space): the ground
     /// under the object; 0 unless set.
     pub ground: f32,
@@ -689,6 +709,7 @@ impl Particles {
             rng,
             restarted: None,
             last_step: LastStep::Ordinary,
+            group: None,
             ground: 0.0,
             stopped: false,
         }

@@ -131,8 +131,8 @@ pub(crate) struct Leftover {
     /// Seconds since its model went: it is let go after
     /// [`LEFTOVER_LONGEST`] whether or not its particles were drawn.
     pub(crate) age: f32,
-    /// Its particles all lived out (set as they are drawn).
-    pub(crate) done: std::sync::atomic::AtomicBool,
+    /// Stays with the model until all views let go of their particles.
+    pub(crate) simulations: mg_render::particles::SimulationGroup,
 }
 
 /// The longest a gone model's particles are kept to live out, seconds
@@ -200,6 +200,7 @@ pub(crate) struct EffectModel {
     /// Only attached models opted into fixed particle sampling have a
     /// second playback clock. The model and its lamps always use `player`.
     pub(crate) particle_steps: ParticleSteps,
+    pub(crate) simulations: mg_render::particles::SimulationGroup,
     /// Played out, or removed without a `cessation`: drawn no more.
     pub(crate) gone: bool,
     /// Seconds a fired model has stood held after its `impact`

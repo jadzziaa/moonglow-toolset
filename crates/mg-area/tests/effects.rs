@@ -970,6 +970,8 @@ fn an_attachment_does_not_step_its_neighbors_or_outlive_its_key() {
     }
     assert!(live.finish_effect(host, FX));
     assert!(!live.set_effect_particle_step(host, FX, true));
+    // A new view with no history cannot end either existing trail.
+    scene.particles_live(&a, &v, &live, &mut HashMap::new(), 0., camera);
     assert_eq!(
         scene.step(&a, &mut live, 0.),
         [Notice::EffectEnded { object: Some(host), effect: FX }]
@@ -982,6 +984,18 @@ fn an_attachment_does_not_step_its_neighbors_or_outlive_its_key() {
     let counts =
         batches.into_iter().filter(selected).map(|b| b.vertices.len() / 6).collect::<Vec<_>>();
     assert_eq!(counts, [1, 12], "only the new attachment uses the ordinary interval");
+    // The first view advances through expiry. The other is still paused.
+    for _ in 0..2 {
+        scene.step(&a, &mut live, 0.25);
+        scene.particles_live(&a, &v, &live, &mut sims, 0.25, camera);
+    }
+    assert!(!sims.values().any(|s| s.stopped()));
+    scene.step(&a, &mut live, 0.);
+    scene.particles_live(&a, &v, &live, &mut second, 0., camera);
+    assert_eq!(second.values().find(|s| s.stopped()).unwrap().count(), 12);
+    drop(second);
+    scene.step(&a, &mut live, 0.);
+    assert_eq!(live.leftovers(), 0);
 }
 
 /// A lighting effect lights its object while it lasts: at a creature's
