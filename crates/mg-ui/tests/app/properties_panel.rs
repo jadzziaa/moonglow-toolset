@@ -75,20 +75,24 @@ fn props_area_with(
         }
         m.set_gff(git_key, &git).unwrap();
     };
-    let mut h = if with_gpu {
-        let (mut app, rs, area) = area_app(&mode.dir(name), "ttr01", None, 4, None, &chests)?;
-        put_in(&mut app, mode);
-        let h = area_gpu_harness(app, rs, width, 900.0);
-        (h, area)
-    } else {
-        let (mut h, area) = area_ui_harness_with(&mode.dir(name), "ttr01", None, 4, None, &chests)?;
-        put_in(h.state_mut(), mode);
-        h.set_size(egui::vec2(width, 900.0));
+    let ready = |mut h: Harness<'static, Moonglow>, area| {
+        h.run_steps(3);
+        settle(&mut h);
         (h, area)
     };
-    h.0.run_steps(3);
-    settle(&mut h.0);
-    Some(h)
+    let dir = mode.dir(name);
+    if with_gpu {
+        area_app(&dir, "ttr01", None, 4, None, &chests).map(|(mut app, rs, area)| {
+            put_in(&mut app, mode);
+            ready(area_gpu_harness(app, rs, width, 900.0), area)
+        })
+    } else {
+        area_ui_harness_with(&dir, "ttr01", None, 4, None, &chests).map(|(mut h, area)| {
+            put_in(h.state_mut(), mode);
+            h.set_size(egui::vec2(width, 900.0));
+            ready(h, area)
+        })
+    }
 }
 
 fn select(h: &mut Harness<'_, Moonglow>, area: ResRef, objects: &[(ObjectKind, usize)]) {

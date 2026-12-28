@@ -2227,10 +2227,13 @@ pub(crate) fn area_ui_harness_with(
     user: Option<std::path::PathBuf>,
     prepare: &dyn Fn(&mut mg_module::Module, &mg_rules::GameData, ResRef),
 ) -> Option<(Harness<'static, Moonglow>, ResRef)> {
-    let (app, area) = area_ui_app(name, tileset, tile, side, user, prepare)?;
-    let mut h = build_harness(app, AREA_HARNESS_WIDTH, 800.0, Some(1.0 / 60.0), None);
-    h.run_steps(3);
-    Some((h, area))
+    // Build directly from the shared setup. Without optimization each intermediate
+    // tuple and `?` keeps room for a whole Moonglow on the test thread's stack.
+    area_app_with(name, tileset, tile, side, user, false, prepare).map(|(app, _, area)| {
+        let mut h = build_harness(app, AREA_HARNESS_WIDTH, 800.0, Some(1.0 / 60.0), None);
+        h.run_steps(3);
+        (h, area)
+    })
 }
 
 /// What [`area_harness_with`] puts in its harness: the application with
