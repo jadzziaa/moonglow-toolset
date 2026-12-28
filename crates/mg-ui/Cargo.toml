@@ -37,13 +37,13 @@ mg-resman.workspace = true
 mg-rules.workspace = true
 mg-ssf.workspace = true
 mg-schema.workspace = true
+mg-search.workspace = true
 mg-script.workspace = true
 mg-set.workspace = true
 mg-tiles.workspace = true
 mg-tlk.workspace = true
 mg-uikit = { workspace = true, features = ["dock"] }
 mg-update.workspace = true
-memchr.workspace = true
 ron.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -41,6 +41,7 @@ mg-render = { path = "crates/mg-render" }
 mg-resman = { path = "crates/mg-resman" }
 mg-rules = { path = "crates/mg-rules" }
 mg-schema = { path = "crates/mg-schema" }
+mg-search = { path = "crates/mg-search" }
 mg-script = { path = "crates/mg-script" }
 mg-serve = { path = "crates/mg-serve" }
 mg-shader = { path = "crates/mg-shader" }

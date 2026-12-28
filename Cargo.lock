@@ -3078,6 +3078,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mg-search"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mg-core",
+ "mg-resman",
+]
+
+[[package]]
 name = "mg-serve"
 version = "0.0.0"
 dependencies = [
@@ -3170,7 +3179,6 @@ dependencies = [
  "image",
  "jiff",
  "log",
- "memchr",
  "mg-2da",
  "mg-area",
  "mg-audio",
@@ -3190,6 +3198,7 @@ dependencies = [
  "mg-rules",
  "mg-schema",
  "mg-script",
+ "mg-search",
  "mg-serve",
  "mg-set",
  "mg-ssf",

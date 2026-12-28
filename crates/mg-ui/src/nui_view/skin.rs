@@ -281,7 +281,7 @@ pub(crate) struct Assets {
     /// typed looks among what the filter before it found, and a key taken
     /// back finds its filter's again, rather than each searching all
     /// 130,000 names. The listing they were found in.
-    narrowing: crate::narrowing::Narrowing,
+    narrowing: mg_search::Narrowing,
     narrowed_in: u64,
     requested: BTreeSet<String>,
     /// How many times the skin was read, and how many pictures were (for
@@ -1326,9 +1326,9 @@ mod tests {
         // Taken back to a filter still kept: nothing searched again.
         assets.found("gui_", 10);
         assets.found("gui_o", 10);
-        let kept = assets.narrowing.len();
+        let kept = assets.narrowing.kept();
         assert_eq!(assets.found("gui_", 10), ["gui_ok"]);
-        assert_eq!(assets.narrowing.len(), kept - 1);
+        assert_eq!(assets.narrowing.kept(), kept - 1);
     }
 
     #[test]

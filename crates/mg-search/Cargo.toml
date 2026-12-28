@@ -1,0 +1,16 @@
+[package]
+name = "mg-search"
+description = "Resource search, ranking and incremental filtering"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+memchr.workspace = true
+mg-core.workspace = true
+mg-resman.workspace = true
+
+[lints]
+workspace = true
