@@ -3740,6 +3740,14 @@ fn the_game_s_pipelines_made_before_are_made_before_the_first_frame() {
     lines.push("nonsense".into());
     lines.push("vs_mg_missing fs_mg_missing opaque 1000".into());
     let mut next = renderer();
+    // Preparing the ordinary view must not inherit the previous view's
+    // legacy programs or its three-light limit.
+    let prior = Scene {
+        lighting: Some(mg_render::Lighting::new(&gpu, false, 3, 2., 1.5, 0.2).unwrap()),
+        ..scene.clone()
+    };
+    next.render_image(&gpu, &assets, &prior, &camera, 64, 64);
+    next.wait_for_game_programs();
     assert_eq!(next.prepare_game_pipelines(&gpu, &assets, &lines), made);
     next.wait_for_game_programs();
     next.render_image(&gpu, &assets, &scene, &camera, 64, 64);

@@ -107,13 +107,7 @@ void main() {{
     assert!(image.pixel(32, 32)[0] > 20);
 }
 
-/// Two meshes with disjoint clusters bigger than the largest setting.
-/// Read back the draw count, the compiled array bound and the last
-/// selected light (including a test of the legacy arrays).
-#[test]
-fn alternating_views_keep_each_mesh_s_own_light_limit() {
-    use mg_render::Lighting;
-    let Some(gpu) = gpu() else { return };
+fn light_count_assets() -> TestAssets {
     let mut assets = clip_space_assets();
     assets.opaque("white", [255; 3]);
     assets.shaders.insert(
@@ -146,6 +140,52 @@ void main() {
 "#
         .into(),
     );
+    assets
+}
+
+/// Each legacy light set fits a small storage binding. Enough different
+/// sets fill it. Further meshes must still draw, and the next frame can
+/// fit the same number of meshes if they share their lights.
+#[test]
+fn a_full_light_buffer_only_affects_the_current_frame() {
+    mg_testkit::gpu::hold();
+    let Some(adapter) = mg_render::headless_adapter() else { return };
+    let limits = wgpu::Limits { max_storage_buffer_binding_size: 1 << 15, ..Default::default() };
+    let desc = mg_render::backend::device_descriptor("small binding", adapter.features(), limits);
+    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).unwrap();
+    let gpu = Gpu::new(device, queue);
+    let assets = light_count_assets();
+    let (_, camera) = clip_space_scene(&gpu);
+    let mut scene = Scene {
+        lighting: Some(mg_render::Lighting::new(&gpu, false, 128, 2., 1.5, 0.2).unwrap()),
+        ..Default::default()
+    };
+    for i in 0..16 {
+        let at = Vec3::new(-3.75 + i as f32 * 0.5, 0., 1.);
+        scene.instances.push(standing_quad(&gpu, "white", at, 0.15));
+        scene.lights.push(PointLight::new(at, Vec3::X, 0.1, true, 1));
+    }
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = true;
+    r.render_image(&gpu, &assets, &scene, &camera, 128, 128);
+    assert_eq!(r.drawn.meshes, 16);
+    assert!((1..16).contains(&r.drawn.game), "{:?}", r.drawn);
+    assert!(r.game_storage_limited());
+    assert!(r.game_shader_failures().is_empty(), "{:?}", r.game_shader_failures());
+    scene.lights = vec![PointLight::new(Vec3::ZERO, Vec3::X, 10., true, 1)];
+    r.render_image(&gpu, &assets, &scene, &camera, 128, 128);
+    assert_eq!(r.drawn.game, 16);
+    assert!(!r.game_storage_limited());
+}
+
+/// Two meshes with disjoint clusters bigger than the largest setting.
+/// Read back the draw count, the compiled array bound and the last
+/// selected light (including a test of the legacy arrays).
+#[test]
+fn alternating_views_keep_each_mesh_s_own_light_limit() {
+    use mg_render::Lighting;
+    let Some(gpu) = gpu() else { return };
+    let assets = light_count_assets();
     let (_, camera) = clip_space_scene(&gpu);
     let mut scene = Scene {
         area: AreaLight { ambient: Vec3::ZERO, diffuse: Vec3::ZERO, direction: -Vec3::Y },

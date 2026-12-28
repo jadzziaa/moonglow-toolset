@@ -3208,6 +3208,13 @@ impl Renderer {
         &self.game.failures
     }
 
+    /// Whether the last frame used the built-in shader for draws whose
+    /// values would exceed the GPU storage binding limit. This depends on
+    /// the visible meshes and how many of them can share their lights.
+    pub fn game_storage_limited(&self) -> bool {
+        self.game.storage_limited
+    }
+
     /// A mesh's texture slots and MTR parameters: an MTR named by the model,
     /// else one named like its bitmap, overrides the model's textures slot
     /// by slot.

@@ -48,7 +48,8 @@ impl Lighting {
 
     /// Whether one draw fits on this device. Both paths read storage
     /// buffers. The legacy path can use four vec4 arrays and a count, the
-    /// indexed path two vec4s per light and an extra zero entry.
+    /// indexed path two vec4s per light and an extra zero entry. For a
+    /// frame with many distinct sets, see [`crate::Renderer::game_storage_limited`].
     pub fn supports(gpu: &Gpu, max_lights: usize) -> bool {
         let limits = gpu.device.limits();
         Self::COUNTS.contains(&max_lights)

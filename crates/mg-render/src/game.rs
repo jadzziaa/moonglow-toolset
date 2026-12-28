@@ -2017,6 +2017,7 @@ pub(crate) struct GameShaders {
     /// storage binding this device accepts for the whole buffer.
     value_bytes: u64,
     value_limit: u64,
+    pub(crate) storage_limited: bool,
     /// Each program pair's values' number ([`GamePipeline::values`]).
     value_ids: HashMap<ValuesKey, u32>,
     /// The places of the lights' values written this frame, by pipeline's
@@ -2756,6 +2757,7 @@ impl GameShaders {
         gpu.queue.write_buffer(&zero, 0, &[0; ZERO_SIZE as usize]);
         let limits = gpu.device.limits();
         let limit = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
+        let value_limit = 1 << limit.max(1).ilog2();
         GameShaders {
             // Keyholing and `NO_DISCARD` belong to the pipeline.
             preamble: Preamble { keyholing: false, ..Preamble::default() },
@@ -2776,12 +2778,13 @@ impl GameShaders {
             bone_slices: 0,
             regions: Vec::new(),
             value_bytes: 0,
-            value_limit: 1 << limit.max(1).ilog2(),
+            value_limit,
+            storage_limited: false,
             value_ids: HashMap::new(),
             light_places: Vec::new(),
             templates: Fast::default(),
             set_on: HashMap::new(),
-            data: storage_buffer(gpu, "game draws' values", 1 << 16),
+            data: storage_buffer(gpu, "game draws' values", value_limit.min(1 << 16)),
             order: Vec::new(),
             order_buffer: storage_buffer(gpu, "game draws' order", 1 << 12),
             lights: Vec::new(),
@@ -3187,6 +3190,7 @@ impl GameShaders {
     /// Starts a frame's blocks, with the frame's lights.
     pub(crate) fn begin(&mut self, lights: &[[[f32; 4]; 2]]) {
         self.value_bytes = 0;
+        self.storage_limited = false;
         self.lights.clear();
         self.lights.push([[0.0; 4]; 2]);
         self.lights.extend_from_slice(lights);
@@ -3231,7 +3235,11 @@ impl GameShaders {
         if self.value_bytes + pipeline.max_draw_bytes <= self.value_limit {
             return true;
         }
-        self.fail("draw data", "the view exceeds the GPU storage binding limit".into());
+        self.storage_limited = true;
+        static NOTICE: std::sync::Once = std::sync::Once::new();
+        NOTICE.call_once(|| {
+            log::warn!("GPU storage limit reached. Some draws use Moonglow's shader.");
+        });
         false
     }
 
