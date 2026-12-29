@@ -329,6 +329,40 @@ fn filter_area_objects_by_name_and_tag() {
     until(&mut h, "the clear button restores the list", |h| {
         outliner_row(h, "2 waypoints").is_some()
     });
+    in_outliner(&h, filter).click();
+    h.step();
+    in_outliner(&h, filter).type_text("chest_20");
+    until(&mut h, "the first pair", |h| outliner_row(h, "tag CHEST_201").is_some());
+    outliner_row(&h, "tag CHEST_200").unwrap().click();
+    until(&mut h, "the first selected", |h| selection(h, area) == [(ObjectKind::Placeable, 200)]);
+    outliner_row(&h, "tag CHEST_201").unwrap().click_modifiers(egui::Modifiers::SHIFT);
+    until(&mut h, "the pair selected", |h| selection(h, area).len() == 2);
+    h.hover_at(egui::pos2(600.0, 20.0));
+    h.key_press(egui::Key::Delete);
+    until(&mut h, "the pair deleted", |h| outliner_row(h, "9 of 238 placeables").is_some());
+    h.key_press(egui::Key::Delete);
+    h.step();
+    assert_eq!(chests_in(&mut h, area), 238, "no unrelated object under the cursor");
+}
+
+#[test]
+fn delete_in_an_empty_outliner_does_not_reach_the_area() {
+    let Some((mut h, area)) = area_harness("outliner-empty-delete") else { return };
+    unfold_left_dock(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Waypoint, 1)];
+    let field = "Filter Area Objects";
+    until(&mut h, "the filter", |h| outliner_row(h, field).is_some());
+    in_outliner(&h, field).click();
+    h.step();
+    in_outliner(&h, field).type_text("absent");
+    until(&mut h, "no results", |h| outliner_row(h, "No matching objects").is_some());
+    h.hover_at(screen(&h, area, glam::Vec3::new(20., 20., 0.)));
+    h.step();
+    h.key_press(egui::Key::ArrowDown);
+    until(&mut h, "list keys", |h| mg_ui::palette_view::arrow_keys_are(&h.ctx) == "Outliner");
+    h.key_press(egui::Key::Delete);
+    h.step();
+    assert_eq!(waypoints(&mut h, area).len(), 2);
 }
 
 /// The counts follow an edit (a waypoint deleted) and its Undo, and a

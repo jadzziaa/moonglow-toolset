@@ -727,7 +727,7 @@ fn look_page(
             crate::widgets::field_label(ui, "Portrait");
             if ui
                 .check_box(&mut w.all_portraits, "All portraits")
-                .on_hover_text("Every creature's portrait, not this race's and gender's alone")
+                .on_hover_text("Show portraits for every race and gender")
                 .changed()
             {
                 w.portrait = None;

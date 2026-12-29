@@ -4742,12 +4742,18 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
             // folds to its header first, the panel over it keeping at
             // least its own least, and the seam rests. Folded by its
             // chevron, the same, the seam kept for when it comes back.)
-            let short = outliner && whole - MODULE_PANEL_LEAST < OUTLINER_LEAST;
+            let listed = crate::outliner::contents(app);
+            // Only the area's list has a filter above its four rows.
+            let least = match listed {
+                Some(crate::outliner::Contents::Area(_)) => OUTLINER_LEAST + 32.0,
+                _ => OUTLINER_LEAST,
+            };
+            let short = outliner && whole - MODULE_PANEL_LEAST < least;
             let folded = short || (outliner && app.settings.outliner_folded);
             // (Read by the module tree as it is drawn, in the panel over
             // it: folded, it follows the selection again.)
             app.outliner.folded = folded;
-            let most = (whole - OUTLINER_LEAST).max(MODULE_PANEL_LEAST);
+            let most = (whole - least).max(MODULE_PANEL_LEAST);
             let range = MODULE_PANEL_LEAST..=most;
             // (The board's seam where none is chosen: 496, 760 in a wide
             // window, GalleryWide's.)
@@ -4758,7 +4764,6 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
             // (Beside a table, the Table board's: the panel over the
             // Outliner 254 high, its columns the rest; kept apart too,
             // M4's U16.)
-            let listed = crate::outliner::contents(app);
             let (at_first, kept) = match listed {
                 Some(crate::outliner::Contents::Bookmarks(_)) => {
                     (whole - OUTLINER_BOOKMARKS_HIGH, app.settings.bookmarks_panel_height)

@@ -219,7 +219,7 @@ struct PortraitPick {
 
 /// Find among the portraits the picker offers, in table order. Keep the actual
 /// rows so the numbers, pictures and keys still refer to the same portraits.
-/// Down or Enter from the field chooses the first match and gives the grid the keys.
+/// Down or Enter chooses the first match. Leaving a blank field keeps the selection.
 pub(crate) fn find_portrait<'a, T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     grid: egui::Id,
@@ -228,6 +228,14 @@ pub(crate) fn find_portrait<'a, T: Clone + Send + Sync + 'static>(
     portrait: impl Fn(&'a T) -> (usize, &'a str),
 ) -> (Arc<Vec<T>>, bool) {
     let field = grid.with("find");
+    // A focused gallery owns its keys even with the pointer outside
+    // this row. The wizard also has a separate appearance search.
+    if ui.memory(|m| m.has_focus(grid))
+        && !egui::Popup::is_any_open(ui.ctx())
+        && crate::keys::find_pressed(ui.ctx())
+    {
+        ui.memory_mut(|m| m.request_focus(field));
+    }
     let searched = crate::widgets::SearchField::new(field, find)
         .hint("Find a portrait")
         .name("Find a portrait")
@@ -237,9 +245,10 @@ pub(crate) fn find_portrait<'a, T: Clone + Send + Sync + 'static>(
         .find_over()
         .down()
         .show(ui);
-    let choose = searched.left == Some(crate::widgets::FilterLeft::Down)
+    let leave = searched.left == Some(crate::widgets::FilterLeft::Down)
         || (searched.response.lost_focus()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
+    let choose = leave && !find.trim().is_empty();
     searched.response.on_hover_text("Search by name, ResRef, or row number");
     let rows = super::kept_for(ui.ctx(), grid.with("found"), offered, find, || {
         let needle = mg_core::text::Needle::new(find);
@@ -255,8 +264,8 @@ pub(crate) fn find_portrait<'a, T: Clone + Send + Sync + 'static>(
         };
         Arc::new(offered.iter().filter(matches).cloned().collect())
     });
-    if choose {
-        ui.memory_mut(|m| m.request_focus(if rows.is_empty() { field } else { grid }));
+    if leave {
+        ui.memory_mut(|m| m.request_focus(if choose && rows.is_empty() { field } else { grid }));
     }
     (rows, choose)
 }

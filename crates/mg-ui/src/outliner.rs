@@ -837,17 +837,14 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         // since closed, or gone.)
         let listed_row = |at: &TreeAt| listed.iter().any(|r| r.0 == *at);
         let under = keys.hovered.or(app.outliner.cursor.filter(listed_row));
-        if let Some(at @ TreeAt::Object(_, kind, index)) = under
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Delete))
+        // A heading or an empty list owns Delete too. The area under
+        // a resting pointer must not delete the selection behind it.
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Delete))
+            && let Some(TreeAt::Object(_, kind, index)) = under
         {
             app.outliner.anchor = None;
             go = Some((area, kind, index, Asked::Delete));
             keys.together = true;
-            // (Refused in a read-only area: the keys stay at the row.)
-            if crate::claims::read_only(app, area).is_none() {
-                let cursor = app.outliner.cursor;
-                app.outliner.cursor = cursor.map(|c| tree::past_deleted_in(&listed, c, at));
-            }
             ctx.request_repaint();
         }
         let page = crate::list_keys::kept_page(&ctx, tree::page_id("outliner"), 10);
@@ -883,6 +880,17 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         }
         let chosen = keys.together.then(|| app.outliner.chosen_rows(found.as_ref()).clone());
         let together = chosen.as_ref();
+        if asked == Asked::Delete && !read_only {
+            let at = TreeAt::Object(area, kind, index);
+            // Multiple removals renumber the list. Leave the keys on
+            // the kind, clear of any unrelated object now at that index.
+            app.outliner.cursor =
+                if together.is_some_and(|s| s.len() > 1 && s.contains(&(kind, index))) {
+                    Some(TreeAt::Kind(area, kind))
+                } else {
+                    app.outliner.cursor.map(|c| tree::past_deleted_in(&listed, c, at))
+                };
+        }
         tree::act_on_object(app, ui, (area, kind, index, asked), together, &menu_commands, false);
         if matches!(asked, Asked::Select | Asked::Go) {
             made_here(app, area);

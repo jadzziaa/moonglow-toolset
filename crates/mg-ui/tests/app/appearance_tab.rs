@@ -1055,6 +1055,11 @@ fn find_a_portrait_in_the_current_category() {
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     assert_eq!(count(&h), 20, "Escape cleared Find");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label("Select Portrait").is_none(), "second Escape cancels");
+    assert_eq!(field(&mut h, &key), before);
+    open(&mut h);
     find_portrait(&mut h, "MgP0007");
     assert_eq!(count(&h), 1);
     h.get_by_label("Placeable Objects and Doors").click();
@@ -1134,6 +1139,11 @@ fn the_wizard_keeps_its_portrait_while_searching() {
     settle(&mut h);
     assert_eq!(count(&h), 23, "every creature, no placeables");
     assert_eq!(h.state().creature_wizard.as_ref().unwrap().portrait, Some(22));
+    h.get_by_label("Find a portrait").click();
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.state().creature_wizard.is_none(), "Escape with no text cancels the wizard");
 }
 
 /// Select Portrait's list never changes under the keys: opened at a

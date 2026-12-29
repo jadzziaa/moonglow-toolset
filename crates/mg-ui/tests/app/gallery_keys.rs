@@ -399,12 +399,28 @@ fn select_portrait(name: &str) -> Option<Harness<'static, Moonglow>> {
     Some(h)
 }
 
+/// Returning from a blank search must not choose the first portrait.
+fn portrait_search_keys(h: &mut Harness<'_, Moonglow>) {
+    let before = grid_cursor(h, "Portraits").unwrap();
+    assert!(before.1 > 1);
+    for key in [egui::Key::ArrowDown, egui::Key::Enter] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+        settle(h);
+        assert!(h.get_by_label("Find a portrait").is_focused(), "Find from the portrait grid");
+        h.key_press(key);
+        settle(h);
+        assert!(mg_uikit::gallery::grid_has_focus(&h.ctx), "back to the grid on {key:?}");
+        assert_eq!(grid_cursor(h, "Portraits").as_ref(), Some(&before), "{key:?}");
+    }
+}
+
 /// Select Portrait's grid takes no keys while a menu is open over it, nor
 /// while its Race dropdown is open; again once it is closed.
 #[test]
 fn select_portrait_takes_no_keys_with_a_menu_or_its_race_open() {
     let Some(mut h) = select_portrait("keys_portrait") else { return };
     keys_wait_for_menus(&mut h, "Portraits");
+    portrait_search_keys(&mut h);
     let before = grid_cursor(&h, "Portraits");
     // (Its Race: the dropdown beside the dialog's label, the last drawn.)
     let label = label_nodes(&h, "Race").last().unwrap().rect();
@@ -449,6 +465,7 @@ fn wizard_portrait(h: &Harness<'_, Moonglow>) -> Option<u16> {
 fn the_creature_wizard_s_portraits_choose_by_the_keys_and_open_at_the_one_chosen() {
     let Some(mut h) = wizard_portraits("keys_wizard_portraits") else { return };
     keys_wait_for_menus(&mut h, "Portraits");
+    portrait_search_keys(&mut h);
     // The keys choose.
     let was = wizard_portrait(&h);
     h.key_press(egui::Key::ArrowRight);

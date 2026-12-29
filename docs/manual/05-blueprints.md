@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:03:11Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:20:19Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -27,7 +27,7 @@ sources:
   - { id: item-cost, resource: crates/mg-rules/src/items.rs, GameData::item_cost }
   - { id: gear, resource: crates/mg-rules/src/challenge.rs, GameData::gear_value }
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:11:12Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:22:50Z }
 ---
 
 # Blueprints
@@ -1837,8 +1837,11 @@ game will not read them. The game chooses a domain or school left **Not set**.
     Type part of a name, such as `hu_m` or `po_hu_m`, or a row number from
     `portraits.2da`. The search ignores case. To see the ResRef and row
     number, move the pointer over a portrait.
-  - In the search field, press Down or Enter to select the first match.
-    To clear the search, click the × or press Esc in the field.
+  - Press **Ctrl+F** in the portrait grid to search. **Down** or **Enter**
+    selects the first match. With the field empty, either key returns to
+    the grid and keeps your choice.
+  - To clear the search, click the × or press **Esc** in the field.
+    Press **Esc** again to cancel the dialog.
   - Click, or use the arrow keys, Home, End, Page Up, or Page Down, to choose.
   - **OK** (or Enter, or a double-click) takes it. **Cancel**, Esc, or the close
     button leaves the portrait as it was.
