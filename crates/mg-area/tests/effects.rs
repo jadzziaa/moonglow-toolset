@@ -998,6 +998,94 @@ fn an_attachment_does_not_step_its_neighbors_or_outlive_its_key() {
     assert_eq!(live.leftovers(), 0);
 }
 
+/// A 0.25 s cessation crosses seven complete ticks. A single draw can
+/// span the whole clip. All views must still see the same dying trail.
+#[test]
+fn an_attachment_samples_the_last_clip_before_stopping() {
+    let Some(gpu) = gpu() else { return };
+    let game = game();
+    let host = ObjectKey(1);
+    let a = area(&game, vec![creature(3., 0., None, host.0)]);
+    let v = view(&a);
+    let mut scene = AreaScene::new(&gpu, &game, &a);
+    let mut run = |pieces: &[f32]| {
+        let mut live = Live::default();
+        scene.apply_effect(&gpu, &game, &a, &mut live, host, FX, 16, KEPT).unwrap();
+        assert!(live.set_effect_particle_step(host, FX, true));
+        let mut sims = HashMap::new();
+        let mut other = HashMap::new();
+        scene.step(&a, &mut live, 0.);
+        for view in [&mut sims, &mut other] {
+            scene.particles_live(&a, &v, &live, view, 0., Mat4::IDENTITY);
+        }
+        live.remove_effect(host, FX);
+        assert!(!live.set_effect_particle_step(host, FX, false));
+        let mut notices = Vec::new();
+        let mut last = Vec::new();
+        for &dt in pieces {
+            notices.extend(scene.step(&a, &mut live, dt));
+            last = scene.particles_live(&a, &v, &live, &mut sims, dt, Mat4::IDENTITY).0;
+        }
+        assert_eq!(notices, [Notice::EffectEnded { object: Some(host), effect: FX }]);
+        let count = |b: &[ParticleBatch]| b.iter().map(|p| p.vertices.len() / 6).sum::<usize>();
+        assert_eq!(count(&last), 14, "{pieces:?}");
+        assert!(sims.values().all(|s| s.stopped()));
+        let dt = pieces.iter().sum();
+        // Reading this camera while paused consumes no pending steps.
+        let (paused, _) = scene.particles_live(&a, &v, &live, &mut other, 0., Mat4::IDENTITY);
+        assert!(paused.is_empty());
+        let late = scene.particles_live(&a, &v, &live, &mut other, dt, Mat4::IDENTITY).0;
+        assert_eq!(count(&late), 14, "view drawn only at the end");
+        last
+    };
+    let control = run(&[1. / 30.; 8]);
+    for pieces in [&[0.25, 1. / 60.][..], &[0.1, 0.1, 1. / 15.], &[8. / 30.]] {
+        let drawn = run(pieces);
+        for (p, q) in drawn[0].vertices.iter().zip(&control[0].vertices) {
+            assert!(
+                Vec3::from(p.pos).abs_diff_eq(Vec3::from(q.pos), 1e-5),
+                "{pieces:?}: {:?} vs {:?}",
+                p.pos,
+                q.pos
+            );
+        }
+    }
+}
+
+#[test]
+fn an_attachment_starts_a_new_view_cold_and_follows_a_returning_host() {
+    let Some(gpu) = gpu() else { return };
+    let game = game();
+    let host = ObjectKey(1);
+    let mut a = area(&game, vec![creature(3., 0., None, host.0)]);
+    let v = view(&a);
+    let mut scene = AreaScene::new(&gpu, &game, &a);
+    let mut live = Live::default();
+    scene.apply_effect(&gpu, &game, &a, &mut live, host, FX, 16, KEPT).unwrap();
+    assert!(live.set_effect_particle_step(host, FX, true));
+    let mut sims = HashMap::new();
+    let half = 1. / 60.;
+    let mut draw = |a: &AreaModel, elapsed, dt| {
+        assert!(scene.step(a, &mut live, elapsed).is_empty());
+        scene.particles_live(a, &v, &live, &mut sims, dt, Mat4::IDENTITY).0
+    };
+    // First seen on a camera-only draw after a long step.
+    assert!(draw(&a, 0.4, 0.).is_empty());
+    assert!(draw(&a, half, half).is_empty());
+    assert_eq!(draw(&a, half, half)[0].vertices.len(), 12);
+    // Temporarily losing the host must not discard elapsed animation.
+    draw(&a, half, half);
+    a.objects[0].key = None;
+    assert!(draw(&a, half, half).is_empty());
+    a.objects[0].key = Some(host);
+    let frame = draw(&a, half * 2., half * 2.);
+    // At 0.5 s, duration has played for 0.375 s. The moving arm is
+    // centered exactly above the host again.
+    let vs = &frame[0].vertices;
+    let x = (vs[0].pos[0] + vs[2].pos[0]) * 0.5;
+    assert!((x - 3.0).abs() < 1e-5, "{x}");
+}
+
 /// A lighting effect lights its object while it lasts: at a creature's
 /// `headconjure` (here its origin) and offset as a held light is, at a
 /// placeable's origin; and an effect's model casts the sun's shadows

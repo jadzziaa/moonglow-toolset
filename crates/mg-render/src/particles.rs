@@ -2847,9 +2847,15 @@ mod tests {
                 p.update(&m, None, 0.0, 0.1, &rest, Mat4::IDENTITY);
             }
             p.stop();
+            let mut sample = p.clone();
             p.update(&m, None, 0.0, 0.1, &flat, Mat4::IDENTITY);
-            p.update(&m, None, 0.0, 0.1, &rest, Mat4::IDENTITY);
+            sample.update_sampled(&m, None, 0.0, 0.1, &flat, Mat4::IDENTITY, 1);
             let eye = Mat4::look_at_rh(Vec3::new(0.0, -5.0, 1.0), Vec3::ZERO, Vec3::Z);
+            // A zero scale collapses the quads, even if the last
+            // invertible pose was visible.
+            let draw = |p: &Particles| p.batches(&m, None, 0.0, &flat, Mat4::IDENTITY, eye);
+            assert_eq!(draw(&sample), draw(&p));
+            p.update(&m, None, 0.0, 0.1, &rest, Mat4::IDENTITY);
             let b = p.batches(&m, None, 0.0, &rest, Mat4::IDENTITY, eye);
             assert!(!b.is_empty() && !b[0].vertices.is_empty(), "{flags:#x}: particles drawn");
             for v in b.iter().flat_map(|b| &b.vertices) {
