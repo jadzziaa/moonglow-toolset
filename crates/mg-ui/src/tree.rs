@@ -2833,6 +2833,27 @@ pub(crate) fn step_in(rows: &[KeyRow], at: Option<TreeAt>, key: egui::Key, page:
     }
 }
 
+/// The tree and the Outliner own Delete even on a heading or an empty
+/// list. After several rows disappear, ignore the row that slid under
+/// the pointer until the pointer moves or a button is pressed.
+pub(crate) fn delete_row(
+    ui: &Ui,
+    deleted_at: &mut Option<egui::Pos2>,
+    hovered: Option<TreeAt>,
+    cursor: Option<TreeAt>,
+) -> Option<TreeAt> {
+    ui.input_mut(|i| {
+        if i.pointer.any_pressed() || i.pointer.hover_pos() != *deleted_at {
+            *deleted_at = None;
+        }
+        if i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) {
+            hovered.filter(|_| deleted_at.is_none()).or(cursor)
+        } else {
+            None
+        }
+    })
+}
+
 /// Where the keys' cursor (`cursor`) is once the placed object `deleted`
 /// is deleted: at it, on the row after it among its kind's (else the one
 /// before, else its kind's row); at another of its kind's, at that one
@@ -3648,8 +3669,8 @@ fn tree_rows(
                                 }
                                 // Delete on the row under the pointer asks, as its
                                 // menu's Delete… does (not while text is typed): of
-                                // those chosen, when it is one of them. (With the keys
-                                // in the tree, the key is read below.)
+                                // those chosen, when it is one of them. A list
+                                // with the keys handles Delete itself.
                                 if r.hovered() {
                                     pointed = Some(k);
                                 }
@@ -3657,6 +3678,7 @@ fn tree_rows(
                                     && cursor.is_none()
                                     && keys_free(ui)
                                     && ui.input(|i| i.key_pressed(egui::Key::Delete))
+                                    && !crate::palette_view::a_list_has_the_keys(ui.ctx())
                                 {
                                     app.actions.push(delete_asked(&app.tree_selected, k));
                                 }
@@ -3972,19 +3994,17 @@ fn tree_rows(
         // change; the keys go on to the row after it). F2 does nothing at
         // a placed object: its menu has no Rename (nor has Aurora's), its
         // name and tag are its Properties'.
-        let under = pointed.map(TreeAt::Resource).or(pointed_object).or(app.tree_cursor);
-        match under {
+        let hovered = pointed.map(TreeAt::Resource).or(pointed_object);
+        if let Some(TreeAt::Resource(k)) = hovered.or(app.tree_cursor)
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F2))
+        {
+            app.actions.push(Action::RenameDialog(k));
+        }
+        match delete_row(ui, &mut app.deleted_at, hovered, app.tree_cursor) {
             Some(TreeAt::Resource(k)) => {
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F2)) {
-                    app.actions.push(Action::RenameDialog(k));
-                }
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Delete)) {
-                    app.actions.push(delete_asked(&app.tree_selected, k));
-                }
+                app.actions.push(delete_asked(&app.tree_selected, k));
             }
-            Some(at @ TreeAt::Object(area, kind, index))
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Delete)) =>
-            {
+            Some(at @ TreeAt::Object(area, kind, index)) => {
                 go = Some((area, kind, index, Asked::Delete));
                 together = true;
                 // (Refused in a read-only area, `act_on_object`: the keys
@@ -4321,11 +4341,15 @@ pub(crate) fn act_on_object(
             if app.tree_objects.as_ref().is_some_and(|(a, _)| *a == area) {
                 app.tree_objects = None;
                 app.tree_objects_anchor = None;
-                // (Several gone: the keys go to the kind's row.)
-                if targets.len() > 1
-                    && let Some(TreeAt::Object(a, k, _)) = app.tree_cursor
-                {
-                    app.tree_cursor = Some(TreeAt::Kind(a, k));
+            }
+            // Several removals renumber the list. Keep the keys clear of
+            // the rows that move into the places of the deleted objects.
+            if targets.len() > 1 {
+                app.deleted_at = ui.input(|i| i.pointer.hover_pos());
+                if in_tree {
+                    app.tree_cursor = Some(TreeAt::Kind(area, kind));
+                } else {
+                    app.outliner.cursor = Some(TreeAt::Kind(area, kind));
                 }
             }
             crate::tabs::close_tabs(&mut app.dock, |t| !t.edits_in(area));

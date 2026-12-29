@@ -1769,6 +1769,8 @@ pub struct Moonglow {
     pub tree_cursor: Option<tree::TreeAt>,
     pub(crate) tree_cursor_moved: bool,
     pub(crate) tree_fold: Option<(tree::TreeAt, bool)>,
+    /// Where the pointer rested as the tree or Outliner deleted several objects.
+    pub(crate) deleted_at: Option<egui::Pos2>,
     /// The keys come from the Filter by Down: to the first row it matches
     /// once the rows are laid out.
     pub(crate) tree_to_match: bool,
@@ -2341,6 +2343,7 @@ impl Moonglow {
             scaling: None,
             tree_cursor: None,
             tree_cursor_moved: false,
+            deleted_at: None,
             tree_fold: None,
             tree_to_match: false,
             import: None,
@@ -6043,6 +6046,7 @@ impl Moonglow {
         self.tree_seen_start = None;
         self.tree_cursor = None;
         self.tree_cursor_moved = false;
+        self.deleted_at = None;
         self.tree_fold = None;
         self.tree_to_match = false;
         self.area_select = None;

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:05:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:39:57Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -37,7 +37,7 @@ sources:
   - id: area-objects
     resource: crates/mg-ui/src/outliner.rs, crates/mg-ui/src/tree.rs and crates/mg-ui/tests/app/outliner.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:11:12Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:43:29Z }
 ---
 
 # The main window
@@ -1054,8 +1054,8 @@ hidden kind, from the Outliner or module tree, shows that kind everywhere.
 Double-click a row to focus the camera on the object, and click a third time
 for Properties. Right-click for the
 [placed object menu](#the-module-tree) of the module tree. Filtering keeps
-your selection in the area. On a selected row, the menu and Delete apply
-only to selected objects that match the filter.
+your selection in the area. Commands on a selected row affect only selected
+objects that match the filter.
 
 A click on a row gives the Outliner the arrow keys:
 
@@ -1066,6 +1066,8 @@ A click on a row gives the Outliner the arrow keys:
   selection without clearing the Outliner.
 - Letters go to the next matching name.
 - Delete removes the row's object and any matching objects selected with it.
+  After deleting several, move the pointer or use the arrow keys to choose
+  another row.
 - Escape returns the keys.
 
 F6 reaches the Outliner after the Left Dock tab.

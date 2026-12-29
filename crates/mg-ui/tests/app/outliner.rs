@@ -337,12 +337,27 @@ fn filter_area_objects_by_name_and_tag() {
     until(&mut h, "the first selected", |h| selection(h, area) == [(ObjectKind::Placeable, 200)]);
     outliner_row(&h, "tag CHEST_201").unwrap().click_modifiers(egui::Modifiers::SHIFT);
     until(&mut h, "the pair selected", |h| selection(h, area).len() == 2);
-    h.hover_at(egui::pos2(600.0, 20.0));
     h.key_press(egui::Key::Delete);
     until(&mut h, "the pair deleted", |h| outliner_row(h, "9 of 238 placeables").is_some());
+    // A different match now sits under the pointer. A repeated Delete
+    // must not take it or the one at the previous keyboard position.
+    assert!(h.state().outliner_cursor_for_test().is_some_and(|s| s.starts_with("Kind(")));
+    h.key_press(egui::Key::Delete);
+    h.step();
+    assert_eq!(chests_in(&mut h, area), 238, "no deletion under a resting pointer");
+    h.hover_at(egui::pos2(600.0, 20.0));
+    h.step();
     h.key_press(egui::Key::Delete);
     h.step();
     assert_eq!(chests_in(&mut h, area), 238, "no unrelated object under the cursor");
+    let row = outliner_row(&h, "tag CHEST_204").unwrap().rect().center();
+    h.hover_at(row);
+    h.step();
+    h.key_press(egui::Key::Delete);
+    until(&mut h, "the newly pointed match deleted", |h| {
+        outliner_row(h, "8 of 237 placeables").is_some()
+            && outliner_row(h, "tag CHEST_204").is_none()
+    });
 }
 
 #[test]
@@ -363,6 +378,17 @@ fn delete_in_an_empty_outliner_does_not_reach_the_area() {
     h.key_press(egui::Key::Delete);
     h.step();
     assert_eq!(waypoints(&mut h, area).len(), 2);
+    // The same applies to a heading in the module tree. Keep the
+    // pointer over the area while handing the keys to the tree.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F6);
+    until(&mut h, "tree keys", |h| mg_ui::palette_view::arrow_keys_are(&h.ctx) == "Tree");
+    h.key_press(egui::Key::Home);
+    h.step();
+    assert!(matches!(h.state().tree_cursor, Some(mg_ui::TreeAt::Group(_))));
+    h.key_press(egui::Key::Delete);
+    h.step();
+    assert_eq!(waypoints(&mut h, area).len(), 2, "Delete belongs to the module tree");
+    assert_eq!(selection(&h, area), [(ObjectKind::Waypoint, 1)]);
 }
 
 /// The counts follow an edit (a waypoint deleted) and its Undo, and a
@@ -587,9 +613,14 @@ fn the_outliner_s_keys() {
     h.key_press(egui::Key::Enter);
     until(&mut h, "gone to", |h| selection(h, area) == [(ObjectKind::Placeable, 1)]);
     until(&mut h, "the camera to it", |h| looks_at(h, area) != camera);
-    // Delete at the keys' row.
+    // Delete at the keys' row. The pointer rests on the module tree's
+    // area row, which must not also ask to delete the area.
+    let row = h.get_by_label("Module Tree Rows").get_by_label(&area.to_string()).rect().center();
+    h.hover_at(row);
+    h.step();
     h.key_press(egui::Key::Delete);
     until(&mut h, "deleted", |h| outliner_row(h, "2 placeables").is_some());
+    assert!(h.state().confirm_delete.is_none());
     // Letters: to Waypoints, which Enter opens.
     h.key_press(egui::Key::W);
     // (One step for the key's event: W read before Enter is.)

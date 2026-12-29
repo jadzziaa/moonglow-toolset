@@ -836,11 +836,9 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         // one under the pointer, else the keys', which may be of a kind
         // since closed, or gone.)
         let listed_row = |at: &TreeAt| listed.iter().any(|r| r.0 == *at);
-        let under = keys.hovered.or(app.outliner.cursor.filter(listed_row));
-        // A heading or an empty list owns Delete too. The area under
-        // a resting pointer must not delete the selection behind it.
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Delete))
-            && let Some(TreeAt::Object(_, kind, index)) = under
+        if let Some(TreeAt::Object(_, kind, index)) =
+            tree::delete_row(ui, &mut app.deleted_at, keys.hovered, app.outliner.cursor)
+                .filter(listed_row)
         {
             app.outliner.anchor = None;
             go = Some((area, kind, index, Asked::Delete));
@@ -882,14 +880,8 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         let together = chosen.as_ref();
         if asked == Asked::Delete && !read_only {
             let at = TreeAt::Object(area, kind, index);
-            // Multiple removals renumber the list. Leave the keys on
-            // the kind, clear of any unrelated object now at that index.
             app.outliner.cursor =
-                if together.is_some_and(|s| s.len() > 1 && s.contains(&(kind, index))) {
-                    Some(TreeAt::Kind(area, kind))
-                } else {
-                    app.outliner.cursor.map(|c| tree::past_deleted_in(&listed, c, at))
-                };
+                app.outliner.cursor.map(|c| tree::past_deleted_in(&listed, c, at));
         }
         tree::act_on_object(app, ui, (area, kind, index, asked), together, &menu_commands, false);
         if matches!(asked, Asked::Select | Asked::Go) {
