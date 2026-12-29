@@ -46,6 +46,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.44.0" date="2026-12-28">
+      <description>
+        <p>You can search portraits by name, ResRef, or row number.
+        The Outliner lets you filter placed objects by name or Tag in
+        each area. You can choose whether exports include referenced
+        resources by default.</p>
+        <p>Moonglow corrects the cost of items with no charges and the
+        challenge rating of creatures with charged equipment.
+        See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.43.0" date="2026-12-28">
       <description>
         <p>Moonglow now writes JSON numbers the same way as nasher 1.2.3.
