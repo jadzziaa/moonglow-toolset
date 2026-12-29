@@ -37,7 +37,7 @@ sources:
   - id: area-objects
     resource: crates/mg-ui/src/outliner.rs, crates/mg-ui/src/tree.rs and crates/mg-ui/tests/app/outliner.rs
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-26T22:24:28Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:11:12Z }
 ---
 
 # The main window

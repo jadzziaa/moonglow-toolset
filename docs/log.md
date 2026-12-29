@@ -1,6 +1,7 @@
 # Update log
 
 ## 2026-12-28
+* Documented [portrait search](manual/05-blueprints.md#creatures) in Select Portrait and the Creature Wizard.
 * Added [Outliner search](manual/02-main-window.md#the-outliner) by object name and tag, with separate filters for each area.
 * Documented how to [start an export without referenced resources](manual/03-modules.md#exporting).
 * Extended the [editor source checks](PLAN.md#ci-measurements) to include new crates that use egui or the UI kit.

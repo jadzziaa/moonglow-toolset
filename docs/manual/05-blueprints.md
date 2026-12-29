@@ -23,9 +23,11 @@ sources:
   - { id: visuals, resource: crates/mg-ui/src/blueprint/visuals.rs }
   - { id: shader-values, resource: crates/mg-render/src/game.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
-  - { id: inventory, resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list" }
-  - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
-  - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
+  - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
+  - { id: item-cost, resource: crates/mg-rules/src/items.rs, GameData::item_cost }
+  - { id: gear, resource: crates/mg-rules/src/challenge.rs, GameData::gear_value }
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:11:12Z }
 ---
 
 # Blueprints
