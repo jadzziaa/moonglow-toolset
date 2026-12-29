@@ -128,6 +128,8 @@ pub(crate) struct Leftover {
     pub(crate) world: Mat4,
     pub(crate) animation: Option<String>,
     pub(crate) time: f32,
+    /// Final boundaries still to be taken by each view before stopping.
+    pub(crate) particle_steps: ParticleSteps,
     /// Seconds since its model went: it is let go after
     /// [`LEFTOVER_LONGEST`] whether or not its particles were drawn.
     pub(crate) age: f32,
@@ -319,11 +321,18 @@ impl Live {
     /// and before stepping. As usual, give
     /// [`AreaScene::particles_live`](crate::AreaScene::particles_live) the
     /// same elapsed seconds and keep its simulations between calls. Extra
-    /// camera draws with zero elapsed time consume no steps. Each view
-    /// starts without prewarming. A single long step samples up to the
-    /// last eight seconds, interpolating hook position with the latest
-    /// orientation. A view that skips draws can only recover recent
-    /// samples. Keep drawing each view for continuous playback.
+    /// camera draws with zero elapsed time consume no steps. A new view
+    /// opened that way starts at the current sample, without prewarming.
+    /// When the effect ends, a view with pending samples takes them on
+    /// its next positive draw before letting the particles expire.
+    ///
+    /// A single long step samples up to the last eight seconds, using
+    /// linear interpolation between known hook positions and the latest
+    /// orientation. Between samples, particles in the model's space
+    /// follow the current hook. A moving emitter's trail in world space
+    /// can lag the hook until the next sample. A view that skips draws
+    /// can only recover recent samples. Keep drawing each view for
+    /// continuous playback.
     ///
     /// Returns false for an absent attachment or one already being
     /// removed. Repeating the same setting leaves the clock undisturbed.
@@ -380,7 +389,7 @@ impl Live {
         e.removed = true;
         e.lamps.clear();
         for (n, mut m) in e.models.drain(..).enumerate() {
-            m.leave_particles(&mut self.leftovers, e.serial, (Some(object), effect, n));
+            m.leave_particles(&mut self.leftovers, e.serial, (Some(object), effect, n), 0.0);
         }
         true
     }
@@ -399,9 +408,9 @@ impl Live {
         }
         e.removed = true;
         for m in e.models.iter_mut().filter(|m| !m.gone) {
-            if m.composed.animation(Some(vfx::CESSATION)).is_some() {
+            if let Some(clip) = m.composed.animation(Some(vfx::CESSATION)) {
                 m.player.play(Play::new(vfx::CESSATION, Mode::Once(Then::Hold)));
-                m.particle_steps.change_to(&m.player);
+                m.particle_steps.change_to(&m.player, clip.length);
             } else {
                 m.gone = true;
             }

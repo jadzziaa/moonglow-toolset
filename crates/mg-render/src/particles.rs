@@ -382,11 +382,20 @@ struct RestartedSprites {
 
 /// One cursor per simulation. A loop step describes the animation's
 /// travel for detonations. A sample numbers a whole particle update.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum LastStep {
     Ordinary,
     Loop(u64),
-    Sample(u64),
+    Sample(Box<Sample>),
+}
+
+/// The pose and the keyed emitter parameters can be sampled again from
+/// these coordinates, even after the clock has dropped the sample.
+#[derive(Debug, Clone, Default)]
+struct Sample {
+    number: u64,
+    animation: Option<String>,
+    time: f32,
 }
 
 /// The simulations of one model across views. A view can drop its
@@ -793,16 +802,26 @@ impl Particles {
     /// Number of the last [`Self::update_sampled`] since an ordinary update.
     /// Reading a simulation for another camera leaves its cursor alone.
     pub fn last_sample(&self) -> Option<u64> {
-        match self.last_step {
-            LastStep::Sample(n) => Some(n),
+        match &self.last_step {
+            LastStep::Sample(s) => Some(s.number),
+            _ => None,
+        }
+    }
+
+    /// Animation name and time supplied at [`Self::last_sample`]. For a
+    /// paused simulation, draw with the pose and emitter keys from here
+    /// and the current placement of the model.
+    pub fn last_sample_playback(&self) -> Option<(Option<&str>, f32)> {
+        match &self.last_step {
+            LastStep::Sample(s) => Some((s.animation.as_deref(), s.time)),
             _ => None,
         }
     }
 
     /// As [`Self::update`], remembering which sample of an external clock
     /// this simulation reached. The caller selects the samples to advance.
-    /// Between samples, finite `inherit_local` particles keep the node
-    /// space in which the update stored them, even under a newer pose.
+    /// Use [`Self::last_sample_playback`] to pose the model for another
+    /// camera without advancing it.
     #[allow(clippy::too_many_arguments)]
     pub fn update_sampled(
         &mut self,
@@ -814,8 +833,18 @@ impl Particles {
         transform: Mat4,
         number: u64,
     ) {
+        let mut sample = match std::mem::replace(&mut self.last_step, LastStep::Ordinary) {
+            LastStep::Sample(s) => s,
+            _ => Box::<Sample>::default(),
+        };
+        let name = anim.map(|a| a.name.as_str());
+        if sample.animation.as_deref() != name {
+            sample.animation = name.map(str::to_owned);
+        }
+        sample.number = number;
+        sample.time = time;
         self.update(model, anim, time, dt, pose, transform);
-        self.last_step = LastStep::Sample(number);
+        self.last_step = LastStep::Sample(sample);
     }
 
     /// As [`Self::update`], with optional world-space endpoints for a beam.
@@ -900,7 +929,9 @@ impl Particles {
         step: Option<(u64, f32, Option<f32>)>,
     ) {
         let (loop_travel, start) = match step {
-            Some((n, _, _)) if self.last_step == LastStep::Loop(n) => (Some(0.0), None),
+            Some((n, _, _)) if matches!(self.last_step, LastStep::Loop(last) if last == n) => {
+                (Some(0.0), None)
+            }
             Some((_, seconds, start)) => (Some(seconds), start),
             None => (None, None),
         };
@@ -1226,18 +1257,7 @@ impl Particles {
             let p = |which, default| param(e, at, which, default);
             let (s0, s1) = (p(P::SizeStart, 1.0), p(P::SizeEnd, 1.0));
             let softness = soft(s0, s1, e.render);
-            // The caller may have stepped playback past the last sample
-            // retained for a paused view. Without another update there
-            // was no change of basis for finite inherit_local particles.
-            let mut node_pose = pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
-            if matches!(self.last_step, LastStep::Sample(_))
-                && em.flags & (0x40 | 0x100) == 0x100
-                && !(e.update == Update::Single && em.looping)
-                && let Some(last) = e.last_node
-            {
-                node_pose = last;
-            }
-            let world = transform * node_pose;
+            let world = transform * pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
             let grown = grown_by(world);
             let (s0, s1) = (s0 * grown, s1 * grown);
             let tint = (em.flags & 0x8 != 0).then(|| world.w_axis.truncate());

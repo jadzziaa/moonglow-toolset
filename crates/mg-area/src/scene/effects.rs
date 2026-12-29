@@ -322,27 +322,21 @@ impl AreaScene {
             });
             for (n, m) in e.models.iter_mut().enumerate().filter(|(_, m)| !m.gone) {
                 let c = m.composed.clone();
+                let before = m.player.time();
                 m.player.step(dt, &|n| c.animation(n), &mut heard);
                 heard.clear();
                 let over = m.player.held() || (m.player.current().is_none() && !e.lasting);
-                if over && e.removed {
-                    // (Its cessation played: gone, its particles left to
-                    // live out.)
-                    m.gone = true;
-                    m.leave_particles(leftovers, e.serial, (object, key, n));
-                    continue;
-                }
-                let stands = if m.player.held() { FIRED_HOLD } else { m.still };
-                if over && m.held < stands {
+                if over && !e.removed {
                     // (Fired, it stands a while held at its impact's last
                     // frame, its emitters going on; or still, where it
                     // plays nothing.)
+                    let stands = if m.player.held() { FIRED_HOLD } else { m.still };
+                    if m.held >= stands {
+                        m.gone = true;
+                        m.drawn = None;
+                        continue;
+                    }
                     m.held += dt;
-                } else if over {
-                    // (Then it goes, its particles with it.)
-                    m.gone = true;
-                    m.drawn = None;
-                    continue;
                 }
                 let world = match (fixed, &host) {
                     (Some(at), _) => Some(at),
@@ -357,7 +351,16 @@ impl AreaScene {
                     }
                     (None, None) => None,
                 };
-                m.particle_steps.step(&c, dt, m.drawn.as_ref(), world);
+                if over && e.removed {
+                    // Cessation plays once at speed one. Only the part
+                    // of the step before its end can still make particles.
+                    let active = (m.player.time() - before).clamp(0.0, dt);
+                    let age = m.particle_steps.finish(&c, dt, active, m.drawn.as_mut(), world);
+                    m.gone = true;
+                    m.leave_particles(leftovers, e.serial, (object, key, n), age);
+                    continue;
+                }
+                m.particle_steps.step(&c, dt, m.drawn.as_ref(), world, &m.player);
                 m.drawn = world.map(|world| {
                     posed += 1;
                     let animation = m.player.animation().map(str::to_string);
@@ -451,7 +454,7 @@ impl AreaScene {
                         let sim = sims.entry(key).or_insert_with(|| {
                             let mut sim = m.simulations.seeded(em.model, key.seed());
                             if let Some(clock) = clock {
-                                clock.start(&mut sim, c, em.source, d.world);
+                                clock.start(&mut sim, c, em.source, d.world, dt);
                             }
                             sim
                         });
@@ -490,23 +493,56 @@ impl AreaScene {
                 }
             }
         }
-        // Gone models' particles, living out under keys of their own: the
-        // effect's taken over and stopped (none born), and let go once
-        // none is left.
+        // A finished model's simulations take their final samples under
+        // keys of their own, then stop and let the survivors live out.
         for l in &live.leftovers {
             let c = &l.composed;
             let (object, effect, n) = l.from;
             for em in c.emitting(l.animation.as_deref(), l.time) {
                 let key = SimKey::of_leftover(l.serial, n, em.source, em.model);
                 let owned = SimKey::of_effect(object, effect, l.serial, n, em.source, em.model);
-                if let Some(mut sim) = sims.remove(&owned) {
-                    sim.stop();
+                if let Some(sim) = sims.remove(&owned) {
                     sims.insert(key, sim);
                 }
                 let Some(sim) = sims.get_mut(&key) else { continue };
                 let at = l.world * em.transform;
                 let t = em.held_at.unwrap_or(l.time);
-                sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                if let Some(clock) = l.particle_steps.clock() {
+                    let advancing = dt.is_finite() && dt > 0.0;
+                    let takeover = !sim.stopped();
+                    if takeover {
+                        if !advancing && clock.pending(sim) {
+                            // Keep even an empty simulation. Its first
+                            // births may be in the pending interval.
+                            out.extend(clock.draw(sim, c, em, l.world, dt, camera));
+                            seen.insert(key);
+                            continue;
+                        }
+                        clock.drain(sim, c, &em);
+                        sim.stop();
+                    }
+                    if advancing {
+                        // A camera-only stop still has a sample number.
+                        // The first update after stopping consumes it.
+                        let elapsed = if takeover || sim.last_sample().is_some() {
+                            clock.remainder() + l.age
+                        } else {
+                            dt
+                        };
+                        // Particles::advance takes at most a quarter second.
+                        let mut left = elapsed.min(LEFTOVER_LONGEST);
+                        while left > 0.25 && sim.live() {
+                            sim.update(em.model, em.animation, t, 0.25, &em.pose, at);
+                            left -= 0.25;
+                        }
+                        sim.update(em.model, em.animation, t, left, &em.pose, at);
+                    }
+                } else {
+                    if !sim.stopped() {
+                        sim.stop();
+                    }
+                    sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                }
                 if sim.live() {
                     out.extend(sim.batches(em.model, em.animation, t, &em.pose, at, camera));
                     seen.insert(key);
@@ -558,9 +594,10 @@ impl EffectModel {
         leftovers: &mut Vec<Leftover>,
         serial: u64,
         from: (Option<ObjectKey>, EffectKey, usize),
+        age: f32,
     ) {
         let Some(d) = self.drawn.take() else { return };
-        if !self.composed.emits() {
+        if !self.composed.emits() || age > LEFTOVER_LONGEST {
             return;
         }
         // The hook follows every step. The last particle sample can be
@@ -579,7 +616,8 @@ impl EffectModel {
             world: d.world,
             animation,
             time,
-            age: 0.0,
+            particle_steps: std::mem::take(&mut self.particle_steps),
+            age,
             simulations: std::mem::take(&mut self.simulations),
         });
     }
