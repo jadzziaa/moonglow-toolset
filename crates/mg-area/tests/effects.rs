@@ -956,7 +956,11 @@ fn an_attachment_does_not_step_its_neighbors_or_outlive_its_key() {
         }
         // The second view sometimes skips an update. It must pick up
         // the missed sample without advancing the first view again.
-        if i != 4 {
+        if i == 4 {
+            let paused = scene.particles_live(&a, &v, &live, &mut second, 0., camera);
+            assert_ne!(here, previous);
+            assert_eq!(sparks(paused.0), previous, "keep the other view's last sampled pose");
+        } else {
             assert_eq!(sparks(draw(&live, &mut second).0), here);
         }
         if i == 3 {
