@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: Find commands, use keyboard shortcuts, and arrange editors, docks, and windows.
 tags: [manual, window, shortcuts]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-26T22:20:35Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:05:08Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -34,6 +34,8 @@ sources:
     resource: crates/mg-ui/src/tree.rs, TreeMenus::resource
   - id: areas-tests
     resource: crates/mg-ui/tests/app/areas_height.rs
+  - id: area-objects
+    resource: crates/mg-ui/src/outliner.rs, crates/mg-ui/src/tree.rs and crates/mg-ui/tests/app/outliner.rs
 verified:
   - { by: codex/gpt-6.3-astra, at: 2026-12-26T22:24:28Z }
 ---
@@ -1006,13 +1008,22 @@ area has a **Start Location** row first. The header names the area and has
 **Expand All** and **Collapse All** (their Options › Keyboard keys work while
 the Outliner has the arrow keys).
 
+**Filter by name or tag** searches this area's objects. Type any part of a
+name or tag. Words can be in any order. The filter ignores case and accents.
+Matching kinds open and show a count such as **3 of 42**. Each area keeps
+its own filter, separate from the module tree.
+
+Press **Ctrl+F** with the arrow keys in the Outliner to focus the filter.
+**Down** moves to the first match. **Escape** clears the filter and restores
+your open and closed kinds. Press it again to return to the rows.
+
 **Eyes** are the Show toggles of the area view. Click an eye to hide that kind:
 the eye is struck through, the row turns gray, and the header toggle goes off.
 Click again to show. The header toggle and the eye stay in step, in every area
 view. A hidden object cannot stay selected.
 
-**Start Location** (where players start the module) stays in view above the
-open kinds:
+**Start Location** (where players start the module) appears above the kinds
+when the filter is empty.
 
 - Click to select it in the view, as clicking its marker does. Ctrl or Shift
   leaves the selection as is. The camera stays. Its Properties and
@@ -1032,8 +1043,7 @@ open kinds:
 **Kinds** open with a click on the row or arrow and list each object with its
 name and gray tag (cut with ellipses in a narrow dock, hover for more). An
 empty kind has no arrow. Kinds start closed, except the selected object's kind.
-Selecting an object in the view opens its kind and scrolls to its marked row.
-Only visible rows are drawn, so hundreds of objects are fine.
+Selecting an object in the view reveals its row if it passes the filter.
 
 **Selecting.** Click a row to select the object. The camera stays. In Select
 Tiles, a click returns to objects, as a view click does. Ctrl+click adds or
@@ -1043,8 +1053,9 @@ hidden kind, from the Outliner or module tree, shows that kind everywhere.
 
 Double-click a row to focus the camera on the object, and click a third time
 for Properties. Right-click for the
-[placed object menu](#the-module-tree) of the module tree. On a selected row,
-the menu acts on the whole selection.
+[placed object menu](#the-module-tree) of the module tree. Filtering keeps
+your selection in the area. On a selected row, the menu and Delete apply
+only to selected objects that match the filter.
 
 A click on a row gives the Outliner the arrow keys:
 
@@ -1054,7 +1065,7 @@ A click on a row gives the Outliner the arrow keys:
 - Enter selects the object and moves the camera to it. `.` focuses the
   selection without clearing the Outliner.
 - Letters go to the next matching name.
-- Delete deletes the row's object and any selected with it.
+- Delete removes the row's object and any matching objects selected with it.
 - Escape returns the keys.
 
 F6 reaches the Outliner after the Left Dock tab.

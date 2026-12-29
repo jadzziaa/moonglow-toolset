@@ -280,6 +280,57 @@ fn a_click_on_a_row_selects_in_the_view() {
     });
 }
 
+/// Filtering the Outliner narrows only this area's list. Its rows still
+/// refer to the original objects, even far down a long list.
+#[test]
+fn filter_area_objects_by_name_and_tag() {
+    let Some((mut h, area)) = outliner_harness("outliner-filter", 240) else { return };
+    let filter = "Filter Area Objects";
+    let kind = "1 of 240 placeables";
+    let row = "tag CHEST_217";
+    in_outliner(&h, "2 waypoints").click();
+    until(&mut h, "opened waypoints", |h| expanded(&in_outliner(h, "2 waypoints")));
+    assert!(!expanded(&in_outliner(&h, "240 placeables")));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    until(&mut h, "the filter has focus", |h| in_outliner(h, filter).is_focused());
+    in_outliner(&h, filter).type_text("chÉst_217");
+    until(&mut h, "the matching placeable", |h| outliner_row(h, row).is_some());
+    assert!(outliner_row(&h, "2 waypoints").is_none());
+    assert!(selection(&h, area).is_empty());
+    assert!(expanded(&in_outliner(&h, kind)));
+    h.key_press(egui::Key::ArrowDown);
+    until(&mut h, "the keys on the match", |h| outliner_row(h, row).is_some_and(|n| selected(&n)));
+    h.key_press(egui::Key::Enter);
+    until(&mut h, "the right object", |h| selection(h, area) == [(ObjectKind::Placeable, 217)]);
+    in_outliner(&h, kind).click();
+    until(&mut h, "can close a matching kind", |h| !expanded(&in_outliner(h, kind)));
+    in_outliner(&h, filter).click();
+    h.step();
+    in_outliner(&h, filter).type_text(" none");
+    until(&mut h, "empty result", |h| outliner_row(h, "No matching objects").is_some());
+    assert_eq!(selection(&h, area), [(ObjectKind::Placeable, 217)]);
+    h.key_press(egui::Key::Escape);
+    until(&mut h, "back to the original groups", |h| outliner_row(h, "240 placeables").is_some());
+    assert!(expanded(&in_outliner(&h, "2 waypoints")));
+    assert!(!expanded(&in_outliner(&h, "240 placeables")));
+    in_outliner(&h, filter).type_text("chest_239");
+    until(&mut h, "a new filter opens the kind", |h| outliner_row(h, "tag CHEST_239").is_some());
+    // Add a second object while the first is filtered out. A command
+    // from the filtered list must not delete the hidden one.
+    outliner_row(&h, "tag CHEST_239").unwrap().click_modifiers(egui::Modifiers::COMMAND);
+    until(&mut h, "both selected", |h| selection(h, area).len() == 2);
+    h.hover_at(egui::pos2(600.0, 20.0));
+    h.key_press(egui::Key::Delete);
+    until(&mut h, "the match disappears", |h| outliner_row(h, "No matching objects").is_some());
+    assert_eq!(chests_in(&mut h, area), 239);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    until(&mut h, "the match returns", |h| outliner_row(h, "tag CHEST_239").is_some());
+    in_outliner(&h, "Clear Area Filter").click();
+    until(&mut h, "the clear button restores the list", |h| {
+        outliner_row(h, "2 waypoints").is_some()
+    });
+}
+
 /// The counts follow an edit (a waypoint deleted) and its Undo, and a
 /// rename shows in the row (a tag changed).
 #[test]
@@ -564,12 +615,12 @@ fn a_click_on_a_row_leaves_the_outliner_still() {
             .find(|n| n.rect().top() < foot - 1.0 && n.rect().bottom() > foot + 1.0)
             .map(|n| (n.accesskit_node().label().unwrap_or_default(), n.rect()))
     };
-    let by = match spanning(&h) {
-        Some((_, r)) => (r.center().y - foot + 6.0).max(0.0),
-        None => 8.0,
-    };
+    // Line up a center six points above the foot regardless of the
+    // filter's height or the amount of space between rows.
+    let over = outliner_row(&h, "tag CHEST_00").unwrap().rect().center();
+    let pitch = outliner_row(&h, "tag CHEST_01").unwrap().rect().center().y - over.y;
+    let by = (over.y - foot + 6.0).rem_euclid(pitch);
     if by > 0.0 {
-        let over = outliner_row(&h, "tag CHEST_00").unwrap().rect().center();
         h.hover_at(over);
         h.event(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
@@ -667,6 +718,31 @@ fn nothing_acts_on_a_row_of_another_area() {
         until(&mut h, "B's rows", |h| outliner_row(h, "tag CHEST_02").is_some());
         outliner_row(&h, "tag CHEST_02").unwrap().click_modifiers(egui::Modifiers::SHIFT);
         until(&mut h, "B's CHEST_02 alone", |h| selection(h, b) == [p(2)]);
+
+        // Leave one filter in the module tree and another in B. Neither
+        // filters A's Outliner when its tab comes to the front.
+        let tree = "Filter Module Tree";
+        let filter = "Filter Area Objects";
+        h.get_by_label(tree).click();
+        h.step();
+        h.get_by_label(tree).type_text("meadow");
+        h.step();
+        in_outliner(&h, filter).click();
+        h.step();
+        in_outliner(&h, filter).type_text("chest_00");
+        until(&mut h, "B filtered", |h| outliner_row(h, "1 of 3 placeables").is_some());
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(a)));
+        until(&mut h, "A unfiltered", |h| outliner_row(h, "2 waypoints").is_some());
+        in_outliner(&h, filter).click();
+        h.step();
+        in_outliner(&h, filter).type_text("nw_waypoint");
+        until(&mut h, "waypoints in A", |h| outliner_row(h, "2 of 2 waypoints").is_some());
+        assert!(outliner_row(&h, "Show Placeables").is_none());
+        assert_eq!(selection(&h, a), [p(1)]);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(b)));
+        until(&mut h, "B's filter restored", |h| outliner_row(h, "tag CHEST_00").is_some());
+        assert!(outliner_row(&h, "tag CHEST_02").is_none());
+        assert_eq!(h.get_by_label(tree).accesskit_node().value().as_deref(), Some("meadow"));
     }
 }
 
@@ -826,6 +902,7 @@ fn tab_goes_through_the_outliner_by_named_stops() {
     let order = [
         "Collapse All",
         "Fold the Outliner",
+        "Filter Area Objects",
         "Start Location, where players start",
         "Show Start",
         "Show Creatures",

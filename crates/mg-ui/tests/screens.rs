@@ -14324,6 +14324,15 @@ fn shell_outliner() {
     }
     shoot(&mut h, &dir, "shell_outliner_kinds");
     crop(&mut h, "shell_outliner_kinds_crop");
+    let filter = "Filter Area Objects";
+    h.get_by_label(filter).click();
+    h.step();
+    h.get_by_label(filter).type_text("victim pyre");
+    h.run();
+    crop(&mut h, "shell_outliner_filtered");
+    h.get_by_label(filter).type_text(" xyz");
+    h.run();
+    crop(&mut h, "shell_outliner_empty");
 }
 
 /// The Outliner's Start Location row (5.13.0), first above the kinds of
