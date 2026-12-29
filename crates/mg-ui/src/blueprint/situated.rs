@@ -10,6 +10,7 @@ use mg_resman::ResKey;
 use mg_rules::Choice;
 use mg_uikit::Controls as _;
 use mg_uikit::scrolling::NestedScroll as _;
+use std::sync::Arc;
 
 use super::Form;
 use crate::text::decode;
@@ -210,9 +211,54 @@ struct PortraitPick {
     race: Option<i32>,
     gender: Option<i32>,
     category: Option<i32>,
+    find: String,
     chosen: Option<usize>,
     /// Scrolled to the one chosen (and its grid given the keys), once.
     placed: bool,
+}
+
+/// Find among the portraits the picker offers, in table order. Keep the actual
+/// rows so the numbers, pictures and keys still refer to the same portraits.
+/// Down or Enter from the field chooses the first match and gives the grid the keys.
+pub(crate) fn find_portrait<'a, T: Clone + Send + Sync + 'static>(
+    ui: &mut Ui,
+    grid: egui::Id,
+    find: &mut String,
+    offered: &'a Arc<Vec<T>>,
+    portrait: impl Fn(&'a T) -> (usize, &'a str),
+) -> (Arc<Vec<T>>, bool) {
+    let field = grid.with("find");
+    let searched = crate::widgets::SearchField::new(field, find)
+        .hint("Find a portrait")
+        .name("Find a portrait")
+        .width(180.0_f32.min(ui.available_width() - 2.0))
+        .clear_inside()
+        .clear_name("Clear Portrait Search")
+        .find_over()
+        .down()
+        .show(ui);
+    let choose = searched.left == Some(crate::widgets::FilterLeft::Down)
+        || (searched.response.lost_focus()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
+    searched.response.on_hover_text("Search by name, ResRef, or row number");
+    let rows = super::kept_for(ui.ctx(), grid.with("found"), offered, find, || {
+        let needle = mg_core::text::Needle::new(find);
+        if needle.is_empty() {
+            return offered.clone();
+        }
+        // As in the row dropdown, a number also finds that exact table row.
+        let number =
+            needle.as_str().parse::<usize>().ok().filter(|n| n.to_string() == needle.as_str());
+        let matches = |entry: &&'a T| {
+            let (row, base) = portrait(entry);
+            number == Some(row) || needle.finds(&format!("po_{base}"))
+        };
+        Arc::new(offered.iter().filter(matches).cloned().collect())
+    });
+    if choose {
+        ui.memory_mut(|m| m.request_focus(if rows.is_empty() { field } else { grid }));
+    }
+    (rows, choose)
 }
 
 /// A portrait's image (`Loader::portrait`).
@@ -348,7 +394,6 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                     .collect();
                 std::sync::Arc::new(rows)
             });
-        let count = rows.len();
         // Most of the screen's width (80%, 480 to 900), the grid 55% of
         // its height (320 to 640), the preview's column beside it.
         // (No wider than the body's room: at the least window it ran past
@@ -379,7 +424,9 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.radio_choice(&mut state.mode, m, text);
                 }
             });
-            super::row(ui, |ui| {
+            let (rows, choose) = super::row(ui, |ui| {
+                // Keep both dropdowns and Find together at the least width.
+                let width = ((wide - 260.0) / 2.0).clamp(80.0, 140.0);
                 let combo =
                     |ui: &mut Ui, id: &str, value: &mut Option<i32>, list: &[Choice]| {
                         let text = value
@@ -390,7 +437,7 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                             .collect();
                         crate::widgets::dropdown((id, pick_id))
                             .selected_text(text)
-                            .width(140.0)
+                            .width(width)
                             .show(ui, value, &options, |v| {
                                 v.and_then(|v| list.iter().find(|c| c.row as i32 == v))
                                     .map_or("Any".to_string(), |c| c.text.clone())
@@ -405,7 +452,16 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.label("Gender");
                     combo(ui, "gender", &mut state.gender, &genders);
                 }
-            });
+                find_portrait(ui, grid_id, &mut state.find, &rows, |&r| {
+                    (r, base(r).unwrap_or_default())
+                })
+            })
+            .inner;
+            if choose && let Some(&first) = rows.first() {
+                state.chosen = Some(first);
+            }
+            let reset = crate::widgets::text_changed(ui, grid_id, &state.find) || choose;
+            let count = rows.len();
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = PORTRAIT_GAP;
                 let preview = 140.0;
@@ -429,6 +485,9 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                 let mut loader = f.app.loader();
                 let shown =
                     crate::widgets::picture_well(ui, grid_id.with("well"), size, pad, |ui| {
+                        if rows.is_empty() {
+                            ui.weak("No portraits found");
+                        }
                         let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
                             let b = base(rows[i]).unwrap_or_default().to_lowercase();
                             let picture = match loader.as_mut() {
@@ -442,7 +501,7 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                                 .kind(mg_uikit::Icon::Creature)
                                 .selected(state.chosen == Some(rows[i]))
                                 .paint(ui, rect, tile, cell, r);
-                            let r = r.clone().on_hover_text(b.as_str());
+                            let r = r.clone().on_hover_text(format!("po_{b} (row {})", rows[i]));
                             if r.double_clicked() {
                                 state.chosen = Some(rows[i]);
                                 *ok = true;
@@ -480,6 +539,13 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                         None => true,
                     };
                     ui.memory_mut(|m| m.request_focus(grid_id));
+                } else if reset && !rows.is_empty() {
+                    crate::widgets::open_gallery_at(
+                        ui.ctx(),
+                        &shown,
+                        &shown.inner,
+                        current.unwrap_or(0),
+                    );
                 }
                 ui.vertical(|ui| {
                     ui.set_width(preview);
@@ -494,8 +560,8 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
                     }
                 });
             });
-            let any = state.chosen.is_some();
-            ((), crate::widgets::picker_footer(Some(format!("{count} portraits")), any))
+            let any = state.chosen.is_some() && (state.find.trim().is_empty() || count > 0);
+            ((), crate::widgets::picker_footer(Some(crate::text::count(count, "portrait")), any))
         });
         let pressed = footed.map(|f| f.pressed).unwrap_or_default();
         let ok = ok_flag || pressed.main();

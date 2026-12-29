@@ -39,7 +39,8 @@
 //! one selected last opens and its row is brought into sight. Its kinds are
 //! closed at first but for the selection's (an area can hold hundreds of
 //! one kind); Expand All and Collapse All on its header open and close
-//! them all.
+//! them all. Filter matches names and tags in this area only. Matching
+//! kinds open once when the text changes and have their own folds.
 //!
 //! The keys (a click on a row, F6, the strip's icon): Up and Down from row
 //! to row, Page Up and Down, Home and End, Right and Left open and close a
@@ -62,6 +63,7 @@
 //! takes what it brings into its window (U2), the Outliner too.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::Ui;
 use mg_core::ResRef;
@@ -147,6 +149,9 @@ pub(crate) struct Outliner {
     /// That selection as a set, for the rows it marks (made as it changes,
     /// not every frame: every object of a large area can be selected).
     chosen: BTreeSet<Placed>,
+    /// The part of a multiple selection that matches the current filter.
+    /// Reused until the selection or the matching rows change.
+    matching: Option<(Arc<[tree::Order]>, BTreeSet<Placed>)>,
     /// The object selected last is still to be brought into sight (its
     /// kind opened; its row once laid out).
     reveal: bool,
@@ -533,6 +538,29 @@ pub(crate) fn window_ui(app: &mut Moonglow, ui: &mut Ui, owner: Owner) {
     }
 }
 
+impl Outliner {
+    fn chosen_rows(&mut self, found: Option<&Arc<[tree::Order]>>) -> &BTreeSet<Placed> {
+        let Some(found) = found.filter(|_| self.chosen.len() > 1) else {
+            return &self.chosen;
+        };
+        if self.matching.as_ref().is_some_and(|(old, _)| !Arc::ptr_eq(old, found)) {
+            self.matching = None;
+        }
+        &self
+            .matching
+            .get_or_insert_with(|| {
+                let matches = mg_area::ObjectKind::ALL
+                    .into_iter()
+                    .zip(found.iter())
+                    .flat_map(|(kind, rows)| rows.iter().map(move |&i| (kind, i)))
+                    .filter(|p| self.chosen.contains(p))
+                    .collect();
+                (found.clone(), matches)
+            })
+            .1
+    }
+}
+
 fn panel(app: &mut Moonglow, ui: &mut Ui) {
     let Some(area) = area(app) else { return };
     let ctx = ui.ctx().clone();
@@ -584,6 +612,7 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
             app.outliner.cursor = Some(TreeAt::Start(area));
         }
         app.outliner.chosen = now.iter().copied().collect();
+        app.outliner.matching = None;
         app.outliner.seen = Some((area, now, start_now));
     }
     let here = keys_are(&ctx, Keys::Outliner) && tree::keys_free(ui);
@@ -612,6 +641,27 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     if ui.available_height() < mg_uikit::row_height(ui) {
         return;
     }
+    let id = egui::Id::unique(("outliner-filter", area));
+    let text = app.buffers.entry(id).or_default();
+    let field = crate::widgets::SearchField::new(id, text)
+        .hint("Filter by name or tag")
+        .name("Filter Area Objects")
+        .clear_name("Clear Area Filter");
+    let left = tree::filter_bar(ui, field, here);
+    let filter = mg_core::text::Needle::new(text);
+    let typed = crate::widgets::text_changed(ui, id, filter.as_str());
+    if typed {
+        app.outliner.cursor = None;
+        app.outliner.fold = None;
+        if !filter.is_empty() {
+            fold = Some(true);
+        }
+    }
+    if left.is_some() {
+        give_keys(&ctx, Keys::Outliner);
+        app.outliner.to_first =
+            left == Some(crate::widgets::FilterLeft::Down) || app.outliner.cursor.is_none();
+    }
     let shown = crate::area_view::kinds_shown(app, area);
     let start = crate::area_view::start_location(app, area).is_some().then(|| tree::StartRow {
         marked: start_now,
@@ -639,9 +689,10 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     let game_names = app.game_names();
     let by_name = app.settings.area_names;
     let Moonglow { ws, game, area_contents, area_names, outliner, destination_links, .. } = app;
-    let chosen = (outliner.chosen.len() > 1).then_some(&outliner.chosen);
     let Some(ws) = ws.as_ref() else { return };
     let contents = tree::fresh_contents(area_contents, area_names, ws, game.as_deref(), area);
+    let found = area_names.outliner_matches(area, contents, &filter);
+    let chosen = (outliner.chosen.len() > 1).then(|| outliner.chosen_rows(found.as_ref()));
     let mut load_links = || {
         crate::destination::links_in(
             ws,
@@ -653,29 +704,40 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         )
     };
 
-    let mut rows =
-        egui::ScrollArea::vertical().id_salt("outliner-rows").auto_shrink(false).show(ui, |ui| {
-            mg_uikit::list_rows(ui);
-            // (Its row's arrow 2 px under the header, as the board has it.)
-            ui.add_space(2.0);
-            let look = Look::Outliner { shown, fold };
-            let commands = &menu_commands;
-            tree::contents_ui(
-                ui,
-                area,
-                contents,
-                None,
-                &mut go,
-                in_hand,
-                chosen,
-                &mut keys,
-                commands,
-                look,
-                read_only,
-                start,
-                &mut load_links,
-            )
-        });
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt(("outliner-rows", area, found.is_some()))
+        .auto_shrink(false);
+    if typed && found.is_some() {
+        scroll = scroll.vertical_scroll_offset(0.);
+    }
+    let mut rows = scroll.show(ui, |ui| {
+        mg_uikit::list_rows(ui);
+        // (Its row's arrow 2 px under the header, as the board has it.)
+        ui.add_space(2.0);
+        if found.as_ref().is_some_and(|rows| rows.is_empty()) {
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0)).show(ui, |ui| {
+                ui.weak("No matching objects");
+            });
+            return true;
+        }
+        let look = Look::Outliner { shown, fold };
+        let commands = &menu_commands;
+        tree::contents_ui(
+            ui,
+            area,
+            contents,
+            found.as_deref(),
+            &mut go,
+            in_hand,
+            chosen,
+            &mut keys,
+            commands,
+            look,
+            read_only,
+            start,
+            &mut load_links,
+        )
+    });
     let went = rows.inner;
     if went {
         app.outliner.reveal = false;
@@ -709,7 +771,8 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     let mut listed = Vec::new();
     tree::area_key_rows(&mut listed, area, keys.start_listed, &keys.listed, 0);
     if std::mem::take(&mut app.outliner.to_first) {
-        app.outliner.cursor = listed.first().map(|r| r.0);
+        let first = listed.iter().find(|r| found.is_some() && matches!(r.0, TreeAt::Object(..)));
+        app.outliner.cursor = first.or_else(|| listed.first()).map(|r| r.0);
         app.outliner.cursor_moved = true;
         ctx.request_repaint();
     }
@@ -818,7 +881,7 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         if asked == Asked::Delete {
             app.outliner.anchor = None;
         }
-        let chosen = keys.together.then(|| app.outliner.chosen.clone());
+        let chosen = keys.together.then(|| app.outliner.chosen_rows(found.as_ref()).clone());
         let together = chosen.as_ref();
         tree::act_on_object(app, ui, (area, kind, index, asked), together, &menu_commands, false);
         if matches!(asked, Asked::Select | Asked::Go) {
@@ -839,6 +902,7 @@ fn made_here(app: &mut Moonglow, area: ResRef) {
     let selection = view.map(|v| v.selection.clone()).unwrap_or_default();
     let start = view.is_some_and(|v| v.start_is_selected());
     app.outliner.chosen = selection.iter().copied().collect();
+    app.outliner.matching = None;
     app.outliner.seen = Some((area, selection, start));
     app.outliner.reveal = false;
     app.outliner.reveal_start = false;

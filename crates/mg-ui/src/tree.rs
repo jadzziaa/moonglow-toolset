@@ -65,6 +65,8 @@ pub(crate) struct AreaNames {
     groups: Option<Groups>,
     /// What the Filter finds, kept while it has the same typed.
     filtered: Filtered,
+    /// The Outliner searches only the active area, independently of the module tree.
+    outliner: Option<(ResRef, Needle, Arc<[Order]>)>,
     /// Number of cached areas when all the Filter needs were last current.
     areas_all_read: Option<usize>,
     /// How many times an area's placed objects were read for the tree
@@ -660,7 +662,31 @@ impl AreaNames {
     /// in it is looked for again.
     fn read_again(&mut self, area: ResRef) {
         self.filtered.areas.remove(&area);
+        if self.outliner.as_ref().is_some_and(|(a, ..)| *a == area) {
+            self.outliner = None;
+        }
         self.reads += 1;
+    }
+
+    /// `None` lists everything. An empty slice lists no matches.
+    pub(crate) fn outliner_matches(
+        &mut self,
+        area: ResRef,
+        contents: &AreaContents,
+        filter: &Needle,
+    ) -> Option<Arc<[Order]>> {
+        if filter.is_empty() {
+            return None;
+        }
+        if let Some((a, prior, found)) = &self.outliner
+            && *a == area
+            && prior.as_str() == filter.as_str()
+        {
+            return Some(found.clone());
+        }
+        let found: Arc<[Order]> = found_in(contents, filter).unwrap_or_default().into();
+        self.outliner = Some((area, filter.clone(), found.clone()));
+        Some(found)
     }
 
     pub(crate) fn info(
@@ -1106,6 +1132,11 @@ pub(crate) fn contents_ui(
                 None if tags => tagged_order.clone(),
                 None => order.clone(),
             };
+            if filtered && shown.is_empty() {
+                // The view can select something the filter leaves out.
+                went |= in_hand.is_some_and(|(k, _, reveal)| k == *kind && reveal);
+                continue;
+            }
             let count = if filtered {
                 format!("{} of {}", shown.len(), rows.len())
             } else {
@@ -1115,6 +1146,7 @@ pub(crate) fn contents_ui(
             // (46)", "Creatures (3 of 46)"; the Outliner's "46 creatures",
             // apart from the tree's beside it.)
             let title = match outliner {
+                true if filtered => format!("{} of {}", shown.len(), kind_count(*kind, rows.len())),
                 true => kind_count(*kind, rows.len()),
                 false => format!("{} ({count})", kind.label()),
             };
@@ -1134,7 +1166,7 @@ pub(crate) fn contents_ui(
                 continue;
             }
             if shown.is_empty() {
-                if !filtered && !hide_empty {
+                if !hide_empty {
                     // (A row, quiet, as the kinds' with something in them
                     // without their arrow.)
                     let row = mg_uikit::TreeRow::new(kind.label()).kind_icon(icon).count(&count);
@@ -1144,7 +1176,11 @@ pub(crate) fn contents_ui(
             }
             let at_kind = keys.cursor == Some(TreeAt::Kind(area, *kind));
             // (Each its own open state: the tree's and the Outliner's.)
-            let salt = if outliner { "outliner-kind" } else { "area-kind" };
+            let salt = match (outliner, filtered) {
+                (true, true) => "outliner-found-kind",
+                (true, false) => "outliner-kind",
+                (false, _) => "area-kind",
+            };
             let mut header = mg_uikit::TreeGroup::new((salt, area, *kind), kind.label())
                 .kind_icon(icon)
                 .count(&count)
@@ -1176,6 +1212,7 @@ pub(crate) fn contents_ui(
             // report.)
             let opened_for = egui::Id::unique(("tree-kind-filter", area, *kind));
             let newly_found = filtered
+                && !outliner
                 && ui.data_mut(|d| {
                     let now = d.get_temp::<u64>(egui::Id::unique("tree-filter-changes"));
                     let was = d.get_temp::<Option<u64>>(opened_for);
@@ -1236,9 +1273,10 @@ pub(crate) fn contents_ui(
                 room(ui, first);
                 for &index in &shown[first..last] {
                     let object = &rows[index];
-                    let several = chosen.is_some_and(|c| c.contains(&(*kind, index)));
+                    let selected = chosen.is_some_and(|c| c.contains(&(*kind, index)));
+                    let several = selected && chosen.is_some_and(|c| c.len() > 1);
                     let is_marked =
-                        marked.is_some_and(|m| m.1 == index) || at_object == Some(index) || several;
+                        marked.is_some_and(|m| m.1 == index) || at_object == Some(index) || selected;
                     let name = if object.name.is_empty() { NO_NAME } else { &object.name };
                     // (Its row cut with an ellipsis to the panel's width,
                     // the whole in its tip, the module tree's as the
@@ -1762,6 +1800,26 @@ fn well_content(module: u64) -> egui::Id {
     egui::Id::unique(("tree-well-content", module))
 }
 
+/// The fixed filter above the module tree or the active area's Outliner.
+pub(crate) fn filter_bar(
+    ui: &mut Ui,
+    field: crate::widgets::SearchField<'_>,
+    here: bool,
+) -> Option<crate::widgets::FilterLeft> {
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            field
+                .icon(mg_uikit::Icon::Filter)
+                .clear_tip("Clear the filter")
+                .find_when(here)
+                .down()
+                .show(ui)
+                .left
+        })
+        .inner
+}
+
 /// The Module panel's body (the Left Dock's Module tab, under its tab bar,
 /// whose Expand All and Collapse All give `fold`): the Filter, which stays
 /// in sight, over the tree, which scrolls (Home and End go to its top and
@@ -1789,23 +1847,12 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     let here = crate::palette_view::keys_are(ui.ctx(), crate::palette_view::Keys::Tree)
         && app.tree_cursor.is_some()
         && !crate::widgets::dialog_open(ui.ctx());
-    // (The mock's `.panel-bar`: 4 px above and below, 8 at the sides.)
-    let bar = egui::Margin { left: 8, right: 8, top: 4, bottom: 4 };
-    let left = egui::Frame::new()
-        .inner_margin(bar)
-        .show(ui, |ui| {
-            crate::widgets::SearchField::new(egui::Id::unique("tree-filter-field"), &mut filter)
-                .icon(mg_uikit::Icon::Filter)
-                .hint("Filter")
-                .name(TREE_FILTER)
-                .clear_tip("Clear the filter")
-                .clear_name("Clear Filter")
-                .find_when(here)
-                .down()
-                .show(ui)
-                .left
-        })
-        .inner;
+    let field =
+        crate::widgets::SearchField::new(egui::Id::unique("tree-filter-field"), &mut filter)
+            .hint("Filter")
+            .name(TREE_FILTER)
+            .clear_name("Clear Filter");
+    let left = filter_bar(ui, field, here);
     if let Some(left) = left {
         if left == crate::widgets::FilterLeft::Down {
             app.tree_to_match = true;

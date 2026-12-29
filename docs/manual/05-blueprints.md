@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T09:00:08Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:03:11Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -13,6 +13,7 @@ sources:
   - { id: material-previews, resource: crates/mg-ui/src/preview_values/views.rs }
   - { id: model-view, resource: crates/mg-ui/src/model_view.rs }
   - { id: creature, resource: crates/mg-ui/src/blueprint/creature.rs }
+  - { id: creature-wizard, resource: crates/mg-ui/src/creature_wizard.rs }
   - { id: parts, resource: crates/mg-ui/src/blueprint/part_gallery.rs }
   - { id: delete, resource: crates/mg-ui/src/palette_delete.rs }
   - { id: references, resource: crates/mg-ui/src/references.rs }
@@ -22,9 +23,11 @@ sources:
   - { id: visuals, resource: crates/mg-ui/src/blueprint/visuals.rs }
   - { id: shader-values, resource: crates/mg-render/src/game.rs }
   - { id: comments, resource: crates/mg-edit/src/comments.rs }
-  - { id: inventory, resource: "crates/mg-ui/src/blueprint/inventory.rs, item_list" }
-  - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
-  - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
+  - { id: inventory, resource: crates/mg-ui/src/blueprint/inventory.rs, item_list }
+  - { id: item-cost, resource: crates/mg-rules/src/items.rs, GameData::item_cost }
+  - { id: gear, resource: crates/mg-rules/src/challenge.rs, GameData::gear_value }
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:11:12Z }
 ---
 
 # Blueprints
@@ -1819,6 +1822,8 @@ game will not read them. The game chooses a domain or school left **Not set**.
     module's own among them, as in Aurora. A race with none of the gender, such
     as a monster's, lists those of no gender.
   - **All portraits** offers every creature's portrait.
+  - **Find a portrait** searches the portraits that the wizard offers.
+    The search keeps your selection, even if no portraits match.
   - Its categories are the custom palette's. There are no Familiars or Summoned
     Monsters, as in Aurora.
   - Its Name page takes a ResRef and Tag of your own.
@@ -1828,6 +1833,12 @@ game will not read them. The game chooses a domain or school left **Not set**.
     with the chosen portrait large at the right.
   - It opens at the object's portrait. The portraits are in rows that fill a
     scrolling well, with the spare space between them.
+  - **Find a portrait** narrows the list here and in the **Creature Wizard**.
+    Type part of a name, such as `hu_m` or `po_hu_m`, or a row number from
+    `portraits.2da`. The search ignores case. To see the ResRef and row
+    number, move the pointer over a portrait.
+  - In the search field, press Down or Enter to select the first match.
+    To clear the search, click the × or press Esc in the field.
   - Click, or use the arrow keys, Home, End, Page Up, or Page Down, to choose.
   - **OK** (or Enter, or a double-click) takes it. **Cancel**, Esc, or the close
     button leaves the portrait as it was.
