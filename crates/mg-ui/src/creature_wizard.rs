@@ -56,6 +56,8 @@ pub struct CreatureWizard {
     pub launch: bool,
     /// What narrows the Appearance page's pictures.
     pub appearance_find: String,
+    /// What narrows the portraits offered on that page.
+    pub portrait_find: String,
     /// The Appearance page offers every creature's portrait, not the
     /// race's and gender's alone.
     pub all_portraits: bool,
@@ -88,6 +90,7 @@ impl Default for CreatureWizard {
             category: None,
             launch: false,
             appearance_find: String::new(),
+            portrait_find: String::new(),
             all_portraits: false,
             resref: String::new(),
             tag: String::new(),
@@ -719,31 +722,44 @@ fn look_page(
         };
     ui.data_mut(|d| d.insert_temp(placed_id, (pass, placed)));
     ui.separator();
-    ui.horizontal(|ui| {
-        crate::widgets::field_label(ui, "Portrait");
-        if ui
-            .check_box(&mut w.all_portraits, "All portraits")
-            .on_hover_text("Every creature's portrait, not this race's and gender's alone")
-            .changed()
-        {
-            w.portrait = None;
-        }
-    });
+    let (id, offered, list, choose) = ui
+        .horizontal(|ui| {
+            crate::widgets::field_label(ui, "Portrait");
+            if ui
+                .check_box(&mut w.all_portraits, "All portraits")
+                .on_hover_text("Every creature's portrait, not this race's and gender's alone")
+                .changed()
+            {
+                w.portrait = None;
+            }
+            let id = egui::Id::unique(("cw-portraits", w.race, w.gender, w.all_portraits));
+            let offered = portraits_kept(ui.ctx(), game, loader.ws, w);
+            let (list, choose) = crate::blueprint::situated::find_portrait(
+                ui,
+                id.with("grid"),
+                &mut w.portrait_find,
+                &offered,
+                |(row, base)| (usize::from(*row), base),
+            );
+            (id, offered, list, choose)
+        })
+        .inner;
     {
-        // The race's and gender's portraits as pictures, the chosen one
-        // large beside them (as Select Portrait shows them).
-        let list = portraits_kept(ui.ctx(), game, loader.ws, w);
-        w.no_portraits = list.is_empty();
-        if list.is_empty() {
+        // Only the actual choices determine the default and whether the
+        // wizard can continue. Find can hide a choice without changing it.
+        w.no_portraits = offered.is_empty();
+        if w.no_portraits {
             ui.weak(
                 "This racial type has no portraits: choose one in Creature Properties \
              (Portraits…) afterwards.",
             );
         }
-        // The first chosen until another is, so the page opens with one.
-        if w.portrait.is_none_or(|p| !list.iter().any(|(r, _)| *r == p)) {
-            w.portrait = list.first().map(|(r, _)| *r);
+        if choose && let Some((row, _)) = list.first() {
+            w.portrait = Some(*row);
+        } else if w.portrait.is_none_or(|p| !offered.iter().any(|(r, _)| *r == p)) {
+            w.portrait = offered.first().map(|(r, _)| *r);
         }
+        let reset = crate::widgets::text_changed(ui, id, &w.portrait_find) || choose;
         // As many to a row as the window's width holds, beside the
         // chosen one's large picture.
         let preview = 140.0;
@@ -752,7 +768,6 @@ fn look_page(
         ui.horizontal_top(|ui| {
             // (In a well with its drawn scroll bar, justified rows of
             // 54 by 84 that reach it, as Select Portrait's.)
-            let id = egui::Id::unique(("cw-portraits", w.race, w.gender, w.all_portraits));
             let at = crate::blueprint::kept_for(
                 ui.ctx(),
                 egui::Id::unique("cw-portrait-at"),
@@ -776,6 +791,9 @@ fn look_page(
             let size = egui::vec2(width, high);
             let pad = egui::Margin { left: 6, right: 6, top: 4, bottom: 4 };
             let shown = crate::widgets::picture_well(ui, id, size, pad, |ui| {
+                if list.is_empty() && !w.no_portraits {
+                    ui.weak("No portraits found");
+                }
                 let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
                     let (row, base) = &list[i];
                     let base = base.to_lowercase();
@@ -787,7 +805,7 @@ fn look_page(
                         .kind(mg_uikit::Icon::Creature)
                         .selected(w.portrait == Some(*row))
                         .paint(ui, rect, tile, cell, r);
-                    if r.clone().on_hover_text(&base).clicked() {
+                    if r.clone().on_hover_text(format!("po_{base} (row {row})")).clicked() {
                         w.portrait = Some(*row);
                     }
                 });
@@ -806,15 +824,15 @@ fn look_page(
             let pass = ui.ctx().cumulative_pass_nr();
             let (last, placed) =
                 ui.data(|d| d.get_temp::<(u64, bool)>(placed_id)).unwrap_or((0, false));
-            let placed = (placed && last + 1 >= pass)
-                || match at {
+            let placed = (placed && last + 1 >= pass && !reset)
+                || match at.or_else(|| (!list.is_empty()).then_some(0)) {
                     Some(at) => crate::widgets::open_gallery_at(ui.ctx(), &shown, &shown.inner, at),
                     None => true,
                 };
             ui.data_mut(|d| d.insert_temp(placed_id, (pass, placed)));
             ui.vertical(|ui| {
                 ui.set_width(preview);
-                let chosen = w.portrait.and_then(|p| list.iter().find(|(r, _)| *r == p));
+                let chosen = w.portrait.and_then(|p| offered.iter().find(|(r, _)| *r == p));
                 if let Some((_, base)) = chosen {
                     let base = base.to_lowercase();
                     let large = loader.picture(ui.ctx(), &format!("po_{base}l")).is_some();
