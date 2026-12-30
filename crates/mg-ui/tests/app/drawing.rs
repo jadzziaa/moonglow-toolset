@@ -2295,6 +2295,10 @@ fn the_shared_preview_s_drag_turns_the_one_camera_at_once() {
     h.state_mut().model_views.get_mut(&source).unwrap().playing = false;
     settle(&mut h);
     let shared = h.get_by_label(SHARED_PICTURE).rect();
+    assert!(
+        painted_texts(&h).iter().any(|(s, r)| shared.contains_rect(*r) && s.ends_with(" m")),
+        "a scale on the shared picture too"
+    );
     let (at, to) = (shared.center(), shared.center() + egui::vec2(40.0, 0.0));
     let was = h.state().model_views[&source].orbit;
     h.hover_at(at);

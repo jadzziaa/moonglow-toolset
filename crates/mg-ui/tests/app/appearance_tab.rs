@@ -140,10 +140,8 @@ fn the_appearance_gallery_comes_to_rest() {
     settle(&mut h);
 }
 
-/// Opened for one creature, the gallery pictures it in each appearance;
-/// the pictures let go of (Largest textures changed, as the Shaders switch
-/// and the game data read again do), they are made again of it, not left
-/// with nothing to draw (the review's C-1).
+/// The filtered gallery keeps a creature's pictures when we choose a row,
+/// but makes them again with the creature's fields if Largest textures changes.
 #[test]
 fn a_creature_s_pictures_are_made_again_once_let_go_of() {
     use mg_ui::appearance_gallery::Kind;
@@ -158,9 +156,11 @@ fn a_creature_s_pictures_are_made_again_once_let_go_of() {
     )));
     settle(&mut h);
     open_gallery(&mut h);
+    // A row keeps its key from the first background read to the finished picture.
+    h.state_mut().background_jobs = true;
     {
         let g = h.state_mut().placeable_gallery.get_or_insert_with(Default::default);
-        (g.kind, g.filter) = (Kind::Creature, String::new());
+        (g.kind, g.filter) = (Kind::Creature, "goblin".into());
         g.target = Some((key, mg_edit::GffPath::root()));
     }
     settle(&mut h);
@@ -172,13 +172,23 @@ fn a_creature_s_pictures_are_made_again_once_let_go_of() {
         }
     };
     let made = h.state().thumbnails.creature_pictures();
-    assert!(made.0 > 0 && made.1 == 0, "the creature's pictures made: {made:?}");
+    assert!(made.0 > 1 && made.1 == 0, "the creature's pictures made: {made:?}");
     shot(&mut h, "before.png");
+    h.state_mut().settings.appearance_portrait = true;
+    let before = field(&mut h, &key).integer("Appearance_Type");
+    let drawn = h.state().thumbnails.drawn;
+    click_nth(&mut h, "Creatures", 0, false);
+    let now = field(&mut h, &key).integer("Appearance_Type");
+    assert_ne!(before, now);
+    assert_eq!(preview_row(&h).map(i64::from), now);
+    shot(&mut h, "picked.png");
+    assert_eq!(h.state().thumbnails.drawn - drawn, 0, "only the Preview changes");
     h.state_mut().settings.texture_limit = Some(256);
     settle(&mut h);
     shot(&mut h, "after.png");
     let again = h.state().thumbnails.creature_pictures();
     assert!(again.0 > 0 && again.1 == 0, "made again, with something to draw: {again:?}");
+    assert!(h.state().thumbnails.drawn > drawn);
 }
 
 /// Rows of an authored placeables.2da, `MANY` long, in a user folder's
@@ -592,14 +602,17 @@ fn each_mode_s_hints_are_its_own_and_a_change_is_one_undo_step() {
     assert_eq!(depth(&h), before + 1, "given from the menu: one Undo step");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Appearance"));
     // Creatures, one selected.
-    kind(&mut h, Kind::Creature);
+    let gallery = h.state_mut().placeable_gallery.as_mut().unwrap();
+    (gallery.kind, gallery.filter) = (Kind::Creature, "wolf".into());
     select(&mut h, vec![(ObjectKind::Creature, 0)]);
     strip_says(&h, 2);
     over(&mut h, "Creatures");
     says(&mut h, &[give], &[take, menu]);
     let before = depth(&h);
+    let drawn = h.state().thumbnails.drawn;
     click_nth(&mut h, "Creatures", 1, false);
     assert_eq!(depth(&h), before + 1, "given to the selection: one Undo step");
+    assert_eq!(h.state().thumbnails.drawn, drawn, "a placed creature keeps its pictures too");
     // None selected: looking only.
     select(&mut h, Vec::new());
     strip_says(&h, 4);

@@ -1,5 +1,8 @@
 # Update log
 
+## 2026-12-30
+* Documented the [scale bar in the Appearance Gallery](manual/05-blueprints.md#the-appearance-gallery) and how to [check a placed object's scale](manual/05-blueprints.md#an-objects-scale).
+
 ## 2026-12-28
 * Documented [portrait search](manual/05-blueprints.md#creatures) in Select Portrait and the Creature Wizard.
 * Documented [Outliner search](manual/02-main-window.md#the-outliner) by name or tag, separate filters for each area, and how Delete handles a filtered selection.

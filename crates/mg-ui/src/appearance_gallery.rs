@@ -23,7 +23,7 @@ use mg_resman::ResKey;
 use mg_rules::ChoiceColumns;
 
 use crate::menu::{self, MenuGroup};
-use crate::model_view::Pictured;
+use crate::model_view::{CreatureRows, Pictured, Thumbnails};
 use crate::{Action, Moonglow};
 
 /// A placeable or waypoint taken from the gallery to place in an area.
@@ -189,10 +189,15 @@ impl Kind {
     /// creature the gallery gives appearances to as it is (`dressed`,
     /// [`Thumbnails::creature`](crate::model_view::Thumbnails::creature)),
     /// else a plain body.
-    fn pictured(self, table: &mg_2da::TwoDa, row: usize, dressed: Option<u64>) -> Option<Pictured> {
+    fn pictured(
+        self,
+        table: &mg_2da::TwoDa,
+        row: usize,
+        dressed: Option<CreatureRows>,
+    ) -> Option<Pictured> {
         match self {
             Kind::Creature => Some(match dressed {
-                Some(id) => Pictured::Creature(id, row as u16),
+                Some(rows) => rows.picture(row as u16),
                 None => Pictured::Look(mg_preview::CreatureLook::new(row as u16)),
             }),
             Kind::Placeable | Kind::Door | Kind::Waypoint => {
@@ -431,10 +436,13 @@ pub(crate) fn shown_rows(
     if without.is_empty() {
         return (choices.clone(), 0);
     }
+    // Only a row we would otherwise hide can change the list. Selecting
+    // any other row keeps both the choices and the search results.
+    let kept =
+        kept.map(|row| row.and_then(|r| usize::try_from(r).ok()).filter(|r| without.contains(r)));
     let key = (Arc::as_ptr(&without) as usize, load_order, kept);
     let shown = crate::blueprint::kept_for(ctx, ids.1, choices, &key, || {
-        let keep =
-            |c: &&mg_rules::Choice| !without.contains(&c.row) || kept.contains(&Some(c.row as i64));
+        let keep = |c: &&mg_rules::Choice| !without.contains(&c.row) || kept.contains(&Some(c.row));
         Arc::new(choices.iter().filter(keep).cloned().collect::<Vec<_>>())
     });
     let hidden = choices.len() - shown.len();
@@ -451,7 +459,7 @@ fn grid(
     state: &mut Gallery,
     rows: &Rows,
     (current, taking): (Option<i64>, Option<i64>),
-    dressed: Option<u64>,
+    dressed: Option<CreatureRows>,
     give: bool,
 ) -> Clicked {
     let kind = state.kind;
@@ -616,43 +624,13 @@ fn grid_id(kind: Kind) -> egui::Id {
     egui::Id::unique(("appearance-gallery", kind))
 }
 
-/// The objects a gallery gives appearances to: their document, their
-/// places in its list, the first one's appearance and (a creature) its
-/// fields to picture it by
-/// ([`Thumbnails::creature`](crate::model_view::Thumbnails::creature)),
-/// and whether they all have the first one's appearance.
-type Chosen = (ResKey, Vec<usize>, Option<i64>, Option<u64>, bool);
-
-/// The fields a creature is pictured by
-/// ([`Thumbnails::creature`](crate::model_view::Thumbnails::creature)),
-/// kept for its place (`at`) and the workspace's revision: its fields
-/// were written out and hashed each frame.
-fn dressed_kept(
-    thumbnails: &mut crate::model_view::Thumbnails,
-    revision: Option<u64>,
-    ctx: &egui::Context,
-    at: (ResKey, GffPath),
-    of: &mg_gff::Struct,
-) -> u64 {
-    let id = egui::Id::unique("appearance-gallery-dressed");
-    let key = (at, revision);
-    type Kept = (((ResKey, GffPath), Option<u64>), u64);
-    let kept: Option<Kept> = ctx.data(|d| d.get_temp(id));
-    // (And while the pictures still have its fields: let go of with
-    // them, when none was asked for a while, they are given again.)
-    if let Some((_, kept)) = kept.filter(|(k, _)| *k == key)
-        && thumbnails.has_creature(kept)
-    {
-        return kept;
-    }
-    let made = thumbnails.creature(of);
-    ctx.data_mut(|d| d.insert_temp(id, (key, made)));
-    made
-}
+/// The selected objects' document, indices, first appearance, and
+/// whether they all have that appearance.
+type Chosen = (ResKey, Vec<usize>, Option<i64>, bool);
 
 /// The objects of the gallery's kind selected in the area shown (in its
 /// GIT).
-fn selected(app: &mut Moonglow, ctx: &egui::Context, kind: Kind) -> Option<Chosen> {
+fn selected(app: &mut Moonglow, kind: Kind) -> Option<Chosen> {
     let area = app.palette.area?;
     let view = app.area_views.get(&area)?;
     let object = kind.object();
@@ -660,17 +638,12 @@ fn selected(app: &mut Moonglow, ctx: &egui::Context, kind: Kind) -> Option<Chose
         view.selection.iter().filter(|(k, _)| *k == object).map(|&(_, i)| i).collect();
     let git = ResKey::new(area, ResType::GIT);
     let first = *chosen.first()?;
-    let Moonglow { ws: Some(ws), thumbnails, .. } = app else { return None };
-    let revision = Some(ws.revision());
-    let doc = ws.doc(&git).ok()?;
+    let doc = app.ws.as_mut()?.doc(&git).ok()?;
     let list = doc.root.list(object.list())?;
     let of = list.get(first)?;
     let now = of.integer(kind.field());
     let alike = chosen.iter().all(|&i| list.get(i).and_then(|s| s.integer(kind.field())) == now);
-    let path = GffPath::root().item(object.list(), first);
-    let dressed =
-        (kind == Kind::Creature).then(|| dressed_kept(thumbnails, revision, ctx, (git, path), of));
-    Some((git, chosen, now, dressed, alike))
+    Some((git, chosen, now, alike))
 }
 
 /// The header (the board's `.editor-header`): the kind (Placeables,
@@ -903,25 +876,16 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     let kind = state.kind;
     // The one object it was opened for, as it is now.
     let one = state.target.clone().and_then(|(key, path)| {
-        let Moonglow { ws: Some(ws), thumbnails, .. } = app else { return None };
-        let revision = Some(ws.revision());
-        let doc = ws.doc(&key).ok()?;
-        let of = path.get(&doc.root)?;
-        let now = of.integer(kind.field());
-        let dressed = (kind == Kind::Creature)
-            .then(|| dressed_kept(thumbnails, revision, &ctx, (key, path.clone()), of));
-        Some((key, path, now, dressed))
+        let doc = app.ws.as_mut()?.doc(&key).ok()?;
+        let now = path.get(&doc.root)?.integer(kind.field());
+        Some((key, path, now))
     });
     if one.is_none() {
         state.target = None;
     }
     let places = one.is_none() && kind.places();
-    let chosen = if one.is_none() { selected(app, &ctx, kind) } else { None };
-    let (current, dressed) = match (&one, &chosen) {
-        (Some((_, _, now, dressed)), _) => (*now, *dressed),
-        (None, Some((_, _, now, dressed, _))) => (*now, *dressed),
-        _ => (None, None),
-    };
+    let chosen = if one.is_none() { selected(app, kind) } else { None };
+    let current = one.as_ref().and_then(|o| o.2).or_else(|| chosen.as_ref().and_then(|c| c.2));
     let taking =
         app.palette.placing_appearance.as_ref().filter(|a| a.kind == kind).map(|a| a.row as i64);
     // (The kind, Find or Hide rows with no model changed in the header:
@@ -931,6 +895,20 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     // (Down out of Find: the grid has the keys, its cursor on the first
     // picture shown.)
     let found = rows.as_ref().map_or(0, |r| r.found.len());
+    let dressed = match (&one, &chosen) {
+        _ if kind != Kind::Creature || found == 0 => None,
+        (Some((key, path, _)), _) => Thumbnails::creature(app, *key, path),
+        (_, Some((git, list, _, alike))) => {
+            let path = GffPath::root().item(kind.object().list(), list[0]);
+            let mut rows = Thumbnails::creature(app, *git, &path);
+            if !alike && let Some(rows) = &mut rows {
+                // A mixed selection applies even the first creature's current row.
+                rows.missing_body = None;
+            }
+            rows
+        }
+        _ => None,
+    };
     if std::mem::take(&mut state.down) && found > 0 {
         (state.entry, state.top) = (Some((0, found)), true);
         ctx.memory_mut(|m| m.request_focus(grid_id(kind)));
@@ -938,7 +916,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     // (Nothing to give where every object it is given to has it: the
     // first's alone was looked at, and a click on its appearance did
     // nothing for the others selected with it.)
-    let alike = chosen.as_ref().is_none_or(|c| c.4);
+    let alike = chosen.as_ref().is_none_or(|c| c.3);
     let mode = match (&one, &chosen) {
         (Some(_), _) => Mode::Target,
         (None, Some(_)) if places => Mode::PlaceGive,
@@ -1618,6 +1596,26 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context) -> crate::shell::Shown 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choosing_another_visible_row_keeps_the_filtered_list() {
+        let mut data = mg_resman::MemContainer::new();
+        let table = "2DA V2.0\n\n Label StrRef ModelName\n0 Oak **** tree\n1 Elm **** tree\n2 Ash **** ****\n";
+        data.insert(ResKey::from_filename("placeables.2da").unwrap(), table.as_bytes());
+        data.insert(ResKey::from_filename("tree.mdl").unwrap(), Vec::new());
+        let mut resources = mg_resman::ResMan::new();
+        resources.add(mg_resman::priority::KEY, "test", mg_resman::LayerClass::Key, data);
+        let game = mg_rules::GameData::new(resources, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+        let app = Moonglow::new_with_game(None, Some(game), Box::new(crate::NoDialogs::default()));
+        let ctx = egui::Context::default();
+        let rows = |kept| Rows::of(&app, &ctx, Kind::Placeable, "elm", kept).unwrap();
+        let first = rows([Some(0), None]);
+        assert_eq!((first.hidden, first.found.len(), first.row(0).row), (1, 1, 1));
+        let next = rows([Some(1), Some(0)]);
+        assert!(Arc::ptr_eq(&first.found, &next.found));
+        assert_eq!(rows([None, Some(2)]).hidden, 0, "keep a missing model taken to place");
+        assert_eq!(rows([Some(0), None]).hidden, 1);
+    }
 
     #[test]
     fn a_waypoint_appearance_must_fit_in_a_byte() {

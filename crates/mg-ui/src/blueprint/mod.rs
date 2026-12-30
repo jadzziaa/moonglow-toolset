@@ -26,7 +26,7 @@ use mg_module::project_file::FieldRule;
 use std::borrow::Cow;
 
 mod creature;
-pub(crate) use creature::{item_blueprint, with_a_body, with_its_portrait};
+pub(crate) use creature::{item_blueprint, needs_body, part_based, with_a_body, with_its_portrait};
 pub use inventory::{COLUMN_STRIP, CONTENTS_LEAST, PALETTE_COLUMN, STACKS_UNDER};
 mod creature_lists;
 mod door;
@@ -780,15 +780,6 @@ pub(crate) fn sort_feats(app: &mut Moonglow, key: ResKey, path: &GffPath) {
     if let Err(e) = app.apply(Command::new("Feats Sorted by Name", vec![edit])) {
         app.log.error(e.to_string());
     }
-}
-
-/// A creature appearance's picture, for the row the pointer rests on in
-/// the list: the creature as it is (`dressed`, its fields as
-/// [`Thumbnails::creature`](crate::model_view::Thumbnails::creature)
-/// keeps them: its head, colors, what it wears) in that appearance.
-fn creature_picture(app: &mut Moonglow, ui: &mut Ui, dressed: u64, row: usize) {
-    let key = Pictured::Creature(dressed, row as u16);
-    picture(ui, app.thumbnails.get(key));
 }
 
 /// A placeable appearance's picture (its model, from its front).
@@ -2617,13 +2608,11 @@ impl Form<'_> {
         self.mark_mixed(ui, label);
         let choices = choices.into();
         if creature {
-            let revision = self.app.ws.as_ref().map(|ws| ws.revision());
-            let at = (self.key, self.path.clone());
-            let (dressed, fields) =
-                crate::model_view::Thumbnails::creature_of_form(ui.ctx(), at, revision, &self.root);
+            let (key, path) = (self.key, self.path.clone());
             let mut show = move |app: &mut Moonglow, ui: &mut Ui, row| {
-                app.thumbnails.keep_creature(dressed, &fields);
-                creature_picture(app, ui, dressed, row);
+                if let Some(rows) = crate::model_view::Thumbnails::creature(app, key, &path) {
+                    picture(ui, app.thumbnails.get(rows.picture(row as u16)));
+                }
             };
             self.choice_shown(ui, "Appearance", label, choices, (default, false), Some(&mut show));
         } else {

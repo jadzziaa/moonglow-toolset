@@ -592,14 +592,7 @@ impl Source {
     /// sound, a trigger, a waypoint and an encounter have no model of
     /// their own).
     pub(crate) fn has_model(&self) -> bool {
-        match self {
-            // (An item a placed object holds is an item, whatever holds it.)
-            Source::Instance { path, .. } => {
-                crate::blueprint::instance_type(path).is_some_and(previewable)
-            }
-            Source::Appearance { .. } => true,
-            _ => self.key().is_some_and(|k| previewable(k.restype)),
-        }
+        matches!(self, Source::Appearance { .. }) || self.restype().is_some_and(previewable)
     }
 
     /// The tab whose viewer shows it.
@@ -647,32 +640,25 @@ impl Source {
         self.key().is_some_and(|k| k.restype == ResType::MDL)
     }
 
+    /// For a placed object or Gallery row, the type of its blueprint.
+    fn restype(&self) -> Option<ResType> {
+        match self {
+            Source::Instance { path, .. } => crate::blueprint::instance_type(path),
+            Source::Appearance { restype, .. } => Some(*restype),
+            _ => self.key().map(|k| k.restype),
+        }
+    }
+
     /// Whether it is an item (shown lying, or worn).
     fn is_item(&self) -> bool {
-        match self {
-            Source::Resource(k) | Source::Copy { key: k, .. } | Source::Hak { key: k, .. } => {
-                k.restype == ResType::UTI
-            }
-            Source::Instance { path, .. } => {
-                crate::blueprint::instance_type(path) == Some(ResType::UTI)
-            }
-            Source::Appearance { .. } => false,
-        }
+        self.restype() == Some(ResType::UTI)
     }
 
     /// Whether it is a placeable (a placeable blueprint, one placed, or a
     /// placeables.2da row in the Appearance Gallery): a model that faces
     /// −Y, as [`front_yaw`] says.
     fn is_placeable(&self) -> bool {
-        match self {
-            Source::Resource(k) | Source::Copy { key: k, .. } | Source::Hak { key: k, .. } => {
-                k.restype == ResType::UTP
-            }
-            Source::Instance { path, .. } => {
-                crate::blueprint::instance_type(path) == Some(ResType::UTP)
-            }
-            Source::Appearance { restype, .. } => *restype == ResType::UTP,
-        }
+        self.restype() == Some(ResType::UTP)
     }
 
     /// `key`'s bytes for it: a layer's copy's own for that copy, else as
@@ -1664,7 +1650,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
     // turning the one camera: the owner's ruling 19, "one shared preview".)
     let pass = ui.ctx().cumulative_pass_nr_for(egui::ViewportId::ROOT);
     if view.shown_in == Some(pass) {
-        follow(ui, &mut view);
+        follow(ui, &mut view, &source);
         app.model_views.insert(key, view);
         return false;
     }
@@ -2131,6 +2117,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
     );
     view.renders += 1;
     view.shown_at = Some(response.rect);
+    scale_bar(ui, response.rect, &view, &source);
     steer(ui, &mut view, &response);
     app.model_views.insert(key, view);
     pop_out
@@ -2142,7 +2129,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
 /// that says so; its drag and wheel turn, move and zoom the one camera
 /// (seen in both places from the next frame). Nothing is drawn again, no
 /// target is made or sized, the camera is not framed for this shape.
-fn follow(ui: &mut egui::Ui, view: &mut ModelView) {
+fn follow(ui: &mut egui::Ui, view: &mut ModelView, source: &Source) {
     view.followed += 1;
     // (No picture to share, no model or no GPU: nothing said over an empty
     // room; the first place says why.)
@@ -2160,9 +2147,71 @@ fn follow(ui: &mut egui::Ui, view: &mut ModelView) {
     };
     let shown = egui::Rect::from_center_size(room.center(), size);
     egui::Image::new(egui::load::SizedTexture::new(id, size)).paint_at(ui, shown);
+    scale_bar(ui, shown, view, source);
     let response = ui.allocate_rect(room, egui::Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, SHARED_PICTURE));
     steer(ui, view, &response);
+}
+
+/// One meter at the camera target. If that would be too small to read or
+/// too tall for the picture, choose a round length that fits instead.
+fn scale_length(per_point: f32, room: f32) -> f32 {
+    if (36.0..=room).contains(&per_point.recip()) {
+        return 1.0;
+    }
+    let span = room.min(128.0) * per_point;
+    let unit = 10.0_f32.powi(span.log10().floor() as i32);
+    if span >= 5.0 * unit {
+        5.0 * unit
+    } else if span >= 2.0 * unit {
+        2.0 * unit
+    } else {
+        unit
+    }
+}
+
+/// Creature and placeable pictures fit the model to the view. Give them
+/// a common reference at the depth of the camera target. Use the camera
+/// that drew the picture, even if a drag has already moved the next one.
+fn scale_bar(ui: &egui::Ui, rect: egui::Rect, view: &ModelView, source: &Source) {
+    if !matches!(source.restype(), Some(ResType::UTC | ResType::UTP))
+        || rect.width() < 100.0
+        || rect.height() < 80.0
+    {
+        return;
+    }
+    let Some((drawn, ..)) = &view.drawn else { return };
+    let per_point = drawn.orbit.camera().per_point(rect.height());
+    if !per_point.is_finite() || per_point <= 0.0 {
+        return;
+    }
+    let meters = scale_length(per_point, rect.height() - 40.0);
+    let label = if meters >= 1.0 {
+        format!("{meters:.0} m")
+    } else if meters >= 0.01 {
+        format!("{:.0} cm", meters * 100.0)
+    } else {
+        format!("{:.1} mm", meters * 1000.0)
+    };
+    let painter = ui.painter_at(rect);
+    let t = mg_uikit::tokens(ui.ctx());
+    let height = meters / per_point;
+    let x = rect.left() + 16.0;
+    let y = rect.center().y - 10.0;
+    let (top, bottom) = (y - height * 0.5, y + height * 0.5);
+    let tick = |y, w| [egui::pos2(x, y), egui::pos2(x + w, y)];
+    for stroke in [egui::Stroke::new(3.5, t.overlay), egui::Stroke::new(1.5, t.text)] {
+        painter.vline(x, top..=bottom, stroke);
+        for line in [tick(top, 8.0), tick(y, 4.0), tick(bottom, 8.0)] {
+            painter.line_segment(line, stroke);
+        }
+    }
+    let font = egui::FontId::monospace(mg_uikit::metrics::SMALL_SIZE);
+    let words = painter.layout_no_wrap(label, font, t.text);
+    let at = egui::pos2(rect.left() + 10.0, bottom + 6.0);
+    let badge = egui::Rect::from_min_size(at, words.size()).expand2(egui::vec2(4.0, 2.0));
+    painter.rect_filled(badge, mg_uikit::metrics::RADIUS, t.overlay);
+    painter.galley(at, words, t.text);
 }
 
 /// A view's camera turned by a drag, moved by a right or middle drag, and
@@ -2243,7 +2292,9 @@ pub struct Thumbnails {
     items: HashMap<u64, (Struct, Wearer, Option<&'static [&'static str]>)>,
     /// The creatures pictured as they are in other appearances
     /// ([`Pictured::Creature`]): those asked for and kept.
-    creatures: HashMap<u64, Struct>,
+    creatures: HashMap<u64, Box<CreaturePictures>>,
+    next_creature: u64,
+    creature_forms: Vec<CreatureForm>,
     /// The revision at which the editors' working copies were last written
     /// into the module for the blueprints' looks (once a revision: it
     /// writes every document the workspace has read).
@@ -2279,6 +2330,38 @@ pub struct Thumbnails {
     /// apart are read from.
     #[allow(clippy::type_complexity)]
     module_models: Option<(Option<u64>, Arc<HashMap<ResKey, Arc<[u8]>>>)>,
+}
+
+/// The inputs shared by all rows of the creature gallery and the
+/// appearance dropdown. Only the row itself varies from picture to picture.
+#[derive(PartialEq)]
+struct CreaturePictures {
+    look: mg_preview::DressedLook,
+    overrides: Struct,
+}
+
+/// Avoid resolving the same equipment each frame. An edit to the equipped
+/// item alone advances the workspace revision too.
+struct CreatureForm {
+    key: ResKey,
+    path: GffPath,
+    stamp: (u64, u64, u64),
+    rows: CreatureRows,
+}
+
+/// An existing part-based appearance can lack all its body fields. A
+/// click on the current row does nothing, so only that tile must show
+/// the missing parts. Keep this exception out of every other tile's key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CreatureRows {
+    id: u64,
+    pub(crate) missing_body: Option<u16>,
+}
+
+impl CreatureRows {
+    pub(crate) fn picture(self, row: u16) -> Pictured {
+        Pictured::Creature { id: self.id, row, missing_body: self.missing_body == Some(row) }
+    }
 }
 
 /// What a picture is kept by: what it is of, and whose body wears it (an
@@ -2361,7 +2444,11 @@ pub(crate) enum Pictured {
     /// A creature as its fields make it look (its head, colors, what it
     /// wears), by those fields ([`Thumbnails::creature`]), in another
     /// appearance (an appearance.2da row), for choosing among them.
-    Creature(u64, u16),
+    Creature {
+        id: u64,
+        row: u16,
+        missing_body: bool,
+    },
     /// One bare part, by its GFF field and full EE model number.
     BodyPart(Body, &'static str, u16),
     /// A placeable's model (a placeables.2da row's `ModelName`, of the
@@ -2462,62 +2549,72 @@ impl Thumbnails {
         Pictured::Item(id)
     }
 
-    /// What pictures `creature` (a creature's fields) as it is in another
-    /// appearance: [`Pictured::Creature`] with this and the row.
-    pub(crate) fn creature(&mut self, creature: &Struct) -> u64 {
-        let id = Self::creature_id(creature);
-        self.keep_creature(id, creature);
-        id
-    }
-
-    /// `creature` kept to be pictured as [`creature`](Self::creature)
-    /// gave it `id`, where it is not yet.
-    pub(crate) fn keep_creature(&mut self, id: u64, creature: &Struct) {
-        self.creatures.entry(id).or_insert_with(|| creature.clone());
-    }
-
-    /// The id [`creature`](Self::creature) gives the creature of a form
-    /// (its document and path, `at`), with its fields, worked out once a
-    /// workspace `revision` and kept in `ctx` for the last few forms:
-    /// written out, hashed and cloned each frame its Appearance was drawn,
-    /// a creature with a full inventory took 0.6 ms a frame (debug).
-    /// They are kept to be pictured only once a row asks
-    /// ([`keep_creature`](Self::keep_creature)).
-    pub(crate) fn creature_of_form(
-        ctx: &egui::Context,
-        at: (ResKey, mg_gff::GffPath),
-        revision: Option<u64>,
-        creature: &Struct,
-    ) -> (u64, Arc<Struct>) {
-        type Kept = Vec<((ResKey, mg_gff::GffPath), Option<u64>, u64, Arc<Struct>)>;
-        let key = egui::Id::unique("creature-of-form");
-        let mut kept: Kept = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
-        if let Some((_, _, id, fields)) = kept.iter().find(|(a, r, ..)| *a == at && *r == revision)
+    /// The creature at `path` as it would look in each appearance, for
+    /// [`Pictured::Creature`]. Both callers have opened its document.
+    pub(crate) fn creature(
+        app: &mut Moonglow,
+        key: ResKey,
+        path: &GffPath,
+    ) -> Option<CreatureRows> {
+        let ws = app.ws.as_ref()?;
+        let game = app.game.as_deref()?;
+        let stamp = (ws.identity(), ws.revision(), app.load_order);
+        let t = &mut app.thumbnails;
+        let here = |c: &CreatureForm| c.key == key && c.path == *path;
+        if let Some(c) = t.creature_forms.iter().find(|c| here(c) && c.stamp == stamp)
+            && t.creatures.contains_key(&c.rows.id)
         {
-            return (*id, fields.clone());
+            return Some(c.rows);
         }
-        let (id, fields) = (Self::creature_id(creature), Arc::new(creature.clone()));
-        kept.retain(|(a, ..)| *a != at);
-        kept.push((at, revision, id, fields.clone()));
-        if kept.len() > 4 {
-            kept.remove(0);
+        let doc = ws.viewed_doc(&key).or_else(|| ws.loaded(&key))?;
+        let utc = path.get(&doc.root)?;
+        // Read a blueprint from its editor before the saved copy. Resolve
+        // the worn items once, with the same wear checks as the Preview.
+        let item = |r| {
+            Some(Gff {
+                root: crate::blueprint::item_blueprint(Some(ws), game, r)?,
+                ..Gff::new(*b"UTI ")
+            })
+        };
+        let mut look = mg_preview::DressedLook::from_utc_as_the_game(game, utc, &item);
+        let mut missing_body = None;
+        if crate::blueprint::needs_body(utc) {
+            if let Some(row) = utc.integer("Appearance_Type")
+                && game.table("appearance").is_ok_and(|a| crate::blueprint::part_based(&a, row))
+            {
+                missing_body = u16::try_from(row).ok();
+            }
+            // The parts a pick would add, including the head. Single-model
+            // appearances ignore these.
+            let plain = mg_preview::DressedLook::from(mg_preview::CreatureLook::new(0));
+            look.head = plain.head;
+            look.body_parts = plain.body_parts;
         }
-        ctx.data_mut(|d| d.insert_temp(key, kept));
-        (id, fields)
-    }
-
-    /// The id [`creature`](Self::creature) gives `creature`.
-    fn creature_id(creature: &Struct) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{creature:?}").hash(&mut h);
-        h.finish()
-    }
-
-    /// Whether the creature [`creature`](Self::creature) gave `id` is
-    /// still kept to be pictured.
-    pub(crate) fn has_creature(&self, id: u64) -> bool {
-        self.creatures.contains_key(&id)
+        look.appearance = 0; // Each row supplies its own.
+        let mut overrides = Struct::default();
+        for name in ["TextureReplace", "AnimationReplace", "Material"] {
+            if let Some(value) = utc.get(name) {
+                overrides.set(name, value.clone());
+            }
+        }
+        // Compare visual inputs once per revision, never per row. A pick
+        // can change the portrait and challenge rating as well as the row.
+        let pictures = CreaturePictures { look, overrides };
+        let id = match t.creatures.iter().find(|(_, kept)| kept.as_ref() == &pictures) {
+            Some((&id, _)) => id,
+            None => {
+                t.next_creature += 1;
+                t.creatures.insert(t.next_creature, Box::new(pictures));
+                t.next_creature
+            }
+        };
+        t.creature_forms.retain(|c| !here(c));
+        let rows = CreatureRows { id, missing_body };
+        t.creature_forms.push(CreatureForm { key, path: path.clone(), stamp, rows });
+        if t.creature_forms.len() > 4 {
+            t.creature_forms.remove(0);
+        }
+        Some(rows)
     }
 
     /// The pictures a view shows this frame: kept while they are shown,
@@ -2559,10 +2656,8 @@ impl Thumbnails {
             }
         }
         self.items.clear();
-        // (Not the creatures: a gallery keeps the id it was given for one
-        // and asks for its pictures by it, and they are made anew from
-        // its fields; those no picture asks for are let go after the
-        // frame, as ever.)
+        self.creatures.clear();
+        self.creature_forms.clear();
         self.flushed = None;
         self.let_go();
         self.ready.clear();
@@ -2623,7 +2718,8 @@ impl Thumbnails {
     /// were made with nothing (their creature not found).
     #[doc(hidden)]
     pub fn creature_pictures(&self) -> (usize, usize) {
-        let made = self.pictures.iter().filter(|((k, _), _)| matches!(k, Pictured::Creature(..)));
+        let made =
+            self.pictures.iter().filter(|((k, _), _)| matches!(k, Pictured::Creature { .. }));
         made.fold((0, 0), |(drawn, none), (_, m)| match m.picture.is_some() || m.no_model {
             true => (drawn + 1, none),
             false => (drawn, none + 1),
@@ -2763,10 +2859,10 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     }
     if !thumbnails.creatures.is_empty() {
         let mut used = std::collections::HashSet::new();
-        for (key, _) in
-            thumbnails.pictures.iter().map(|(k, _)| k).chain(thumbnails.pictures.wanted())
-        {
-            if let Pictured::Creature(id, _) = key {
+        // Keep the same id while a reader has the first pictures. They
+        // have left the waiting list but are not in the cache yet.
+        for (key, _) in thumbnails.pictures.iter().map(|(k, _)| k).chain(&asked) {
+            if let Pictured::Creature { id, .. } = key {
                 used.insert(*id);
             }
         }
@@ -3143,15 +3239,18 @@ fn pictured_look(app: &Moonglow, (key, wearer): Kept) -> Option<(Source, Preview
             }
             Some((Source::Resource(ResKey::parse("appearance", ResType::TWODA)?), preview))
         }
-        Pictured::Creature(id, row) => {
-            let mut utc = app.thumbnails.creatures.get(&id)?.clone();
-            utc.set("Appearance_Type", mg_gff::Value::Word(row));
+        Pictured::Creature { id, row, missing_body } => {
+            let creature = app.thumbnails.creatures.get(&id)?;
             let game = app.game.as_deref()?;
-            let read = |k: &ResKey| resource_data(app, k).and_then(|d| Gff::read(&d).ok());
-            let items = |r: ResRef| read(&ResKey::new(r, ResType::UTI));
-            let kind = mg_rules::ObjectKind::Creature;
-            let shown = mg_preview::Shown::default();
-            let preview = mg_preview::of_object(game, kind, &utc, &items, shown)?.ok()?;
+            let mut look = creature.look.clone();
+            look.appearance = row;
+            if missing_body {
+                look.head = 0;
+                look.body_parts.fill(0);
+            }
+            let preview = mg_preview::dressed_look(game, &look).ok()?;
+            let preview = mg_preview::replaced(game, preview, &creature.overrides);
+            let preview = mg_preview::shader_params(preview, &creature.overrides);
             Some((Source::Resource(ResKey::parse("appearance", ResType::TWODA)?), preview))
         }
         Pictured::Look(look) => {
@@ -3634,27 +3733,48 @@ fn advanced(time: f32, dt: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// A form's creature is given the id [`Thumbnails::creature`] gives
-    /// it, worked out once a revision (the same fields kept, not written
-    /// out and cloned again), and anew at the next; it is kept to be
-    /// pictured only once a row asks.
     #[test]
-    fn a_form_s_creature_is_worked_out_once_a_revision() {
-        let ctx = egui::Context::default();
-        let mut root = Struct::new(u32::MAX);
-        root.set("Tag", mg_gff::Value::String(b"bandit".to_vec()));
-        let at = (ResKey::parse("bandit", ResType::UTC).unwrap(), mg_gff::GffPath::default());
-        let mut t = Thumbnails::default();
-        let (id, fields) = Thumbnails::creature_of_form(&ctx, at.clone(), Some(1), &root);
-        assert_eq!(id, Thumbnails::creature_id(&root));
-        assert!(!t.has_creature(id), "not kept until a row asks");
-        let (again, kept) = Thumbnails::creature_of_form(&ctx, at.clone(), Some(1), &root);
-        assert!(again == id && Arc::ptr_eq(&fields, &kept), "kept for the revision");
-        root.set("Tag", mg_gff::Value::String(b"other".to_vec()));
-        let (changed, _) = Thumbnails::creature_of_form(&ctx, at, Some(2), &root);
-        assert_eq!(changed, Thumbnails::creature_id(&root), "anew at the next revision");
-        t.keep_creature(changed, &root);
-        assert!(t.has_creature(changed) && changed == t.creature(&root));
+    fn creature_pictures_follow_the_look_across_revisions() {
+        use mg_gff::Value;
+        let game = mg_rules::GameData::new(
+            mg_resman::ResMan::new(),
+            mg_tlk::Tlk::new(mg_core::Language::ENGLISH),
+        );
+        let key = ResKey::parse("bandit", ResType::UTC).unwrap();
+        let mut module = mg_module::Module::new();
+        module.set_gff(key, &Gff::new(*b"UTC ")).unwrap();
+        let mut app =
+            Moonglow::new_with_game(None, Some(game), Box::new(crate::NoDialogs::default()));
+        app.ws = Some(Workspace::new(module));
+        app.ws.as_mut().unwrap().doc(&key).unwrap();
+        let id = |app: &mut Moonglow| Thumbnails::creature(app, key, &GffPath::root()).unwrap();
+        let first = id(&mut app);
+        assert_eq!(id(&mut app), first);
+        assert_eq!(app.thumbnails.creatures[&first.id].look.head, 1, "the head a pick will add");
+        let mut change = |label: &str, value| {
+            let field = mg_edit::Edit::SetField {
+                key,
+                path: GffPath::root(),
+                label: label.into(),
+                value: Some(value),
+            };
+            app.ws.as_mut().unwrap().apply(mg_edit::Command::new("change", vec![field])).unwrap();
+            id(&mut app)
+        };
+        assert_eq!(change("Appearance_Type", Value::Word(6)), first);
+        assert_eq!(change("PortraitId", Value::Word(11)), first);
+        assert_eq!(change("ChallengeRating", Value::Float(2.5)), first);
+        assert_eq!(change("Tag", Value::String(b"other".to_vec())), first);
+        assert_ne!(change("Appearance_Head", Value::Byte(0)), first, "explicitly headless");
+        let mut previous = change("Appearance_Head", Value::Byte(2));
+        assert_ne!(previous, first);
+        for name in ["TextureReplace", "AnimationReplace", "Material"] {
+            let now = change(name, Value::Struct(Struct::default()));
+            assert_ne!(now, previous);
+            previous = now;
+        }
+        app.thumbnails.creatures.clear();
+        assert_ne!(id(&mut app), previous, "a pruned picture can be requested again");
     }
 
     /// An item's picture is kept by the body that wears it: an item
@@ -3812,13 +3932,19 @@ mod tests {
         let install = mg_resman::GameInstall::new(&root, None, "en");
         let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
         let game = app.game.clone().unwrap();
-        let data = game.resman.get(&ResKey::parse("nw_bandit001", ResType::UTC).unwrap()).unwrap();
-        let bandit = Gff::read(&data).unwrap().root;
-        let id = app.thumbnails.creature(&bandit);
+        let key = ResKey::parse("nw_bandit001", ResType::UTC).unwrap();
+        let armor = ResKey::parse("nw_aarcl009", ResType::UTI).unwrap();
+        let mut module = mg_module::Module::new();
+        for k in [key, armor] {
+            module.set(k, game.resman.get(&k).unwrap().into_owned());
+        }
+        app.ws = Some(Workspace::new(module));
+        app.ws.as_mut().unwrap().doc(&key).unwrap();
+        let rows = Thumbnails::creature(&mut app, key, &GffPath::root()).unwrap();
         // (appearance.2da row 4: a half-elf, a body of parts.)
-        let (_, dressed) =
-            pictured_look(&app, (Pictured::Creature(id, 4), Wearer::default())).unwrap();
+        let (_, dressed) = pictured_look(&app, (rows.picture(4), Wearer::default())).unwrap();
         let models: Vec<&str> = dressed.parts.iter().map(|p| p.model.as_str()).collect();
+        assert!(models.iter().any(|m| m.ends_with("_head001")), "the new body's head: {models:?}");
         assert!(models.iter().any(|m| m.ends_with("_chest028")), "the armor's torso: {models:?}");
         assert!(models.iter().any(|m| m.starts_with("wswls_")), "the sword: {models:?}");
         let (_, bare) = pictured_look(
@@ -3828,6 +3954,33 @@ mod tests {
         .unwrap();
         assert!(bare.parts.iter().any(|p| p.model.ends_with("_chest001")), "a plain body's own");
         assert_ne!(dressed, bare);
+
+        // An unsaved edit to the armor alone changes the next picture.
+        let edit = mg_edit::Edit::SetField {
+            key: armor,
+            path: GffPath::root(),
+            label: "ArmorPart_Torso".into(),
+            value: Some(mg_gff::Value::Byte(1)),
+        };
+        app.ws.as_mut().unwrap().apply(mg_edit::Command::new("armor", vec![edit])).unwrap();
+        let changed = Thumbnails::creature(&mut app, key, &GffPath::root()).unwrap();
+        assert_ne!(rows, changed);
+        let (_, now) = pictured_look(&app, (changed.picture(4), Wearer::default())).unwrap();
+        assert!(now.parts.iter().any(|p| p.model.ends_with("_chest001")));
+
+        // A file can already specify a part-based appearance but no
+        // parts. Only this row would leave the creature unchanged.
+        let edit = mg_edit::Edit::SetField {
+            key,
+            path: GffPath::root(),
+            label: "Appearance_Type".into(),
+            value: Some(mg_gff::Value::Word(4)),
+        };
+        app.ws.as_mut().unwrap().apply(mg_edit::Command::new("row", vec![edit])).unwrap();
+        let missing = Thumbnails::creature(&mut app, key, &GffPath::root()).unwrap();
+        assert_eq!(missing.picture(6), changed.picture(6));
+        let (_, current) = pictured_look(&app, (missing.picture(4), Wearer::default())).unwrap();
+        assert!(!current.parts.iter().any(|p| p.model.contains("_head")));
     }
 
     fn test_app_with_gpu(root: &std::path::Path) -> Option<Moonglow> {

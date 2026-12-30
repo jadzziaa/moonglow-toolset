@@ -744,6 +744,10 @@ fn a_tall_preview_frames_the_model_across() {
         let header = model_header(&h).row;
         let view = egui::Rect::from_min_max(egui::pos2(body.left(), header.bottom()), body.max);
         assert!(view.height() > 1.5 * view.width(), "taller than wide: {view:?}");
+        assert!(
+            !painted_texts(&h).iter().any(|(s, r)| view.contains_rect(*r) && s.ends_with(" m")),
+            "no scale on a door"
+        );
         let image = h.render().expect("render");
         let ppp = h.ctx.pixels_per_point();
         let at = |p: egui::Pos2| {
@@ -1784,6 +1788,36 @@ fn the_gallery_s_preview_stays_whole_as_it_turns() {
     assert!(h.state().model_views.contains_key(&source), "the plank's row in the Preview");
     inside(&h, &source, "framed");
     swept(&mut h, &source, "the gallery's plank");
+
+    // Zoom past both ends of the range where a meter fits the picture.
+    // Check the label and the projected length at the camera target.
+    let rect = h.state().model_views[&source].shown_at().unwrap();
+    for (per_point, meters, label) in [
+        (0.01, 1.0, "1 m"),
+        (1.0 / 37.0, 1.0, "1 m"),
+        (1.0 / 35.0, 2.0, "2 m"),
+        (0.05, 5.0, "5 m"),
+        (0.001, 0.1, "10 cm"),
+    ] {
+        let orbit = &mut h.state_mut().model_views.get_mut(&source).unwrap().orbit;
+        orbit.distance *= per_point / orbit.camera().per_point(rect.height());
+        settle(&mut h);
+        assert!(
+            painted_texts(&h).iter().any(|(s, r)| s == label && rect.contains_rect(*r)),
+            "{label}"
+        );
+        let points = meters / per_point;
+        assert!(
+            drawn_clipped(&h).iter().any(|(shape, _)| {
+                let egui::Shape::LineSegment { points: [a, b], .. } = shape else { return false };
+                rect.contains(*a)
+                    && rect.contains(*b)
+                    && a.x == b.x
+                    && (a.distance(*b) - points).abs() < 0.1
+            }),
+            "{label} should span {points} points"
+        );
+    }
 }
 
 /// A Preview's view that draws no picture (no GPU, or a model that cannot

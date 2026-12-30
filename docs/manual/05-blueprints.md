@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-29T00:20:19Z }
+generated: { by: codex/gpt-6.3-astra, at: 2026-12-30T21:02:31Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -27,7 +27,7 @@ sources:
   - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
   - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-29T00:22:50Z }
+  - { by: codex/gpt-6.3-astra, at: 2026-12-30T21:02:31Z }
 ---
 
 # Blueprints
@@ -587,7 +587,10 @@ If **Find** has no results, select **Clear Find** to see all the pictures again.
 The picture you click, or reach with the arrow keys, shows in two panels of the
 Right Dock:
 
-- **Preview** shows its model, still. The play button sets it moving.
+- **Preview** shows the model. Select **Play** to start the animation.
+  For creatures and placeables, use the scale bar on the left to compare
+  sizes. The bar usually shows 1 m at the camera's focus. Its length and
+  label adjust as you zoom. Parts closer to the camera look larger.
 - **Appearance** shows its row: name, label, and model. A creature also shows
   model type, size, movement rate, personal space, height, and blood color. A
   placeable shows sound, shadow size, and static. A door shows sound and
@@ -639,8 +642,10 @@ At its right, the Status Bar shows the header's count ("838 appearances", or
 
 The pictures come from `placeables.2da`, `appearance.2da`, `genericdoors.2da`,
 and `waypoint.2da`. They include effects such as flames, sparks, and shafts of
-light. A creature's picture shows its head, colors, phenotype, and equipment
-in each appearance, or a plain body. Each waypoint picture shows the flag
+light. If you select a creature, each picture shows it with its head, colors,
+phenotype, and equipment. If the creature has no body parts, the pictures
+show the parts the new appearance would add. With no creature selected,
+the pictures show a plain body. Each waypoint picture shows the flag
 from the row's `RESREF` column. A waypoint can store only rows 0 through 255.
 
 It opens as a tab or in a window of its own, as **Tools › Options › General ›
@@ -793,9 +798,11 @@ entry of 1, so that Update Instances leaves it at 1. A static placeable takes
 no scale: the game draws it at its own size. If the file's `ScaleY` or `ScaleZ`
 differs from its `ScaleX`, the page also says so below the form.
 
-The **Preview** and the palette's picture fit the model to their window, so
-they do not show the scale. The area does, also for a blueprint about to be
-placed. Update Instances and Replace Selected keep a placed object's scale. An
+**Preview** and the palette pictures fit each model to the available space.
+The scale bar in **Preview** shows the size of the original creature or
+placeable model. To see the effect of **Scale**, look in the area.
+The area also shows the scale before you place a blueprint.
+Update Instances and Replace Selected keep a placed object's scale. An
 object placed with no scale before its blueprint had one takes the
 blueprint's. Add to Palette leaves the scale out.
 

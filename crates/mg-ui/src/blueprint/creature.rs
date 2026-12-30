@@ -663,6 +663,19 @@ const BODY_PARTS: [(&str, &str, &str); 19] = [
     ("Left foot", "BodyPart_LFoot", "footl"),
 ];
 
+/// Whether choosing a part-based appearance will add a body. A part
+/// explicitly set to zero already describes a body.
+pub(crate) fn needs_body(creature: &Struct) -> bool {
+    BODY_PARTS.iter().all(|(_, field, _)| part_number(creature, field).is_none())
+}
+
+pub(crate) fn part_based(appearance: &mg_2da::TwoDa, row: i64) -> bool {
+    usize::try_from(row)
+        .ok()
+        .and_then(|r| appearance.get(r, "MODELTYPE"))
+        .is_some_and(|t| t.starts_with(['P', 'p']))
+}
+
 /// A body for a creature given a part-based appearance that has none: to
 /// each edit that sets `Appearance_Type` to a body of parts, on a creature
 /// that keeps no body part at all (one made with a single model: the
@@ -680,14 +693,12 @@ pub(crate) fn with_a_body(app: &mut Moonglow, edits: &mut Vec<Edit>) {
         let Edit::SetField { key, path, label, value: Some(value) } = e else { continue };
         let mut set = Struct::new(0);
         set.set(label, value.clone());
-        let row = set.integer("Appearance_Type");
-        let parts = row.and_then(|r| appearance.get(usize::try_from(r).ok()?, "MODELTYPE"));
-        if !parts.is_some_and(|t| t.to_ascii_uppercase().starts_with('P')) {
+        if !set.integer("Appearance_Type").is_some_and(|r| part_based(&appearance, r)) {
             continue;
         }
         let Ok(doc) = ws.doc(key) else { continue };
         let Some(creature) = path.get(&doc.root) else { continue };
-        if BODY_PARTS.iter().any(|(_, field, _)| part_number(creature, field).is_some()) {
+        if !needs_body(creature) {
             continue;
         }
         for (_, field, mdlname) in BODY_PARTS {
