@@ -46,6 +46,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.45.0" date="2026-12-30">
+      <description>
+        <p>A scale bar in Preview helps you compare the sizes of
+        creatures and placeables. The label adjusts as you zoom.</p>
+        <p>The Appearance Gallery reuses pictures when you choose
+        a different appearance. Creature pictures also show changes
+        to equipment before you save.</p>
+      </description>
+    </release>
     <release version="5.44.0" date="2026-12-28">
       <description>
         <p>You can search portraits by name, ResRef, or row number.
