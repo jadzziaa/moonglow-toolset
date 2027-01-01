@@ -81,7 +81,7 @@ const PLACING_THREE: [&str; 3] = ["Together", "Onto Objects", "Stick to Ground"]
 
 /// The controls inside the popovers, menus and held menus: each found by
 /// [`area_tool`] (which opens what holds it) at the widths it is tried at.
-const IN_POPOVERS: [&str; 28] = [
+const IN_POPOVERS: [&str; 29] = [
     "Show Creatures",
     "Show Start Location",
     "Show All",
@@ -104,6 +104,7 @@ const IN_POPOVERS: [&str; 28] = [
     "Subdivide grid",
     "Minimap",
     "Alignment Guides",
+    "Invisible Objects",
     "Traps",
     "Ground Walkmesh",
     "Object Walkmeshes",
@@ -521,30 +522,28 @@ fn compact_paint_keeps_the_current_mode_and_brush_fields() {
 }
 
 #[test]
-fn the_overlays_switch_hides_its_five_and_gives_them_back() {
+fn the_overlays_switch_keeps_the_individual_choices() {
     let Some((mut h, area)) = area_harness("header-overlays") else { return };
     {
         let v = h.state_mut().area_views.get_mut(&area).unwrap();
-        (v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges) =
-            (true, true, false, true, true);
+        (v.grid, v.minimap, v.align_guides) = (true, true, false);
+        (v.invisible_objects, v.traps, v.sound_ranges) = (true, false, true);
     }
     settle(&mut h);
-    let drawn = |h: &Harness<'_, Moonglow>| {
+    let settings = |h: &Harness<'_, Moonglow>| {
         let v = &h.state().area_views[&area];
-        [v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges].map(|on| v.overlay(on))
+        [v.grid, v.minimap, v.align_guides, v.invisible_objects, v.traps, v.sound_ranges]
     };
-    assert_eq!(drawn(&h), [true, true, false, true, true]);
+    let drawn =
+        |h: &Harness<'_, Moonglow>| settings(h).map(|on| h.state().area_views[&area].overlay(on));
+    let expected = [true, true, false, true, false, true];
+    assert_eq!(drawn(&h), expected);
     assert!(h.state().area_views[&area].map_rect.is_some(), "the minimap drawn");
     area_click(&mut h, "Show Overlays");
     settle(&mut h);
-    assert_eq!(drawn(&h), [false; 5], "none drawn");
+    assert_eq!(drawn(&h), [false; 6], "none drawn");
     assert!(h.state().area_views[&area].map_rect.is_none(), "the minimap gone");
-    let v = &h.state().area_views[&area];
-    assert_eq!(
-        [v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges],
-        [true, true, false, true, true],
-        "each kept"
-    );
+    assert_eq!(settings(&h), expected, "each kept");
     // (Its rows grayed, ticked as they were.)
     let grid = area_tool(&mut h, "Grid").accesskit_node();
     assert!(grid.is_disabled(), "Grid grayed");
@@ -552,13 +551,14 @@ fn the_overlays_switch_hides_its_five_and_gives_them_back() {
     close_area_popover(&mut h);
     area_click(&mut h, "Show Overlays");
     settle(&mut h);
-    assert_eq!(drawn(&h), [true, true, false, true, true], "back as they were");
+    assert_eq!(drawn(&h), expected, "back as they were");
     assert!(h.state().area_views[&area].map_rect.is_some(), "the minimap again");
 }
 
-/// The five overlays on the wide row, in the order they stand (the owner's
+/// The overlays on the wide row, in the order they stand (the owner's
 /// ruling 3A: today's; Walkmesh a button of its own after them, BR91).
-const OVERLAY_ICONS: [&str; 5] = ["Grid", "Minimap", "Alignment Guides", "Traps", "Sound Ranges"];
+const OVERLAY_ICONS: [&str; 6] =
+    ["Grid", "Minimap", "Alignment Guides", "Invisible Objects", "Traps", "Sound Ranges"];
 
 /// Four split buttons keep their arrows beside the direct shortcuts.
 #[test]
@@ -606,12 +606,16 @@ fn the_wide_row_unfolds_the_popovers_and_joins_the_overlays() {
         let node = h.get_by_label(AREA_HEADER).get_by_label(arrow);
         assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::Button);
     }
-    // (The five joined, in today's order, 4 px after the arrow: the
+    // (The overlays joined, in today's order, 4 px after the arrow: the
     // ruling's 5A.)
     let arrow = rect(&h, "Overlays");
-    let five: Vec<egui::Rect> = OVERLAY_ICONS.iter().map(|n| rect(&h, n)).collect();
-    assert!((five[0].left() - arrow.right() - 4.0).abs() < 0.01, "a gap: {arrow:?} {:?}", five[0]);
-    for (pair, names) in five.windows(2).zip(OVERLAY_ICONS.windows(2)) {
+    let toggles: Vec<egui::Rect> = OVERLAY_ICONS.iter().map(|n| rect(&h, n)).collect();
+    assert!(
+        (toggles[0].left() - arrow.right() - 4.0).abs() < 0.01,
+        "a gap: {arrow:?} {:?}",
+        toggles[0]
+    );
+    for (pair, names) in toggles.windows(2).zip(OVERLAY_ICONS.windows(2)) {
         let gap = pair[1].left() - pair[0].right();
         assert!(
             (gap - if names[0] == "Grid" { 4.0 } else { seam }).abs() < 0.01,
@@ -627,7 +631,7 @@ fn the_wide_row_unfolds_the_popovers_and_joins_the_overlays() {
 }
 
 /// The Overlays popover's rows have no icons (the Main board; M5's W2,
-/// ruling 11): Minimap, Alignment guides, Traps and Sound ranges paint
+/// ruling 11): Minimap, Alignment Guides, Invisible Objects, Traps and Sound Ranges paint
 /// what Grid's row paints, a box and their words, and so do the Walkmesh
 /// popover's two rows; in the wide row their toggles are their icons
 /// alone (the owner's ruling on the area toolbar, 2026-12-06).
@@ -639,7 +643,7 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_are_icons() {
         let v = h.state_mut().area_views.get_mut(&area).unwrap();
         (v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges) =
             (false, false, false, false, false);
-        (v.align_guides, v.traps) = (false, false);
+        (v.align_guides, v.invisible_objects, v.traps) = (false, false, false);
     }
     settle(&mut h);
     // (What a row paints but its words, in the popover.)
@@ -651,7 +655,7 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_are_icons() {
             .count()
     };
     let grid = painted(&mut h, "Grid");
-    for name in ["Minimap", "Alignment Guides", "Traps", "Sound Ranges"] {
+    for name in ["Minimap", "Alignment Guides", "Invisible Objects", "Traps", "Sound Ranges"] {
         assert_eq!(painted(&mut h, name), grid, "{name} paints no icon");
     }
     close_area_popover(&mut h);
@@ -845,7 +849,7 @@ fn the_overlays_switch_is_kept_and_stays_reachable() {
     h.state_mut().area_views.remove(&area);
     settle(&mut h);
     assert!(h.state().area_views[&area].hide_overlays, "off in a view opened after");
-    // Its five rows hidden: the button stays while the switch is off.
+    // Its overlay rows hidden: the button stays while the switch is off.
     h.state_mut().settings.hidden_area_tools = OVERLAY_ICONS.map(String::from).to_vec();
     settle(&mut h);
     assert!(place(&h, "Overlays").is_some(), "Overlays kept while off: {:?}", places(&h));
@@ -1286,8 +1290,15 @@ fn the_wide_row_s_arrows_keep_all_settings() {
     h.run_steps(3);
     assert!(h.query_by_label("Sun and Moon Shadows").is_none(), "Escape closes it");
 
-    let overlay_rows =
-        ["Grid", "Subdivide grid", "Minimap", "Alignment Guides", "Traps", "Sound Ranges"];
+    let overlay_rows = [
+        "Grid",
+        "Subdivide grid",
+        "Minimap",
+        "Alignment Guides",
+        "Invisible Objects",
+        "Traps",
+        "Sound Ranges",
+    ];
     let overlay_row = ["Show Overlays"];
     let walk_rows = ["Ground Walkmesh", "Object Walkmeshes"];
     open_arrow(&mut h, "Overlays");
@@ -1376,6 +1387,7 @@ fn each_overlay_icon_toggles_and_names_itself_in_its_tip() {
             "Grid" => v.grid,
             "Minimap" => v.minimap,
             "Alignment Guides" => v.align_guides,
+            "Invisible Objects" => v.invisible_objects,
             "Traps" => v.traps,
             "Sound Ranges" => v.sound_ranges,
             "Show Overlays" => !v.hide_overlays,
@@ -1402,10 +1414,11 @@ fn each_overlay_icon_toggles_and_names_itself_in_its_tip() {
     let tips = [
         ("Snap Angle", "Set the angle for snapping and turning (R)"),
         ("Show Overlays", "Overlays: show or hide every overlay at once"),
-        ("Overlays", "Overlays: adjust the grid, minimap, guides, traps, and sound ranges"),
+        ("Overlays", "Overlays: choose which guides and markers to show"),
         ("Grid", "Grid: show the tile grid (hold or right-click to subdivide)"),
         ("Minimap", "Minimap: show the corner map and click or drag to look around"),
         ("Alignment Guides", "Alignment Guides: show where a moved object lines up"),
+        ("Invisible Objects", "Invisible Objects: outline both sizes in light blue"),
         ("Traps", "Traps: outline trapped doors and placeables in red"),
         ("Sound Ranges", "Sound Ranges: show each placed sound's circles"),
         ("Show Walkmesh", "Walkmesh: show or hide the last selected walkmeshes"),

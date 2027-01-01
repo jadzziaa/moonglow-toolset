@@ -1,6 +1,9 @@
 # Update log
 
 ## 2027-01-01
+* Added [Quick Scripts](manual/06-conversations.md#quick-scripts) for first visits and player races.
+* Explained how to [move journal entries and quests](manual/08-journal-and-factions.md#the-journal-editor) without changing their IDs or tags.
+* Documented [Invisible Object outlines](manual/04-areas.md#overlays) and [drawing trap triggers](manual/04-areas.md#drawing-triggers-and-encounters).
 * Explained where to find [file access errors for missing haks](manual/03-modules.md#the-hak-list).
 
 ## 2026-12-30

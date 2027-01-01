@@ -35,6 +35,14 @@ pub enum Node {
 }
 
 impl Node {
+    /// Its siblings and its index in that list. Moving a quest keeps its entries inside it.
+    fn siblings(self, cats: &[Struct]) -> (&[Struct], usize) {
+        match self {
+            Node::Category(c) => (cats, c),
+            Node::Entry(c, e) => (entries(&cats[c]), e),
+        }
+    }
+
     /// Its place in the journal.
     fn path(self) -> GffPath {
         match self {
@@ -310,6 +318,15 @@ pub(crate) fn held_places(app: &Moonglow) -> Vec<GffPath> {
     let mut places: Vec<GffPath> = view.ids.keys().cloned().collect();
     places.extend(view.selected.map(Node::path));
     places.extend(view.open.iter().map(|c| category_path(*c)));
+    for cmd in app.typed.pending() {
+        for e in &cmd.edits {
+            if let Edit::SetField { key: k, path, .. } = e
+                && *k == key()
+            {
+                places.push(path.clone());
+            }
+        }
+    }
     places.sort_by(|a, b| a.0.cmp(&b.0));
     places.dedup();
     places
@@ -348,29 +365,27 @@ pub(crate) fn retarget(app: &mut Moonglow, moved: &HashMap<GffPath, Option<GffPa
     // object, or, its object gone (or not to be told in a journal written
     // whole), is dropped: never set on what is at its place now (it would
     // be, were its field not drawn again: \`Moonglow::held_text\`).
-    let journal = |h: &&mut crate::blueprint::HeldText| {
-        h.window.as_ref().is_some_and(|w| w.tab == Tab::Journal)
-    };
-    let mut gone = None;
-    if let Some(held) = app.held_text.as_mut().filter(journal)
-        && let Some(command) = held.command.as_mut()
-    {
+    let follow = |command: &mut Command| {
         for e in &mut command.edits {
             if let Edit::SetField { key: k, path, .. } = e
                 && *k == key()
                 && let Some(to) = moved.get(path)
             {
-                match to {
-                    Some(to) => *path = to.clone(),
-                    None => gone = Some(held.id),
-                }
+                let Some(to) = to else { return false };
+                *path = to.clone();
             }
         }
-    }
-    if let Some(id) = gone {
+        true
+    };
+    if let Some(held) = &mut app.held_text
+        && held.window.as_ref().is_some_and(|w| w.tab == Tab::Journal)
+        && let Some(command) = &mut held.command
+        && !follow(command)
+    {
+        app.buffers.remove(&held.id);
         app.held_text = None;
-        app.buffers.remove(&id);
     }
+    app.typed.retarget(follow, &mut app.actions);
 }
 
 /// The id the panels keep the fields of the object at `path` by: given on
@@ -408,6 +423,7 @@ struct Asked {
     cut: bool,
     paste: bool,
     delete: bool,
+    move_to: Option<usize>,
     expand: bool,
     collapse: bool,
     pressed: Option<crate::blueprint::Pressed>,
@@ -429,6 +445,10 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
     use crate::icons::editor as icon;
     use mg_uikit::header::{EditorHeader, Item};
     let selected = view.selected.is_some();
+    let (up, down) = view.selected.map_or((None, None), |n| {
+        let (list, i) = n.siblings(copy.cats());
+        (i.checked_sub(1), (i + 1 < list.len()).then_some(i + 1))
+    });
     let can_paste = matches!(
         (&view.clipboard, view.selected),
         (Some(Clip::Category(_)), _) | (Some(Clip::Entry(_)), Some(_))
@@ -447,6 +467,17 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
         )
         .left(Item::icon(icon::DELETE, "Delete").enabled(selected).tip("Delete the selection"))
         .left(Item::separator())
+        .left(
+            Item::icon(mg_uikit::Icon::ArrowUp, "Move Up")
+                .enabled(up.is_some())
+                .tip("Move the selected quest or entry up"),
+        )
+        .left(
+            Item::icon(mg_uikit::Icon::ArrowDown, "Move Down")
+                .enabled(down.is_some())
+                .tip("Move the selected quest or entry down"),
+        )
+        .left(Item::separator())
         .left(Item::icon(icon::EXPAND_ALL, "Expand All").enabled(any).tip("Open every category"))
         .left(
             Item::icon(icon::COLLAPSE_ALL, "Collapse All").enabled(any).tip("Close every category"),
@@ -459,6 +490,13 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
         cut: out.clicked("Cut"),
         paste: out.clicked("Paste"),
         delete: out.clicked("Delete"),
+        move_to: if out.clicked("Move Up") {
+            up
+        } else if out.clicked("Move Down") {
+            down
+        } else {
+            None
+        },
         expand: out.clicked("Expand All"),
         collapse: out.clicked("Collapse All"),
         pressed: out.end,
@@ -542,6 +580,22 @@ fn editor(app: &mut Moonglow, ui: &mut Ui) -> Option<crate::blueprint::Pressed> 
             }
             None => {}
         }
+    }
+    if let (Some(n), Some(to)) = (view.selected, asked.move_to) {
+        // Move the neighbor around the selection. The selected struct stays in
+        // place while the panel commits its last edit, even with duplicate IDs.
+        let (list, from) = n.siblings(cats);
+        let (path, field, what) = match n {
+            Node::Category(_) => (GffPath::root(), jrl::CATEGORIES.label, "Move journal quest"),
+            Node::Entry(c, _) => {
+                (category_path(c), jrl::categories::ENTRY_LIST.label, "Move journal entry")
+            }
+        };
+        let edits = vec![
+            Edit::remove_item(key(), path.clone(), field, to),
+            Edit::insert_item(key(), path, field, from, list[to].clone()),
+        ];
+        actions.push(Action::Apply(Command::new(what, edits)));
     }
     if asked.expand {
         view.open = (0..copy.seen.len()).collect();

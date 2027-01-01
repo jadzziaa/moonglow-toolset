@@ -76,6 +76,31 @@ pub struct TypedState {
 }
 
 impl TypedState {
+    /// Commands that can outlive a change in the list a field belongs to.
+    pub(crate) fn pending(&self) -> impl Iterator<Item = &Command> {
+        self.ask.iter().map(|a| &a.cmd).chain(self.waiting.iter().map(|(cmd, _)| cmd))
+    }
+
+    /// A question about an object removed in this frame is moot. The
+    /// following questions still get their turn.
+    pub(crate) fn retarget(
+        &mut self,
+        keep: impl Fn(&mut Command) -> bool,
+        actions: &mut Vec<Action>,
+    ) {
+        self.waiting.retain_mut(|(cmd, _)| keep(cmd));
+        if self.ask.as_mut().is_some_and(|a| !keep(&mut a.cmd)) {
+            self.ask = None;
+            self.resume(actions);
+        }
+    }
+
+    fn resume(&mut self, actions: &mut Vec<Action>) {
+        actions.extend(
+            self.waiting.drain(..).map(|(cmd, answers)| Action::ApplyTypedWith(cmd, answers)),
+        );
+    }
+
     /// Forgets the lines' steps (the module closed, or its history gone):
     /// the lines stay in the table.
     pub(crate) fn forget(&mut self) {
@@ -676,9 +701,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         app.actions.push(Action::ApplyTypedWith(ask.cmd, answers));
         // (Then those typed while it was asked, each asked about in its
         // turn where the table has its text.)
-        for (cmd, answers) in std::mem::take(&mut app.typed.waiting) {
-            app.actions.push(Action::ApplyTypedWith(cmd, answers));
-        }
+        app.typed.resume(&mut app.actions);
     }
 }
 

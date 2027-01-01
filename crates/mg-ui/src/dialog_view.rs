@@ -9,6 +9,8 @@
 //! panel under it, or in its window's right pane where it floats. Each
 //! change is one undoable command.
 
+mod quick;
+
 use mg_uikit::Controls as _;
 use mg_uikit::PopupMenu as _;
 use std::collections::HashSet;
@@ -1258,12 +1260,27 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let usual = larger_text(app, ui);
     let targets = [(key, mg_edit::GffPath::root())];
     let pending = app.actions.len();
+    // Quick Scripts creates independent module resources, like the Script
+    // Wizard. Cancel restores this conversation's assignments. Deleting
+    // the scripts here could lose later edits or break another dialogue.
+    let mut scripts = Vec::new();
     if let Some(view) = app.dialog_views.get_mut(&key) {
+        for action in &view.from_panels {
+            if let Action::Apply(cmd) = action {
+                scripts.extend(
+                    cmd.edits
+                        .iter()
+                        .map(Edit::key)
+                        .filter(|k| matches!(k.restype, ResType::NSS | ResType::NCS))
+                        .copied(),
+                );
+            }
+        }
         app.actions.append(&mut view.from_panels);
     }
     let pressed = editor(app, ui, key);
     let tab = crate::Tab::Dialog(key);
-    crate::blueprint::window_drawn(app, pending, &tab, &targets, pressed);
+    crate::blueprint::window_drawn_but(app, pending, &tab, &targets, pressed, &scripts);
     usual_text(ui, usual);
     // (Its window's Outliner unfolded from its strip, over the tree: drawn
     // after the editor, whose view is back in its place by then, at the
@@ -2523,30 +2540,37 @@ fn data_body(
     text_panel(app, ui, key, kind, index, &n, view, actions, focus);
     for (condition, heading) in [(true, "Text Appears When…"), (false, "Actions Taken")] {
         ui.add_space(mg_uikit::form::SECTION_GAP);
-        // (Its Script Wizard… at the heading's end, where the panel has
-        // room for both; else on a line of its own under it.)
-        // (Measured at the editor's text size, as the heading is drawn;
-        // off where the conversation is only looked at: it writes a script
-        // and sets it.)
-        let mut wizard = false;
-        let tip = "Write a new script from a few choices";
-        let room = heading_width(ui, heading)
-            + mg_uikit::metrics::GAP_M
-            + button_room(ui, "Script Wizard…");
-        let mut button = |ui: &mut Ui| {
-            let b = egui::Button::new("Script Wizard…");
-            wizard = ui.add_enabled(!viewed, b).on_hover_text(tip).clicked();
-        };
-        if room <= ui.available_width() {
-            panel_heading(ui, heading, Some(&mut button));
-        } else {
-            panel_heading(ui, heading, None);
-            button(ui);
-        }
         let (path, s, label) = match condition {
             true => (link_path(r), &link, "Active"),
             false => (node_path(kind, index), &n, "Script"),
         };
+        // Beside the heading if there is room. In a narrow dock the
+        // buttons wrap beneath it, at the editor's own text size.
+        let mut wizard = false;
+        let room = heading_width(ui, heading)
+            + mg_uikit::metrics::GAP_M
+            + button_room(ui, "Script Wizard…")
+            + if condition {
+                quick::button(ui).width(ui) + ui.spacing().item_spacing.x
+            } else {
+                0.0
+            };
+        let mut buttons = |ui: &mut Ui| {
+            let b = egui::Button::new("Script Wizard…");
+            wizard = ui
+                .add_enabled(!viewed, b)
+                .on_hover_text("Write a new script from a few choices")
+                .clicked();
+            if condition && let Some(action) = quick::menu(app, ui, key, &g.root, &path, viewed) {
+                actions.push(action);
+            }
+        };
+        if room <= ui.available_width() {
+            panel_heading(ui, heading, Some(&mut buttons));
+        } else {
+            panel_heading(ui, heading, None);
+            ui.horizontal_wrapped(buttons);
+        }
         if wizard && !viewed {
             app.open_script_wizard(key, path.clone(), label, condition);
         }

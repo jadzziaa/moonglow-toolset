@@ -772,6 +772,8 @@ pub struct AreaView {
     /// outlined in the game's color for a found trap, and its trap named
     /// in the readout while the pointer is on it ([`TRAP_COLOR`]).
     pub traps: bool,
+    /// Show the bounds of both Invisible Object placeables without selecting them.
+    pub invisible_objects: bool,
     /// The alignment guides drawn last frame (none while nothing moves).
     guides: Vec<guides::Guide>,
     /// The map, as last drawn ([`crate::minimap::of`]), and where it is
@@ -845,6 +847,7 @@ pub struct AreaView {
     /// in the palette), as an object to show where it would go; `None` in
     /// it when it can't be placed.
     ghost: Option<(ResKey, Option<u64>, Option<mg_area::AreaObject>)>,
+    trap_brush: Option<TrapBrush>,
     /// The blueprint about to be placed as the last frame showed it.
     pub ghost_shown: Option<mg_area::AreaObject>,
     /// Where the door about to be placed goes, as its ghost shows it (on
@@ -1056,6 +1059,7 @@ struct BoxesKey {
     ppp: f32,
     merchant_signs: bool,
     traps: bool,
+    invisible_objects: bool,
     adjusted: crate::area_tools::Previewed,
 }
 
@@ -1328,10 +1332,8 @@ impl Watching {
 }
 
 impl AreaView {
-    /// Whether an overlay ticked `on` (the grid, the minimap, the guides,
-    /// the traps, the sound ranges) is drawn: not while the header's
-    /// Overlays switch is off. The walkmeshes have a button of their own,
-    /// outside it (BR91).
+    /// Show a checked overlay while the header's Overlays switch is on.
+    /// The walkmeshes have a separate switch (BR91).
     pub fn overlay(&self, on: bool) -> bool {
         on && !self.hide_overlays
     }
@@ -1366,6 +1368,7 @@ impl AreaView {
         self.cursor_cache = None;
         self.preview_cache = None;
         self.ghost = None;
+        self.trap_brush = None;
         self.paint.clear_caches();
         self.overlay_generation += 1;
         self.drawn = None;
@@ -1643,6 +1646,7 @@ impl AreaView {
             sound_ranges: false,
             align_guides: true,
             traps: false,
+            invisible_objects: true,
             guides: Vec::new(),
             minimap: false,
             map: None,
@@ -1669,6 +1673,7 @@ impl AreaView {
             particles: std::collections::HashMap::new(),
             particles_shown: 0,
             ghost: None,
+            trap_brush: None,
             ghost_shown: None,
             ghost_door: None,
             hook_pick: Default::default(),
@@ -2021,17 +2026,7 @@ impl AreaView {
     pub fn trap_under(&self, game: &mg_rules::GameData, pos: Pos2) -> Option<TrapReadout> {
         let o = &self.model.as_ref()?.objects[self.pick_by(pos, &|_| true)?];
         let trap = o.trap?;
-        let row = usize::from(trap.kind);
-        let table = game.table("traps").ok();
-        let name = table
-            .as_ref()
-            .and_then(|t| {
-                let tlk = t.get(row, "TrapName")?.parse::<u32>().ok()?;
-                game.string(mg_core::StrRef(tlk))
-            })
-            .filter(|n| !n.trim().is_empty())
-            .or_else(|| table.as_ref().and_then(|t| t.get(row, "Label")).map(str::to_string))
-            .unwrap_or_else(|| format!("traps.2da row {row}"));
+        let name = trap_name(game, usize::from(trap.kind));
         Some(TrapReadout { name, detect_dc: trap.detect_dc, disarm_dc: trap.disarm_dc })
     }
 
@@ -4366,6 +4361,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         view.minimap = app.settings.area_minimap;
         view.align_guides = !app.settings.no_alignment_guides;
         view.traps = app.settings.area_traps;
+        view.invisible_objects = !app.settings.hide_invisible_objects;
         view.hide_overlays = app.settings.hide_overlays;
         view.walkmesh = app.settings.area_ground_walkmesh;
         view.object_walkmesh = app.settings.area_object_walkmesh;
@@ -5100,6 +5096,7 @@ fn viewport(
         let scene = view.scene.as_ref().expect("checked above");
         let colors = handles::Colors::of(&mg_uikit::tokens(ui.ctx()));
         let traps = view.overlay(view.traps);
+        let invisible_objects = view.overlay(view.invisible_objects);
         let same = |key: &BoxesKey| {
             let adjusted = kept_poses.as_ref();
             (key.revision, key.generation, key.show, key.colors, key.ppp, key.merchant_signs)
@@ -5112,13 +5109,15 @@ fn viewport(
                     scene.merchant_signs,
                 )
                 && key.traps == traps
+                && key.invisible_objects == invisible_objects
                 && key.selection == view.selection
                 && adjusted == Some(&key.adjusted)
         };
         from.boxes = match &view.boxes_kept {
             Some((key, boxes)) if same(key) => boxes.clone(),
             _ => {
-                let lit = Lit { selection: &view.selection, show: view.show, traps };
+                let lit =
+                    Lit { selection: &view.selection, show: view.show, traps, invisible_objects };
                 let made = object_boxes(scene, shown, lit, &colors, ppp);
                 let boxes = PictureBoxes(made.into());
                 view.box_builds += 1;
@@ -5132,6 +5131,7 @@ fn viewport(
                         ppp,
                         merchant_signs: scene.merchant_signs,
                         traps,
+                        invisible_objects,
                         adjusted,
                     };
                     (key, boxes.clone())
@@ -5297,16 +5297,29 @@ fn viewport(
     if let Some(f) = watch_failed {
         crate::renderer_check::watch_failed(app, f);
     }
-    // Placing a door, with a click or by dragging one: the hooks show.
-    let dragged = egui::DragAndDrop::payload::<crate::palette_view::Dragged>(ui.ctx());
-    let door_brush =
-        dragged.map(|d| d.0).or_else(|| brush(app)).is_some_and(|k| k.restype == ResType::UTD);
+    // A blueprint can be dragged here or chosen in the palette.
+    let dragged = egui::DragAndDrop::payload::<crate::palette_view::Dragged>(ui.ctx()).map(|d| d.0);
+    let placing = dragged.or_else(|| brush(app));
+    let door_brush = placing.is_some_and(|k| k.restype == ResType::UTD);
     let (height, width) = app.settings.spawn_marker_size.unwrap_or(SPAWN_MARKER);
     // (Whether the handles take a press here: the decision `input`
     // dispatches by.)
-    let answers = PressTo::of(app, view).reaches_handles();
+    let press = PressTo::of(app, view);
+    let trap = if view.read_only.is_some() {
+        None
+    } else if dragged.is_some() || press == PressTo::Brush {
+        placing
+            .filter(|k| k.restype == ResType::UTT)
+            .and_then(|key| TrapBrush::at(app, &mut view.trap_brush, key, None))
+    } else if let (PressTo::Redraw, Some((ObjectKind::Trigger, i))) = (press, view.redraw) {
+        let git = view.git();
+        TrapBrush::at(app, &mut view.trap_brush, git, Some(i))
+    } else {
+        None
+    };
     let marks = Marks {
-        answers,
+        trap,
+        answers: press.reaches_handles(),
         press_start: start_on_ground(app, view),
         spawn_points: (!app.settings.no_spawn_markers)
             .then_some((f32::from(height) / 10.0, f32::from(width) / 10.0)),
@@ -6128,6 +6141,8 @@ pub(crate) const SPAWN_MARKER: (u8, u8) = (12, 4);
 /// the handles take a press in the mode in hand.
 #[derive(Clone)]
 struct Marks {
+    /// The trap being drawn, whether or not the Traps overlay is on.
+    trap: Option<String>,
     /// A post over each encounter spawn point: its height and width (m).
     spawn_points: Option<(f32, f32)>,
     /// An arrow along each door's facing.
@@ -6212,23 +6227,82 @@ impl TrapReadout {
 }
 
 pub(crate) const TRAP_COLOR: Color32 = Color32::from_rgb(255, 0, 0);
+const TRAP_OUTLINE: Color32 = Color32::from_rgb(230, 60, 60);
 
-/// Which objects [`object_boxes`] boxes besides the markers: those of
-/// `selection` and, with `traps`, the trapped doors and placeables, of
-/// the kinds shown (`show`).
+fn trap_name(game: &mg_rules::GameData, row: usize) -> String {
+    let table = game.table("traps").ok();
+    table
+        .as_ref()
+        .and_then(|t| {
+            let tlk = t.get(row, "TrapName")?.parse::<u32>().ok()?;
+            game.string(mg_core::StrRef(tlk))
+        })
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| table.as_ref().and_then(|t| t.get(row, "Label")).map(str::to_string))
+        .unwrap_or_else(|| format!("traps.2da row {row}"))
+}
+
+/// A trigger has no ghost. Read its type and trap name only when the
+/// brush or module changes, including edits in an open Properties window.
+#[derive(Debug)]
+struct TrapBrush {
+    key: ResKey,
+    index: Option<usize>,
+    revision: u64,
+    label: Option<String>,
+}
+
+impl TrapBrush {
+    fn label(app: &Moonglow, key: ResKey, index: Option<usize>) -> Option<String> {
+        let stored;
+        let doc = if let Some(doc) = app.ws.as_ref()?.loaded(&key) {
+            doc
+        } else {
+            stored = crate::area_tools::blueprint(app, key)?;
+            &stored
+        };
+        let trigger = match index {
+            Some(i) => doc.root.list(ObjectKind::Trigger.list())?.get(i)?,
+            None => &doc.root,
+        };
+        if trigger.integer("Type") != Some(2) {
+            return None;
+        }
+        let row = trigger.integer("TrapType").and_then(|n| usize::try_from(n).ok());
+        let Some(row) = row else { return Some("Trap".into()) };
+        Some(format!("Trap: {}", trap_name(app.game.as_deref()?, row)))
+    }
+
+    fn at(
+        app: &Moonglow,
+        brush: &mut Option<Self>,
+        key: ResKey,
+        index: Option<usize>,
+    ) -> Option<String> {
+        let revision = app.ws.as_ref()?.revision();
+        if brush.as_ref().is_none_or(|b| (b.key, b.index, b.revision) != (key, index, revision)) {
+            *brush = Some(Self { key, index, revision, label: Self::label(app, key, index) });
+        }
+        brush.as_ref()?.label.clone()
+    }
+}
+
+/// Which visible objects get boxes in addition to the usual markers.
 #[derive(Clone, Copy)]
 struct Lit<'a> {
     selection: &'a [(ObjectKind, usize)],
     show: [bool; 9],
     traps: bool,
+    invisible_objects: bool,
 }
 
 /// The boxes of `shown`'s objects of the kinds shown that have one
-/// ([`has_box`], or a trap with Traps on), for the picture
+/// ([`has_box`] or a matching overlay), for the picture
 /// (`mg_render::Scene::boxes`): each round its model as `scene` draws
 /// it, posed where `shown` has it; a marker's in its kind's color 1.5
-/// points wide; those selected in the selection's color, thin over a
-/// dark edge, as the handles have them (`colors`); a trapped one not
+/// points wide. Invisible Objects get light blue over a dark edge.
+/// Those selected use the selection's color over a dark edge, as the
+/// handles have them (`colors`); a trapped one not
 /// selected the same in [`TRAP_COLOR`]; drawn after the markers' (their
 /// lines over them), the selection's last. `ppp`: so many of the
 /// picture's pixels a point; every line at least a pixel wide, the dark
@@ -6240,7 +6314,7 @@ fn object_boxes(
     colors: &handles::Colors,
     ppp: f32,
 ) -> Vec<mg_render::BoxCopy> {
-    let Lit { selection, show, traps } = lit;
+    let Lit { selection, show, traps, invisible_objects } = lit;
     // (At least a pixel of the picture wide: under one the renderer draws
     // a pixel that much fainter, and at a lower Area view resolution the
     // boxes faded. The owner's ruling of 26 November.)
@@ -6257,6 +6331,7 @@ fn object_boxes(
         color: TRAP_COLOR.to_srgba_unmultiplied().map(|c| f32::from(c) / 255.0),
         ..line
     };
+    let invisible_line = stroke(Stroke::new(1.5, Color32::from_rgb(120, 230, 255)));
     let chosen = chosen_of(selection);
     let (mut markers, mut selected) = (Vec::new(), Vec::with_capacity(selection.len()));
     let mut trapped = Vec::new();
@@ -6266,7 +6341,15 @@ fn object_boxes(
         }
         let picked = chosen[o.kind.index()].get(o.index).copied().unwrap_or(false);
         let trap = traps && o.trap.is_some();
-        if !trap && !has_box(o.kind, picked, scene.draws(shown, i)) {
+        // Check the resolved models. A hak can move either appearance to
+        // another row. Lights and effects can have no visible mesh, too.
+        let invisible = invisible_objects
+            && o.kind == ObjectKind::Placeable
+            && o.preview.as_ref().is_some_and(|p| {
+                let model = &p.base.model;
+                model.eq_ignore_ascii_case("plc_u02") || model.eq_ignore_ascii_case("plc_inv")
+            });
+        if !invisible && !trap && !has_box(o.kind, picked, scene.draws(shown, i)) {
             continue;
         }
         let (min, max) = scene.bounds(shown, i);
@@ -6283,6 +6366,8 @@ fn object_boxes(
             selected.push(mg_render::BoxCopy { transform, line, edge: Some(edge) });
         } else if trap {
             trapped.push(mg_render::BoxCopy { transform, line: trap_line, edge: Some(edge) });
+        } else if invisible {
+            markers.push(mg_render::BoxCopy { transform, line: invisible_line, edge: Some(edge) });
         } else {
             let line = stroke(Stroke::new(1.5, marker_color(o.kind)));
             markers.push(mg_render::BoxCopy { transform, line, edge: None });
@@ -6556,7 +6641,7 @@ fn overlays(
                     Color32::from_rgb(r, g, b)
                 }
                 (_, _, 1) => Color32::from_rgb(80, 150, 255),
-                (_, _, 2) => Color32::from_rgb(230, 60, 60),
+                (_, _, 2) => TRAP_OUTLINE,
                 _ => Color32::from_rgb(80, 200, 120),
             };
             // (Selected, one of its own color keeps it, wider over the
@@ -6798,7 +6883,9 @@ fn overlays(
         );
     }
     if !view.outline.is_empty() {
-        let stroke = Stroke::new(2.0, Color32::from_rgb(120, 230, 255));
+        let color =
+            if marks.trap.is_some() { TRAP_OUTLINE } else { Color32::from_rgb(120, 230, 255) };
+        let stroke = Stroke::new(2.0, color);
         for w in view.outline.windows(2) {
             line(w[0], w[1], stroke);
         }
@@ -6901,6 +6988,24 @@ fn overlays(
     {
         let text = refused.chip().to_owned();
         canvas.chip(&painter, &t, c + handles::RING_CHIP, text, colors.axes[0].0);
+    }
+    if let (Some(label), Some(p)) = (marks.trap, hover)
+        && view.drag.is_none()
+        && view.area_point(p).is_some()
+        && ui.input(|i| {
+            !i.pointer.secondary_down()
+                && !i.pointer.middle_down()
+                && (!i.modifiers.command || i.modifiers.alt || view.rectangle)
+        })
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        // Move below the crosshair near the top, where the chip can
+        // otherwise cover it when clamped to the right edge.
+        let mut corner = p + handles::NAME_CHIP_OFFSET;
+        if corner.y - handles::CHIP_HEIGHT < view.rect.top() + 4.0 {
+            corner.y = p.y + handles::CHIP_HEIGHT + 12.0;
+        }
+        canvas.chip(&painter, &t, corner, label, TRAP_OUTLINE);
     }
     // The Ruler's measure, over the rest.
     if view.ruler_on {

@@ -10,6 +10,57 @@ use crate::common::*;
 use glam::Vec3;
 use mg_area::ObjectKind;
 
+#[test]
+fn a_trap_brush_marks_the_pointer_until_placement_ends() {
+    let Some((mut h, area)) = area_harness("trigger-pointer") else { return };
+    let p = screen(&h, area, Vec3::new(16.0, 14.0, 0.0));
+    let q = screen(&h, area, Vec3::new(25.0, 16.0, 0.0));
+    let check = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2, on: bool| {
+        h.hover_at(at);
+        settle(h);
+        let cross = h.output().platform_output.cursor_icon == egui::CursorIcon::Crosshair;
+        let label = painted_texts(h).iter().any(|(s, r)| {
+            s.starts_with("Trap: ") && r.distance_to_pos(at) < 32.0 && !r.contains(at)
+        });
+        assert_eq!((cross, label), (on, on), "at {at:?}");
+    };
+    h.state_mut().palette.selected = ResKey::parse("newgeneric", ResType::UTT);
+    check(&mut h, p, false);
+    h.state_mut().palette.selected = ResKey::parse("x0_trapavg_shuri", ResType::UTT);
+    check(&mut h, p, true);
+    press(&h, p, true, egui::Modifiers::NONE);
+    press(&h, p, false, egui::Modifiers::NONE);
+    settle(&mut h);
+    check(&mut h, q, true);
+    check(&mut h, egui::pos2(10.0, 10.0), false);
+    // Finish a rectangle. A redraw uses the placed trigger even after
+    // the brush is gone. Changing its type drops the cue immediately.
+    let alt = egui::Modifiers::ALT;
+    check(&mut h, q, true);
+    press(&h, q, true, alt);
+    press(&h, q, false, alt);
+    settle(&mut h);
+    check(&mut h, q, false);
+    assert!(h.state().palette.selected.is_none());
+    h.state_mut().area_views.get_mut(&area).unwrap().redraw = Some((ObjectKind::Trigger, 0));
+    check(&mut h, p, true);
+    let kind = mg_edit::Edit::SetField {
+        key: ResKey::new(area, ResType::GIT),
+        path: mg_edit::GffPath::root().item(ObjectKind::Trigger.list(), 0),
+        label: "Type".into(),
+        value: Some(mg_gff::Value::Int(0)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Generic", vec![kind])));
+    settle(&mut h);
+    check(&mut h, p, false);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    check(&mut h, p, true);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    check(&mut h, p, false);
+}
+
 /// A trapped chest, a chest with no trap, and a trapped door.
 const TRAPPED: Vec3 = Vec3::new(18.0, 20.0, 0.0);
 const PLAIN: Vec3 = Vec3::new(24.0, 20.0, 0.0);

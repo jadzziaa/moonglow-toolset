@@ -151,7 +151,17 @@ fn chosen(h: &Harness<'_, Moonglow>) -> (u32, u32) {
 #[test]
 fn the_journal_s_header_and_panels_follow_the_choice() {
     let mut h = opened(Mode::Tabs, "ui-u22-journal-panels", 1600.0, Tab::Journal, 0);
-    let controls = ["Add", "Copy", "Cut", "Paste", "Delete", "Expand All", "Collapse All"];
+    let controls = [
+        "Add",
+        "Copy",
+        "Cut",
+        "Paste",
+        "Delete",
+        "Move Up",
+        "Move Down",
+        "Expand All",
+        "Collapse All",
+    ];
     header_holds(&mut h, JOURNAL_HEADER, &controls);
     for end in ["OK", "Cancel"] {
         assert!(h.get_by_label(JOURNAL_HEADER).query_by_label(end).is_some(), "{end}");
@@ -2015,6 +2025,51 @@ fn saving_changes_only_the_fields_changed() {
     assert_eq!(factions(&mut h).reputation(5, 2), Some(7));
     let m = Module::open(&path).unwrap();
     assert_eq!(Factions::of_module(&m).reputation(5, 2), Some(7), "as written");
+}
+
+#[test]
+fn journal_moves_keep_ids_text_and_selection_together() {
+    let mut h = opened(Mode::Tabs, "journal-move", 1400.0, Tab::Journal, 0);
+    let click = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        h.get_by_label(JOURNAL_HEADER).get_by_label(name).click();
+        settle(h);
+    };
+    let disabled = |h: &Harness<'_, Moonglow>, name: &str| {
+        h.get_by_label(JOURNAL_HEADER).get_by_label(name).accesskit_node().is_disabled()
+    };
+    let original = categories(&mut h);
+    assert!(disabled(&h, "Move Up") && disabled(&h, "Move Down"));
+    choose_second_entry(&mut h);
+    assert!(disabled(&h, "Move Down"));
+    let depth = undo_depth(&h);
+    click(&mut h, "Move Up");
+    assert!(disabled(&h, "Move Up"));
+    assert_eq!(h.state().journal_view.selected, Some(Node::Entry(0, 0)));
+    assert_eq!(undo_depth(&h), depth + 1);
+    let mut moved = original.clone();
+    moved[0].list_mut("EntryList").unwrap().swap(0, 1);
+    assert_eq!(categories(&mut h), moved);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(categories(&mut h), original);
+    assert_eq!(h.state().journal_view.selected, Some(Node::Entry(0, 1)));
+    h.state_mut().actions.push(mg_ui::Action::Redo);
+    settle(&mut h);
+    type_into_text(&mut h, "Entry002", " edited");
+    click(&mut h, "Move Down");
+    assert_eq!(all_texts(&mut h)[0], ["Entry001", "Entry002 edited"]);
+    h.get_by_label("Expand Quest B").click();
+    settle(&mut h);
+    tree_row(&h, "Quest A [Category000]").click();
+    settle(&mut h);
+    click(&mut h, "Move Down");
+    assert_eq!(h.state().journal_view.selected, Some(Node::Category(1)));
+    assert_eq!(h.state().journal_view.open.len(), 2, "both quests stay expanded");
+    assert!(disabled(&h, "Move Down"));
+    assert_eq!(all_texts(&mut h)[1], ["Entry001", "Entry002 edited"]);
+    entry_row(&h, "[0002] Entry002 edited");
+    click(&mut h, "Cancel");
+    assert_eq!(categories(&mut h), original);
 }
 
 #[test]

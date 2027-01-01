@@ -96,6 +96,7 @@ pub(crate) const SHADERS: &str = "Shaders";
 pub(crate) const GRID: &str = "Grid";
 pub(crate) const MINIMAP: &str = "Minimap";
 pub(crate) const ALIGNMENT_GUIDES: &str = "Alignment Guides";
+pub(crate) const INVISIBLE_OBJECTS: &str = "Invisible Objects";
 pub(crate) const TRAPS: &str = "Traps";
 pub(crate) const WALKMESH: &str = "Walkmesh";
 pub(crate) const SOUND_RANGES: &str = "Sound Ranges";
@@ -146,6 +147,7 @@ pub(crate) const CONTROLS: &[Control] = &[
     c(GRID, &[], Heading::Overlays),
     c(MINIMAP, &[], Heading::Overlays),
     c(ALIGNMENT_GUIDES, &[], Heading::Overlays),
+    c(INVISIBLE_OBJECTS, &[], Heading::Overlays),
     c(TRAPS, &[], Heading::Overlays),
     c(SOUND_RANGES, &[], Heading::Overlays),
     c(WALKMESH, &["Walkmesh…"], Heading::Overlays),
@@ -218,6 +220,7 @@ pub enum Toggle {
     Grid,
     Minimap,
     AlignmentGuides,
+    InvisibleObjects,
     Traps,
     GroundWalkmesh,
     ObjectWalkmeshes,
@@ -259,6 +262,7 @@ impl Toggle {
             Grid,
             Minimap,
             AlignmentGuides,
+            InvisibleObjects,
             Traps,
             GroundWalkmesh,
             ObjectWalkmeshes,
@@ -293,6 +297,7 @@ impl Toggle {
             Grid => GRID.into(),
             Minimap => MINIMAP.into(),
             AlignmentGuides => ALIGNMENT_GUIDES.into(),
+            InvisibleObjects => INVISIBLE_OBJECTS.into(),
             Traps => TRAPS.into(),
             GroundWalkmesh => "Ground Walkmesh".into(),
             ObjectWalkmeshes => "Object Walkmeshes".into(),

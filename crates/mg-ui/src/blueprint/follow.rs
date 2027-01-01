@@ -150,10 +150,10 @@ fn step(t: &mut Track, e: &Edit, docs: &HashMap<ResKey, Struct>) {
             }
             None
         }
-        // Taken out and put in again (a move, in its list, to another, or
-        // into another area's): there.
+        // The journal moves a quest or entry intact. In an area an item can
+        // also move inside a different container or into another area.
         (Edit::InsertItem { key, path: at, list, index, item }, Track::Out { was, rest, .. })
-            if key.restype == ResType::GIT =>
+            if key.restype == ResType::GIT || (key.restype == ResType::JRL && item == was) =>
         {
             find(item, was).map(|within| {
                 let mut p = at.item(list, *index);

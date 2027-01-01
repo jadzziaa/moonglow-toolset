@@ -13,7 +13,7 @@ The user manual, a chapter per file, also built into the program (Help › User 
 * [Modules](03-modules.md) - How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 * [Areas](04-areas.md) - The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 * [Blueprints](05-blueprints.md) - Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
-* [Conversations](06-conversations.md) - The Conversation Editor (tree, line Data, Search, bookmarks, Test), writing conversations elsewhere, the Script Wizard, and backups.
+* [Conversations](06-conversations.md) - The Conversation Editor, Quick Scripts, the Script Wizard, backups, and writing conversations elsewhere.
 * [Scripts](07-scripts.md) - The script editor, finding your way in code, the compiler, and script fields.
 * [Journal and factions](08-journal-and-factions.md) - The Journal Editor and the Faction Editor.
 * [Build, verify and test](09-build-and-test.md) - Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.

@@ -653,7 +653,7 @@ pub(crate) fn filter_type(h: &mut Harness<'_, Moonglow>, text: &str) {
 /// The names `Settings::hidden_area_tools` hides the area view's controls
 /// by (Options › Area › Header's list, `area_view::controls::CONTROLS`),
 /// but the Show toggles' ("Show Creatures").
-pub(crate) const AREA_CONTROLS: [&str; 37] = [
+pub(crate) const AREA_CONTROLS: [&str; 38] = [
     "Select Tiles",
     "Paint",
     "Ruler",
@@ -679,6 +679,7 @@ pub(crate) const AREA_CONTROLS: [&str; 37] = [
     "Grid",
     "Minimap",
     "Alignment Guides",
+    "Invisible Objects",
     "Traps",
     "Sound Ranges",
     "Walkmesh",
@@ -1223,6 +1224,7 @@ const AREA_HOLDERS: &[(&str, &[&str])] = &[
             "Subdivide grid",
             "Minimap",
             "Alignment Guides",
+            "Invisible Objects",
             "Traps",
             "Sound Ranges",
         ],

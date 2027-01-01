@@ -3,7 +3,13 @@ type: Manual Page
 title: Journal and factions
 description: The Journal Editor and the Faction Editor.
 tags: [manual, journal, factions]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
+sources:
+  - id: order
+    resource: crates/mg-ui/src/journal_view.rs, crates/mg-ui/tests/app/journal_factions.rs
+    title: Moving journal quests and entries
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
 ---
 
 # Journal and factions
@@ -18,8 +24,8 @@ entries.
 The header holds these controls:
 
 - **Add**, with its word.
-- **Copy**, **Cut**, **Paste**, **Delete**, **Expand All**, and **Collapse All**,
-  as icons with naming tooltips.
+- **Copy**, **Cut**, **Paste**, **Delete**, **Move Up**, **Move Down**,
+  **Expand All**, and **Collapse All**. Point to an icon to see its name.
 - **OK** and **Cancel**, at the end. **OK** keeps your changes and closes the
   editor. **Cancel** reverts everything done since you opened it, including
   changes in the Right Dock panels, and closes it.
@@ -31,6 +37,11 @@ The header holds these controls:
 - A new entry goes at the end.
 - With nothing or Root chosen, it adds a quest.
 - It chooses the new quest or entry.
+
+To change the order, select an entry and click **Move Up** or **Move Down**.
+The entry stays in its quest and keeps its ID. To move a quest with all
+its entries, select the quest and use the same arrows. The quest keeps its
+tag. Each click moves the selection one position.
 
 **Delete** chooses the node that took the deleted node's place, or the new last
 node if the deleted one was last. After you delete an entry, this is an entry of
@@ -73,8 +84,9 @@ Enter also sets the Name and Tag. In Text and Comments, Enter starts a new line,
 so leave the field or choose another node to set them.
 
 What you type stays with its quest or entry. If the journal changes while you type
-(an entry added, cut, or deleted, an Undo, or a module save), Moonglow sets the
-text on the quest or entry you typed into. If something else writes the whole
+(a move, cut, deletion, Undo, or module save), Moonglow sets the
+text on the quest or entry you typed into. A question about reusing a talk
+table line follows the entry too. If something else writes the whole
 journal (a plugin, a module-wide Find and Replace, or a rename of something the
 journal refers to), Moonglow finds the quest again by tag and the entry by ID. If
 that does not identify one (two entries with one ID, as a pasted copy has),

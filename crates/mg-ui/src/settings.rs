@@ -927,6 +927,8 @@ pub struct Settings {
     /// The area header's Alignment guides switch is off (Overlays), in
     /// views opened from now on. An older Moonglow ignores it.
     pub no_alignment_guides: bool,
+    /// Hide the outlines of unselected Invisible Objects in new area views.
+    pub hide_invisible_objects: bool,
     /// The area header's Traps switch is on (Overlays): trapped doors and
     /// placeables outlined in red, in views opened from now on. An older
     /// Moonglow ignores it.

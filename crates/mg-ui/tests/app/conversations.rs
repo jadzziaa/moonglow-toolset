@@ -1143,6 +1143,207 @@ fn string_edit_of_a_line_follows_it_with_the_conversation_behind_another_tab() {
     assert_eq!(h.state().loc_edit.as_ref().map(|w| w.target.path.clone()), Some(path(1)));
 }
 
+/// Use the same controls for a greeting, a reply and another way into
+/// the conversation. Undo removes the scripts too. Cancel restores the
+/// conversation alone, since scripts can be edited and used elsewhere.
+#[test]
+fn quick_scripts_set_only_empty_conditions_and_keep_the_first_visit_together() {
+    use mg_module::dialog::{Kind, Parent, add_node, new_dialog, params_value};
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-dialog-quick-scripts");
+    let path = sample_module(&dir);
+    let key = ResKey::parse("talk", ResType::DLG).unwrap();
+    let mut m = Module::open(&path).unwrap();
+    let mut g = new_dialog();
+    let greeting = add_node(&mut g, Parent::Root, "Greetings.");
+    add_node(&mut g, Parent::Node(Kind::Entry, greeting), "Who are you?");
+    add_node(&mut g, Parent::Root, "Elven greeting.");
+    add_node(&mut g, Parent::Root, "Other.");
+    g.root.list_mut("StartingList").unwrap()[2]
+        .set("ConditionParams", params_value(&pairs(&[("KEEP", "1")])));
+    let line = &mut g.root.list_mut("EntryList").unwrap()[0];
+    line.set("Script", mg_gff::Value::resref(ResRef::from_str("my_action").unwrap()));
+    m.set_gff(key, &g).unwrap();
+    let reserved = [
+        ResKey::parse("sc_001", ResType::NSS).unwrap(),
+        ResKey::parse("sc_002", ResType::NCS).unwrap(),
+        ResKey::parse("at_001", ResType::NSS).unwrap(),
+    ];
+    for k in reserved {
+        m.set(k, b"keep".to_vec());
+    }
+    m.save().unwrap();
+    let mut app = game_app(root, None);
+    app.settings.dialog_no_backup = true;
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Dialog(key)));
+    let mut h = harness(app, 1320.0, 820.0);
+    let click = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        h.get_by_label(name).click();
+        settle(h);
+    };
+    let doc = |h: &mut Harness<'_, Moonglow>| {
+        h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().clone()
+    };
+    let written = |h: &Harness<'_, Moonglow>, name: &str| {
+        let m = &h.state().ws.as_ref().unwrap().module;
+        let bytes = |t| m.get(&ResKey::parse(name, t).unwrap()).unwrap();
+        assert!(bytes(ResType::NCS).starts_with(b"NCS V1.0"));
+        String::from_utf8(bytes(ResType::NSS).to_vec()).unwrap()
+    };
+    let missing = |h: &Harness<'_, Moonglow>, name: &str| {
+        for t in [ResType::NSS, ResType::NCS] {
+            assert!(
+                !h.state().ws.as_ref().unwrap().module.contains(&ResKey::parse(name, t).unwrap())
+            );
+        }
+    };
+    settle(&mut h);
+    click(&mut h, "[OWNER] - Other.");
+    assert!(h.get_by_label("Quick Scripts").accesskit_node().is_disabled());
+    click(&mut h, "[OWNER] - Elven greeting.");
+    click(&mut h, "Quick Scripts");
+    click(&mut h, "Elf");
+    let race = condition(&mut h, &key, 1).0;
+    let source = written(&h, &race);
+    assert!(source.contains("GetRacialType(") && source.contains("== 1;"), "{source}");
+    assert!(h.get_by_label("Quick Scripts").accesskit_node().is_disabled());
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    missing(&h, &race);
+    assert_eq!(doc(&mut h), g);
+    undo_redo(&mut h, mg_ui::Action::Redo);
+    let elves = doc(&mut h);
+
+    click(&mut h, "[OWNER] - Greetings.");
+    click(&mut h, "Quick Scripts");
+    click(&mut h, "First Conversation");
+    let first = condition(&mut h, &key, 0).0;
+    let test = written(&h, &first);
+    assert!(test.contains("GetLocalInt(") && !test.contains("SetLocalInt("));
+    assert_eq!(action(&mut h, &key, 0).0, "my_action");
+    let after = doc(&mut h);
+    let end = after.root.resref("EndConversation").unwrap();
+    assert_eq!(Some(end), after.root.resref("EndConverAbort"));
+    let source = written(&h, &end.to_string());
+    assert!(source.contains("SetLocalInt(") && source.contains("nw_walk_wp"));
+    undo_redo(&mut h, mg_ui::Action::Undo);
+    assert_eq!(doc(&mut h), elves);
+    missing(&h, &first);
+    missing(&h, &end.to_string());
+    undo_redo(&mut h, mg_ui::Action::Redo);
+    h.get_by_label_contains("Who are you?").click();
+    settle(&mut h);
+    click(&mut h, "Quick Scripts");
+    click(&mut h, "First Conversation");
+    let again = doc(&mut h);
+    assert_eq!(Some(end), again.root.resref("EndConversation"));
+    let reply = &again.root.list("EntryList").unwrap()[0].list("RepliesList").unwrap()[0];
+    let again = reply.resref("Active").unwrap().to_string();
+    assert_eq!(written(&h, &again), test);
+    let edit = mg_edit::Edit::SetResource {
+        key: ResKey::parse(&first, ResType::NSS).unwrap(),
+        data: Some(format!("{test}// edited\n").into_bytes()),
+    };
+    h.state_mut()
+        .actions
+        .push(mg_ui::Action::Apply(mg_edit::Command::new("Save Script", vec![edit])));
+    settle(&mut h);
+    click(&mut h, "Cancel");
+    assert_eq!(doc(&mut h), g);
+    assert!(written(&h, &first).ends_with("// edited\n"));
+    assert_eq!(written(&h, &end.to_string()), source);
+    for k in reserved {
+        assert_eq!(h.state().ws.as_ref().unwrap().module.get(&k), Some(&b"keep"[..]));
+    }
+
+    // A custom abort handler rules out only the shortcut that would replace it.
+    let custom = mg_edit::Edit::SetField {
+        key,
+        path: mg_edit::GffPath::root(),
+        label: "EndConverAbort".into(),
+        value: Some(mg_gff::Value::resref(ResRef::from_str("on_abort").unwrap())),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Abort", vec![custom])));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Dialog(key)));
+    settle(&mut h);
+    click(&mut h, "[OWNER] - Greetings.");
+    click(&mut h, "Quick Scripts");
+    assert!(h.get_by_label("First Conversation").accesskit_node().is_disabled());
+    click(&mut h, "Elf");
+    let after = doc(&mut h);
+    assert_eq!(after.root.resref("EndConverAbort").unwrap().to_string(), "on_abort");
+    assert_eq!(after.root.resref("EndConversation"), g.root.resref("EndConversation"));
+    assert!(!condition(&mut h, &key, 0).0.is_empty());
+}
+
+/// A project keeps a script's source, but drops its compiled copy.
+#[test]
+fn first_conversation_survives_reopening_a_nasher_project_and_renaming_the_dialog() {
+    use mg_module::dialog::{Parent, add_node, new_dialog};
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-quick-project");
+    let project = dir.join("project");
+    let key = ResKey::parse("first", ResType::DLG).unwrap();
+    let copy = ResKey::parse("second", ResType::DLG).unwrap();
+    let mut g = new_dialog();
+    for text in ["Hi.", "Next.", "Bye."] {
+        add_node(&mut g, Parent::Root, text);
+    }
+    let mut m = Module::open(&sample_module(&dir)).unwrap();
+    m.set_gff(key, &g).unwrap();
+    m.save_as(&mg_module::ModuleLocation::Project {
+        root: project.clone(),
+        target: "default".into(),
+    })
+    .unwrap();
+    let open = |k| {
+        let mut app = game_app(&root, None);
+        app.settings.no_last_area = true;
+        app.settings.dialog_no_backup = true;
+        app.open_module(&project);
+        app.actions.push(mg_ui::Action::OpenTab(Tab::Dialog(k)));
+        let mut h = harness(app, 1320.0, 820.0);
+        settle(&mut h);
+        h
+    };
+    let first = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        for button in [name, "Quick Scripts", "First Conversation"] {
+            let b = h.get_by_label(button);
+            assert!(!b.accesskit_node().is_disabled(), "{button}");
+            b.click();
+            settle(h);
+        }
+    };
+    let mut h = open(key);
+    first(&mut h, "[OWNER] - Hi.");
+    let name = condition(&mut h, &key, 0).0;
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    ws.flush().unwrap();
+    let end = ws.doc(&key).unwrap().root.resref("EndConversation").unwrap();
+    let ncs = ResKey::new(end, ResType::NCS);
+    let compiled = ws.module.get(&ncs).unwrap().to_vec();
+    ws.module.save().unwrap();
+    drop(h);
+
+    let mut h = open(key);
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&ncs));
+    first(&mut h, "[OWNER] - Next.");
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    assert_eq!(ws.module.get(&ncs), Some(compiled.as_slice()));
+    let now = ws.doc(&key).unwrap().clone();
+    assert_eq!(now.root.resref("EndConverAbort"), Some(end));
+    ws.module.set_gff(copy, &now).unwrap();
+    ws.module.save().unwrap();
+    drop(h);
+
+    let mut h = open(copy);
+    first(&mut h, "[OWNER] - Bye.");
+    let again = condition(&mut h, &copy, 2).0;
+    let m = &h.state().ws.as_ref().unwrap().module;
+    let text = |n: &str| m.get(&ResKey::parse(n, ResType::NSS).unwrap()).unwrap();
+    assert_eq!(text(&again), text(&name), "the same visit marker as the existing helper");
+}
+
 /// The Script Wizard holds its line by its number too, and is a window over
 /// a conversation that stays live behind it: with an earlier reply deleted
 /// while it was up, Finish set the script on the reply that had taken the

@@ -173,6 +173,56 @@ fn a_text_the_talk_table_has_is_asked_about() {
     assert_eq!(h.state().talk.as_ref().unwrap().line(1).text, "The Keep");
 }
 
+/// Both the question and the next edit can be pending in the same
+/// frame as Move Down. The answers go to the entries, not their old rows.
+#[test]
+fn talk_table_answers_follow_moved_journal_entries() {
+    use mg_edit::{Command, Edit, GffPath};
+    use mg_module::journal::{new_category, new_entry, new_journal};
+    use mg_ui::Action;
+    let Some((mut h, _, _)) = typed_harness("ui-typed-move", true) else { return };
+    let key = ResKey::parse("module", ResType::JRL).unwrap();
+    let mut g = new_journal();
+    let mut cat = new_category(&[]);
+    let mut entries = vec![new_entry(&[])];
+    entries.push(new_entry(&entries));
+    let neighbor = entries[1].clone();
+    cat.set("EntryList", mg_gff::Value::List(entries));
+    g.root.set("Categories", mg_gff::Value::List(vec![cat]));
+    h.state_mut().ws.as_mut().unwrap().module.set_gff(key, &g).unwrap();
+
+    let category = GffPath::root().item("Categories", 0);
+    for i in 0..2 {
+        let edit = Edit::SetField {
+            key,
+            path: category.item("EntryList", i),
+            label: "Text".into(),
+            value: Some(mg_gff::Value::LocString(LocString::from_text(
+                Language::ENGLISH,
+                Gender::Male,
+                "The Keep",
+            ))),
+        };
+        h.state_mut().actions.push(Action::ApplyTyped(Command::new("Entry", vec![edit])));
+    }
+    let edits = vec![
+        Edit::remove_item(key, category.clone(), "EntryList", 1),
+        Edit::insert_item(key, category, "EntryList", 0, neighbor),
+    ];
+    h.state_mut().actions.push(Action::Apply(Command::new("Move journal entry", edits)));
+    settle(&mut h);
+    h.get_by_label("Use Line 0").click();
+    settle(&mut h);
+    h.get_by_label("Text in the Talk Table");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    let root = &h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().root;
+    let entries = root.list("Categories").unwrap()[0].list("EntryList").unwrap();
+    assert_eq!(entries[1].integer("ID"), Some(1));
+    assert_eq!(entries[1].locstring("Text").unwrap().strref.0, BASE);
+    assert_eq!(english(entries[0].locstring("Text").unwrap()), Some(&b"The Keep"[..]));
+}
+
 /// The question held one command: a second text the table has, typed
 /// while the first was asked about, took its place, and the first field's
 /// edit was dropped without a word (the review of November 2026, D15).

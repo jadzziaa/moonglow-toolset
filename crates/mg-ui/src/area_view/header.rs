@@ -349,6 +349,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut minimap = view.minimap;
     let mut align_guides = view.align_guides;
     let mut traps = view.traps;
+    let mut invisible_objects = view.invisible_objects;
     let walks_were = (view.walkmesh, view.object_walkmesh);
     let (mut ground_walk, mut object_walk) = walks_were;
     let walk_choice_was = app.settings.walkmesh_choice.unwrap_or(GROUND_ALONE);
@@ -413,6 +414,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             T::Minimap => minimap = !minimap,
             T::AlignmentGuides => align_guides = !align_guides,
             T::Traps => traps = !traps,
+            T::InvisibleObjects => invisible_objects = !invisible_objects,
             T::GroundWalkmesh => ground_walk = !ground_walk,
             T::ObjectWalkmeshes => object_walk = !object_walk,
             T::SoundRanges => sound_ranges = !sound_ranges,
@@ -767,7 +769,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         has_scene = true;
     }
     let mut scene_keys = [animated, grass, tile_border, sky, shaders];
-    let mut overlay_keys = [minimap, align_guides, traps];
+    let mut overlay_keys = [minimap, align_guides, invisible_objects, traps];
     let mut ranges_key = sound_ranges;
     let mut audio_keys = [placed, ambient, music];
     let note = app.previews.selection_note(view);
@@ -838,6 +840,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let icon_rows = [
         (Toggle::Minimap, crate::icons::MINIMAP, &mut minimap, MINIMAP_TIP),
         (Toggle::AlignmentGuides, crate::icons::ALIGN_GUIDES, &mut align_guides, GUIDES_TIP),
+        (Toggle::InvisibleObjects, Icon::Wireframe, &mut invisible_objects, INVISIBLE_TIP),
         (Toggle::Traps, crate::icons::TRAPS, &mut traps, TRAPS_TIP),
     ];
     for ((toggle, icon, value, (tip, icon_tip)), direct) in
@@ -870,9 +873,16 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         }
     }
     if !overlays_on
-        || [names::GRID, names::MINIMAP, names::ALIGNMENT_GUIDES, names::TRAPS, names::SOUND_RANGES]
-            .into_iter()
-            .any(shown)
+        || [
+            names::GRID,
+            names::MINIMAP,
+            names::ALIGNMENT_GUIDES,
+            names::INVISIBLE_OBJECTS,
+            names::TRAPS,
+            names::SOUND_RANGES,
+        ]
+        .into_iter()
+        .any(shown)
     {
         h = h.right(layout.split(Icon::Overlays, overlays_pop, layout.overlays, false));
     } else {
@@ -1018,6 +1028,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         (Toggle::Shaders, &mut shaders),
         (Toggle::Minimap, &mut minimap),
         (Toggle::AlignmentGuides, &mut align_guides),
+        (Toggle::InvisibleObjects, &mut invisible_objects),
         (Toggle::Traps, &mut traps),
         (Toggle::SoundRanges, &mut sound_ranges),
         (Toggle::PlayPlacedSounds, &mut placed),
@@ -1143,6 +1154,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if view.align_guides != align_guides {
         view.align_guides = align_guides;
         app.settings.no_alignment_guides = !align_guides;
+    }
+    if view.invisible_objects != invisible_objects {
+        view.invisible_objects = invisible_objects;
+        app.settings.hide_invisible_objects = !invisible_objects;
     }
     if view.traps != traps {
         view.traps = traps;
@@ -1467,6 +1482,10 @@ const MINIMAP_TIP: (&str, &str) = (
 );
 const GROUND_TIP: &str = "Show the ground's walkmesh, walkable faces in green";
 const OBJECTS_TIP: &str = "Show blocked areas in orange for placeables and blue for doors";
+const INVISIBLE_TIP: (&str, &str) = (
+    "Outline both sizes of Invisible Object in light blue",
+    "Invisible Objects: outline both sizes in light blue",
+);
 const TRAPS_TIP: (&str, &str) = (
     "Outline trapped doors and placeables in red",
     "Traps: outline trapped doors and placeables in red",
@@ -1482,8 +1501,7 @@ const RANGES_TIP: (&str, &str) = (
 /// The wide row's arrows and the Overlays switch's icon (the proposal's
 /// section 5.2).
 const LIGHTING_ARROW_TIP: &str = "Lighting settings: Fog and Player's Light";
-const OVERLAYS_ARROW_TIP: &str =
-    "Overlays: adjust the grid, minimap, guides, traps, and sound ranges";
+const OVERLAYS_ARROW_TIP: &str = "Overlays: choose which guides and markers to show";
 const OVERLAYS_TIP: &str = "Overlays: show or hide every overlay at once";
 const GRID_TIP: &str = "Grid: show the tile grid (hold or right-click to subdivide)";
 const WALKMESH_TIP: &str = "Walkmesh: show or hide the last selected walkmeshes";
@@ -1571,7 +1589,7 @@ impl Layout {
                 - menu_icon);
         let properties_words = add(KitButton::new(None, names::AREA_PROPERTIES).width(ui) - icon);
         let visibility = add(10.0 * (icon + JOIN_SEAM) + gap);
-        let extras = add(13.0 * (icon + JOIN_SEAM) + 4.0 * gap);
+        let extras = add(14.0 * (icon + JOIN_SEAM) + 4.0 * gap);
         let brush_width = snaps
             + if toggles {
                 3.0 * icon + 2.0 * JOIN_SEAM + gap

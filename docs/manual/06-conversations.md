@@ -1,9 +1,15 @@
 ---
 type: Manual Page
 title: Conversations
-description: The Conversation Editor (tree, line Data, Search, bookmarks, Test), writing conversations elsewhere, the Script Wizard, and backups.
+description: The Conversation Editor, Quick Scripts, the Script Wizard, backups, and writing conversations elsewhere.
 tags: [manual, conversations]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
+sources:
+  - id: quick-scripts
+    resource: crates/mg-ui/src/dialog_view/quick.rs, crates/mg-ui/tests/app/conversations.rs
+    title: First visits, player races, and end scripts
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
 ---
 
 # Conversations
@@ -117,8 +123,9 @@ Paste As Link, and Delete. Next come Move Up and Move Down, then Expand All and
 Collapse All, as icons with naming tooltips. At the right are the five
 highlights, **Scripts**, **Save As…**, **Export**, **Import Lines…**, and
 **Test**, then **OK** and **Cancel**. OK closes the conversation and keeps its
-changes. Cancel reverts the changes made since you opened it, as one Undo
-step. If the editor is too narrow, the header makes room in this order:
+changes. Cancel restores the conversation as it was when you opened it.
+Scripts that you created stay in the module. If the editor is too narrow,
+the header makes room in this order:
 
 1. Add, Scripts, Save As…, Export, Import Lines…, and Test lose their words.
    Each becomes an icon with a naming tooltip.
@@ -298,10 +305,10 @@ narrow, including for the editor's larger text, the label is over the field.
   (see [Text typed into the talk table](03-modules.md#text-typed-into-the-talk-table)).
 - **Text Appears When…** is the script that decides whether the game offers the
   line. It returns TRUE or FALSE. The section has its parameters and a preview
-  of its source with numbered lines. **Script Wizard…**, at the section's
-  heading, writes such a script from a few choices. A script or sound field
-  always shows a name of 16 characters whole, with the label above it if
-  necessary.
+  of its source with numbered lines. Use [Quick Scripts](#quick-scripts)
+  for a first visit or a player race. Use the [Script Wizard…](#the-script-wizard)
+  to combine conditions. A script or sound field shows all 16 characters
+  of a name, with the label above it if necessary.
 - **Actions Taken** is the script that runs when the line is spoken, with its
   parameters, preview, and own Script Wizard….
 - **Parameter sets** save typing when you reuse scripts with the same
@@ -474,6 +481,32 @@ because a passage holds one text. CSV carries the other languages. Every
 conversation that the game and its modules ship plays the same after a round
 trip through Twine or Ink. Moonglow refuses Ink beyond this subset (stitches,
 gathers, logic) and gives the line number.
+
+## Quick Scripts
+
+Select a greeting, reply, or link in the tree. On the **Data** tab, go to
+**Text Appears When… › Quick Scripts**. The script field and parameter
+list must be empty.
+
+- **First Conversation** shows the line only on a player character's
+  first visit with this conversation's owner. A canceled visit counts. Put
+  the first greeting above other one-line greetings and add a greeting
+  below it for return visits. If a one-line greeting plays before the
+  game checks this condition, the end script cannot identify the player
+  to record that visit.
+- Under **Player Race**, choose a race from the module's list. Choose
+  **Elf**, for example, to offer the line only to elves.
+
+Moonglow writes, compiles, and assigns the script in one step. **Edit**
+opens the source. To remove the scripts and their assignments, choose
+**Undo** right away. **Cancel** restores the conversation and leaves the
+scripts available to other conversations.
+
+**First Conversation** also sets **Normal end** and **Aborted**. It keeps
+the default `nw_walk_wp` behavior where you used it. If either field has
+a custom script, this choice is unavailable. The race choices still work.
+If you copy a conversation with its scripts, both copies share the same
+record of visits for that owner.
 
 ## The Script Wizard
 

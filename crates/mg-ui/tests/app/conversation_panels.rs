@@ -401,6 +401,7 @@ fn a_conversation_only_looked_at_is_read_only() {
         let wizard = in_section(&h, heading, "Script Wizard…");
         assert!(wizard.accesskit_node().is_disabled(), "{heading}'s Script Wizard…");
     }
+    assert!(in_section(&h, "Text Appears When…", "Quick Scripts").accesskit_node().is_disabled());
     h.state_mut().show_conversation_search(key);
     h.state_mut().dialog_views.get_mut(&key).unwrap().search.find = "Hello".into();
     settle(&mut h);

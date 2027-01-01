@@ -3,10 +3,13 @@ type: Manual Page
 title: Areas
 description: The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-23T12:56:31Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: markers
+    resource: crates/mg-ui/src/area_view.rs, crates/mg-ui/tests/app/area_view.rs, crates/mg-ui/tests/app/traps.rs
+    title: Invisible Object outlines and the trap brush
   - id: tileset-reload
     resource: crates/mg-ui/src/tileset_view.rs
     title: Reloading a tileset while editing another
@@ -30,12 +33,14 @@ sources:
     resource: crates/mg-ui/src/area_view.rs, Drag::Move and AreaView::moved_by
   - id: edge-tests
     resource: crates/mg-ui/tests/app/drag_outside.rs
+verified:
+  - { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
 ---
 
 # Areas
 
 To open an area in the **area viewer**, double-click it in the module
-tree, or right-click it and choose **Edit**. The viewer draws the area's
+tree, or right-click it and choose **View**. The viewer draws the area's
 tiles and objects with its lighting, fog, and sky, by day or by night.
 
 An area opens with the camera looking straight down at the middle of the
@@ -200,10 +205,7 @@ or a job's window is in front, because that window takes the keys.
     This is how you move it to another area. A drag keeps it in its own
     area.
   - The pointer is a hand over the marker.
-  - Click the marker to select it. It shows a yellow box, as round an
-    object. The game's invisible object has nothing to draw, so Moonglow
-    outlines the box that its model holds (not drawn, 0.6 m across), as
-    Aurora does.
+  - Click the marker to select it. A yellow box shows the selection.
   - To move the marker, drag its ring or arrow. To turn it, drag the
     round handle that the selected marker has at the arrow's tip. A move
     snaps when **Snap to Grid** is on, and a turn when **Snap to Angle**
@@ -563,8 +565,8 @@ The **Lighting** arrow has **Fog** and **Player's Light**.
 
 The **Overlays** popover holds what is drawn over the area.
 
-- **Show Overlays** hides all five at once. Each overlay keeps its check,
-  with its row grayed, and shows again when you switch it back on.
+- Turn off **Show Overlays** to hide all overlays. Turn it back on to
+  restore the ones you checked.
 - The switch stays as you leave it for the areas that you open later.
 - While it is off, you can still reach Overlays on the row or in More,
   even if all its rows are hidden (with the header's right-click menu).
@@ -628,8 +630,12 @@ The overlays are:
   - Each direction shows at most two guides, from the nearest objects.
   - The guides are on when you first use Moonglow. The check stays as you
     leave it.
-- **Traps**: shows the doors and placeables that have a trap, as the game
-  shows a trap that a player found.
+- **Invisible Objects** draws a light blue box around each Invisible
+  Object, including hidden door markers. The box fits the model, so you
+  can tell the small and large objects apart. This overlay starts on.
+  Turn it off to hide the boxes in this view and in areas you open later.
+  A selected object still has a yellow box.
+- **Traps** shows the doors and placeables that have a trap.
   - A red box goes around each door and placeable with a trap (**Is
     trapped** on the **Trap** page of its Properties), in the game's color
     for a trap that is not your own. A selected object shows the yellow
@@ -1812,8 +1818,13 @@ walkmesh (for example, a tile that a hak removes). There:
   game keeps a placeable at its position on such a tile, reading the ground as
   grass.
 
-You draw triggers and encounters point by point: click each corner, and
-double-click to close the outline. For a rectangle:
+### Drawing triggers and encounters
+
+Click each corner, then double-click to close the outline. When you draw
+or redraw a trap, the pointer becomes a crosshair. The trap's name shows
+beside it, and the outline is red. This works with **Overlays › Traps** off.
+
+To draw a rectangle, follow these steps.
 
 1. Click one corner.
 2. Press Alt. The rectangle to the pointer shows.

@@ -5640,19 +5640,41 @@ fn an_invisible_object_is_selected_by_its_own_box() {
         let game = h.state().game.as_deref().unwrap();
         Gff::read(&game.resman.get(&chest).unwrap()).unwrap().root
     };
-    utp.set("Appearance", mg_gff::Value::Dword(157));
-    for (label, v) in [("X", 15.0), ("Y", 15.0), ("Z", 0.0), ("Bearing", 0.0)] {
+    for (label, v) in [("Y", 15.0), ("Z", 0.0), ("Bearing", 0.0)] {
         utp.set(label, mg_gff::Value::Float(v));
     }
-    let edit = mg_edit::Edit::InsertItem {
-        key: ResKey::new(area, ResType::GIT),
-        path: mg_edit::GffPath::root(),
-        list: "Placeable List".into(),
-        index: 0,
-        item: utp,
-    };
-    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Place", vec![edit])));
-    h.run_steps(5);
+    let edits = [Some(157), Some(479), None]
+        .into_iter()
+        .enumerate()
+        .map(|(i, appearance)| {
+            let mut item = utp.clone();
+            if i == 1 {
+                item.set("TrapFlag", mg_gff::Value::Byte(1));
+            }
+            item.set("X", mg_gff::Value::Float(15.0 + 3.0 * i as f32));
+            if let Some(a) = appearance {
+                item.set("Appearance", mg_gff::Value::Dword(a));
+            }
+            mg_edit::Edit::insert_item(
+                ResKey::new(area, ResType::GIT),
+                mg_edit::GffPath::root(),
+                "Placeable List",
+                i,
+                item,
+            )
+        })
+        .collect();
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Place", edits)));
+    settle(&mut h);
+    let boxes = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].picture_boxes().len();
+    assert_eq!(boxes(&h), 2, "both invisible sizes, not the chest");
+    area_click(&mut h, "Show Overlays");
+    assert_eq!(boxes(&h), 0);
+    area_click(&mut h, "Show Overlays");
+    assert_eq!(boxes(&h), 2);
+    area_click(&mut h, "Invisible Objects");
+    assert!(h.state().settings.hide_invisible_objects);
+    assert_eq!(boxes(&h), 0);
     let view = h.state_mut().area_views.get_mut(&area).unwrap();
     let placeable = |o: &mg_area::AreaObject| o.kind == mg_area::ObjectKind::Placeable;
     let i = view.model.as_ref().unwrap().objects.iter().position(placeable).unwrap();
@@ -5661,7 +5683,23 @@ fn an_invisible_object_is_selected_by_its_own_box() {
     let across = max - min;
     assert!((across.x - 0.6).abs() < 0.05 && (across.y - 0.6).abs() < 0.05, "{across:?}");
     assert!(across.z < 0.3, "{across:?}");
-    h.run_steps(3);
+    settle(&mut h);
+    assert_eq!(boxes(&h), 1, "always show the selection");
+    area_click(&mut h, "Invisible Objects");
+    assert!(!h.state().settings.hide_invisible_objects);
+    assert_eq!(boxes(&h), 2, "one outline per object");
+    area_click(&mut h, "Traps");
+    let picture = h.state().area_views[&area].picture_boxes();
+    assert_eq!(picture.len(), 2);
+    assert_eq!(picture[0].line.color[..3], [1.0, 0.0, 0.0], "a trap takes priority");
+    area_click(&mut h, "Traps");
+    let view = h.state_mut().area_views.get_mut(&area).unwrap();
+    view.show[mg_area::ObjectKind::Placeable.index()] = false;
+    settle(&mut h);
+    assert_eq!(boxes(&h), 0, "hidden placeables have no outlines");
+    h.state_mut().area_views.get_mut(&area).unwrap().show[mg_area::ObjectKind::Placeable.index()] =
+        true;
+    settle(&mut h);
     if let Some(dir) = shot_dir("ui-invisible-object") {
         h.render().unwrap().save(dir.join("a.png")).unwrap();
     }
