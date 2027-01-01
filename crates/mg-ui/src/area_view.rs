@@ -6227,6 +6227,7 @@ impl TrapReadout {
 }
 
 pub(crate) const TRAP_COLOR: Color32 = Color32::from_rgb(255, 0, 0);
+const PLACEMENT_OUTLINE: Color32 = Color32::from_rgb(120, 230, 255);
 const TRAP_OUTLINE: Color32 = Color32::from_rgb(230, 60, 60);
 
 fn trap_name(game: &mg_rules::GameData, row: usize) -> String {
@@ -6331,7 +6332,7 @@ fn object_boxes(
         color: TRAP_COLOR.to_srgba_unmultiplied().map(|c| f32::from(c) / 255.0),
         ..line
     };
-    let invisible_line = stroke(Stroke::new(1.5, Color32::from_rgb(120, 230, 255)));
+    let invisible_line = stroke(Stroke::new(1.5, PLACEMENT_OUTLINE));
     let chosen = chosen_of(selection);
     let (mut markers, mut selected) = (Vec::new(), Vec::with_capacity(selection.len()));
     let mut trapped = Vec::new();
@@ -6802,7 +6803,7 @@ fn overlays(
         && let Some(clip) = clip
         && let Some(at) = hover.and_then(|p| paste_point(view, clip, p))
     {
-        let stroke = Stroke::new(1.5, Color32::from_rgb(120, 230, 255));
+        let stroke = Stroke::new(1.5, PLACEMENT_OUTLINE);
         let places = pasted_places(view, clip, view.snapped(at));
         for (k, ((o, _, _), (p, r))) in clip.objects.iter().zip(places).enumerate() {
             if o.kind == ObjectKind::Door {
@@ -6830,7 +6831,7 @@ fn overlays(
     // A blueprint about to be placed: its box (its models', else its
     // marker's).
     if let Some((t, (min, max))) = marks.ghost_box {
-        let stroke = Stroke::new(1.5, Color32::from_rgb(120, 230, 255));
+        let stroke = Stroke::new(1.5, PLACEMENT_OUTLINE);
         for (a, b) in box_edges(t, min, max) {
             line(a, b, stroke);
         }
@@ -6883,8 +6884,7 @@ fn overlays(
         );
     }
     if !view.outline.is_empty() {
-        let color =
-            if marks.trap.is_some() { TRAP_OUTLINE } else { Color32::from_rgb(120, 230, 255) };
+        let color = if marks.trap.is_some() { TRAP_OUTLINE } else { PLACEMENT_OUTLINE };
         let stroke = Stroke::new(2.0, color);
         for w in view.outline.windows(2) {
             line(w[0], w[1], stroke);
