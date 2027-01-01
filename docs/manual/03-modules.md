@@ -3,8 +3,11 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-28T13:27:55Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T19:07:15Z }
 sources:
+  - id: hak-lookup
+    resource: crates/mg-resman/src/install.rs, crates/mg-module/src/haks.rs, crates/mg-ui/src/dock_reports.rs
+    title: File access errors in the log and hak report
   - id: export-dependencies
     resource: crates/mg-ui/src/options.rs, crates/mg-ui/src/lib.rs, crates/mg-ui/src/transfer.rs
     title: Default and per-export choices for referenced resources
@@ -1462,7 +1465,11 @@ nasher sources follow `--nwn-encoding` in `nasher.cfg`.
 
 Custom Content numbers haks from the top, and for a shared name the higher hak wins.
 
-- A hak in no hak folder is **not found**, and the game will not load the module until it is there or off the list.
+- If a hak is **not found**, check the **Log** or choose **Check for Conflicts… › Haks**.
+  If Moonglow cannot check a file, the message gives the system error and the path.
+  `mg haks MODULE` shows the same message.
+  For haks in another folder, check the [`HAK=` alias](10-options.md#game-installation) in `nwn.ini`.
+  The game needs each hak on the list to load the module.
 - A module from before the hak list (1.69) names one hak in `Mod_Hak`. With no list, Moonglow and `mg` use that field, and the empty list says which. Adding a hak starts the list, which replaces the field, so add the field's hak too.
 - A hak name is its file's name, byte for byte, and the game converts nothing. A non-ASCII letter (`ñ`) is one byte (0xF1) from Windows and two (UTF-8) on Linux, which the game treats as different haks. Moonglow and `mg` show the bytes as Windows-1252, so a Linux file `mg_ñhak` is listed `mg_Ã±hak`. Add hak… and Add Haks and Talk Table… write the chosen file's bytes. ASCII names load everywhere.
 - The game does not fold case. On Linux `MG_PLAIN` is not `mg_plain.hak`, and the module will not load. Moonglow marks it **not found: the file is mg_plain.hak**, and `mg haks`, Verify, and the log say so: rename the file, or remove the name and add the file. Windows and (usually) macOS ignore case, so there is no warning there, but the module can fail on a Linux server: use lower case.

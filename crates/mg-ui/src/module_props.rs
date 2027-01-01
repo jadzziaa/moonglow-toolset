@@ -451,9 +451,8 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                     match listed(h) {
                         Some(mg_resman::Listed::Missing) => {
                             let warn = ui.visuals().warn_fg_color;
-                            ui.colored_label(warn, "not found").on_hover_text(
-                                "The game needs this missing hak to load the module",
-                            );
+                            ui.colored_label(warn, "not found")
+                                .on_hover_text("Check for Conflicts lists file errors under Haks");
                         }
                         Some(mg_resman::Listed::OtherCase(file)) => {
                             let warn = ui.visuals().warn_fg_color;

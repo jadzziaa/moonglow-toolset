@@ -16,9 +16,8 @@ pub struct HakReport {
     /// The haks in `Mod_HakList` order with the file found for each
     /// (`None`: not found where the game looks, [`GameInstall::hak_dirs`]).
     pub haks: Vec<(String, Option<PathBuf>)>,
-    /// What is said of each hak not found ([`GameInstall::hak_not_found`]:
-    /// a file of its name in another case, which the game doesn't open on
-    /// Linux, where there is one).
+    /// [`GameInstall::hak_not_found`] for each missing hak, including any
+    /// file access error or difference in case.
     pub not_found: BTreeMap<String, String>,
     /// Every resource in any hak, with the haks that contain it (highest
     /// priority first; the first one wins in the game).
@@ -42,7 +41,7 @@ impl HakReport {
                 Some(p) => _ = writeln!(s, "  {name}  ({})", p.display()),
                 None => _ = writeln!(s, "  {name}  (NOT FOUND)"),
             }
-            // (A file of its name in another case: what to do.)
+            // Include details without repeating a plain "not found".
             let plain = format!("hak {name} not found");
             if let Some(said) = self.not_found.get(name).filter(|s| **s != plain) {
                 _ = writeln!(s, "    {said}");

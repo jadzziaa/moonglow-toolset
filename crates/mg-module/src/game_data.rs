@@ -27,8 +27,7 @@ pub struct ForModule {
     pub game: GameData,
     /// The haks the module lists that are found nowhere the game looks.
     pub missing_haks: Vec<String>,
-    /// What is said of each of them ([`GameInstall::hak_not_found`]: a
-    /// file of its name in another case, where there is one).
+    /// [`GameInstall::hak_not_found`] for each name in `missing_haks`, in order.
     pub missing_said: Vec<String>,
     /// What went wrong opening a hak that is there (the module is put
     /// over the haks opened before it, and over the game).

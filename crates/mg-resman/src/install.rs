@@ -36,6 +36,8 @@ pub struct GameInstall {
     pub aliases: bool,
 }
 
+type HakLookup = Result<Option<PathBuf>, (PathBuf, std::io::Error)>;
+
 impl GameInstall {
     pub fn new(root: impl Into<PathBuf>, user_dir: Option<PathBuf>, language: &str) -> GameInstall {
         GameInstall {
@@ -234,12 +236,25 @@ impl GameInstall {
     /// (none for a name with a folder in it: nothing outside the hak
     /// folders is a module's hak).
     pub fn find_hak(&self, name: &str) -> Option<PathBuf> {
-        Self::hak_in(&self.hak_dirs(), name)
+        Self::hak_in(&self.hak_dirs(), name).ok().flatten()
     }
 
-    fn hak_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
-        let file = crate::named_file(name, "hak")?;
-        dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
+    // A blocked folder doesn't rule out a later copy. Keep the first
+    // error for the warning only if none of the folders has the file.
+    fn hak_in(dirs: &[PathBuf], name: &str) -> HakLookup {
+        let Some(file) = crate::named_file(name, "hak") else { return Ok(None) };
+        let mut miss = Ok(None);
+        for dir in dirs {
+            let path = dir.join(&file);
+            match path.metadata() {
+                Ok(info) if info.is_file() => return Ok(Some(path)),
+                Err(source) if source.kind() != std::io::ErrorKind::NotFound && miss.is_ok() => {
+                    miss = Err((path, source));
+                }
+                _ => {}
+            }
+        }
+        miss
     }
 
     /// The load order's priority for the hak file at `path`: the
@@ -289,34 +304,43 @@ impl GameInstall {
     /// name differs from it in case alone ([`crate::Listed::OtherCase`]),
     /// which the game doesn't open on Linux. `None` where it finds one.
     pub fn hak_in_other_case(&self, name: &str) -> Option<PathBuf> {
-        if self.find_hak(name).is_some() {
-            return None;
-        }
+        self.check_hak_name(name).ok().flatten()
+    }
+
+    fn check_hak_name(&self, name: &str) -> HakLookup {
         let dirs = self.hak_dirs();
-        let crate::Listed::OtherCase(other) =
-            crate::listed(&GameInstall::names_in(&dirs, "hak"), name)
-        else {
-            return None;
-        };
-        let file = crate::named_file(&other, "hak")?;
-        dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
+        let exact = Self::hak_in(&dirs, name);
+        if matches!(exact, Ok(Some(_))) {
+            return Ok(None);
+        }
+        if !crate::CASE_IGNORED
+            && let crate::Listed::OtherCase(other) =
+                crate::listed(&Self::names_in(&dirs, "hak"), name)
+            && let Ok(Some(file)) = Self::hak_in(&dirs, &other)
+        {
+            return Ok(Some(file));
+        }
+        exact
     }
 
     /// What every tool says of the hak `name` the game doesn't find (`mg`
     /// after `warning: `, the window's log with a capital): that it isn't
-    /// found, and where a file of its name in another case is there, that
-    /// file and what to do.
+    /// found, with the path and error if a check failed, or the actual
+    /// file name if only the case differs.
     pub fn hak_not_found(&self, name: &str) -> String {
         if !crate::is_file_name(name) {
             return format!("hak {name} not found: {}", crate::NO_FILE_NAME);
         }
-        match self.hak_in_other_case(name) {
-            Some(file) => format!(
+        match self.check_hak_name(name) {
+            Err((path, source)) => {
+                format!("hak {name} not found. {source} while checking {}", path.display())
+            }
+            Ok(Some(file)) => format!(
                 "hak {name} not found: the game opens a hak only by its exact name, and {} has \
                  its name in another case (rename the file or the module's hak to match)",
                 file.display()
             ),
-            None => format!("hak {name} not found"),
+            Ok(None) => format!("hak {name} not found"),
         }
     }
 
@@ -875,7 +899,7 @@ impl ResMan {
         let (mut missing, mut error) = (Vec::new(), None);
         for name in names {
             let name = name.as_ref();
-            let Some(path) = GameInstall::hak_in(&dirs, name) else {
+            let Ok(Some(path)) = GameInstall::hak_in(&dirs, name) else {
                 missing.push(name.to_owned());
                 continue;
             };
@@ -895,6 +919,34 @@ impl ResMan {
 #[cfg(test)]
 mod install_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_blocked_hak_folder_explains_a_miss_but_does_not_hide_a_stock_hak() {
+        let user = mg_testkit::scratch_dir("hak-link-error");
+        let stock = user.join("data/hk");
+        std::fs::create_dir_all(&stock).unwrap();
+        let install = GameInstall::new(&user, Some(user.clone()), "en");
+        assert_eq!(install.hak_not_found("mine"), "hak mine not found");
+
+        // A link loop fails even when the test user can read every folder.
+        let link = user.join("hak");
+        std::os::unix::fs::symlink("hak", &link).unwrap();
+        let file = link.join("mine.hak");
+        let reason = file.metadata().unwrap_err();
+        let said = install.hak_not_found("mine");
+        assert!(said.contains(&file.display().to_string()), "{said}");
+        assert!(said.contains(&reason.to_string()), "{said}");
+
+        if !crate::CASE_IGNORED {
+            std::fs::write(stock.join("Mine.hak"), []).unwrap();
+            assert_eq!(install.hak_in_other_case("mine"), Some(stock.join("Mine.hak")));
+        }
+        std::fs::write(stock.join("mine.hak"), []).unwrap();
+        assert_eq!(install.find_hak("mine"), Some(stock.join("mine.hak")));
+        assert_eq!(install.hak_in_other_case("mine"), None);
+        std::fs::remove_file(link).unwrap();
+    }
 
     /// A hak of the install's own folder is under one of the user's or
     /// anywhere else (a Workshop item's).

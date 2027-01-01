@@ -1,5 +1,8 @@
 # Update log
 
+## 2027-01-01
+* Explained where to find [file access errors for missing haks](manual/03-modules.md#the-hak-list).
+
 ## 2026-12-30
 * Documented the [scale bar in the Appearance Gallery](manual/05-blueprints.md#the-appearance-gallery) and how to [check a placed object's scale](manual/05-blueprints.md#an-objects-scale).
 
