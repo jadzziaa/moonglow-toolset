@@ -1260,27 +1260,21 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let usual = larger_text(app, ui);
     let targets = [(key, mg_edit::GffPath::root())];
     let pending = app.actions.len();
-    // Quick Scripts creates independent module resources, like the Script
-    // Wizard. Cancel restores this conversation's assignments. Deleting
-    // the scripts here could lose later edits or break another dialogue.
-    let mut scripts = Vec::new();
+    // Cancel restores the conversation. Keep the module's new scripts
+    // and any resources plugins made with them. Other editors can have
+    // changed them, and other conversations can use them.
+    let mut kept = Vec::new();
     if let Some(view) = app.dialog_views.get_mut(&key) {
         for action in &view.from_panels {
             if let Action::Apply(cmd) = action {
-                scripts.extend(
-                    cmd.edits
-                        .iter()
-                        .map(Edit::key)
-                        .filter(|k| matches!(k.restype, ResType::NSS | ResType::NCS))
-                        .copied(),
-                );
+                kept.extend(cmd.edits.iter().map(Edit::key).copied().filter(|k| *k != key));
             }
         }
         app.actions.append(&mut view.from_panels);
     }
     let pressed = editor(app, ui, key);
     let tab = crate::Tab::Dialog(key);
-    crate::blueprint::window_drawn_but(app, pending, &tab, &targets, pressed, &scripts);
+    crate::blueprint::window_drawn_but(app, pending, &tab, &targets, pressed, &kept);
     usual_text(ui, usual);
     // (Its window's Outliner unfolded from its strip, over the tree: drawn
     // after the editor, whose view is back in its place by then, at the
@@ -1481,7 +1475,10 @@ fn header(
             }
         }
     };
-    let tips = crate::blueprint::OK_CANCEL_TIPS;
+    let tips = [
+        crate::blueprint::OK_CANCEL_TIPS[0],
+        "Restore the conversation and close it, keeping any scripts you created",
+    ];
     let close_tip = can.viewed.then_some("Close the conversation");
     let header = EditorHeader::new(CONVERSATION_HEADER)
         .left(Item::button(icon::ADD, "Add").primary().enabled(edits && can.add).tip(add_tip))

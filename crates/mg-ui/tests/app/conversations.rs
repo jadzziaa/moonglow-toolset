@@ -1176,6 +1176,24 @@ fn quick_scripts_set_only_empty_conditions_and_keep_the_first_visit_together() {
     let mut app = game_app(root, None);
     app.settings.dialog_no_backup = true;
     app.open_module(&path);
+    // A script-created handler can make other files alongside the script.
+    let plugins = dir.join("plugins");
+    let notes = plugins.join("notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    std::fs::write(notes.join("plugin.cfg"), concat!(
+        "[plugin]\nid = \"test.quick_notes\"\nname = \"Notes\"\nversion = \"1\"\napi = \"0.5\"\nlicense = \"MIT\"\n",
+        "[event]\nid = \"made\"\non = \"resource-created\"\nfor = \"nss\"\n",
+    )).unwrap();
+    std::fs::write(
+        notes.join("main.luau"),
+        r#"local mg = require("@moonglow")
+mg.on("made", function(ctx) ctx.edit:write("made.txt", ctx.event.resource) end)"#,
+    )
+    .unwrap();
+    app.plugin_dir = Some(plugins);
+    app.load_plugins();
+    app.enable_plugin("test.quick_notes", true);
+    let note = ResKey::parse("made", ResType::TXT).unwrap();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Dialog(key)));
     let mut h = harness(app, 1320.0, 820.0);
     let click = |h: &mut Harness<'_, Moonglow>, name: &str| {
@@ -1240,6 +1258,11 @@ fn quick_scripts_set_only_empty_conditions_and_keep_the_first_visit_together() {
     let reply = &again.root.list("EntryList").unwrap()[0].list("RepliesList").unwrap()[0];
     let again = reply.resref("Active").unwrap().to_string();
     assert_eq!(written(&h, &again), test);
+    let with_script = format!("{again}.nss");
+    let made = |h: &Harness<'_, Moonglow>| {
+        assert_eq!(h.state().ws.as_ref().unwrap().module.get(&note), Some(with_script.as_bytes()));
+    };
+    made(&h);
     let edit = mg_edit::Edit::SetResource {
         key: ResKey::parse(&first, ResType::NSS).unwrap(),
         data: Some(format!("{test}// edited\n").into_bytes()),
@@ -1251,6 +1274,7 @@ fn quick_scripts_set_only_empty_conditions_and_keep_the_first_visit_together() {
     click(&mut h, "Cancel");
     assert_eq!(doc(&mut h), g);
     assert!(written(&h, &first).ends_with("// edited\n"));
+    made(&h);
     assert_eq!(written(&h, &end.to_string()), source);
     for k in reserved {
         assert_eq!(h.state().ws.as_ref().unwrap().module.get(&k), Some(&b"keep"[..]));

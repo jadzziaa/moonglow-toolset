@@ -318,7 +318,7 @@ pub(crate) fn held_places(app: &Moonglow) -> Vec<GffPath> {
     let mut places: Vec<GffPath> = view.ids.keys().cloned().collect();
     places.extend(view.selected.map(Node::path));
     places.extend(view.open.iter().map(|c| category_path(*c)));
-    for cmd in app.typed.pending() {
+    for cmd in crate::talk_typed::pending(app) {
         for e in &cmd.edits {
             if let Edit::SetField { key: k, path, .. } = e
                 && *k == key()
@@ -385,7 +385,7 @@ pub(crate) fn retarget(app: &mut Moonglow, moved: &HashMap<GffPath, Option<GffPa
         app.buffers.remove(&held.id);
         app.held_text = None;
     }
-    app.typed.retarget(follow, &mut app.actions);
+    crate::talk_typed::retarget(app, follow);
 }
 
 /// The id the panels keep the fields of the object at `path` by: given on

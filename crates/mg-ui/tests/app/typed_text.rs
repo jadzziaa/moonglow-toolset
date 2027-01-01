@@ -186,13 +186,12 @@ fn talk_table_answers_follow_moved_journal_entries() {
     let mut cat = new_category(&[]);
     let mut entries = vec![new_entry(&[])];
     entries.push(new_entry(&entries));
-    let neighbor = entries[1].clone();
-    cat.set("EntryList", mg_gff::Value::List(entries));
+    cat.set("EntryList", mg_gff::Value::List(entries.clone()));
     g.root.set("Categories", mg_gff::Value::List(vec![cat]));
     h.state_mut().ws.as_mut().unwrap().module.set_gff(key, &g).unwrap();
 
     let category = GffPath::root().item("Categories", 0);
-    for i in 0..2 {
+    let typed = |i| {
         let edit = Edit::SetField {
             key,
             path: category.item("EntryList", i),
@@ -203,11 +202,14 @@ fn talk_table_answers_follow_moved_journal_entries() {
                 "The Keep",
             ))),
         };
-        h.state_mut().actions.push(Action::ApplyTyped(Command::new("Entry", vec![edit])));
-    }
+        Action::ApplyTyped(Command::new("Entry", vec![edit]))
+    };
+    let neighbor = entries[1].clone();
+    let original = entries[0].clone();
+    h.state_mut().actions.extend([typed(0), typed(1)]);
     let edits = vec![
         Edit::remove_item(key, category.clone(), "EntryList", 1),
-        Edit::insert_item(key, category, "EntryList", 0, neighbor),
+        Edit::insert_item(key, category.clone(), "EntryList", 0, neighbor),
     ];
     h.state_mut().actions.push(Action::Apply(Command::new("Move journal entry", edits)));
     settle(&mut h);
@@ -217,10 +219,34 @@ fn talk_table_answers_follow_moved_journal_entries() {
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     let root = &h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().root;
-    let entries = root.list("Categories").unwrap()[0].list("EntryList").unwrap();
-    assert_eq!(entries[1].integer("ID"), Some(1));
-    assert_eq!(entries[1].locstring("Text").unwrap().strref.0, BASE);
-    assert_eq!(english(entries[0].locstring("Text").unwrap()), Some(&b"The Keep"[..]));
+    let now = root.list("Categories").unwrap()[0].list("EntryList").unwrap();
+    assert_eq!(now[1].integer("ID"), Some(1));
+    assert_eq!(now[1].locstring("Text").unwrap().strref.0, BASE);
+    assert_eq!(english(now[0].locstring("Text").unwrap()), Some(&b"The Keep"[..]));
+
+    // Remove the entry being asked about. The second edit resumes at
+    // row 0, then another change in the same frame shifts it to row 1.
+    let change = |edit| Action::Apply(Command::new("Journal", vec![edit]));
+    h.state_mut().actions.extend([
+        change(Edit::SetField {
+            key,
+            path: category.clone(),
+            label: "EntryList".into(),
+            value: Some(mg_gff::Value::List(entries)),
+        }),
+        typed(0),
+        typed(1),
+        change(Edit::remove_item(key, category.clone(), "EntryList", 0)),
+        change(Edit::insert_item(key, category.clone(), "EntryList", 0, original.clone())),
+    ]);
+    settle(&mut h);
+    h.get_by_label("Use Line 0").click();
+    settle(&mut h);
+    assert!(h.state().typed.ask.is_none());
+    let root = &h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().root;
+    let now = root.list("Categories").unwrap()[0].list("EntryList").unwrap();
+    assert_eq!(now[1].locstring("Text").unwrap().strref.0, BASE);
+    assert_eq!(now[0], original);
 }
 
 /// The question held one command: a second text the table has, typed
