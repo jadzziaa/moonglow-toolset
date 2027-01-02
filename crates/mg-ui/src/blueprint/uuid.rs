@@ -107,7 +107,10 @@ impl Form<'_> {
 fn actions(ui: &mut Ui, current: &str, editable: bool) -> Option<String> {
     let has_id = !current.is_empty();
     let mut button = |icon, name, tip: &str, enabled| {
-        ui.add_enabled(enabled, widgets::icon_only(icon, name)).on_hover_text(tip).clicked()
+        ui.add_enabled(enabled, widgets::icon_only(icon, name))
+            .on_hover_text(tip)
+            .on_disabled_hover_text(tip)
+            .clicked()
     };
     let tip = if has_id { "Replace this UUID with a new one" } else { "Generate a unique ID" };
     let new = button(Icon::Dice, "Generate UUID", tip, editable);

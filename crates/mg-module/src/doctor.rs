@@ -3703,11 +3703,11 @@ impl Once {
 
 /// Collect only assigned identities. Report the exact index too, since
 /// a copied object often has the same tag as its source.
-fn object_uuids(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) -> Vec<(String, String)> {
+fn object_uuids(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) -> Vec<(String, GffPath)> {
     let mut found = Vec::new();
     for path in crate::uuids::paths(key.restype, &gff.root) {
         let object = path.get(&gff.root).expect("walked object");
-        let at = format!("{key}{}", path.field("UUID"));
+        let at = path.field("UUID");
         let problem = match object.string("UUID") {
             Some(b"") => continue,
             Some(id) if crate::uuids::valid(id) => {
@@ -3719,7 +3719,7 @@ fn object_uuids(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) -> Vec<(String, 
             }
             None => "The UUID must be a string (CExoString). Check its type in Fields.",
         };
-        d.push(Severity::Warning, Check::ObjectUuid, "module", key, at, problem);
+        d.push(Severity::Warning, Check::ObjectUuid, "module", key, at.to_string(), problem);
     }
     found
 }
@@ -3744,7 +3744,7 @@ struct OfOne {
     after: Vec<Finding>,
     unlisted: Vec<Unlisted>,
     tags: Option<crate::tags::TagIndex>,
-    uuids: Vec<(String, String)>,
+    uuids: Vec<(String, GffPath)>,
     learned: Learned,
     /// How long each check took, and the read (the last).
     took: [Duration; Once::ALL.len() + 1],
@@ -3914,19 +3914,17 @@ fn resources_once(
     for one in found.into_iter().flatten() {
         d.out.extend(one.first);
         for (id, at) in one.uuids {
-            if let Some(other) = identities.get(&id) {
+            if let Some((file, path)) = identities.get(&id) {
                 d.push(
                     Severity::Warning,
                     Check::ObjectUuid,
                     "module",
                     one.key,
-                    at,
-                    format!(
-                        "UUID {id} also belongs to {other}. Only one loaded object can keep it."
-                    ),
+                    at.to_string(),
+                    format!("UUID {id} also belongs to {file}{path}. Only one loaded object can keep it."),
                 );
             } else {
-                identities.insert(id, at);
+                identities.insert(id, (one.key, at));
             }
         }
         d.learned.extend(one.learned);
@@ -7243,13 +7241,12 @@ endmodelgeom fx\ndonemodel fx\n";
             .collect();
         assert_eq!(found.len(), 3, "{found:?}");
         assert!(found.iter().any(|f| f.message.contains("CExoString")));
-        assert!(
-            found.iter().any(|f| f.at.contains("Creature List[0]/ItemList[0]")
-                && f.message.contains("first.git"))
-        );
-        assert!(
-            found.iter().any(|f| f.at.contains("marker.utw") && f.message.contains("lowercase"))
-        );
+        assert!(found.iter().any(
+            |f| f.at == "/Creature List[0]/ItemList[0]/UUID" && f.message.contains("first.git")
+        ));
+        assert!(found.iter().any(|f| f.resource == key("marker", ResType::UTW)
+            && f.at == "/UUID"
+            && f.message.contains("lowercase")));
         assert!(found.iter().all(|f| f.severity == Severity::Warning));
     }
 

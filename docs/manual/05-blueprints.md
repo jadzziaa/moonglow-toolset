@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T11:11:20Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -775,9 +775,10 @@ several objects share a tag.
 
 For a specific object in an area, set its UUID on the placed object.
 Only one loaded object can keep a given UUID. A script can use
-`JsonToObject` to keep the ID in a template. `CreateObject` gives a
-creature a new ID. A placeable, item, store, or waypoint can keep the
-blueprint's ID the first time a script creates it.
+`JsonToObject` to keep the ID in a template. Include the outline when
+creating a trigger or encounter. `CreateObject` gives a creature a new ID.
+A placeable, item, store, or waypoint can keep the blueprint's ID the
+first time a script creates it.
 
 Moving an object keeps its ID. New copies, including objects placed from
 a blueprint or prefab, start without one. **Verify Module** warns about

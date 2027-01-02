@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 * Explained how to [assign and copy an object UUID](manual/05-blueprints.md#object-uuids), where to set [area](manual/04-areas.md#area-properties) and [module](manual/03-modules.md#module-properties) IDs, and [which fields the server reads](research/notes_gff_changelog.md#e5-module-uuid--object-uuid).
+* Clarified which IDs [Update Instances](manual/05-blueprints.md#update-instances) and [the command line](manual/11-command-line.md) keep when replacing inventory contents.
 * Added [Verify Module warnings](manual/09-build-and-test.md#verify-module) for custom heads using another head's PLT and invalid or repeated object UUIDs.
 * Updated the [creature editor](manual/05-blueprints.md#creatures) and [parity checklist](parity/checklists.md) for cycling through a sound set.
 
