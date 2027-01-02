@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-22T11:57:52Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:26:25Z }
 ---
 
 # Build, verify and test
@@ -697,6 +697,7 @@ nothing:
 | Tileset door type not a row of `doortypes.2da` | No door appearance. |
 | Material (`.mtr`) naming a texture over 16 characters | Aurora: "Pure virtual function called". |
 | The load order's material (`.mtr`) naming a texture (`texture0` to `texture5`, not `null`) that no layer has as `.dds`, `.tga`, or `.plt` (`mtr-texture`). Error for `texture0` (color), warning for other maps. | Drawn untextured, or without that normal, specular, or other map. |
+| A custom head names another head's palette texture (`.plt`) and has no PLT of its own (`head-plt`, warning). A PLT for the same head, race, and gender at phenotype 0 also works. Verify checks each model once, even if no creature uses it. | The preview can show the texture while the game shows a silver head. If the texture fits the whole head, add a copy under the name in the warning. Keep the original. For example, if `pmh0_head245.mdl` names `pmh0_head298.plt`, copy it to `pmh0_head245.plt`. |
 | Custom one-channel luminance `.dds` (standard header, uncompressed, gray, `dds-luminance`, warning) that the game uses: no `.plt` of its name in the load order (colored creature and item parts use the PLT), no higher-folder `.tga` in its place. | Wrong colors in the game: gray 60 is blue, 128 dark red, 0 and 255 black. Moonglow draws it gray. Save as DXT1 `.dds` or true-color `.tga`. |
 | Item naming no model (`item-model`, warning): an item blueprint, an item held or worn by a blueprint or area creature, or one lying in an area. A blueprint's entries name item blueprints. A placed creature's entries are the items. None of its models is in the load order (`ItemClass` and part number, a cloak's model, or a composite's three pieces), and the base item's `DefaultModel` is empty or missing. Armor (part of the body) is not checked. Names the creature, or the area for a lying item. | The game cannot make it. An area with a creature holding or wearing it never finishes loading: the client stays on the loading screen, its log saying "CreateItem: Model … nor the default model could be loaded". |
 | Shader program that does not compile ([details](#shader-programs)) | Meshes using it are magenta. |

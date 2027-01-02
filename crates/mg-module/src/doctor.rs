@@ -26,6 +26,8 @@ use rayon::prelude::*;
 use crate::Module;
 use crate::verify_cache::{Facts, Learned, Memo, Noted};
 
+mod head_plt;
+
 /// How bad a finding is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
@@ -55,6 +57,7 @@ pub enum Check {
     MdlText,
     MtrName,
     MtrTexture,
+    HeadPlt,
     DdsLuminance,
     ShaderCompile,
     ShaderPair,
@@ -106,7 +109,7 @@ pub enum Check {
 macro_rules! check_table {
     ($(($variant:ident, $id:expr, $group:ident, $about:expr),)+) => {
         impl Check {
-            pub const ALL: [Check; 62] = [$(Check::$variant),+];
+            pub const ALL: [Check; 63] = [$(Check::$variant),+];
 
             pub fn id(self) -> &'static str {
                 match self {
@@ -172,6 +175,7 @@ check_table! {
     ),
     (MtrName, "mtr-name", Models, "Material texture names fit the 16-character ResRef limit"),
     (MtrTexture, "mtr-texture", Models, "The load order includes all textures the material uses"),
+    (HeadPlt, "head-plt", Models, "A custom head using another head's PLT has its own copy"),
     (
         DdsLuminance,
         "dds-luminance",
@@ -1376,7 +1380,7 @@ pub fn examine_groups(
         }
         ResType::MTR => runs(&[MtrName, MtrTexture]),
         ResType::DDS => runs(&[DdsLuminance]),
-        ResType::MDL => runs(&[MdlText]),
+        ResType::MDL => runs(&[MdlText, HeadPlt]),
         _ => false,
     };
     let each: Vec<(&ResKey, usize)> =
@@ -1395,7 +1399,14 @@ pub fn examine_groups(
                     ResType::TWODA => two_da(worker, source, *key, layer),
                     ResType::MTR => material(worker, source, *key, layer),
                     ResType::DDS => texture(worker, source, *key, layer),
-                    ResType::MDL => model_text(worker, source, *key, layer),
+                    ResType::MDL => {
+                        if !skip.check(MdlText) {
+                            model_text(worker, source, *key, layer);
+                        }
+                        if !skip.check(HeadPlt) {
+                            head_plt::check(worker, source, *key, layer);
+                        }
+                    }
                     _ => {}
                 }
                 (
@@ -5210,6 +5221,8 @@ fn walk_objects(
 
 #[cfg(test)]
 mod tests {
+    mod head_plt;
+
     use mg_gff::Gff;
     use mg_resman::{LayerClass, MemContainer};
 

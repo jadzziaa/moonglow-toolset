@@ -3,7 +3,8 @@
 //! compiled), so that a hak that is as it was is not read again: a
 //! model's text's findings (`mdl-text`, the linter's) and, of a tile's
 //! model, how many faces it has past Aurora's limit (`tile-faces`,
-//! `mdl-read`). The Domains of Dread's 145 haks hold 43,000 models kept
+//! `mdl-read`), and which meshes name another head's texture (`head-plt`).
+//! The Domains of Dread's 145 haks hold 43,000 models kept
 //! as text (1.9 GB) and 32,000 tile models (3.8 GB): reading and linting
 //! them was most of a Verify's work.
 //!
@@ -37,6 +38,10 @@ pub(crate) type Noted = (Severity, String, String);
 /// facts.
 pub(crate) type Learned = Vec<(usize, ResKey, Facts)>;
 
+/// A head mesh's name, bitmap and optional material. Whether that bitmap
+/// resolves to a PLT depends on other layers and must be checked each run.
+pub(crate) type HeadMesh = (String, String, Option<String>);
+
 /// What is known of one model.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Facts {
@@ -48,6 +53,8 @@ pub(crate) struct Facts {
     /// Whether it was read whole (`Some(None)`) or why it couldn't be
     /// (an object's appearance's or part's model: `object-row`).
     pub(crate) read: Option<Option<String>>,
+    /// Rendered meshes naming another head's bitmap, if checked.
+    pub(crate) head: Option<Box<[HeadMesh]>>,
 }
 
 impl Facts {
@@ -60,6 +67,9 @@ impl Facts {
         }
         if other.read.is_some() {
             self.read = other.read;
+        }
+        if other.head.is_some() {
+            self.head = other.head;
         }
     }
 }
@@ -164,11 +174,15 @@ fn read_facts(v: &Value) -> Option<Facts> {
         Some(Value::Object(o)) => Some(Some(o.get("error")?.as_str()?.to_string())),
         Some(_) => return None,
     };
-    Some(Facts { text, faces, read })
+    let head = v.get("head").map(|h| serde_json::from_value(h.clone())).transpose().ok()?;
+    Some(Facts { text, faces, read, head })
 }
 
 fn write_facts(f: &Facts) -> Value {
     let mut o = serde_json::Map::new();
+    if let Some(head) = &f.head {
+        o.insert("head".into(), json!(head));
+    }
     match &f.text {
         None => {}
         Some(None) => {
@@ -315,7 +329,7 @@ mod tests {
     fn facts_read_back_as_written() {
         let all = [
             Facts::default(),
-            Facts { text: Some(None), faces: Some(Ok(None)), read: Some(None) },
+            Facts { text: Some(None), faces: Some(Ok(None)), read: Some(None), head: None },
             Facts {
                 text: Some(Some(vec![
                     (Severity::Error, "line 3".into(), "a \"quoted\" word".into()),
@@ -323,11 +337,13 @@ mod tests {
                 ])),
                 faces: Some(Ok(Some(12_345))),
                 read: Some(Some("truncated".into())),
+                head: None,
             },
             Facts {
                 text: Some(Some(Vec::new())),
                 faces: Some(Err("can't be read: Empty".into())),
                 read: None,
+                head: Some(Box::new([("face".into(), "pmh0_head003".into(), Some("m".into()))])),
             },
         ];
         for f in all {

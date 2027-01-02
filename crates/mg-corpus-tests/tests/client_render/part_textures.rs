@@ -93,6 +93,13 @@
 //! Moonglow draws it so too, but its reflection of `chrome1` on such a
 //! surface is darker than the client's, black on the tops (Z, @, ~).
 //!
+//! Another part's PLT alone (group `O_g~`, 2027-01-02): the head and
+//! chest naming part 298's PLT look silver in the client (O), cyan in
+//! Moonglow. A copy of that PLT under the part's own number gives cyan
+//! in both (_). The other controls are orange (g) and untextured (~).
+//! Adding only `pmh0_head245.plt` to O makes the client's head cyan
+//! and leaves the chest silver. Verify warns for this head (`head-plt`).
+//!
 //! [`part_textures_tdod_look`] reads the owner's own module's parts the
 //! rule changes, beside Moonglow's area view as before the rule
 //! (`MG_SIDE=before` with HEAD's rule) and after it.
@@ -259,7 +266,29 @@ pub(super) struct Row {
     pub(super) hak: &'static [Tex],
 }
 
-const ROWS: [Row; 70] = [
+const ROWS: [Row; 72] = [
+    Row {
+        label: "O: names another part's PLT (cyan), no PLT of its own",
+        skeleton: "pmh0",
+        n: 245,
+        meshes: &["other298"],
+        own: &[],
+        human: false,
+        armored: false,
+        extra: &[],
+        hak: &[],
+    },
+    Row {
+        label: "_: names another part's PLT (cyan), a copy under its own name",
+        skeleton: "pmh0",
+        n: 246,
+        meshes: &["other298"],
+        own: &[Tex::Plt(1)],
+        human: false,
+        armored: false,
+        extra: &[],
+        hak: &[],
+    },
     Row {
         label: "a: one mesh naming a TGA of no part's name, own PLT (the report)",
         skeleton: "pmh0",
@@ -1054,9 +1083,9 @@ const ROWS: [Row; 70] = [
 
 /// The groups shot together, by row letter. The normal maps' groups
 /// ([`CLOSE`]) from nearer.
-const GROUPS: [&str; 17] = [
+const GROUPS: [&str; 18] = [
     "abcde", "fghi", "jklm", "no", "pqrxAB", "stuvw", "yz", "CDEF", "GHIJKL", "MNPQR", "STUV",
-    "WXYZ36", "012", "4578", "%+#=", "Z9@^~", "$&",
+    "WXYZ36", "012", "4578", "%+#=", "Z9@^~", "$&", "O_g~",
 ];
 
 /// The groups shot from 4 m above, not 5 m level (the normal maps'
