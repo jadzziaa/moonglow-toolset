@@ -1723,32 +1723,67 @@ fn sound_set_choice(
         );
         f.choice(ui, "Sound set", "SoundSetFile", &shown, FieldType::Word);
     }
-    // Aurora's sound set list plays a sample when clicked.
+    // Remember only the last sound, while this form shows the same voice
+    // for the same selection. The form id includes the host and primary
+    // object. Other creatures can join or leave a group without changing it.
+    type Sample = (u64, i64, crate::widgets::Also, ResRef);
     let set = f.root.integer("SoundSetFile").unwrap_or(-1);
-    let tip = "Play a sample of the sound set";
-    if crate::widgets::icon_button(ui, mg_uikit::Icon::Play, "Play Sample", tip).clicked()
-        && let Some(name) = sound_set_sample(f.app, set)
-    {
-        f.app.play_sound(crate::audio::Channel::Preview, name, 1.0, false);
+    let id = f.id("utc-sample").with(f.app.ws.as_ref().map(mg_edit::Workspace::identity));
+    let now = ui.ctx().cumulative_frame_nr();
+    let mut last = ui
+        .data_mut(|d| d.remove_temp::<Sample>(id))
+        .filter(|(seen, voice, also, _)| {
+            now.saturating_sub(*seen) <= 1
+                && *voice == set
+                && (Arc::ptr_eq(also, &f.also) || *also == f.also)
+        })
+        .map(|(_, _, _, name)| name);
+    let tip = "Play the next sample in this sound set";
+    if crate::widgets::icon_button(ui, mg_uikit::Icon::Play, "Play Sample", tip).clicked() {
+        last = sound_set_sample(f.app, set, last);
+    }
+    if let Some(name) = last {
+        ui.data_mut(|d| d.insert_temp(id, (now, set, f.also.clone(), name)));
     }
 }
 
-/// A sound set's sample (soundset.2da `RESREF`'s soundset file): its
-/// Selected sound, else its first.
-fn sound_set_sample(app: &crate::Moonglow, set: i64) -> Option<ResRef> {
+/// Read the SSF only on a click. Let Preview resolve and decode each candidate
+/// once, stopping at the first one it can actually play.
+fn sound_set_sample(app: &mut Moonglow, set: i64, last: Option<ResRef>) -> Option<ResRef> {
     let game = app.game.as_deref()?;
-    let name = game.table("soundset").ok()?.get(usize::try_from(set).ok()?, "RESREF")?.to_string();
-    let data = game.resman.get_named(&name, mg_core::ResType::SSF).ok()?;
-    sample_of(&mg_ssf::Ssf::read(&data).ok()?)
+    let table = game.table("soundset").ok()?;
+    let name = table.get(usize::try_from(set).ok()?, "RESREF")?;
+    let data = game.resman.get_named(name, ResType::SSF).ok()?;
+    let ssf = mg_ssf::Ssf::read(&data).ok()?;
+    sample_of(&ssf, last, |sound| app.play_sound(crate::audio::Channel::Preview, sound, 1.0, false))
 }
 
-/// The sound a sound set is sampled by: its Selected sound (SSF entry
-/// 21), else its first. A sound's name is its field up to the first NUL,
-/// as the game reads it ([`mg_ssf::SsfEntry::sound_name`]).
-fn sample_of(ssf: &mg_ssf::Ssf) -> Option<ResRef> {
+/// Start at Selected (slot 21), falling back to the first playable slot.
+/// Then follow SSF order, wrapping once. Keep a repeated name at just one
+/// slot (Selected if present), so the next click can always advance.
+fn sample_of(
+    ssf: &mg_ssf::Ssf,
+    last: Option<ResRef>,
+    mut play: impl FnMut(ResRef) -> bool,
+) -> Option<ResRef> {
+    const SELECTED: usize = 21;
     let sound =
         |e: &mg_ssf::SsfEntry| ResRef::from_bytes(e.sound_name()).ok().filter(|r| !r.is_empty());
-    ssf.entries.get(21).and_then(sound).or_else(|| ssf.entries.iter().find_map(sound))
+    let selected = ssf.entries.get(SELECTED).and_then(sound);
+    let mut seen = std::collections::HashSet::new();
+    let mut names = Vec::new();
+    for (slot, entry) in ssf.entries.iter().enumerate() {
+        let Some(name) = sound(entry) else { continue };
+        if (slot == SELECTED || Some(name) != selected) && seen.insert(name) {
+            names.push(name);
+        }
+    }
+    if let Some(i) = names.iter().position(|&name| Some(name) == last) {
+        names.rotate_left(i + 1);
+    } else if let Some(i) = names.iter().position(|&name| Some(name) == selected) {
+        names[..=i].rotate_right(1);
+    }
+    names.into_iter().find(|&name| play(name))
 }
 
 #[cfg(test)]
@@ -1787,11 +1822,33 @@ mod tests {
             strref: mg_core::StrRef::NONE,
         };
         let mut ssf = mg_ssf::Ssf { entries: vec![entry(b""), entry(b"vs_first\0junk")] };
-        assert_eq!(sample_of(&ssf).unwrap().as_str(), Some("vs_first"));
+        let first = |ssf: &mg_ssf::Ssf| sample_of(ssf, None, |_| true);
+        assert_eq!(first(&ssf).unwrap().as_str(), Some("vs_first"));
         ssf.entries.resize(21, entry(b""));
         ssf.entries.push(entry(b"vs_sel\0\0\0\0\0\0xyz\0"));
-        assert_eq!(sample_of(&ssf).unwrap().as_str(), Some("vs_sel"), "Selected, not the first");
-        assert_eq!(sample_of(&mg_ssf::Ssf { entries: vec![entry(b"\0vs_x")] }), None);
+        assert_eq!(first(&ssf).unwrap().as_str(), Some("vs_sel"), "Selected, not the first");
+        assert_eq!(first(&mg_ssf::Ssf { entries: vec![entry(b"\0vs_x")] }), None);
+    }
+
+    #[test]
+    fn a_sound_set_tries_each_name_once_and_repeats_a_lone_sample() {
+        let mut entries =
+            vec![mg_ssf::SsfEntry { sound: Vec::new(), strref: mg_core::StrRef::NONE }; 25];
+        entries[0].sound = b"one".to_vec();
+        entries[1].sound = b"two".to_vec();
+        entries[2].sound = b"more_than_sixteen".to_vec();
+        entries[21].sound = b"ONE".to_vec();
+        entries[22].sound = b"three".to_vec();
+        entries[23].sound = b"TWO\0suffix".to_vec();
+        let set = mg_ssf::Ssf { entries };
+        let one = ResRef::from_str("one").unwrap();
+        let mut tried = Vec::new();
+        let played = sample_of(&set, Some(one), |name| {
+            tried.push(name.to_string());
+            name == one
+        });
+        assert_eq!(played, Some(one));
+        assert_eq!(tried, ["three", "two", "ONE"]);
     }
 
     /// A domain or a school is stored in a BYTE: a row past 255 is said,

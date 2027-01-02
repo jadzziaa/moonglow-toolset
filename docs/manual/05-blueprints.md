@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2026-12-30T21:02:31Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:31:46Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
@@ -27,7 +27,7 @@ sources:
   - { id: item-cost, resource: "crates/mg-rules/src/items.rs, GameData::item_cost" }
   - { id: gear, resource: "crates/mg-rules/src/challenge.rs, GameData::gear_value" }
 verified:
-  - { by: codex/gpt-6.3-astra, at: 2026-12-30T21:02:31Z }
+  - { by: codex/gpt-6.3-astra, at: 2027-01-02T10:31:46Z }
 ---
 
 # Blueprints
@@ -1508,9 +1508,17 @@ A creature's editor has these pages:
     name it is saved under. Moonglow asks for the name first.
   - **No interrupt**.
 
-  Aurora has the sound set and faction on Advanced. As in Aurora, the Sound set
-  list is narrowed by gender (**Both**, Male, Female) and type (**All**, or a
-  type of soundsettype.2da), and **Play Sample** plays the set's Selected sound.
+  Aurora has the sound set and faction on Advanced. As in Aurora, you can
+  narrow the Sound set list by gender (**Both**, Male, Female) and type
+  (**All**, or a type from `soundsettype.2da`).
+
+  **Play Sample** plays one sound per click. It starts with the sound in
+  the Selected slot. If that sound is unavailable, it starts with the
+  first playable sound. Click again to hear the next sound in file order.
+  After the last slot, the preview continues from the first slot. It skips
+  duplicate sound names and files it cannot find or play. The preview
+  starts over when you change the sound set or select another creature.
+
   The races are those of racialtypes.2da that have a name, as in Aurora. A row
   with only a label, `DELETED`, or CEP's `CEP_RESERVED` is not listed.
 - **Statistics**: abilities, saves, armor class, hit points, and speed, each

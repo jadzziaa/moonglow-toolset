@@ -3961,6 +3961,124 @@ fn sound_blueprints_play_their_sounds() {
     assert!(h.state().log.entries.iter().any(|(_, m)| m.contains("no_such not found")));
 }
 
+/// The Selected slot starts each voice. Each further click plays one
+/// distinct, decodable file, in slot order, without editing the creature.
+#[test]
+fn play_sample_cycles_through_the_creatures_sound_set() {
+    use mg_ui::audio::{Channel, Silence};
+    let file = |s: &str| ResKey::from_filename(s).unwrap();
+    let ssf = |slots: &[(usize, &[u8])]| {
+        let blank = mg_ssf::SsfEntry { sound: Vec::new(), strref: mg_core::StrRef::NONE };
+        let mut set = mg_ssf::Ssf { entries: vec![blank; 49] };
+        for &(slot, sound) in slots {
+            set.entries[slot].sound = sound.to_vec();
+        }
+        set.to_bytes().unwrap()
+    };
+    let first = crate::area_view::pcm_track();
+    let mut selected = first.clone();
+    *selected.last_mut().unwrap() ^= 1;
+    let mut last = first.clone();
+    *last.last_mut().unwrap() ^= 2;
+    let mut files = mg_resman::MemContainer::new();
+    files.insert(
+        file("soundset.2da"),
+        b"2DA V2.0\n\n LABEL RESREF\n0 Scout mg_scout\n1 Bard mg_bard\n2 Silent mg_silent\n3 Absent mg_none\n".to_vec(),
+    );
+    files.insert(
+        file("mg_scout.ssf"),
+        ssf(&[
+            (1, b"mg_first"),
+            (21, b"mg_selected\0junk"),
+            (22, b"MG_SELECTED"),
+            (23, b"mg_missing"),
+            (24, b"mg_broken"),
+            (25, b"mg_last"),
+            (32, b"MG_LAST"),
+        ]),
+    );
+    files.insert(
+        file("mg_bard.ssf"),
+        ssf(&[(0, b"mg_first"), (21, b"mg_broken"), (22, b"mg_last")]),
+    );
+    files.insert(file("mg_silent.ssf"), ssf(&[(0, b"mg_missing"), (21, b"mg_broken")]));
+    files.insert(file("mg_first.wav"), first.clone());
+    files.insert(file("mg_selected.wav"), first.clone());
+    files.insert(file("mg_last.bmu"), last.clone());
+    files.insert(file("mg_broken.wav"), vec![0; 10]);
+    let mut rm = mg_resman::ResMan::new();
+    rm.add(mg_resman::priority::KEY, "voices", mg_resman::LayerClass::Key, files);
+    let game = mg_rules::GameData::new(rm, mg_tlk::Tlk::new(Language::ENGLISH));
+    let mut app = Moonglow::new_with_game(None, Some(game), Box::new(NoDialogs::default()));
+    let mut module = Module::new();
+    // Preview prefers the module's WAV, even with another copy in the game.
+    module.set(file("mg_selected.wav"), selected.clone());
+    let (a, b) = (file("scout_a.utc"), file("scout_b.utc"));
+    for key in [a, b] {
+        let mut creature = Gff::new(*b"UTC ");
+        creature.root.set("SoundSetFile", mg_gff::Value::Word(0));
+        module.set_gff(key, &creature).unwrap();
+    }
+    app.ws = Some(mg_edit::Workspace::new(module));
+    app.settings.open_editors = mg_ui::OpenEditors::Tabs;
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(a)));
+    let speaker = std::rc::Rc::new(std::cell::RefCell::new(Silence::default()));
+    app.speaker = Box::new(speaker.clone());
+    let mut h = harness(app, 1450.0, 900.0);
+    settle(&mut h);
+    let history = |h: &Harness<'_, Moonglow>| {
+        let ws = h.state().ws.as_ref().unwrap();
+        (ws.revision(), ws.can_undo().map(str::to_owned), ws.can_redo().map(str::to_owned))
+    };
+    let play = |h: &mut Harness<'_, Moonglow>, expected: Option<(&str, &[u8])>| {
+        let before = history(h);
+        *speaker.borrow_mut() = Silence::default();
+        h.get_by_label("Play Sample").click();
+        settle(h);
+        let s = speaker.borrow();
+        if let Some((name, bytes)) = expected {
+            assert_eq!(s.channels.len(), 1);
+            assert_eq!(
+                s.channels[&Channel::Preview],
+                (ResRef::from_str(name).unwrap(), 1.0, false)
+            );
+            assert_eq!(s.data[&Channel::Preview].as_ref(), bytes);
+        } else {
+            assert!(s.channels.is_empty());
+        }
+        assert_eq!(history(h), before);
+    };
+    let choose = |h: &mut Harness<'_, Moonglow>, from: &str, to: &str| {
+        h.get_by_value(from).click();
+        settle(h);
+        h.get_by_label(to).click();
+        settle(h);
+    };
+    play(&mut h, Some(("mg_selected", &selected)));
+    play(&mut h, Some(("mg_last", &last)));
+    play(&mut h, Some(("mg_first", &first)));
+    play(&mut h, Some(("mg_selected", &selected)));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(b)));
+    settle(&mut h);
+    play(&mut h, Some(("mg_selected", &selected)));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(a)));
+    settle(&mut h);
+    play(&mut h, Some(("mg_selected", &selected)));
+    // Leaving the set resets its position even without previewing another.
+    choose(&mut h, "Scout", "Bard");
+    choose(&mut h, "Bard", "Scout");
+    play(&mut h, Some(("mg_selected", &selected)));
+    choose(&mut h, "Scout", "Bard");
+    play(&mut h, Some(("mg_first", &first)));
+    play(&mut h, Some(("mg_last", &last)));
+    choose(&mut h, "Bard", "Silent");
+    play(&mut h, None);
+    choose(&mut h, "Silent", "Absent");
+    play(&mut h, None);
+    choose(&mut h, "Absent", "Scout");
+    play(&mut h, Some(("mg_selected", &selected)));
+}
+
 #[test]
 fn a_creature_s_sound_set_plays_a_sample() {
     use mg_ui::audio::{Channel, Silence};
