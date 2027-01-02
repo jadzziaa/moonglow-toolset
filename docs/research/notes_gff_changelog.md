@@ -3,7 +3,11 @@ type: Research Note
 title: NWN:EE GFF resources authored by the toolset + EE toolset changelog — research notes for Moonglow Toolset
 description: Field reference for the GFF resource types the toolset authors (NWN:EE 89.8193.37), toolset-only data in a module, the EE-added fields, and the EE toolset's changes in order and by topic, with citations and open questions.
 tags: [gff, fields, ee, changelog]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-29T17:43:16Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
+sources:
+  - id: object-identities
+    resource: crates/mg-corpus-tests/tests/engine_ee_fields.rs
+    title: Server readback of area, object, blueprint and module IDs
 ---
 
 # NWN:EE GFF resources authored by the toolset + EE toolset changelog — research notes for Moonglow Toolset
@@ -835,7 +839,7 @@ W: https://nwn.wiki/spaces/NWN1/pages/149291011/1.89.8193.37
 - **Visual transforms**: 2020-2021 files use `VisualTransform` (single struct, id 6, ScaleX/Y/Z seen); DoIWD (2025) uses `VisTransformList` with `Scope`. The 89 toolset reads both labels [T].
 - **Mod_MinGameVer in stock data**: 1.23/1.62 (old), 1.77/1.78 (campaign re-saves), 1.79 (KM/SG/WW), 1.80 (DDF, XP1-Ch2), 1.78 (DoD/ToM despite 2021 build dates — so these weren't stamped by a 1.8x toolset save, or the value is not always bumped), 1.89 (DoIWD).
 - **GIT root `VarTable`** = area local variables (ARE has none) [D].
-- **Object UUID label**: no `UUID`-like label exists in nwserver besides `Mod_UUID` [S] — how object UUIDs (v79 "persisted to GFF") are serialised remains open.
+- **Object UUID label**. The server reads `UUID` as a CExoString on an object or the area GIT root (see E5).
 - **Engine-only runtime fields** (savegames / ObjectToJson / CopyArea; the toolset never writes them but must round-trip them if a user imports such a file): see B1, B2 and B3 lists.
 
 ### E-changelog pass (topics E1-E11; from the changelog sub-pass, [data] = its own spot checks)
@@ -867,7 +871,7 @@ Notation as in D. "[data]" = I checked stock game files read-only with `nwn_erf`
 - module.ifo `Mod_MinGameVer` (cexostring) — pre-EE field; EE bumps: v74 (all saved modules require v74+; v74.txt), 1.79 (W 1.79.8192 "Module compatibility has been bumped to 1.79"), 1.80 (W 1.80.8193.9 Misc), 1.81 (W 1.81.8193.15 "Singleplayer modules made with this new patch 1.81 cannot be played on older versions"), 1.83 (wiki example: a module saved by the .21 preview toolset had 1.83; W How to Change the Module Version Id), 1.84 (W 1.84.8193.29), 1.85 (W 1.85.8193.30). No changelog statement for 1.86-1.89; [data] DoIWD = "1.89", DDoF = "1.80", TotM = "1.78", Chapter1 = "1.77".
 - DLG conversation script parameters (toolset Conversation Editor; GetScriptParam/SetScriptParam) — W 1.80.8193.14 / 1.81.8193.15. Field labels not in changelog; [data] `ActionParams` (list) on EntryList/ReplyList node structs and `ConditionParams` (list) on link structs (RepliesList, EntriesList, StartingList). Element struct layout not observed (all empty in sample) [open question; likely Key/Value CExoStrings, inf].
 - Visual transforms stored by the toolset (Adjust Location; creatures, items, doors, non-static placeables) — v79 / W 1.79.8192/8193. (C) reset when placeable Static set; (X) Z-only translation saved. [data] GIT `VisTransformList` (list; struct id 6) on Creature/Door/Placeable instances with members `Scope` (int) and structs `AnimationSpeed`, `RotateX/Y/Z`, `ScaleX/Y/Z`, `TranslateX/Y/Z`, each {`LerpType` int, `TimerType` int, `ValueTo` float}. Lerp support added 1.83.8193.21 (OBJECT_VISUAL_TRANSFORM_LERP_*; W .21).
-- Object UUIDs "persisted to GFF" for Items, Creatures, Placeables, Triggers, Doors, Waypoints, Stores, Encounters, Areas — v79 "Further Features"/"New Script Commands". GFF label not given; [data] no UUID field in DoIWD GIT instances [inf: written only when a UUID was assigned at runtime (savegames/serialised objects)].
+- Object UUIDs "persisted to GFF" for Items, Creatures, Placeables, Triggers, Doors, Waypoints, Stores, Encounters, Areas — v79 "Further Features"/"New Script Commands". GFF label not given; [data] no UUID field in DoIWD GIT instances. See E5 for the server test.
 - BIC `DataMigration` field in CreatureStats struct (Dragon Disciple stat migration) — v79 "Content Creation".
 - Door `TemplateResRef` now stored/loaded (#100) — W 1.80.8193.14 / 1.81.8193.15 "Fixes".
 - Object hilite state persisted to GFF (label not given) — W .14/.15 "Fixes".
@@ -900,6 +904,17 @@ Notation as in D. "[data]" = I checked stock game files read-only with `nwn_erf`
 - Wiki workflow (rename temp0; prompt text; packs folder back into .mod on save) — W Open Module Folder.
 
 ### E5. Module UUID / object UUID
+
+The EE server test `the_engine_reads_the_ee_fields_aurora_has_none_for`
+(2027-01-02) loads each placed type and looks it up with `GetObjectByUUID`.
+It reads `UUID` (CExoString) on the eight object types in E2 and on the
+area's GIT root. A different value on the ARE has no effect. The server
+also reads the UUID of a held or equipped item and of a placeable
+created from a UTP. For the same UTC, `CreateObject` gives the creature
+a new ID and `JsonToObject` keeps the ID in the template. Sound objects
+and the module return an empty string from `GetObjectUUID`, even with
+`UUID` on the sound and `Mod_UUID` on the module.
+
 - [1.79] object UUID API + persistence (see E2) — v79.
 - [1.80.8193.12] VM: script commands not accessing area UUIDs (#41) — W .12.
 - [1.83.8193.23] savegame NWSync manifest fallback "of the same UUID" — W .23.
@@ -1032,7 +1047,7 @@ nwn.wiki (local mirror `~/.local/opt/neverwinter/wiki/pages/NWN1/`):
 4. **Mod_UUID**: who generates it (launcher/NWSync/ContentIndex?) and whether the toolset ever fills it (partly answered: NWSync's writer gives the module's `module.ifo` one when it publishes the module with its haks, as `nwn_nwsync_write` does and Moonglow's Publish to NWSync does after it: [findings](../findings.md#nwsync-repositories)); whether Aurora ever fills it is open; only the "preserve existing value" rule is documented (88.8193.36).
 5. **Mod_MinGameVer rule** (partly answered: a module Aurora's Module Wizard makes says "1.89", `aurora_new.rs` `new_modules_and_areas_match_aurora`; what its save writes over an older module's value is open): does the 89 toolset always stamp "1.89", or max(existing, own)? DoD/ToM (2021 builds) still say 1.78. Binary contains "1.89" and "1.22" constants next to the IFO writer.
 6. **TileBrdrDisabled / Mod_DefaultBic / Mod_PartyControl UI**: changelogs say "no GUI option yet" (87). The 89 toolset both reads and writes them (labels in its IFO/ARE reader and writer runs [T]), so values set with a GFF editor survive a save, but its form resources contain no control names for them (searched: party/bic/border/uuid) — while the 4 new module events do have controls (`bBrowseOnPlayerTarget`, `bEditOnNuiEvent`, …) and the DLG editor has `bAddActionParameter`/`bAddConditionParameter` [T]. So: most likely no UI; confirm visually.
-7. **Object UUIDs** (v79 "persisted to GFF"): label/serialisation unknown; no UUID label in nwserver except `Mod_UUID`.
+7. **Object UUIDs**. Resolved by the server test in E5.
 8. **ITP `TYPE` values** (0/1/2 on skeleton palette nodes) exact semantics — Bioware PaletteITP PDF not available locally.
 9. **ExportInfo.gff** structure (`Top`, `Dependencies`, `Missing` list layouts) — only label names known [T].
 10. **Bioware 1.69 spec PDFs** are not mirrored locally; [K] meanings (Flags bits, LinkedToFlags, Times, SpawnOption, FactionRep direction, JRL Priority/Picture, store page IDs) should be re-checked against the PDFs (download needs user approval).

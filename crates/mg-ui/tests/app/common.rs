@@ -3739,6 +3739,13 @@ pub(crate) fn chest_of_three(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_
             let mut sword = read("nw_wswls001", ResType::UTI);
             sword.id = i as u32;
             sword.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
+            // Moving the second sword keeps its ID. Copying it must not.
+            if i == 1 {
+                sword.set(
+                    "UUID",
+                    mg_gff::Value::String(b"7f2d47e7-88ee-4878-b85d-fb3776c29d1c".to_vec()),
+                );
+            }
             sword.set("Repos_PosX", mg_gff::Value::Word(i as u16));
             sword.set("Repos_Posy", mg_gff::Value::Word(0));
             sword

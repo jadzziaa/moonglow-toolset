@@ -3,7 +3,11 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, NWSync publishing and haks from a server, Verify Module and its fixes, the Round-Trip Check, Test Module, reloading, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:26:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
+sources:
+  - id: object-identities
+    resource: crates/mg-module/src/doctor.rs, crates/mg-module/src/doctor/head_plt.rs
+    title: Object UUID and head texture checks
 ---
 
 # Build, verify and test
@@ -721,6 +725,7 @@ nothing:
 | Area music or ambient sound, or a placed or blueprint sound, that the game cannot play (warning, `sound-silent`, Objects group, [details](#silent-sounds)) | Silence in the game, though Moonglow plays it. |
 | Area `MusicDelay` (GIT, milliseconds) of 1 to 99 or -1 to -99 (warning, `music-delay`, Objects group). Moonglow 0.1.0 to 5.6.0 stored delays typed in Area Properties this way. | An imperceptible delay. The warning suggests the seconds meant (`90 s was probably meant`): set them on Area Properties' Audio page. Verify changes nothing. |
 | Area transition trigger (`Type` 1) with clockwise corners or left at another level (warning, `transition-hidden`, Objects group, [details](#hidden-area-transitions)) | The game draws a transition only with counterclockwise corners near the ground. Undrawn, it cannot be clicked or used ([Areas](04-areas.md#placing-objects)). |
+| Invalid or repeated [object UUID](05-blueprints.md#object-uuids) (`object-uuid`, warning). | The game expects a string with lowercase hex digits and dashes. Two loaded objects cannot keep the same ID. Check which one your scripts need, then clear or replace the other ID. |
 | Tag that the [project file](03-modules.md#the-project-file-moonglowtoml) requires to be unique (`[tags] unique`) on several areas or placed objects, or unique per area (`unique_in_area`) on several objects of one (warning, `tag-unique`). | `GetObjectByTag` finds only one (for example, a copied start waypoint left behind keeps new characters there). The fix gives the others tags of their own (`TAG_2`, `TAG_3`…). An area keeps its tag. Check what scripts look for. |
 | Area in the [claims table](03-modules.md#protected-areas) marked merged but missing (`claims-merged`), or with a different Tag (`claims-tag`). Errors. | First visits are kept by ResRef, positions by Tag. Players who were there lose them. |
 | [Typed-text lines](03-modules.md#text-typed-into-the-talk-table) (`[talk]`) a tenth or less left (warning, or an error with none left). `mg tlk-alloc` map lines inside them. Two builders' parts that share lines. You without a part where others have one (`talk-range`). | When used up, typed text stays in the file. A key and a typed text, or two builders' texts, get one line. |

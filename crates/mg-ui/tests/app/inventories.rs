@@ -1610,7 +1610,8 @@ fn a_placed_object_s_item_is_pasted_as_it_is() {
     h.run_steps(6);
     own_window(&mut h, &tab, egui::pos2(920.0, 40.0), egui::vec2(560.0, 640.0));
     let ws = h.state_mut().ws.as_mut().unwrap();
-    let copied = chest.item("ItemList", 1).get(&ws.doc(&git).unwrap().root).unwrap().clone();
+    let mut copied = chest.item("ItemList", 1).get(&ws.doc(&git).unwrap().root).unwrap().clone();
+    assert!(copied.remove("UUID").is_some(), "only the original keeps the ID");
     // The chest's second sword's menu (its rows at the right): Copy.
     let mut rows: Vec<egui::Rect> = h
         .query_all_by_label("Longsword")

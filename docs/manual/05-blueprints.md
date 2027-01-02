@@ -3,10 +3,13 @@ type: Manual Page
 title: Blueprints
 description: Use the palette, Appearance Gallery, wizards, and editors to work with blueprints and placed instances.
 tags: [manual, blueprints, palettes]
-generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:31:46Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: object-identities
+    resource: crates/mg-ui/src/blueprint/uuid.rs, crates/mg-module/src/instances.rs, crates/mg-corpus-tests/tests/engine_ee_fields.rs
+    title: Editing and looking up object UUIDs
   - { id: appearance-gallery, resource: crates/mg-ui/src/appearance_gallery.rs }
   - { id: waypoint, resource: crates/mg-ui/src/blueprint/waypoint.rs }
   - { id: wizard, resource: crates/mg-ui/src/blueprint_wizard.rs }
@@ -758,6 +761,29 @@ first object holds.
 These work on one object at a time: the Levelup Wizard, moving an item between
 the objects, and a held item's own Properties.
 
+### Object UUIDs
+
+A UUID lets a script find one object with `GetObjectByUUID`, even if
+several objects share a tag.
+
+1. Open one object's properties. Choose **Advanced**, or **General** for
+   an item. Sounds have no UUID.
+2. Beside **UUID**, click the die to generate an ID, or paste one with
+   the dashes in place. Moonglow saves the letters in lowercase.
+3. Click **Copy UUID** to use it in a script. **Clear UUID** removes the
+   saved ID.
+
+For a specific object in an area, set its UUID on the placed object.
+Only one loaded object can keep a given UUID. A script can use
+`JsonToObject` to keep the ID in a template. `CreateObject` gives a
+creature a new ID. A placeable, item, store, or waypoint can keep the
+blueprint's ID the first time a script creates it.
+
+Moving an object keeps its ID. New copies, including objects placed from
+a blueprint or prefab, start without one. **Verify Module** warns about
+invalid or repeated IDs. [Areas](04-areas.md#area-properties) have their
+own UUIDs. The [module UUID](03-modules.md#module-properties) is for NWSync.
+
 ### An object's scale
 
 **Scale** is in a placed creature's Properties (Appearance page), a placeable's
@@ -814,13 +840,14 @@ spawn script. What an encounter brings could not be tested.
 
 ### Update Instances
 
-Update Instances remakes each object placed from a blueprint, as Aurora's does.
-It keeps:
+Update Instances remakes each object placed from a blueprint. The object
+keeps its position, direction, and UUID. A trigger or encounter keeps its
+outline, and an encounter keeps its outline color. An object keeps its
+visual transform (such as a scale or tilt) or takes the blueprint's if it has none.
 
-- the object's position and direction;
-- a trigger's or encounter's outline (and an encounter's own outline color);
-- its visual transform (a scale, a tilt). An object with no transform takes
-  its blueprint's.
+Updating a container, creature, or store replaces its inventory, including
+any IDs on the contents. To keep a particular item's UUID, update the item
+alone and leave its holder unchecked.
 
 Everything else comes from the blueprint, including tag, name, scripts, local
 variables, and a door's transition. A window lists the objects that it would
@@ -1512,12 +1539,10 @@ A creature's editor has these pages:
   narrow the Sound set list by gender (**Both**, Male, Female) and type
   (**All**, or a type from `soundsettype.2da`).
 
-  **Play Sample** plays one sound per click. It starts with the sound in
-  the Selected slot. If that sound is unavailable, it starts with the
-  first playable sound. Click again to hear the next sound in file order.
-  After the last slot, the preview continues from the first slot. It skips
-  duplicate sound names and files it cannot find or play. The preview
-  starts over when you change the sound set or select another creature.
+  Click **Play Sample** to hear the Selected sound, or the first playable
+  sound if Selected is unavailable. Keep clicking to hear the rest in file
+  order. Playback skips duplicate names and files it can't play, then wraps
+  around. Changing the sound set or creature starts the preview over.
 
   The races are those of racialtypes.2da that have a name, as in Aurora. A row
   with only a label, `DELETED`, or CEP's `CEP_RESERVED` is not listed.

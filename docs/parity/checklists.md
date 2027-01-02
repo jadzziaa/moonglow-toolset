@@ -3,7 +3,7 @@ type: Checklist
 title: Parity checklists
 description: Aurora's dialogs against Moonglow, control by control - done and tested, partly, not yet, or deliberately different with the reason - naming the test that covers each.
 tags: [aurora, parity, checklist, ui]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:45Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
 sources:
   - id: inventory
     resource: aurora-ui-inventory.md
@@ -288,7 +288,7 @@ for it).
 | Creature Classes: alignment presets, 8 classes with levels, package, Levelup Wizard | presets and both axes, up to 8 classes (add, change, remove), package | ✅ (the Levelup Wizard: see below) |
 | Creature Skills, Scripts, Advanced (treasure, decay, lootable, disarmable, plot, no permanent death, immortal, faction and Edit Factions, CR adjustment, subrace, deity, sound set, perception range, variables) | the same, but for the faction and the sound set | ✅ |
 | Creature Advanced: Faction with Edit Factions, Sound Set | on the Basic page: the Sound Set after the Gender, the Faction after the Category (builders' ask, 2026-11-16: chosen with the rest) | — [a_creature_s_sound_set_and_faction_are_on_its_basic_page] |
-| Sound Set Select (`TdlgSoundSetSelect`): soundset.2da filtered by gender and type; a click plays a sample | the Sound Set list with the same gender (Both, Male, Female) and type (soundsettype.2da) filters; Play Sample (an icon beside the list) plays the set's Selected sound, else its first | ✅ [a_creature_s_sound_set_plays_a_sample] |
+| Sound Set Select (`TdlgSoundSetSelect`): soundset.2da filtered by gender and type; a click plays a sample | the Sound Set list with the same gender (Both, Male, Female) and type (soundsettype.2da) filters; Play Sample starts at Selected or the first playable sound. Click again to cycle through distinct playable sounds. | ✅ [a_creature_s_sound_set_plays_a_sample], [play_sample_cycles_through_the_creatures_sound_set] |
 | Creature Feats (grid with filter, summary) | every feat with a name, a filter, Assigned only, a count | ✅ [creature_editor_lists] (the granted/available marks not yet) |
 | Creature Spells: class radio, level filter, prepared counts or known spells, metamagic, summary, clear/save/load class spell list | the spellcasting classes (classes.2da `SpellCaster`), their spells (`SpellTableColumn`), prepared counts (`MemorizesSpells`) or known checkboxes, a level filter and summary; Meta-Magic (none, or a metamagic feat the creature has) for a class that prepares its spells, the spells then prepared with it at their raised level | ✅ [creature_editor_lists], [the_spells_page_prepares_with_the_metamagic_chosen]; Clear, Save and Load Class Spell List (`.ini`, `[Spells<class>]` as the game's `data/scr` lists; a prepared spell goes to its level raised by its metamagic) [class_spell_lists_save_clear_and_load] |
 | Creature Special Abilities (spell, caster level) | add from the spell list, caster level, remove | ✅ [creature_editor_lists] |

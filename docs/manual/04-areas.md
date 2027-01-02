@@ -3,10 +3,13 @@ type: Manual Page
 title: Areas
 description: The area viewer's header, tools, camera, objects, painting, tiles, Area Properties, sounds, and tileset editor.
 tags: [manual, areas, terrain, tiles]
-generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T22:09:25Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
 status: stable
 stale_after: 2027-03-13T00:00:00Z
 sources:
+  - id: object-identities
+    resource: crates/mg-ui/src/area_props.rs, crates/mg-ui/src/blueprint/uuid.rs
+    title: How to assign an area UUID
   - id: markers
     resource: crates/mg-ui/src/area_view.rs, crates/mg-ui/tests/app/area_view.rs, crates/mg-ui/tests/app/traps.rs
     title: Invisible Object outlines and the trap brush
@@ -2921,9 +2924,11 @@ and ResRef.
   milliseconds (90 is 90000). A non-whole-second delay shows whole seconds (47500 as 47)
   until you change it. **Play** beside a sound or track [plays it once](#area-sounds).
 - **Events**.
-- **Advanced**: tag, loading screen, Variables, No Rest, player vs. player, and
-  the Interior, Natural, and Underground flags. **Shader Flags** are area flag
-  bits 3 through 15, which custom shaders read from `areaFlags`. Stock shaders
+- **Advanced** shows the tag, [UUID](05-blueprints.md#object-uuids), loading
+  screen, Variables, No Rest, player vs. player, and the Interior, Natural,
+  and Underground flags. The game reads the area's UUID from its GIT.
+  **Shader Flags** are area flag bits 3 through 15, which custom shaders
+  read from `areaFlags`. Stock shaders
   ignore them, and each means what a hak's shader makes of it.
 - **Variables**: the area's local variables, edited in place (the Advanced page's
   Variables button opens the same).

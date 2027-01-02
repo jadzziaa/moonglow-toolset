@@ -1741,6 +1741,9 @@ fn sound_set_choice(
     let tip = "Play the next sample in this sound set";
     if crate::widgets::icon_button(ui, mg_uikit::Icon::Play, "Play Sample", tip).clicked() {
         last = sound_set_sample(f.app, set, last);
+        if last.is_none() {
+            f.app.log.warn("No playable sounds in this sound set.");
+        }
     }
     if let Some(name) = last {
         ui.data_mut(|d| d.insert_temp(id, (now, set, f.also.clone(), name)));
@@ -1755,7 +1758,10 @@ fn sound_set_sample(app: &mut Moonglow, set: i64, last: Option<ResRef>) -> Optio
     let name = table.get(usize::try_from(set).ok()?, "RESREF")?;
     let data = game.resman.get_named(name, ResType::SSF).ok()?;
     let ssf = mg_ssf::Ssf::read(&data).ok()?;
-    sample_of(&ssf, last, |sound| app.play_sound(crate::audio::Channel::Preview, sound, 1.0, false))
+    let channel = crate::audio::Channel::Preview;
+    sample_of(&ssf, last, |sound| {
+        app.try_play_sound(channel, channel.role(), sound, 1.0, false).is_ok()
+    })
 }
 
 /// Start at Selected (slot 21), falling back to the first playable slot.

@@ -935,6 +935,13 @@ fn showing_blueprint_editors_changes_nothing() {
             h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
             // (Settled, not run: a page's pictures are made a few a frame.)
             settle(&mut h);
+            if *page == "Advanced" || (t == ResType::UTI && *page == "General") {
+                assert_eq!(
+                    h.query_by_label("Generate UUID").is_some(),
+                    t != ResType::UTS,
+                    "{name}"
+                );
+            }
         }
         let ws = h.state().ws.as_ref().unwrap();
         assert_eq!(ws.can_undo(), Some("copy"), "{name}");
@@ -2869,6 +2876,7 @@ fn several_blueprints_are_edited_together() {
     h.get_by_label("Edit 2 Together").click();
     h.run();
     assert!(h.state().dock.find_tab(&Tab::Blueprints(keys.clone())).is_some());
+    assert!(h.query_by_label("Generate UUID").is_none(), "no shared ID");
     // Lists are edited on each too: the Inventory page is offered
     // (`lists_together.rs`).
     assert!(h.query_by_label_contains("at a time").is_none());
@@ -4032,9 +4040,21 @@ fn play_sample_cycles_through_the_creatures_sound_set() {
     };
     let play = |h: &mut Harness<'_, Moonglow>, expected: Option<(&str, &[u8])>| {
         let before = history(h);
+        let said = h.state().log.entries.len();
         *speaker.borrow_mut() = Silence::default();
         h.get_by_label("Play Sample").click();
         settle(h);
+        let log = &h.state().log.entries[said..];
+        if expected.is_none() {
+            assert_eq!(log.len(), 1, "{log:?}");
+            assert!(log[0].1.contains("No playable sounds"));
+        } else {
+            // Still warn once if the chosen clip plays only in the preview.
+            assert!(
+                log.iter().all(|(_, m)| m.contains("mg_last") && m.contains(".bmu")),
+                "{log:?}"
+            );
+        }
         let s = speaker.borrow();
         if let Some((name, bytes)) = expected {
             assert_eq!(s.channels.len(), 1);

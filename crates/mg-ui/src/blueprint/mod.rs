@@ -47,7 +47,7 @@ pub(crate) mod store;
 pub(crate) mod tint;
 mod trigger;
 mod uuid;
-pub(crate) use uuid::PastedIds;
+pub(crate) use uuid::retain_free_uuids;
 mod visuals;
 mod waypoint;
 pub(crate) use waypoint::waypoint_appearance;

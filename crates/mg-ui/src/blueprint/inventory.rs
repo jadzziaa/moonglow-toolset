@@ -1425,13 +1425,11 @@ impl Form<'_> {
             self.app.actions.push(Action::Apply(Command::new(what, moved)));
         }
         if out.paste {
-            let mut ids = super::PastedIds::default();
-            for mut item in self.app.item_clip.iter().cloned() {
-                if let Some(ws) = &self.app.ws {
-                    ids.reserve(ws, mg_core::ResType::UTI, &mut item);
-                }
-                adds.push(Added::Item(item));
+            let mut items = self.app.item_clip.clone();
+            if let Some(ws) = &self.app.ws {
+                super::retain_free_uuids(ws, items.iter_mut().map(|s| (mg_core::ResType::UTI, s)));
             }
+            adds.extend(items.into_iter().map(Added::Item));
         }
         match &out.dropped {
             Some(Dragged::Palette(r)) => adds.push(Added::Blueprint(*r)),

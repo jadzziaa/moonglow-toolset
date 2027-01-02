@@ -9260,7 +9260,7 @@ fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32
 /// Places copies of the clipboard's objects with the first at `at` (one
 /// command), and selects them.
 fn paste_at(app: &mut Moonglow, view: &mut AreaView, at: Vec3) {
-    let Some(clip) = app.object_clip.clone() else { return };
+    let Some(mut clip) = app.object_clip.clone() else { return };
     let at = view.snapped(at);
     let git = view.git();
     let Some(ws) = app.ws.as_mut() else { return };
@@ -9287,18 +9287,19 @@ fn paste_at(app: &mut Moonglow, view: &mut AreaView, at: Vec3) {
     // pointer's; where the view has read no ground yet, its points keep
     // their heights.)
     let on = |p: Vec2, _: f32| view.ground.as_ref().and_then(|g| g.height(p, at.z));
-    let mut ids = crate::blueprint::PastedIds::default();
+    crate::blueprint::retain_free_uuids(
+        ws,
+        clip.objects.iter_mut().map(|(o, s, _)| (o.kind.restype(), s)),
+    );
     for ((o, s, _), (position, rotation)) in clip.objects.iter().zip(pasted_places(view, &clip, at))
     {
         let count = counts.get_mut(&o.kind).expect("every kind");
-        let mut placed = mg_area::edit::moved_on(o, s, position, rotation, Some(&on));
-        ids.reserve(ws, o.kind.restype(), &mut placed);
         edits.push(mg_edit::Edit::insert_item(
             git,
             mg_edit::GffPath::root(),
             o.kind.list(),
             *count,
-            placed,
+            mg_area::edit::moved_on(o, s, position, rotation, Some(&on)),
         ));
         selection.push((o.kind, *count));
         *count += 1;

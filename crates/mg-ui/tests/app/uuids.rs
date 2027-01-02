@@ -74,7 +74,7 @@ fn uuid_on_an_item_changes_only_its_id() {
 }
 
 #[test]
-fn an_areas_copy_has_neither_its_uuid_nor_its_waypoints() {
+fn copying_an_area_leaves_the_area_and_waypoint_ids_with_the_original() {
     let Some((mut h, area)) = area_ui_harness("ui-uuid-copy") else { return };
     let git = ResKey::new(area, ResType::GIT);
     let path = mg_edit::GffPath::root().item("WaypointList", 0);
@@ -86,6 +86,11 @@ fn an_areas_copy_has_neither_its_uuid_nor_its_waypoints() {
         click(&mut h, "OK");
     }
     let original = field(&mut h, &git);
+    let path_on_disk = mg_testkit::scratch_dir("ui-uuid-reopen").join("ids.mod");
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    ws.save_as(&ModuleLocation::Archive(path_on_disk.clone())).unwrap();
+    let saved = Module::open(&path_on_disk).unwrap();
+    assert_eq!(saved.gff(&git).unwrap().unwrap().root, original);
     let id = original.string("UUID").unwrap();
     assert_ne!(path.get(&original).unwrap().string("UUID").unwrap(), id);
     h.state_mut().actions.push(Action::CopyDialog(ResKey::new(area, ResType::ARE)));

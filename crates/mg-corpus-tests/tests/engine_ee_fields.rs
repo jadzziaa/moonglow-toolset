@@ -149,6 +149,12 @@ void main()
     object oArea = GetArea(GetObjectByTag("MG_WP"));
     Identity("area", oArea);
     Identity("module", GetModule());
+    Identity("equipped", GetItemInSlot(INVENTORY_SLOT_RIGHTHAND, GetObjectByTag("MG_CRE")));
+    Identity("held", GetFirstItemInInventory(GetObjectByTag("MG_CHEST")));
+    location l = Location(oArea, Vector(6.0, 5.0, 0.0), 0.0);
+    object oSpawn = CreateObject(OBJECT_TYPE_CREATURE, "mg_named", l);
+    Log("MG_SPAWN " + IntToString(GetIsObjectValid(oSpawn)) + "|" + GetObjectUUID(oSpawn));
+    Identity("from_json", JsonToObject(TemplateToJson("mg_named", RESTYPE_UTC), l));
     object oMade = CreateObject(OBJECT_TYPE_PLACEABLE, "mg_vis", Location(oArea, Vector(5.0, 5.0, 0.0), 0.0));
     Visuals("MG_MADE", oMade);
 
@@ -316,7 +322,19 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
     place(ResType::UTP, chest, "MG_CHEST", 3.0);
     place(ResType::UTI, arrows, "MG_ARROWS", 6.0);
     place(ResType::UTI, wand, "MG_WAND", 9.0);
+    let mut sword = mg_module::instances::held(&placing, &items(r("nw_wswls001")).unwrap(), 16);
+    sword.set("UUID", text(&uuid(5)));
+    git.root.list_mut("Creature List").unwrap()[0].set("Equip_ItemList", Value::List(vec![sword]));
+    let held =
+        &mut git.root.list_mut("Placeable List").unwrap()[1].list_mut("ItemList").unwrap()[0];
+    held.set("UUID", text(&uuid(6)));
     m.set_gff(git_key, &git).unwrap();
+
+    let mut creature = Gff::new(*b"UTC ");
+    creature.root = blueprint("nw_bandit001", ResType::UTC);
+    creature.root.set("TemplateResRef", Value::resref(r("mg_named")));
+    creature.root.set("UUID", text(&uuid(7)));
+    m.set_gff(ResKey::new(r("mg_named"), ResType::UTC), &creature).unwrap();
 
     // A placeable blueprint with visuals, for the script to create.
     let mut made = blueprint("plc_chest1", ResType::UTP);
@@ -340,13 +358,24 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
 
     // The area gets its ID from the GIT. Mod_UUID is for NWSync.
     let ids = run.values("MG_ID");
-    expected_ids.extend([("area", uuid(2)), ("MG_MADE", uuid(3))]);
+    expected_ids.extend([
+        ("area", uuid(2)),
+        ("MG_MADE", uuid(3)),
+        ("equipped", uuid(5)),
+        ("held", uuid(6)),
+        ("from_json", uuid(7)),
+    ]);
     for (tag, id) in expected_ids {
         assert!(ids.contains(&format!("{tag}|{id}|1")), "{tag}: {ids:?}");
     }
     for tag in ["MG_SOUND", "module"] {
         assert!(ids.contains(&format!("{tag}||0")), "{tag}: {ids:?}");
     }
+    // Unlike JsonToObject, CreateObject gives a creature a fresh ID.
+    let spawned = run.values("MG_SPAWN");
+    let id = spawned[0].strip_prefix("1|").unwrap();
+    assert!(mg_module::uuids::valid(id.as_bytes()));
+    assert_ne!(id, uuid(7));
 
     // Visuals, per kind: all four on placeables, doors, creatures and
     // items (placed or made from a blueprint), the visible distance alone

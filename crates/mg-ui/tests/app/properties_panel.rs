@@ -517,6 +517,9 @@ fn a_read_only_area_s_properties_are_looked_at() {
     h.get_all_by_value(&old).find(is_input).unwrap().type_text("NOT_MINE");
     h.key_press(egui::Key::Tab);
     settle(&mut h);
+    h.get_by_label("Pages").get_by_label("Advanced").click();
+    settle(&mut h);
+    assert!(h.get_by_label("Generate UUID").accesskit_node().is_disabled());
     assert_eq!(placeables(&mut h, area), before, "nothing changed");
 }
 

@@ -3,8 +3,11 @@ type: Manual Page
 title: Modules
 description: How to open, save, search, and share modules (nasher projects, git merges, and moonglow.toml), then work with haks, talk tables, 2DAs, and import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: codex/gpt-6.3-astra, at: 2027-01-01T19:07:15Z }
+generated: { by: codex/gpt-6.3-astra, at: 2027-01-02T10:40:45Z }
 sources:
+  - id: object-identities
+    resource: crates/mg-ui/src/module_props.rs, crates/mg-ui/src/nwsync_view.rs
+    title: Module UUID when publishing with NWSync
   - id: hak-lookup
     resource: crates/mg-resman/src/install.rs, crates/mg-module/src/haks.rs, crates/mg-ui/src/dock_reports.rs
     title: File access errors in the log and hak report
@@ -1415,7 +1418,8 @@ Moonglow checks for unsaved changes every 5 minutes. In **Tools › Options › 
 
 - **Basic**: name, tag (up to 32 characters, as every tag), start area, and start location (moving the start marker in the area viewer moves it).
 - **Events**: event scripts, each with Edit.
-- **Advanced**: starting date and hour, minutes per hour, dawn and dusk hours, experience scale, starting movie, and **Variables (N)…** (the Variables window).
+- **Advanced**: starting date and hour, minutes per hour, dawn and dusk hours, experience scale, starting movie, UUID, and **Variables (N)…** (the Variables window).
+  Set **UUID** here to reuse the same module ID when you [publish the module to NWSync](09-build-and-test.md#publish-to-nwsync). If you leave it blank, each publication gets a new ID. Scripts use `GetModule()` to find the module.
 - **Variables**: the module's variables, edited in place as on a blueprint ([Described variables](#described-variables)).
 - **Project Variables**: described variables as fields, when `variables.toml` gives the module one.
 - **Description**.

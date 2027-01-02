@@ -177,14 +177,26 @@ impl Moonglow {
         if name.is_empty() {
             return false;
         }
-        let Some((found, data)) = self.sound_file(role, name) else {
-            self.log.warn(format!("Sound {name} not found"));
-            return false;
-        };
-        if let Err(e) = mg_audio::Stream::open(data.clone()) {
-            self.log.warn(format!("Sound {name}: {e}"));
+        if let Err(message) = self.try_play_sound(channel, role, name, volume, looped) {
+            self.log.warn(message);
             return false;
         }
+        true
+    }
+
+    /// A sound set can skip missing or unreadable files. Let the caller
+    /// report failure once, after trying all the alternatives.
+    pub(crate) fn try_play_sound(
+        &mut self,
+        channel: Channel,
+        role: Role,
+        name: ResRef,
+        volume: f32,
+        looped: bool,
+    ) -> Result<(), String> {
+        let (found, data) =
+            self.sound_file(role, name).ok_or_else(|| format!("Sound {name} not found"))?;
+        mg_audio::Stream::open(data.clone()).map_err(|e| format!("Sound {name}: {e}"))?;
         self.warn_silent(role, name, found, &data);
         // (The Preview channel taken from a resource's viewer, which then
         // says Play: one sound at a time.)
@@ -192,7 +204,7 @@ impl Moonglow {
             self.viewer_sound = None;
         }
         self.speaker.play(channel, Sound { name, data }, volume.clamp(0.0, 1.0), looped);
-        true
+        Ok(())
     }
 
     pub fn stop_sound(&mut self, channel: Channel) {

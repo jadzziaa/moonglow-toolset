@@ -1023,8 +1023,9 @@ enum Cmd {
         names: bool,
     },
     /// Make the objects placed from blueprints again from them, where they
-    /// stand (Aurora's Update Instances), and save: their tags, names,
-    /// scripts and variables become the blueprints'.
+    /// stand (Aurora's Update Instances), and save. Each keeps its UUID
+    /// and takes the blueprint's tag, name, scripts, variables and inventory.
+    /// Updating a holder replaces its contents, including their UUIDs.
     UpdateInstances {
         module: PathBuf,
         /// `name.ext` of each blueprint, e.g. `guard.utc`; none: every

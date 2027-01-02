@@ -3708,20 +3708,18 @@ fn object_uuids(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) -> Vec<(String, 
     for path in crate::uuids::paths(key.restype, &gff.root) {
         let object = path.get(&gff.root).expect("walked object");
         let at = format!("{key}{}", path.field("UUID"));
-        match object.string("UUID") {
-            Some(b"") => {}
+        let problem = match object.string("UUID") {
+            Some(b"") => continue,
             Some(id) if crate::uuids::valid(id) => {
                 found.push((String::from_utf8_lossy(id).into_owned(), at));
+                continue;
             }
-            _ => d.push(
-                Severity::Warning,
-                Check::ObjectUuid,
-                "module",
-                key,
-                at,
-                "The game ignores this UUID. Use lowercase hex digits in groups of 8-4-4-4-12.",
-            ),
-        }
+            Some(_) => {
+                "The game ignores this UUID. Use lowercase hex digits in groups of 8-4-4-4-12."
+            }
+            None => "The UUID must be a string (CExoString). Check its type in Fields.",
+        };
+        d.push(Severity::Warning, Check::ObjectUuid, "module", key, at, problem);
     }
     found
 }
@@ -7232,6 +7230,7 @@ endmodelgeom fx\ndonemodel fx\n";
         m.set_gff(key("first", ResType::GIT), &area).unwrap();
         let mut other = Gff::new(*b"GIT ");
         let mut npc = Struct::new(4);
+        npc.set("UUID", Value::Int(1));
         npc.set("ItemList", Value::List(vec![with_id(id)]));
         other.root.set("Creature List", Value::List(vec![npc]));
         m.set_gff(key("second", ResType::GIT), &other).unwrap();
@@ -7242,7 +7241,8 @@ endmodelgeom fx\ndonemodel fx\n";
             .into_iter()
             .filter(|f| f.check == "object-uuid")
             .collect();
-        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.iter().any(|f| f.message.contains("CExoString")));
         assert!(
             found.iter().any(|f| f.at.contains("Creature List[0]/ItemList[0]")
                 && f.message.contains("first.git"))

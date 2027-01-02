@@ -265,6 +265,20 @@ fn the_tile_s_rows_are_a_submenu_with_the_start_location_selected() {
 #[test]
 fn cut_copy_and_paste_from_the_area_menu() {
     let Some((mut h, area)) = area_harness("menu-clipboard") else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    let marker = |index| mg_edit::GffPath::root().item("WaypointList", index);
+    let id = mg_gff::Value::String(b"fb66eda4-633e-4314-a103-a377f890ee8e".to_vec());
+    let assign = |h: &mut Harness<'_, Moonglow>, index, id: &mg_gff::Value| {
+        let edit = mg_edit::Edit::SetField {
+            key: git,
+            path: marker(index),
+            label: "UUID".into(),
+            value: Some(id.clone()),
+        };
+        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("ID", vec![edit])));
+        settle(h);
+    };
+    assign(&mut h, 0, &id);
     let waypoints = |h: &mut Harness<'_, Moonglow>| -> Vec<(f32, f32)> {
         let ws = h.state_mut().ws.as_mut().unwrap();
         let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
@@ -302,7 +316,18 @@ fn cut_copy_and_paste_from_the_area_menu() {
     assert!((x - 15.0).abs() < 0.6 && (y - 30.0).abs() < 0.6, "where it was opened: {x}, {y}");
     assert_eq!(h.state().area_views[&area].selection, [(ObjectKind::Waypoint, 2)]);
     assert!(!h.state().area_views[&area].pasting, "placed at once, no paste in hand");
-    // Cut the copy: deleted, on the clipboard.
+    let ids = |h: &mut Harness<'_, Moonglow>| {
+        let root = field(h, &git);
+        root.list("WaypointList")
+            .unwrap()
+            .iter()
+            .map(|s| s.get("UUID").cloned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&mut h), [Some(id.clone()), None, None]);
+    // Cut the copy with its own ID. The first paste moves that identity.
+    let new_id = mg_gff::Value::String(b"8c967161-e187-4fae-a2ef-4f98db089c3e".to_vec());
+    assign(&mut h, 2, &new_id);
     h.state_mut().object_clip = None;
     right_click(&mut h, area, Vec3::new(x, y, 0.0));
     assert_eq!(h.state().area_views[&area].selection, [(ObjectKind::Waypoint, 2)]);
@@ -310,6 +335,12 @@ fn cut_copy_and_paste_from_the_area_menu() {
     h.run_steps(3);
     assert_eq!(waypoints(&mut h).len(), 2, "cut");
     assert_eq!(clip(&h), Some(1), "on the clipboard");
+    for p in [Vec3::new(15.0, 30.0, 0.0), Vec3::new(16.0, 16.0, 0.0)] {
+        right_click(&mut h, area, p);
+        popup_item(&h, "Paste Ctrl+V").click();
+        settle(&mut h);
+    }
+    assert_eq!(ids(&mut h), [Some(id), None, Some(new_id), None]);
 }
 
 /// A read-only area's menu has the same Open group as an area that may
