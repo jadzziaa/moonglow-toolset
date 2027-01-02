@@ -1408,7 +1408,7 @@ pub(super) fn advanced(
         .map(|(row, text)| Choice { row: *row as usize, text: (*text).into() })
         .collect();
     super::form_grid(ui, ("situated-advanced", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        f.row(ui, "Blueprint ResRef", "TemplateResRef", |f, ui, _| f.blueprint_resref(ui));
+        f.identity_rows(ui);
         f.row(ui, "Belongs to faction", "Faction", |f, ui, name| faction(f, ui, name, "Faction"));
         f.row(ui, "Conversation", "Conversation", |f, ui, _| f.conversation(ui));
         f.row(ui, "Portrait", "PortraitId", |f, ui, _| portrait(f, ui));

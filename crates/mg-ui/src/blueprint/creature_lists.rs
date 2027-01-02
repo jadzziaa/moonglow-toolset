@@ -2613,7 +2613,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
         }
     }
     if let Some(i) = copy.filter(|&i: &usize| i < equipped.len()) {
-        let _ = f.copy_items(ui, &carry(i));
+        let _ = f.copy_items(ui, &carry(i), false);
     }
     if let Some(i) = cut.filter(|&i: &usize| i < equipped.len()) {
         f.cut_items(ui, &(key, base.clone()), &carry(i));
@@ -2702,6 +2702,12 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
             }
         }
         None => {}
+    }
+    // A drop that leaves the originals behind equips copies.
+    if let Some(m) = moving.as_mut().filter(|m| m.taken.is_empty()) {
+        for item in std::iter::once(&mut m.item).chain(&mut m.along) {
+            mg_module::uuids::unassign(mg_core::ResType::UTI, item);
+        }
     }
     if let Some((i, r, slot)) = wear
         && let Some(item) = backpack.get(i)

@@ -111,9 +111,7 @@ fn transition(f: &mut Form<'_>, ui: &mut Ui) {
 fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
     let cursors = f.choices("cursors", None, Some("Label"));
     super::form_grid(ui, ("utt-advanced", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        crate::widgets::field_label(ui, "Blueprint ResRef");
-        f.blueprint_resref(ui);
-        ui.end_row();
+        f.identity_rows(ui);
         crate::widgets::field_label(ui, "Faction");
         situated::faction(f, ui, "Faction", "Faction");
         ui.end_row();

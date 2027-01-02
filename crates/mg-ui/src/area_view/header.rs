@@ -1233,7 +1233,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if let Some(prefab) = &prefab
         && out.clicked(prefab)
     {
-        app.prefab_save = copy_selection(app, view).map(|clip| (String::new(), clip));
+        app.prefab_save = copy_selection(app, view, false).map(|clip| (String::new(), clip));
     }
 }
 

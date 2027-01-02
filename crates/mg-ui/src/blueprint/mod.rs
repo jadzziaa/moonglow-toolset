@@ -46,6 +46,8 @@ mod sound;
 pub(crate) mod store;
 pub(crate) mod tint;
 mod trigger;
+mod uuid;
+pub(crate) use uuid::PastedIds;
 mod visuals;
 mod waypoint;
 pub(crate) use waypoint::waypoint_appearance;
@@ -3098,11 +3100,11 @@ pub(crate) struct Derived {
 
 pub(crate) fn derived_of(cmd: &Command) -> Derived {
     Derived {
-        items: changed_objects(cmd, ResType::UTI, &["Cost"]),
+        items: changed_objects(cmd, ResType::UTI, &["Cost", "UUID"]),
         creatures: changed_objects(
             cmd,
             ResType::UTC,
-            &["MaxHitPoints", "ChallengeRating", "CurrentHitPoints"],
+            &["MaxHitPoints", "ChallengeRating", "CurrentHitPoints", "UUID"],
         ),
     }
 }

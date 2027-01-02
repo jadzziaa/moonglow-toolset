@@ -326,6 +326,7 @@ fn blueprint_fields(
     resref: ResRef,
 ) -> Struct {
     let mut s = placed.clone();
+    crate::uuids::unassign(restype, &mut s);
     s.id = 0;
     for label in placement_fields(restype) {
         s.remove(label);

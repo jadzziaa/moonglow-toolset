@@ -4,6 +4,7 @@
 //!   visuals (`TextureReplace`, `AnimationReplace`, `Material`,
 //!   `MiscVisuals`), on each kind of placed object and on a blueprint
 //!   created by script;
+//! - persistent object UUIDs, including the area's GIT field;
 //! - area flags past the first three, and a tile's replacement texture;
 //! - a creature's familiar and animal companion (read only when one of its
 //!   classes has one), cleric domains and the wizard's school;
@@ -95,10 +96,17 @@ fn classes(s: &mut Struct, list: &[Class<'_>]) {
 const PROBE: &str = r#"
 void Log(string s) { WriteTimestampedLogEntry(s); }
 
+void Identity(string sTag, object o)
+{
+    string id = GetObjectUUID(o);
+    Log("MG_ID " + sTag + "|" + id + "|" + IntToString(GetObjectByUUID(id) == o));
+}
+
 // An object's visuals as the engine holds them, in pieces short enough for
 // the log.
 void Visuals(string sTag, object o)
 {
+    Identity(sTag, o);
     json j = ObjectToJson(o);
     json v = JsonObject();
     v = JsonObjectSet(v, "TextureReplace", JsonObjectGet(j, "TextureReplace"));
@@ -139,6 +147,8 @@ void main()
     }
     // A blueprint with visuals, created by script.
     object oArea = GetArea(GetObjectByTag("MG_WP"));
+    Identity("area", oArea);
+    Identity("module", GetModule());
     object oMade = CreateObject(OBJECT_TYPE_PLACEABLE, "mg_vis", Location(oArea, Vector(5.0, 5.0, 0.0), 0.0));
     Visuals("MG_MADE", oMade);
 
@@ -182,6 +192,8 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
     // Area flags past the three, and the first tile's replacement texture.
     let are_key = ResKey::new(area, ResType::ARE);
     let mut are = m.gff(&are_key).unwrap().unwrap();
+    let uuid = |n: u16| format!("fa3cbd34-9240-492a-a0bf-{n:012}");
+    are.root.set("UUID", text(&uuid(1)));
     are.root.set("Flags", Value::Dword(0x1 | 0x8 | 0x100));
     are.root.list_mut("Tile_List").unwrap()[0].set("Tile_ReplaceTex", Value::Byte(1));
     m.set_gff(are_key, &are).unwrap();
@@ -200,6 +212,7 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
     let placing = Placing { game: &game, item: &items };
     let git_key = ResKey::new(area, ResType::GIT);
     let mut git = m.gff(&git_key).unwrap().unwrap();
+    git.root.set("UUID", text(&uuid(2)));
     let mut place = |t: ResType, mut s: Struct, tag: &str, x: f32, outline: bool| {
         s.set("Tag", text(tag));
         let at = Placement { position: [x, 20.0, 0.0], rotation: 0.0 };
@@ -208,7 +221,8 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
         } else {
             vec![]
         };
-        let placed = instance(&placing, t, &s, at, &shape).unwrap();
+        let mut placed = instance(&placing, t, &s, at, &shape).unwrap();
+        placed.set("UUID", text(&uuid(t.0)));
         let (list, _) = git_list(t).unwrap();
         let mut objects = git.root.list(list).unwrap_or(&[]).to_vec();
         objects.push(placed);
@@ -227,7 +241,11 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
         (ResType::UTM, first(ResType::UTM), "MG_STORE", false),
         (ResType::UTE, first(ResType::UTE), "MG_ENC", true),
     ];
+    let mut expected_ids = Vec::new();
     for (i, (t, mut s, tag, outline)) in kinds.into_iter().enumerate() {
+        if t != ResType::UTS {
+            expected_ids.push((tag, uuid(t.0)));
+        }
         add_visuals(&mut s);
         place(t, s, tag, 3.0 + 3.0 * i as f32, outline);
     }
@@ -302,6 +320,7 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
 
     // A placeable blueprint with visuals, for the script to create.
     let mut made = blueprint("plc_chest1", ResType::UTP);
+    made.set("UUID", text(&uuid(3)));
     add_visuals(&mut made);
     made.set("TemplateResRef", Value::resref(r("mg_vis")));
     let mut g = Gff::new(*b"UTP ");
@@ -310,6 +329,7 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
 
     let probe = compile(&dir, "mg_probe", PROBE);
     let mut info = m.info().unwrap();
+    info.root.set("Mod_UUID", text(&uuid(4)));
     info.root.write(&ifo::MOD_ON_MOD_LOAD, r("mg_probe"));
     m.set_info(&info).unwrap();
     m.set(ResKey::new(r("mg_probe"), ResType::NCS), probe);
@@ -317,6 +337,16 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
     m.save_as(&ModuleLocation::Archive(user.join("modules/mg_fields.mod"))).unwrap();
     let run = run_server(&root, &user, "mg_fields", "MG_DONE", Duration::from_secs(120)).unwrap();
     assert!(run.finished, "the server did not finish:\n{}", run.log);
+
+    // The area gets its ID from the GIT. Mod_UUID is for NWSync.
+    let ids = run.values("MG_ID");
+    expected_ids.extend([("area", uuid(2)), ("MG_MADE", uuid(3))]);
+    for (tag, id) in expected_ids {
+        assert!(ids.contains(&format!("{tag}|{id}|1")), "{tag}: {ids:?}");
+    }
+    for tag in ["MG_SOUND", "module"] {
+        assert!(ids.contains(&format!("{tag}||0")), "{tag}: {ids:?}");
+    }
 
     // Visuals, per kind: all four on placeables, doors, creatures and
     // items (placed or made from a blueprint), the visible distance alone

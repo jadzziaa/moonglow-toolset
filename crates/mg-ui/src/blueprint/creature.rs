@@ -1575,7 +1575,7 @@ fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
     mg_uikit::form::FormColumns::new(f.id("utc-advanced")).show(ui, 2, |ui, col| {
         if col == 0 {
             super::form_grid(ui, ("utc-adv", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-                f.row(ui, "Blueprint ResRef", "TemplateResRef", |f, ui, _| f.blueprint_resref(ui));
+                f.identity_rows(ui);
                 f.row(ui, "Treasure model", "BodyBag", |f, ui, name| {
                     f.choice(ui, name, "BodyBag", &bags, FieldType::Byte);
                 });

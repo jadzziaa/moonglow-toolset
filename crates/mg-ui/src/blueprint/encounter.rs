@@ -404,9 +404,7 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
 
 fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
     super::form_grid(ui, ("ute-advanced", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        crate::widgets::field_label(ui, "Blueprint ResRef");
-        f.blueprint_resref(ui);
-        ui.end_row();
+        f.identity_rows(ui);
         crate::widgets::field_label(ui, "");
         f.check(ui, "Active", "Active");
         ui.end_row();

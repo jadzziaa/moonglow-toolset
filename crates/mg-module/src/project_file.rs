@@ -2927,7 +2927,7 @@ macro_rules! situated_fields {
             "TrapDetectDC", "OnDisarm", "OnTrapTriggered",
             "OnClosed", "OnDamaged", "OnDeath", "OnHeartbeat", "OnLock", "OnOpen",
             "OnMeleeAttacked", "OnSpellCastAt", "OnUnlock", "OnUserDefined",
-            "TemplateResRef", "Faction", "Conversation", "PortraitId", "AnimationState",
+            "TemplateResRef", "UUID", "Faction", "Conversation", "PortraitId", "AnimationState",
             "Interruptable", "VarTable", "Description", "Comment",
             "VarTable/Name", "VarTable/Type", "VarTable/Value",
             "TextureReplace", "AnimationReplace", "Material", "row:Highlight color",
@@ -3057,6 +3057,7 @@ const CREATURE_FIELDS: &[&str] = &[
     "ScriptUserDefine",
     // Advanced
     "TemplateResRef",
+    "UUID",
     "BodyBag",
     "DecayTime",
     "PerceptionRange",

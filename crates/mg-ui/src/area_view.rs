@@ -9132,7 +9132,7 @@ pub(crate) fn replace_selected(app: &mut Moonglow, area: ResRef, key: ResKey, ow
 /// Prefabs asks for it): whether there was a selection to save.
 pub(crate) fn save_selection_as_prefab(app: &mut Moonglow, area: ResRef) -> bool {
     let Some(view) = app.area_views.remove(&area) else { return false };
-    let clip = copy_selection(app, &view);
+    let clip = copy_selection(app, &view, false);
     app.area_views.insert(area, view);
     let Some(clip) = clip else { return false };
     app.prefab_save = Some((String::new(), clip));
@@ -9141,7 +9141,7 @@ pub(crate) fn save_selection_as_prefab(app: &mut Moonglow, area: ResRef) -> bool
 
 /// The selected objects, with their GIT structs and heights above the
 /// ground, for the clipboard.
-fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
+fn copy_selection(app: &mut Moonglow, view: &AreaView, cut: bool) -> Option<ObjectClip> {
     let model = view.model.as_ref()?;
     let doc = app.ws.as_mut()?.doc(&view.git()).ok()?;
     let mut objects = Vec::new();
@@ -9154,7 +9154,7 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
         objects.push((o.clone(), s.clone(), view.lift_of(o)));
     }
     let anchor = objects.first()?.0.position;
-    match ObjectClip::capture(app.ws.as_mut()?, view.git().resref, objects, anchor) {
+    match ObjectClip::capture(app.ws.as_mut()?, view.git().resref, objects, anchor, cut) {
         Ok(clip) => Some(clip),
         Err(e) => {
             app.log.error(e.to_string());
@@ -9167,9 +9167,15 @@ impl ObjectClip {
     pub(crate) fn capture(
         ws: &mut mg_edit::Workspace,
         area: mg_core::ResRef,
-        objects: Vec<(mg_area::AreaObject, mg_gff::Struct, f32)>,
+        mut objects: Vec<(mg_area::AreaObject, mg_gff::Struct, f32)>,
         anchor: Vec3,
+        cut: bool,
     ) -> Result<Self, mg_edit::EditError> {
+        if !cut {
+            for (o, s, _) in &mut objects {
+                mg_module::uuids::unassign(o.kind.restype(), s);
+            }
+        }
         let comments = objects
             .iter()
             .map(|(o, _, _)| mg_edit::comments::row(ws, area, o.kind, o.index).map(|r| r.cloned()))
@@ -9281,15 +9287,18 @@ fn paste_at(app: &mut Moonglow, view: &mut AreaView, at: Vec3) {
     // pointer's; where the view has read no ground yet, its points keep
     // their heights.)
     let on = |p: Vec2, _: f32| view.ground.as_ref().and_then(|g| g.height(p, at.z));
+    let mut ids = crate::blueprint::PastedIds::default();
     for ((o, s, _), (position, rotation)) in clip.objects.iter().zip(pasted_places(view, &clip, at))
     {
         let count = counts.get_mut(&o.kind).expect("every kind");
+        let mut placed = mg_area::edit::moved_on(o, s, position, rotation, Some(&on));
+        ids.reserve(ws, o.kind.restype(), &mut placed);
         edits.push(mg_edit::Edit::insert_item(
             git,
             mg_edit::GffPath::root(),
             o.kind.list(),
             *count,
-            mg_area::edit::moved_on(o, s, position, rotation, Some(&on)),
+            placed,
         ));
         selection.push((o.kind, *count));
         *count += 1;
@@ -10467,7 +10476,7 @@ fn copy_to_clipboard(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Contex
     if view.selection.is_empty() {
         return;
     }
-    app.object_clip = copy_selection(app, view);
+    app.object_clip = copy_selection(app, view, cut);
     if let Some(clip) = &app.object_clip {
         let n = clip.objects.len();
         let what = if n == 1 { "1 object".to_string() } else { format!("{n} objects") };
@@ -10604,7 +10613,7 @@ fn reuse_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &O
             ui.close();
         }
         if ui.button("Save as Prefab…").clicked() {
-            app.prefab_save = copy_selection(app, view).map(|clip| (String::new(), clip));
+            app.prefab_save = copy_selection(app, view, false).map(|clip| (String::new(), clip));
             ui.close();
         }
     })

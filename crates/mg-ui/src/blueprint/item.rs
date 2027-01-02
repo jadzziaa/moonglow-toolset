@@ -227,9 +227,7 @@ fn general(f: &mut Form<'_>, ui: &mut Ui) {
                 crate::widgets::field_label(ui, "Tag");
                 f.tag(ui, "Tag", "Tag");
                 ui.end_row();
-                crate::widgets::field_label(ui, "Blueprint ResRef");
-                f.blueprint_resref(ui);
-                ui.end_row();
+                f.identity_rows(ui);
                 crate::widgets::field_label(ui, "Base type name");
                 ui.label(&base_name);
                 ui.end_row();

@@ -21,6 +21,7 @@ mod paste_steps;
 mod ruler;
 mod sky_box_list;
 mod traps;
+mod uuids;
 mod waypoint_routes;
 
 mod alignment_guides;

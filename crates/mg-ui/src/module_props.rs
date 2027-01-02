@@ -280,6 +280,7 @@ fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
         }
         ui.end_row();
 
+        f.uuid(ui);
         crate::widgets::field_label(ui, "Variables");
         f.variables(ui);
         ui.end_row();

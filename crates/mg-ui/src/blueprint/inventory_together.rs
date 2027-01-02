@@ -214,7 +214,10 @@ pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, holder: Holder) {
                 .on_hover_text("Paste the copied items into each inventory")
                 .clicked()
             {
-                adds.extend(f.app.item_clip.iter().cloned().map(Added::Item));
+                adds.extend(f.app.item_clip.iter().cloned().map(|mut item| {
+                    mg_module::uuids::unassign(mg_core::ResType::UTI, &mut item);
+                    Added::Item(item)
+                }));
                 pasted = true;
             }
             return;

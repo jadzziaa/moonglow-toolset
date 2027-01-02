@@ -1393,7 +1393,7 @@ impl Form<'_> {
     ) -> Incoming {
         let (mut adds, mut removals) = (Vec::new(), Vec::new());
         if !out.copy.is_empty() {
-            let _ = self.copy_items(ui, &out.copy);
+            let _ = self.copy_items(ui, &out.copy, false);
         }
         if !out.cut.is_empty() {
             let cut = std::mem::take(&mut out.cut);
@@ -1425,13 +1425,24 @@ impl Form<'_> {
             self.app.actions.push(Action::Apply(Command::new(what, moved)));
         }
         if out.paste {
-            adds.extend(self.app.item_clip.iter().cloned().map(Added::Item));
+            let mut ids = super::PastedIds::default();
+            for mut item in self.app.item_clip.iter().cloned() {
+                if let Some(ws) = &self.app.ws {
+                    ids.reserve(ws, mg_core::ResType::UTI, &mut item);
+                }
+                adds.push(Added::Item(item));
+            }
         }
         match &out.dropped {
             Some(Dragged::Palette(r)) => adds.push(Added::Blueprint(*r)),
             Some(d) if d.owner() != Some(whose) => {
-                adds.extend(d.carried().into_iter().map(|c| Added::Item(c.item)));
                 removals.extend(self.taking(ui, d).into_iter().map(|(e, _)| e));
+                for mut c in d.carried() {
+                    if removals.is_empty() {
+                        mg_module::uuids::unassign(mg_core::ResType::UTI, &mut c.item);
+                    }
+                    adds.push(Added::Item(c.item));
+                }
             }
             _ => {}
         }
@@ -1458,14 +1469,23 @@ impl Form<'_> {
     ///
     /// [`carried`]: Self::carried
     /// Returns those copied.
-    pub(super) fn copy_items(&mut self, ui: &Ui, items: &[Carried]) -> Vec<Carried> {
+    pub(super) fn copy_items(&mut self, ui: &Ui, items: &[Carried], cut: bool) -> Vec<Carried> {
         let named = items.iter().filter(|c| !entry_resref(&c.item).is_empty());
         let copied: Vec<Carried> = named.cloned().collect();
         if copied.is_empty() {
             return copied;
         }
         let n = copied.len();
-        self.app.item_clip = copied.iter().map(|c| c.item.clone()).collect();
+        self.app.item_clip = copied
+            .iter()
+            .map(|c| {
+                let mut item = c.item.clone();
+                if !cut {
+                    mg_module::uuids::unassign(mg_core::ResType::UTI, &mut item);
+                }
+                item
+            })
+            .collect();
         let what = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
         crate::widgets::mark_clipboard(ui.ctx(), &what);
         copied
@@ -1474,7 +1494,7 @@ impl Form<'_> {
     /// Cut: `items` of the object at `source` copied ([`Form::copy_items`])
     /// and taken out of it, all in one step; one not copied stays.
     pub(super) fn cut_items(&mut self, ui: &Ui, source: &(ResKey, GffPath), items: &[Carried]) {
-        let copied = self.copy_items(ui, items);
+        let copied = self.copy_items(ui, items, true);
         let edits: Vec<Edit> = removals(source, &copied).into_iter().map(|(e, _)| e).collect();
         let n = edits.len();
         if n == 0 {

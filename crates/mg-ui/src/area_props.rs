@@ -1321,6 +1321,7 @@ fn advanced_fields(f: &mut Form<'_>, ui: &mut Ui, grid: bool) {
         crate::widgets::field_label(ui, "ResRef");
         ui.label(f.key.resref.to_string());
         end_row(ui, grid);
+        f.uuid(ui);
     }
     crate::widgets::field_label(ui, "Check Modifier - Listen");
     f.spin(ui, "Listen check modifier", "ModListenCheck", -99..=99);

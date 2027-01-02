@@ -125,6 +125,12 @@ impl Moonglow {
                 if let Some(tag) = follows.or(draft.tag.as_deref()) {
                     gff.root.set("Tag", Value::String(encode(tag.trim())));
                 }
+                mg_module::uuids::unassign(t, &mut gff.root);
+                data = gff.to_bytes().ok()?;
+            } else if t == ResType::GIT
+                && let Ok(mut gff) = Gff::read(&data)
+                && mg_module::uuids::unassign(t, &mut gff.root)
+            {
                 data = gff.to_bytes().ok()?;
             }
             edits.push(Edit::SetResource { key: ResKey::new(to, t), data: Some(data) });

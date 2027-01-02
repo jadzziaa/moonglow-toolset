@@ -749,7 +749,9 @@ fn arrange_item(s: &mut Struct) {
 /// −1, −1, −1 facing north; containers hold theirs. `id` is its struct id
 /// (its place in the list, or its equipment slot).
 pub fn held(p: &Placing<'_>, bp: &Struct, id: u32) -> Struct {
-    held_item(p, bp, id, 1)
+    let mut item = held_item(p, bp, id, 1);
+    crate::uuids::unassign(ResType::UTI, &mut item);
+    item
 }
 
 /// The fields that say where an item is held in an inventory, which a
@@ -1076,6 +1078,7 @@ pub fn instance(
         }
         _ => return None,
     }
+    crate::uuids::unassign(restype, &mut s);
     arrange_as(restype, &mut s);
     Some(s)
 }
@@ -1234,6 +1237,10 @@ pub fn remade(p: &Placing<'_>, restype: ResType, old: &Struct, bp: &Struct) -> O
             made.set(label, v.clone());
         }
     }
+    // Keep even duplicate or nonstandard fields of the original.
+    if restype != ResType::UTS {
+        keep_uuid(old, &mut made);
+    }
     // Legacy GIT comments belong to the instance, independently of
     // any editor comment in the GIC. Keep even duplicate raw fields.
     let keep_comments = |from: &Struct, to: &mut Struct| {
@@ -1251,6 +1258,10 @@ pub fn remade(p: &Placing<'_>, restype: ResType, old: &Struct, bp: &Struct) -> O
     }
     arrange_as(restype, &mut made);
     Some(made)
+}
+
+fn keep_uuid(old: &Struct, made: &mut Struct) {
+    made.fields.extend(old.fields.iter().filter(|f| f.label.as_bytes() == b"UUID").cloned());
 }
 
 /// Replace Selected with This: placed object `old` made anew from another
@@ -1355,7 +1366,7 @@ fn holds_items(parent: &str, list: &str) -> bool {
 }
 
 /// Walks the items held under the struct `s` of `list`, which is at `at`.
-fn walk_held(
+pub(crate) fn walk_held(
     s: &Struct,
     list: &'static str,
     at: &mut Held,
@@ -1460,6 +1471,8 @@ pub fn update_held(
                     && let Some(bp) = held.resref("TemplateResRef").and_then(blueprint)
                 {
                     let mut made = held_item(p, &bp, held.id, depth + 1);
+                    crate::uuids::unassign(ResType::UTI, &mut made);
+                    keep_uuid(held, &mut made);
                     // (In the order it has them.)
                     for f in &held.fields {
                         let label = f.label.to_string_lossy();
@@ -2049,6 +2062,7 @@ mod tests {
             s.set("BaseItem", Value::Int(49));
             s.set("ModelPart1", Value::Byte(21));
             s.set("Cost", Value::Dword(cost));
+            s.set("UUID", Value::String(b"b23aa311-177e-4a98-97ec-12259479fdda".to_vec()));
             s
         };
         let old = |r: ResRef| (r.to_string() == "potion").then(|| blueprint(20));
@@ -2064,7 +2078,11 @@ mod tests {
         // pack (which does not drop), a store with one it has no end of.
         let mut chest = Struct::new(0);
         chest.set("ItemList", Value::List(vec![entry(0), entry(2)]));
-        let chest = instance(&p, ResType::UTP, &chest, Placement::default(), &[]).unwrap();
+        let mut chest = instance(&p, ResType::UTP, &chest, Placement::default(), &[]).unwrap();
+        let potion = &mut chest.list_mut("ItemList").unwrap()[0];
+        assert!(!potion.contains("UUID"));
+        let id = Value::String(b"7a4e488b-643e-4f88-88fa-3c21442b629f".to_vec());
+        potion.set("UUID", id.clone());
         let mut creature = Struct::new(0);
         let mut hand = Struct::new(16);
         hand.set("EquippedRes", Value::resref(ResRef::from_str("potion").unwrap()));
@@ -2107,6 +2125,7 @@ mod tests {
         let cost = |s: &Struct| s.get("Cost").cloned();
         let chest = &updated.list("Placeable List").unwrap()[0].list("ItemList").unwrap().to_vec();
         assert_eq!(cost(&chest[0]), Some(Value::Dword(99)));
+        assert_eq!(chest[0].get("UUID"), Some(&id));
         assert_eq!(cost(&chest[1]), Some(Value::Dword(20)), "not picked: as it was");
         assert_eq!(chest[0].get("Repos_PosX"), Some(&Value::Word(0)), "its place in the grid");
         let creature = &updated.list("Creature List").unwrap()[0];
@@ -2265,7 +2284,7 @@ mod tests {
     }
 
     #[test]
-    fn remade_and_update_preserve_placed_object_lock() {
+    fn remade_and_update_preserve_placed_object_lock_and_uuid() {
         let game = game();
         let none = |_: ResRef| None;
         let placing = Placing { game: &game, item: &none };
@@ -2278,15 +2297,22 @@ mod tests {
         let at = Placement { position: [1.0, 2.0, 0.0], rotation: 0.0 };
         let mut old = instance(&placing, ResType::UTP, &bp, at, &[]).unwrap();
         old.set(mg_rules::placement::LOCKED, Value::Byte(1));
+        let id = Value::String(b"412556ab-cd5f-4017-891a-8d39bd323015".to_vec());
+        old.set("UUID", id.clone());
+        bp.set("UUID", Value::String(b"2aae8673-069b-4ad9-b7b4-d43817f28662".to_vec()));
+        let fresh = instance(&placing, ResType::UTP, &bp, at, &[]).unwrap();
+        assert!(!fresh.contains("UUID"));
 
         let one = remade(&placing, ResType::UTP, &old, &bp).unwrap();
         assert_eq!(one.integer(mg_rules::placement::LOCKED), Some(1));
+        assert_eq!(one.get("UUID"), Some(&id));
 
         let mut git = Struct::new(u32::MAX);
         git.set("Placeable List", Value::List(vec![old]));
         let (updated, count) =
             update(&placing, &git, &|_, _| Some(bp.clone()), &|_, _| true).unwrap();
         assert_eq!(count, 1);
+        assert_eq!(updated.list("Placeable List").unwrap()[0].get("UUID"), Some(&id));
         assert_eq!(
             updated.list("Placeable List").unwrap()[0].integer(mg_rules::placement::LOCKED),
             Some(1)

@@ -174,7 +174,9 @@ pub fn from_text(game: &GameData, text: &str) -> Result<ObjectClip, String> {
             None => None,
             _ => return Err("invalid area comment row".into()),
         });
-        objects.push((AreaObject::read(game, kind, 0, s), s.clone(), lift));
+        let mut placed = s.clone();
+        mg_module::uuids::unassign(kind.restype(), &mut placed);
+        objects.push((AreaObject::read(game, kind, 0, s), placed, lift));
     }
     if objects.is_empty() {
         return Err("no objects".into());

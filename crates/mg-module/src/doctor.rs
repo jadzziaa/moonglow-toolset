@@ -80,6 +80,7 @@ pub enum Check {
     MusicDelay,
     TransitionHidden,
     TagUnique,
+    ObjectUuid,
     NuiSources,
     VarType,
     VarValue,
@@ -105,7 +106,7 @@ pub enum Check {
 macro_rules! check_table {
     ($(($variant:ident, $id:expr, $group:ident, $about:expr),)+) => {
         impl Check {
-            pub const ALL: [Check; 61] = [$(Check::$variant),+];
+            pub const ALL: [Check; 62] = [$(Check::$variant),+];
 
             pub fn id(self) -> &'static str {
                 match self {
@@ -246,6 +247,7 @@ check_table! {
         Objects,
         "Project tags are unique where required, per module or per area"
     ),
+    (ObjectUuid, "object-uuid", Objects, "Saved object UUIDs are valid and unique"),
     (NuiSources, "nui-sources", Module, "Nasher includes each NUI window's .jui and .txt files"),
     (VarType, "var-type", Objects, "Variable types match their definitions in variables.toml"),
     (VarValue, "var-value", Objects, "Variable values match the allowed choices and ranges"),
@@ -3586,12 +3588,13 @@ enum Once {
     Transitions,
     /// The tags of the areas and their objects, for `tag-unique`.
     Tags,
+    Uuids,
     Described,
     Read,
 }
 
 impl Once {
-    const ALL: [Once; 15] = [
+    const ALL: [Once; 16] = [
         Once::Objects,
         Once::PcFaction,
         Once::StaticTransforms,
@@ -3605,6 +3608,7 @@ impl Once {
         Once::MusicDelay,
         Once::Transitions,
         Once::Tags,
+        Once::Uuids,
         Once::Described,
         Once::Read,
     ];
@@ -3625,6 +3629,7 @@ impl Once {
             Once::MusicDelay => "areas' music delays",
             Once::Transitions => "area transitions' outlines",
             Once::Tags => "areas' and objects' tags",
+            Once::Uuids => "object UUIDs",
             Once::Described => "described variables",
             Once::Read => "variables the scripts read",
         }
@@ -3647,6 +3652,7 @@ impl Once {
             Once::MusicDelay => &[MusicDelay],
             Once::Transitions => &[TransitionHidden],
             Once::Tags => &[TagUnique],
+            Once::Uuids => &[ObjectUuid],
             Once::Described => {
                 &[VarType, VarValue, VarObject, VarName, VarRuntime, VarRequires, VarTag, VarResref]
             }
@@ -3669,6 +3675,9 @@ impl Once {
             }
             Once::AreaVariables | Once::TileReplacements | Once::TileSeams => t == T::ARE,
             Once::Tags => matches!(t, T::ARE | T::GIT),
+            Once::Uuids => {
+                t == T::GIT || (t != T::UTS && mg_rules::ObjectKind::from_restype(t).is_some())
+            }
             Once::Described | Once::Read => crate::var_desc::Owner::of_restype(t).is_some(),
         }
     }
@@ -3679,6 +3688,31 @@ impl Once {
     fn said_after(self) -> bool {
         matches!(self, Once::Described | Once::Read)
     }
+}
+
+/// Collect only assigned identities. Report the exact index too, since
+/// a copied object often has the same tag as its source.
+fn object_uuids(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for path in crate::uuids::paths(key.restype, &gff.root) {
+        let object = path.get(&gff.root).expect("walked object");
+        let at = format!("{key}{}", path.field("UUID"));
+        match object.string("UUID") {
+            Some(b"") => {}
+            Some(id) if crate::uuids::valid(id) => {
+                found.push((String::from_utf8_lossy(id).into_owned(), at));
+            }
+            _ => d.push(
+                Severity::Warning,
+                Check::ObjectUuid,
+                "module",
+                key,
+                at,
+                "The game ignores this UUID. Use lowercase hex digits in groups of 8-4-4-4-12.",
+            ),
+        }
+    }
+    found
 }
 
 /// A list of a described variable's values that can't be read: said once
@@ -3701,6 +3735,7 @@ struct OfOne {
     after: Vec<Finding>,
     unlisted: Vec<Unlisted>,
     tags: Option<crate::tags::TagIndex>,
+    uuids: Vec<(String, String)>,
     learned: Learned,
     /// How long each check took, and the read (the last).
     took: [Duration; Once::ALL.len() + 1],
@@ -3818,6 +3853,10 @@ fn resources_once(
                 run(Once::Transitions, &mut || {
                     transitions_hidden(w, module, key, &gff, &mut kept.ground)
                 });
+                let mut uuids = Vec::new();
+                run(Once::Uuids, &mut || {
+                    uuids = object_uuids(w, key, &gff);
+                });
                 let mut tags = None;
                 run(Once::Tags, &mut || {
                     let index = tags.insert(crate::tags::TagIndex::default());
@@ -3847,6 +3886,7 @@ fn resources_once(
                     after: std::mem::take(&mut w.out),
                     unlisted,
                     tags,
+                    uuids,
                     learned: std::mem::take(&mut w.learned),
                     took,
                 })
@@ -3860,8 +3900,26 @@ fn resources_once(
     };
     let mut took = [Duration::ZERO; Once::ALL.len() + 1];
     let mut read = 0;
+    // Merge in resource order, independent of the workers' completion order.
+    let mut identities = HashMap::new();
     for one in found.into_iter().flatten() {
         d.out.extend(one.first);
+        for (id, at) in one.uuids {
+            if let Some(other) = identities.get(&id) {
+                d.push(
+                    Severity::Warning,
+                    Check::ObjectUuid,
+                    "module",
+                    one.key,
+                    at,
+                    format!(
+                        "UUID {id} also belongs to {other}. Only one loaded object can keep it."
+                    ),
+                );
+            } else {
+                identities.insert(id, at);
+            }
+        }
         d.learned.extend(one.learned);
         if let (Some(all), Some(own)) = (seen.tags.as_mut(), &one.tags) {
             all.absorb(own);
@@ -7143,6 +7201,43 @@ endmodelgeom fx\ndonemodel fx\n";
                 .filter(|(c, _)| c != "var-type" && c != "var-runtime")
                 .all(|(_, s)| *s == Severity::Warning)
         );
+    }
+
+    #[test]
+    fn object_uuids_span_areas_objects_and_held_items_but_not_sounds() {
+        let id = "fa3cbd34-9240-492a-a0bf-b3b9cf009029";
+        let with_id = |value: &str| {
+            let mut s = Struct::new(0);
+            s.set("UUID", Value::String(value.as_bytes().to_vec()));
+            s
+        };
+        let mut m = Module::new();
+        let mut area = Gff::new(*b"GIT ");
+        area.root = with_id(id);
+        area.root.set("SoundList", Value::List(vec![with_id(id)]));
+        area.root.set("VarTable", Value::List(vec![with_id(id)]));
+        m.set_gff(key("first", ResType::GIT), &area).unwrap();
+        let mut other = Gff::new(*b"GIT ");
+        let mut npc = Struct::new(4);
+        npc.set("ItemList", Value::List(vec![with_id(id)]));
+        other.root.set("Creature List", Value::List(vec![npc]));
+        m.set_gff(key("second", ResType::GIT), &other).unwrap();
+        let mut bp = Gff::new(*b"UTW ");
+        bp.root = with_id(&id.to_ascii_uppercase());
+        m.set_gff(key("marker", ResType::UTW), &bp).unwrap();
+        let found: Vec<_> = examine(&m, &resman(&[]), TalkTables::default())
+            .into_iter()
+            .filter(|f| f.check == "object-uuid")
+            .collect();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found.iter().any(|f| f.at.contains("Creature List[0]/ItemList[0]")
+                && f.message.contains("first.git"))
+        );
+        assert!(
+            found.iter().any(|f| f.at.contains("marker.utw") && f.message.contains("lowercase"))
+        );
+        assert!(found.iter().all(|f| f.severity == Severity::Warning));
     }
 
     #[test]
